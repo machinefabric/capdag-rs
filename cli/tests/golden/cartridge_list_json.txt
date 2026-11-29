@@ -1,4 +1,5 @@
 $ capdag --json cartridge list
 exit: 0
 --- stdout ---
+{"count":0,"of":"cartridge","type":"listed"}
 --- stderr ---

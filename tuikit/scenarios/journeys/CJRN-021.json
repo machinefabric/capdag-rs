@@ -15,7 +15,7 @@
       }
     },
     "json": {
-      "expect": { "exit": 0, "stdout": ["\"id\":\"pdfcartridge\",\"state\":\"bundled\"", "\"id\":\"notecartridge\",\"state\":\"dev\""] }
+      "expect": { "exit": 0, "stdout": ["\"id\":\"pdfcartridge\",\"state\":\"bundled\"", "\"id\":\"notecartridge\",\"state\":\"dev\"", "{\"count\":5,\"of\":\"cartridge\",\"type\":\"listed\"}"] }
     }
   }
 }

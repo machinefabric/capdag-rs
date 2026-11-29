@@ -19,7 +19,8 @@
         "exit": 0,
         "stdout": [
           "\"type\":\"model\"",
-          "\"local_available\":true"
+          "\"local_available\":true",
+          "{\"count\":3,\"of\":\"model\",\"type\":\"listed\"}"
         ]
       }
     }

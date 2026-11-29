@@ -1,0 +1,46 @@
+{
+  "description": "A capdag just installed: its bundled model cartridge, no model downloaded, and a search that finds none",
+  "fabric": "capdag.json",
+  "bundled": [
+    {
+      "id": "modelcartridge",
+      "version": "3.2.0",
+      "caps": [
+        "list-models",
+        "search-models",
+        "model-download",
+        "model-delete"
+      ]
+    }
+  ],
+  "runs": {
+    "list-models": {
+      "signals": [
+        {
+          "wait": 100
+        }
+      ],
+      "end": {
+        "completed": {
+          "outputs": {
+            "model-list": "{\"models\":[]}"
+          }
+        }
+      }
+    },
+    "model-search": {
+      "signals": [
+        {
+          "wait": 300
+        }
+      ],
+      "end": {
+        "completed": {
+          "outputs": {
+            "model-search-response": "{\"models\":[],\"returned_count\":0,\"has_more\":false,\"next_cursor\":null,\"previous_cursor\":null}"
+          }
+        }
+      }
+    }
+  }
+}

@@ -210,6 +210,13 @@ pub fn emit_record(record: &serde_json::Value) {
     emit_line(&record.to_string());
 }
 
+/// Print the record that ends a listing under `--json`: what it listed and
+/// how many. Every listing ends with it, so a listing with nothing in it is
+/// that one line, and a reader always has a record to read.
+pub fn emit_listed(of: &str, count: usize) {
+    emit_record(&serde_json::json!({ "type": "listed", "of": of, "count": count }));
+}
+
 /// Print one line of JSON, already written, on stdout.
 pub fn emit_line(line: &str) {
     write_out(format_args!("{line}\n"));

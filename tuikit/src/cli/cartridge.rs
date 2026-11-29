@@ -11,7 +11,7 @@ use super::error::{CliError, CliResult, Exit};
 use super::formal as f;
 use super::host::CartridgeStore;
 use super::names;
-use super::term::{emit_record, outln};
+use super::term::{emit_listed, emit_record, outln};
 use capdag::cartridge_discovery::DiscoveredCartridge;
 use capdag::CapUrn;
 
@@ -144,6 +144,7 @@ async fn list(ctx: &Ctx) -> CliResult<Exit> {
         for row in &rows {
             emit_record(row);
         }
+        emit_listed("cartridge", rows.len());
         return Ok(Exit::Ok);
     }
     if rows.is_empty() {

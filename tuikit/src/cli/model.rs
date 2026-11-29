@@ -10,7 +10,7 @@ use super::error::{CliError, CliResult, Exit};
 use super::formal as f;
 use super::live::ProgressChoice;
 use super::run::cap_value;
-use super::term::{emit_record, outln};
+use super::term::{emit_listed, emit_record, outln};
 
 #[derive(Debug, clap::Subcommand)]
 pub enum Command {
@@ -112,6 +112,7 @@ async fn list(ctx: &Ctx) -> CliResult<Exit> {
         for model in &models {
             emit_record(&serde_json::json!({ "type": "model", "model": model }));
         }
+        emit_listed("model", models.len());
         return Ok(Exit::Ok);
     }
     if models.is_empty() {
@@ -235,6 +236,7 @@ async fn search(ctx: &Ctx, query: String, limit: u32, pick: bool) -> CliResult<E
         for model in &models {
             emit_record(&serde_json::json!({ "type": "model", "spec": spec_of(model), "model": model }));
         }
+        emit_listed("model", models.len());
         return Ok(Exit::Ok);
     }
     for choice in &choices {

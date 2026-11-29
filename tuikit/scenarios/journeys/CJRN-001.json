@@ -11,6 +11,6 @@
         "shown": ["5 capabilities"]
       }
     },
-    "json": { "expect": { "exit": 0, "stdout": ["\"alias\":\"disbind-pdf\"", "\"gives\":\"page-text\"", "\"type\":\"cap\""] } }
+    "json": { "expect": { "exit": 0, "stdout": ["\"alias\":\"disbind-pdf\"", "\"gives\":\"page-text\"", "\"type\":\"cap\"", "\"of\":\"cap\",\"type\":\"listed\""] } }
   }
 }

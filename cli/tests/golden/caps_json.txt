@@ -29,4 +29,5 @@ exit: 0
 {"alias":"test-stream-n-chunks","gives":"chunk-stream;enc=utf8","takes":"count-spec;enc=utf8","title":"Test Stream N Chunks (Credited Producer)","type":"cap","urn":"cap:in=\"media:count-spec;enc=utf8\";out=\"media:chunk-stream;enc=utf8\";test-stream-n-chunks"}
 {"alias":"test-unbounded-ticker","gives":"enc=utf8;tick-stream","takes":"count-spec;enc=utf8","title":"Test Unbounded Ticker (Unbounded Output Stream)","type":"cap","urn":"cap:in=\"media:count-spec;enc=utf8\";out=\"media:enc=utf8;tick-stream\";test-unbounded-ticker"}
 {"alias":"words","gives":"dag-word;enc=utf8","takes":"enc=utf8","title":"Test DAG (test-dag-words)","type":"cap","urn":"cap:in=\"media:enc=utf8\";out=\"media:dag-word;enc=utf8\";test-dag-words"}
+{"count":28,"of":"cap","type":"listed"}
 --- stderr ---

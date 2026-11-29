@@ -12,6 +12,6 @@
         ]
       }
     },
-    "json": { "expect": { "exit": 0, "stdout": ["\"id\":\"oldpdfcartridge\"", "\"state\":\"refused\""] } }
+    "json": { "expect": { "exit": 0, "stdout": ["\"id\":\"oldpdfcartridge\"", "\"state\":\"refused\"", "{\"count\":1,\"of\":\"cartridge\",\"type\":\"listed\"}"] } }
   }
 }

@@ -13,6 +13,6 @@
         "shown": ["Download one: capdag model pull <spec>"]
       }
     },
-    "json": { "expect": { "exit": 0, "stdout": ["\"spec\":\"hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf\"", "\"type\":\"model\""] } }
+    "json": { "expect": { "exit": 0, "stdout": ["\"spec\":\"hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf\"", "\"type\":\"model\"", "{\"count\":3,\"of\":\"model\",\"type\":\"listed\"}"] } }
   }
 }

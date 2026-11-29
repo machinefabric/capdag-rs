@@ -8,7 +8,7 @@ use super::error::{CliError, CliResult, Exit};
 use super::formal as f;
 use super::line;
 use super::names;
-use super::term::{emit_record, outln};
+use super::term::{emit_listed, emit_record, outln};
 use capdag::Cap;
 
 #[derive(Debug, clap::Args)]
@@ -143,6 +143,7 @@ pub async fn caps(ctx: &Ctx, args: Args) -> CliResult<Exit> {
         for (l, _) in &listed {
             emit_record(&record(l));
         }
+        emit_listed("cap", listed.len());
         return Ok(Exit::Ok);
     }
     let width = listed.iter().map(|(l, _)| l.alias.chars().count()).max().unwrap_or(0).min(34);

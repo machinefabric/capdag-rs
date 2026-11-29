@@ -1,0 +1,29 @@
+{
+  "title": "On a machine with no models, the listing says so, and under --json it is one record saying none were listed",
+  "world": "fresh",
+  "args": [
+    "model",
+    "list"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "No models are downloaded. Find one with: capdag model search <words>"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "{\"count\":0,\"of\":\"model\",\"type\":\"listed\"}"
+        ],
+        "absent": [
+          "\"type\":\"model\""
+        ]
+      }
+    }
+  }
+}

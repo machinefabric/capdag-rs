@@ -1,0 +1,29 @@
+{
+  "title": "With no cartridge bundled or installed, the listing says so, and under --json it is one record saying none were listed",
+  "world": "empty",
+  "args": [
+    "cartridge",
+    "list"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "No cartridges are bundled or installed. A run installs the ones it needs."
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "{\"count\":0,\"of\":\"cartridge\",\"type\":\"listed\"}"
+        ],
+        "absent": [
+          "\"type\":\"cartridge\""
+        ]
+      }
+    }
+  }
+}

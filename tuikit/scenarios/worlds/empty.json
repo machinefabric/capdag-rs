@@ -1,0 +1,4 @@
+{
+  "description": "A build with nothing beside it and nothing installed: no bundled cartridges, no registry to install from, no cartridge at all",
+  "fabric": "capdag.json"
+}

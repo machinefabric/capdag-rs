@@ -1,0 +1,34 @@
+{
+  "title": "A search that finds no model fails, saying so, and under --json it is an error record",
+  "world": "fresh",
+  "args": [
+    "model",
+    "search",
+    "nothing",
+    "like",
+    "this"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 1,
+        "shown": [
+          "no model matches 'nothing like this'",
+          "try fewer or other words"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 1,
+        "stdout": [
+          "\"type\":\"error\"",
+          "no model matches 'nothing like this'"
+        ],
+        "absent": [
+          "\"type\":\"listed\""
+        ]
+      }
+    }
+  }
+}
