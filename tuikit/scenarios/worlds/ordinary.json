@@ -187,7 +187,7 @@
       "signals": [{ "wait": 100 }],
       "end": {
         "completed": {
-          "outputs": { "model-list": "{\"models\":[{\"model_spec\":\"hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf\",\"state\":\"Ready\",\"local_available\":true,\"remote_available\":true,\"size_bytes\":2497281312},{\"model_spec\":\"hf:hf-internal-testing/tiny-random-BertModel?include=*.json,*.txt,pytorch_model.bin\",\"state\":\"Damaged\",\"local_available\":false,\"remote_available\":true,\"local_path\":null,\"size_bytes\":null,\"error_message\":\"pytorch_model.bin is 0 bytes where the model's is 1,118,232\",\"retryable_error\":true,\"resume_available\":false}]}" }
+          "outputs": { "model-list": "{\"models\":[{\"model_spec\":\"hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf\",\"state\":\"Ready\",\"local_available\":true,\"remote_available\":true,\"size_bytes\":2497281312},{\"model_spec\":\"hf:hf-internal-testing/tiny-random-BertModel?include=*.json,*.txt,pytorch_model.bin\",\"state\":\"Damaged\",\"local_available\":false,\"remote_available\":true,\"local_path\":null,\"size_bytes\":null,\"error_message\":\"pytorch_model.bin is 0 bytes where the model's is 1,118,232\",\"retryable_error\":true,\"resume_available\":false},{\"model_spec\":\"hf:hf-internal-testing/tiny-random-BertModel?include=*.json,*.txt\",\"state\":\"Damaged\",\"local_available\":false,\"remote_available\":true,\"local_path\":null,\"size_bytes\":null,\"error_message\":\"its files establish no model: could not classify repo format from the file list (no recognisable .gguf / .safetensors / pytorch_model.bin)\",\"retryable_error\":false,\"resume_available\":false}]}" }
         }
       }
     }

@@ -118,14 +118,23 @@ async fn list(ctx: &Ctx) -> CliResult<Exit> {
         outln!("No models are downloaded. Find one with: capdag model search <words>");
         return Ok(Exit::Ok);
     }
-    let mut damaged = false;
+    // A damaged model whose files fail their check is put right by
+    // downloading it again; one whose files establish no model cannot be
+    // downloaded again (its error is not retryable), only removed.
+    let (mut repairable, mut no_model) = (false, false);
     for model in &models {
         let size = model["size_bytes"].as_u64().or_else(|| model["total_bytes"].as_u64());
         let state = model["state"].as_str().map(str::to_string).unwrap_or_else(|| model["state"].to_string());
         // A model that is damaged, or whose download failed, says why on its
         // own line: which files fail their check, or what stopped the download.
         let troubled = state == "Damaged" || state == "Failed";
-        damaged |= state == "Damaged";
+        if state == "Damaged" {
+            if model["retryable_error"].as_bool() == Some(false) {
+                no_model = true;
+            } else {
+                repairable = true;
+            }
+        }
         let reason = model["error_message"].as_str().filter(|_| troubled);
         outln!(
             "{}  {}{}{}",
@@ -135,8 +144,14 @@ async fn list(ctx: &Ctx) -> CliResult<Exit> {
             reason.map(|r| format!("  {}", ctx.term.style.dim(r))).unwrap_or_default(),
         );
     }
-    if damaged {
-        eprintln!("\nA damaged model's files are kept as they are. Download it again: capdag model pull <spec>; or remove it: capdag model remove <spec>");
+    if repairable || no_model {
+        eprintln!();
+    }
+    if repairable {
+        eprintln!("A damaged model's files are kept as they are. Download it again: capdag model pull <spec>; or remove it: capdag model remove <spec>");
+    }
+    if no_model {
+        eprintln!("A model whose files establish no model cannot be downloaded again; its files are kept until you remove it: capdag model remove <spec>");
     }
     Ok(Exit::Ok)
 }

@@ -1,0 +1,30 @@
+{
+  "title": "Files that establish no model are listed as damaged, saying why, and can only be removed",
+  "world": "ordinary",
+  "args": [
+    "model",
+    "list"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "hf:hf-internal-testing/tiny-random-BertModel?include=*.json,*.txt  Damaged  its files establish no model: could not classify repo format from the file list (no recognisable .gguf / .safetensors / pytorch_model.bin)"
+        ],
+        "shown": [
+          "A model whose files establish no model cannot be downloaded again; its files are kept until you remove it: capdag model remove <spec>"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "\"error_message\":\"its files establish no model: could not classify repo format from the file list (no recognisable .gguf / .safetensors / pytorch_model.bin)\"",
+          "\"retryable_error\":false"
+        ]
+      }
+    }
+  }
+}
