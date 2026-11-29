@@ -1,0 +1,30 @@
+{
+  "title": "A damaged model is listed with which files fail, and how to put it right",
+  "world": "ordinary",
+  "args": [
+    "model",
+    "list"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "hf:hf-internal-testing/tiny-random-BertModel?include=*.json,*.txt,pytorch_model.bin  Damaged  pytorch_model.bin is 0 bytes where the model's is 1,118,232"
+        ],
+        "shown": [
+          "A damaged model's files are kept as they are. Download it again: capdag model pull <spec>; or remove it: capdag model remove <spec>"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "\"state\":\"Damaged\"",
+          "\"error_message\":\"pytorch_model.bin is 0 bytes where the model's is 1,118,232\""
+        ]
+      }
+    }
+  }
+}

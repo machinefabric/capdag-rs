@@ -118,14 +118,25 @@ async fn list(ctx: &Ctx) -> CliResult<Exit> {
         outln!("No models are downloaded. Find one with: capdag model search <words>");
         return Ok(Exit::Ok);
     }
+    let mut damaged = false;
     for model in &models {
         let size = model["size_bytes"].as_u64().or_else(|| model["total_bytes"].as_u64());
+        let state = model["state"].as_str().map(str::to_string).unwrap_or_else(|| model["state"].to_string());
+        // A model that is damaged, or whose download failed, says why on its
+        // own line: which files fail their check, or what stopped the download.
+        let troubled = state == "Damaged" || state == "Failed";
+        damaged |= state == "Damaged";
+        let reason = model["error_message"].as_str().filter(|_| troubled);
         outln!(
-            "{}  {}{}",
+            "{}  {}{}{}",
             ctx.term.style.name(model["model_spec"].as_str().unwrap_or("?")),
-            model["state"].as_str().map(str::to_string).unwrap_or_else(|| model["state"].to_string()),
+            if troubled { ctx.term.style.bad(&state) } else { state },
             size.map(|b| format!("  {:.1} GB", b as f64 / 1e9)).unwrap_or_default(),
+            reason.map(|r| format!("  {}", ctx.term.style.dim(r))).unwrap_or_default(),
         );
+    }
+    if damaged {
+        eprintln!("\nA damaged model's files are kept as they are. Download it again: capdag model pull <spec>; or remove it: capdag model remove <spec>");
     }
     Ok(Exit::Ok)
 }
