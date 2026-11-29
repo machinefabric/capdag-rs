@@ -1,5 +1,5 @@
 {
-  "build_key": "92ed2504ec520f6bb0ea7f35659849a7cc577e2c7ee042637cdc17fb27f103e2",
+  "build_key": "2aae3f9f417dc137abdfb0a81c45692e5945c9362d3ba9a10346989ac4dd2acc",
   "lean_version": "4.35.0",
   "lean_githash": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
   "bir_version": 3,
@@ -23,7 +23,7 @@
     "<package:lungo>/Lungo/Spec/State.lean": "a5a5aa8ccb208f06dd45005e5740c4e7096b1a7f8d484f6cc19d4835e816979e",
     "<package:lungo>/Lungo/Trace.lean": "f6f0735df8f533ef42e71cc5f5be73462fcac902c38f56f3d3411b28816a57bf",
     "<package:lungo>/lakefile.toml": "57abcf8dfaafd1339335d30216342b7f7892b1cecea42ee0a9f4056673f53b73",
-    "CapdagCli/Cli.lean": "3dab6d59bfbc1b440d90640470f93815a2e00964632cce97d04efa3414fa4db5",
+    "CapdagCli/Cli.lean": "0f645846499d1ffc3e5c572c61477f4413a03c05931d095e67fa4e967bce3a35",
     "CapdagCli/Laws/Cli.lean": "1bce335d8411184e9684097e607f14d6b6c6755213d61d77e935499817079c8d",
     "CapdagCli/Laws/Line.lean": "9847601fa538926a3be357bc91d688c6dfdef8e1e4199611b80af42e81bb8f9a",
     "CapdagCli/Line.lean": "c48f16504ac8e309cd502b3130385bfa4e946d7dafa20d06a013a5fe4195fa26",
@@ -34,11 +34,11 @@
   "project": ".",
   "link_directives": [],
   "output_digests": {
-    "assurance.json": "b68e9afa74dc3b108b7442801e1f8bc52d412c5dde8636b958d0831df1d9f01c",
-    "capdagCliFormal.rs": "033cf5894012648aae6a03079e38a6f870dc69242b26f3bb9332486e2cf0ff31",
+    "assurance.json": "eff6e08bd34b73ad57c75defcefce66b9bab29ad35f3fc6bbd2fc0888b5340b6",
+    "capdagCliFormal.rs": "86af3b0f38fcfe695015c7a5257dd4b5891d18c891c35859d8d03ff7f1b3e2c5",
     "externs.json": "33811348ca40a11dfcefd90b2756a3483349689eb7bc37fc9c041153ced65e48",
-    "manifest.json": "a7bfa8295b6be209d08ff0f54130177d22f80ac537905c4d879a1e626748483a",
-    "modules/CapdagCli-Cli.rs": "a22f6a46a8d03687c7512aa3b3fe2bf60c74221e794c1a4f580fb576d411bb36",
+    "manifest.json": "26b8bc5b5b6b192a9636cc9ef070dfd22cdf095c741536d1f1bf2a81d1d66250",
+    "modules/CapdagCli-Cli.rs": "3fa96aded223cc3be2e2b6ee73d066fa06ea001b9b67573422125e6f3c7d6b3d",
     "modules/CapdagCli-Line.rs": "710a7086f57000aa8e5a94241b9856da3bcff3143760331052907170aff6fc43",
     "modules/Init-Core.rs": "97cf4629d1b8ad8e2726027254994015d4d6d028e600f6088698d8f2bd18595e",
     "modules/Init-Data-ByteArray-Basic.rs": "069f7e2a4d36a9b61b5767337e69d9d2c4b0f6d711013b8ad56d065dfc4b29da",
@@ -63,8 +63,8 @@
     "modules/Init-System-IOError.rs": "571bfa120a03d0a9f4245ebd5f517da7712b7188ad57b531df166df5298c8eae",
     "modules/Init-System-ST.rs": "92e357592c341026c8b701142f9ce1483fc5a0aa8cbcbf16114fdeb8d585c8f5",
     "modules/Init-Util.rs": "2b252f393d91282a20eb110a80b816b07a3b2b7ae4cccdbb288a069b57a5849f",
-    "names.json": "a02cc1e9d201ec96231c67b166c9b6c85d17d959fe44c5bd81bb4cd911d9b89b",
-    "sources.json": "b6cd475ca46db3734f5c0eebfa77a9b4d138178756541450d71ab1d5a61d2bcc"
+    "names.json": "67f11c79b6290584c4b4c294ea2c23049df495a90999996ba96a01fdbc9a0846",
+    "sources.json": "503a5636a64b578edb5b639c269e137e50f622747b7403082356832d0e354503"
   },
   "platform_products": []
 }

@@ -1,7 +1,7 @@
 //! `capdag model list | search | pull | remove`: the models capabilities run.
 //!
 //! Each is done by the model cartridge bundled with capdag, through its own
-//! caps (`model-list`, `search-models`, `model-download`, `model-delete`), so
+//! caps (`list-models`, `search-models`, `model-download`, `model-delete`), so
 //! the command line and every cap that downloads a model do it one way.
 
 use super::ask::{self, Answered, Choice, Question};
@@ -56,7 +56,7 @@ pub fn placeholder(command: &Command) -> f::Command {
         Command::List => f::Command::ModelList,
         Command::Search { pick, .. } => f::Command::ModelSearch { pick: *pick, found: f::Choices::None },
         Command::Pull { .. } => f::Command::ModelPull { spec_valid: true },
-        Command::Remove { .. } => f::Command::ModelRemove { spec_valid: true, downloaded: true },
+        Command::Remove { .. } => f::Command::ModelRemove { spec_valid: true, on_machine: true },
     }
 }
 
@@ -227,23 +227,32 @@ async fn pull(ctx: &Ctx, spec: &str) -> CliResult<Exit> {
     Ok(Exit::Ok)
 }
 
+/// Whether `have`, a spec `capdag model list` lists, is one that `spec` names:
+/// a spec naming no files names every model of its repository, and one naming
+/// files names exactly itself.
+fn names(spec: &str, have: &str) -> bool {
+    if spec.contains('?') {
+        have == spec
+    } else {
+        have.split('?').next() == Some(spec)
+    }
+}
+
 async fn remove(ctx: &Ctx, spec: &str) -> CliResult<Exit> {
     let spec_valid = is_spec(spec);
-    let present = if spec_valid {
-        let wanted = spec.split('?').next().unwrap_or(spec);
-        downloaded(ctx).await?.iter().any(|model| {
-            model["local_available"].as_bool() == Some(true)
-                && model["model_spec"].as_str().is_some_and(|have| have == spec || have.split('?').next() == Some(wanted))
-        })
-    } else {
-        false
-    };
-    let verdict = ctx.decide(f::Command::ModelRemove { spec_valid, downloaded: present }, false);
+    // Whatever `capdag model list` lists can be removed: a model downloaded,
+    // one being downloaded, and a download that stopped.
+    let on_machine = spec_valid
+        && downloaded(ctx)
+            .await?
+            .iter()
+            .any(|model| model["model_spec"].as_str().is_some_and(|have| names(spec, have)));
+    let verdict = ctx.decide(f::Command::ModelRemove { spec_valid, on_machine }, false);
     match &verdict {
         f::CliVerdict::Refused { r: f::CliRefusal::NotAModelSpec } => return Err(not_a_spec(spec, &verdict)),
-        f::CliVerdict::Refused { r: f::CliRefusal::NotDownloaded } => {
+        f::CliVerdict::Refused { r: f::CliRefusal::NotOnMachine } => {
             return Err(super::say::with_exit(
-                CliError::usage(format!("'{spec}': {}", f::says(&f::CliRefusal::NotDownloaded))),
+                CliError::usage(format!("'{spec}': {}", f::says(&f::CliRefusal::NotOnMachine))),
                 &verdict,
             ))
         }
@@ -255,6 +264,10 @@ async fn remove(ctx: &Ctx, spec: &str) -> CliResult<Exit> {
     }
     let bytes = cap_value(ctx, "model-delete", Some(spec.as_bytes().to_vec()), Vec::new(), None).await?;
     let response = json("model-delete", &bytes)?;
+    if response["success"].as_bool() != Some(true) {
+        return Err(CliError::failed(format!("'{spec}' was not removed"))
+            .context(response["error"].as_str().unwrap_or("model-delete gave no reason").to_string()));
+    }
     if ctx.term.json {
         emit_record(&serde_json::json!({ "type": "model_removed", "spec": spec, "result": response }));
     } else {
@@ -274,5 +287,17 @@ mod tests {
         assert!(is_spec("hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=x.gguf"));
         assert!(!is_spec("garbage"));
         assert!(!is_spec("hf:only-owner"));
+    }
+
+    // TEST20229: `capdag model remove` names a listed model by its repository,
+    // or by exactly its spec.
+    #[test]
+    fn test20229_a_repository_spec_names_its_models_and_a_file_spec_only_its_own() {
+        let listed = "hf:acme/chat-GGUF?include=chat-Q4_K_M.gguf";
+        assert!(names("hf:acme/chat-GGUF", listed));
+        assert!(names(listed, listed));
+        assert!(!names("hf:acme/chat-GGUF?include=chat-Q8_0.gguf", listed));
+        assert!(!names("hf:acme/chat", listed));
+        assert!(names("hf:test/model", "hf:test/model"));
     }
 }

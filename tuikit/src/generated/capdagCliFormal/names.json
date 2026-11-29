@@ -546,9 +546,9 @@
     "renamed": true
   },
   {
-    "lean_name": "CapdagCli.CliRefusal.notDownloaded",
+    "lean_name": "CapdagCli.CliRefusal.notOnMachine",
     "kind": "constructor",
-    "rust_path": "CliRefusal::NotDownloaded",
+    "rust_path": "CliRefusal::NotOnMachine",
     "renamed": true
   },
   {
@@ -894,10 +894,10 @@
     "renamed": true
   },
   {
-    "lean_name": "CapdagCli.Command.modelRemove.downloaded",
+    "lean_name": "CapdagCli.Command.modelRemove.onMachine",
     "kind": "field",
-    "rust_path": "Command::ModelRemove.downloaded",
-    "renamed": false
+    "rust_path": "Command::ModelRemove.on_machine",
+    "renamed": true
   },
   {
     "lean_name": "CapdagCli.Command.cacheRefresh",
