@@ -10,7 +10,7 @@
       "expect": {
         "exit": 0,
         "stdout": [
-          "hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf  ready  2.5 GB"
+          "hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf  Ready  2.5 GB"
         ]
       }
     },

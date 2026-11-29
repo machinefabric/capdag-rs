@@ -1,5 +1,5 @@
 {
-  "title": "Removing a model that is not downloaded is refused",
+  "title": "Removing a model this machine does not have is refused",
   "world": "ordinary",
   "args": [
     "model",
@@ -11,7 +11,7 @@
       "expect": {
         "exit": 2,
         "shown": [
-          "'hf:Qwen/Qwen3-8B-GGUF': no model of that spec is downloaded"
+          "'hf:Qwen/Qwen3-8B-GGUF': this machine has no model of that spec: see capdag model list"
         ]
       }
     }

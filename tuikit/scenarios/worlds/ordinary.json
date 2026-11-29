@@ -179,7 +179,7 @@
       "signals": [{ "wait": 200 }],
       "end": {
         "completed": {
-          "outputs": { "model-delete-result": "{\"model_spec\":\"hf:unsloth/Qwen3-4B-Instruct-2507-GGUF\",\"removed_bytes\":2497281312}" }
+          "outputs": { "model-delete-result": "{\"success\":true,\"model_spec\":\"hf:unsloth/Qwen3-4B-Instruct-2507-GGUF\",\"error\":null}" }
         }
       }
     },
@@ -187,7 +187,7 @@
       "signals": [{ "wait": 100 }],
       "end": {
         "completed": {
-          "outputs": { "model-list": "{\"models\":[{\"model_spec\":\"hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf\",\"state\":\"ready\",\"local_available\":true,\"remote_available\":true,\"size_bytes\":2497281312}]}" }
+          "outputs": { "model-list": "{\"models\":[{\"model_spec\":\"hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf\",\"state\":\"Ready\",\"local_available\":true,\"remote_available\":true,\"size_bytes\":2497281312}]}" }
         }
       }
     }
