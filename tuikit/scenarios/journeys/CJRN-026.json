@@ -23,7 +23,7 @@
       "expect": {
         "exit": 0,
         "screen": [
-          "hf:Qwen/Qwen3-8B-GGUF"
+          "hf:Qwen/Qwen3-8B-GGUF?include=Qwen3-8B-Q4_K_M.gguf"
         ]
       }
     },
@@ -42,7 +42,7 @@
       "expect": {
         "exit": 0,
         "stdout": [
-          "hf:Qwen/Qwen3-8B-GGUF"
+          "hf:Qwen/Qwen3-8B-GGUF?include=Qwen3-8B-Q4_K_M.gguf"
         ],
         "screen": []
       }

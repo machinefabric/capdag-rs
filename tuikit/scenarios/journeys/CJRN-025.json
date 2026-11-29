@@ -9,10 +9,10 @@
     "plain": {
       "expect": {
         "exit": 0,
-        "stdout": ["hf:unsloth/Qwen3-4B-Instruct-2507-GGUF  482113 downloads · 312 likes"],
+        "stdout": ["hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf  482113 downloads · 312 likes"],
         "shown": ["Download one: capdag model pull <spec>"]
       }
     },
-    "json": { "expect": { "exit": 0, "stdout": ["\"spec\":\"hf:unsloth/Qwen3-4B-Instruct-2507-GGUF\"", "\"type\":\"model\""] } }
+    "json": { "expect": { "exit": 0, "stdout": ["\"spec\":\"hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf\"", "\"type\":\"model\""] } }
   }
 }

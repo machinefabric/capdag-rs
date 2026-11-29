@@ -1,13 +1,13 @@
 {
   "title": "Download a model, with its progress",
   "world": "ordinary",
-  "args": ["model", "pull", "hf:unsloth/Qwen3-4B-Instruct-2507-GGUF"],
+  "args": ["model", "pull", "hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf"],
   "modes": {
-    "inline": { "expect": { "exit": 0, "shown": ["Downloaded hf:unsloth/Qwen3-4B-Instruct-2507-GGUF"] } },
+    "inline": { "expect": { "exit": 0, "shown": ["Downloaded hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf"] } },
     "plain": {
       "expect": {
         "exit": 0,
-        "shown": ["[1/1] model-download    0%", "[1/1] model-download  done", "Downloaded hf:unsloth/Qwen3-4B-Instruct-2507-GGUF"]
+        "shown": ["[1/1] model-download    0%", "[1/1] model-download  done", "Downloaded hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf"]
       }
     },
     "json": { "expect": { "exit": 0, "stdout": ["\"step\":\"model-download\"", "\"type\":\"model_downloaded\""] } }

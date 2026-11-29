@@ -130,7 +130,7 @@
       "end": {
         "completed": {
           "outputs": {
-            "model-search-response": "{\"models\":[{\"id\":\"unsloth/Qwen3-4B-Instruct-2507-GGUF\",\"downloads\":482113,\"likes\":312},{\"id\":\"Qwen/Qwen3-8B-GGUF\",\"downloads\":210554,\"likes\":198},{\"id\":\"bartowski/Qwen2.5-7B-Instruct-GGUF\",\"downloads\":98320,\"likes\":87}]}"
+            "model-search-response": "{\"models\":[{\"id\":\"unsloth/Qwen3-4B-Instruct-2507-GGUF\",\"name\":\"unsloth/Qwen3-4B-Instruct-2507-GGUF\",\"description\":null,\"downloads\":482113,\"likes\":312,\"last_modified\":\"2026-11-20T10:00:00.000Z\",\"private\":false,\"trending_score\":41.5,\"created_at\":\"2026-10-01T10:00:00.000Z\",\"refined\":{\"canonical_spec\":\"hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf\",\"narrowed_urn\":\"media:enc=utf8;gguf;llm;model-spec;q4-k-m;tokenizer-embedded-gguf\",\"repo_format\":\"repo-gguf\",\"backend\":\"gguf\",\"family\":\"qwen3\",\"model_task\":\"llm\",\"chat_template\":\"\",\"tokenizer_shape\":\"tokenizer-embedded-gguf\",\"quantisation\":\"q4-k-m\",\"status\":\"ok\",\"status_reason\":\"\"}},{\"id\":\"Qwen/Qwen3-8B-GGUF\",\"name\":\"Qwen/Qwen3-8B-GGUF\",\"description\":null,\"downloads\":210554,\"likes\":198,\"last_modified\":\"2026-11-20T10:00:00.000Z\",\"private\":false,\"trending_score\":17.0,\"created_at\":\"2026-10-01T10:00:00.000Z\",\"refined\":{\"canonical_spec\":\"hf:Qwen/Qwen3-8B-GGUF?include=Qwen3-8B-Q4_K_M.gguf\",\"narrowed_urn\":\"media:enc=utf8;gguf;llm;model-spec;q4-k-m;tokenizer-embedded-gguf\",\"repo_format\":\"repo-gguf\",\"backend\":\"gguf\",\"family\":\"qwen3\",\"model_task\":\"llm\",\"chat_template\":\"\",\"tokenizer_shape\":\"tokenizer-embedded-gguf\",\"quantisation\":\"q4-k-m\",\"status\":\"ok\",\"status_reason\":\"\"}},{\"id\":\"bartowski/Qwen2.5-7B-Instruct-GGUF\",\"name\":\"bartowski/Qwen2.5-7B-Instruct-GGUF\",\"description\":null,\"downloads\":98320,\"likes\":87,\"last_modified\":\"2026-11-20T10:00:00.000Z\",\"private\":false,\"trending_score\":3.25,\"created_at\":\"2026-10-01T10:00:00.000Z\",\"refined\":{\"canonical_spec\":\"hf:bartowski/Qwen2.5-7B-Instruct-GGUF?include=Qwen2.5-7B-Instruct-Q4_K_M.gguf\",\"narrowed_urn\":\"media:enc=utf8;gguf;llm;model-spec;q4-k-m;tokenizer-embedded-gguf\",\"repo_format\":\"repo-gguf\",\"backend\":\"gguf\",\"family\":\"qwen2\",\"model_task\":\"llm\",\"chat_template\":\"\",\"tokenizer_shape\":\"tokenizer-embedded-gguf\",\"quantisation\":\"q4-k-m\",\"status\":\"ok\",\"status_reason\":\"\"}}],\"returned_count\":3,\"has_more\":false,\"next_cursor\":null,\"previous_cursor\":null}"
           }
         }
       }
@@ -156,7 +156,7 @@
       "end": {
         "completed": {
           "outputs": {
-            "download-result": "{\"model_spec\":\"hf:unsloth/Qwen3-4B-Instruct-2507-GGUF\",\"state\":\"complete\",\"total_bytes\":2497281312}"
+            "download-result": "{\"success\":true,\"model_spec\":\"hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf\",\"path\":\"/home/person/.cache/modelcartridge/hf_unsloth_Qwen3-4B-Instruct-2507-GGUF_include_Qwen3-4B-Instruct-2507-Q4_K_M.gguf\",\"error\":null,\"applied_filters\":{\"include\":[\"Qwen3-4B-Instruct-2507-Q4_K_M.gguf\"],\"exclude\":[],\"mandatory_added\":[],\"model_type\":null,\"effective_files\":[\"Qwen3-4B-Instruct-2507-Q4_K_M.gguf\"],\"effective_file_sizes\":[2497281312],\"effective_bytes\":2497281312},\"refined\":{\"canonical_spec\":\"hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf\",\"narrowed_urn\":\"media:enc=utf8;gguf;llm;model-spec;q4-k-m;tokenizer-embedded-gguf\",\"repo_format\":\"repo-gguf\",\"backend\":\"gguf\",\"family\":\"qwen3\",\"model_task\":\"llm\",\"chat_template\":\"\",\"tokenizer_shape\":\"tokenizer-embedded-gguf\",\"quantisation\":\"q4-k-m\",\"status\":\"ok\",\"status_reason\":\"\"}}"
           }
         }
       },
@@ -169,7 +169,7 @@
         "end": {
           "completed": {
             "outputs": {
-              "download-result": "{\"model_spec\":\"hf:unsloth/Qwen3-4B-Instruct-2507-GGUF\",\"state\":\"complete\",\"total_bytes\":2497281312}"
+              "download-result": "{\"success\":true,\"model_spec\":\"hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf\",\"path\":\"/home/person/.cache/modelcartridge/hf_unsloth_Qwen3-4B-Instruct-2507-GGUF_include_Qwen3-4B-Instruct-2507-Q4_K_M.gguf\",\"error\":null,\"applied_filters\":{\"include\":[\"Qwen3-4B-Instruct-2507-Q4_K_M.gguf\"],\"exclude\":[],\"mandatory_added\":[],\"model_type\":null,\"effective_files\":[\"Qwen3-4B-Instruct-2507-Q4_K_M.gguf\"],\"effective_file_sizes\":[2497281312],\"effective_bytes\":2497281312},\"refined\":{\"canonical_spec\":\"hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf\",\"narrowed_urn\":\"media:enc=utf8;gguf;llm;model-spec;q4-k-m;tokenizer-embedded-gguf\",\"repo_format\":\"repo-gguf\",\"backend\":\"gguf\",\"family\":\"qwen3\",\"model_task\":\"llm\",\"chat_template\":\"\",\"tokenizer_shape\":\"tokenizer-embedded-gguf\",\"quantisation\":\"q4-k-m\",\"status\":\"ok\",\"status_reason\":\"\"}}"
             }
           }
         }

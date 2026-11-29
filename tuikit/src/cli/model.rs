@@ -140,8 +140,22 @@ async fn search(ctx: &Ctx, query: String, limit: u32, pick: bool) -> CliResult<E
     };
     let bytes = cap_value(ctx, "search-models", Some(request.to_string().into_bytes()), Vec::new(), None).await?;
     let response = json("search-models", &bytes)?;
-    let models = response["models"].as_array().cloned().unwrap_or_default();
-    let spec_of = |m: &serde_json::Value| format!("hf:{}", m["id"].as_str().unwrap_or(""));
+    let mut models = response["models"]
+        .as_array()
+        .cloned()
+        .ok_or_else(|| CliError::failed("search-models gave no list of models").context(response.to_string()))?;
+    // A repository can give several models (a GGUF repository one per
+    // quantisation), each its own spec; what is listed is at most --limit of
+    // them.
+    if !pick {
+        models.truncate(limit as usize);
+    }
+    for model in &models {
+        if model["refined"]["canonical_spec"].as_str().is_none() {
+            return Err(CliError::failed("search-models gave a model with no spec").context(model.to_string()));
+        }
+    }
+    let spec_of = |m: &serde_json::Value| m["refined"]["canonical_spec"].as_str().expect("checked above").to_string();
     let found = match models.len() {
         0 => f::Choices::None,
         1 => f::Choices::One,
@@ -219,6 +233,10 @@ async fn pull(ctx: &Ctx, spec: &str) -> CliResult<Exit> {
     let bytes =
         cap_value(ctx, "model-download", Some(spec.as_bytes().to_vec()), vec![pattern], Some(ProgressChoice::Auto)).await?;
     let response = json("model-download", &bytes)?;
+    if response["success"].as_bool() != Some(true) {
+        return Err(CliError::failed(format!("'{spec}' was not downloaded"))
+            .context(response["error"].as_str().unwrap_or("model-download gave no reason").to_string()));
+    }
     if ctx.term.json {
         emit_record(&serde_json::json!({ "type": "model_downloaded", "spec": spec, "result": response }));
     } else {
