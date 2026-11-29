@@ -52,7 +52,7 @@
         "exit": 2,
         "shown": [
           "3 options for a model, and nobody to ask",
-          "capdag model pull hf:"
+          "capdag model pull 'hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf'"
         ]
       }
     }
