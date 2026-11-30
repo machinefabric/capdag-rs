@@ -7,6 +7,7 @@
 
 pub mod bundle_manifest;
 pub mod cartridge_json;
+pub mod cartridge_log;
 pub mod cartridge_repo;
 pub mod cartridge_runtime;
 pub mod charter;

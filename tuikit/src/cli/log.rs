@@ -1,0 +1,252 @@
+//! What the command, the library under it and its cartridges log, for a
+//! person: lines on stderr.
+//!
+//! The command installs the process's `tracing` subscriber. It shows warnings
+//! and errors; `-v` adds info and `-vv` debug; `-q` shows errors only. A
+//! cartridge's own log reaches it through the host, which logs each record a
+//! cartridge writes at the record's level as that cartridge's
+//! (`capdag::bifaci::cartridge_log`), and the host starts each cartridge at
+//! the level shown here, so a cartridge writes what is shown and no more.
+//!
+//! A line reads `warning: <who>: <message>`: who is the cartridge for a
+//! cartridge's line, and the crate that logged it for the command's own. It
+//! goes to stderr whatever the mode, so stdout stays what the command writes
+//! for a program, `--json` records included. While an inline surface or the
+//! full screen holds the terminal ([`hold`]), lines are kept, and printed
+//! above the surface as it draws, or once the terminal is given back
+//! ([`release`]).
+
+use std::io::Write;
+use std::sync::{Mutex, OnceLock};
+
+use tracing::field::{Field, Visit};
+use tracing::{Event, Level, Metadata, Subscriber};
+use tracing_subscriber::filter::LevelFilter;
+use tracing_subscriber::layer::{Context, Filter, Layer, SubscriberExt};
+use tracing_subscriber::util::SubscriberInitExt;
+
+use super::error::{CliError, CliResult};
+use super::term::{Style, Term};
+
+/// What is shown, how, and where lines go while the terminal is held.
+struct Shown {
+    level: LevelFilter,
+    style: Style,
+    /// How many surfaces hold the terminal: lines are kept while any does.
+    holders: usize,
+    kept: Vec<String>,
+}
+
+static SHOWN: Mutex<Shown> = Mutex::new(Shown {
+    level: LevelFilter::WARN,
+    style: Style::plain(),
+    holders: 0,
+    kept: Vec::new(),
+});
+
+fn shown() -> std::sync::MutexGuard<'static, Shown> {
+    SHOWN.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The level a command shows: errors when quiet, warnings, then info and
+/// debug for each `-v`.
+pub fn level_of(verbosity: i8) -> LevelFilter {
+    match verbosity {
+        i8::MIN..=-1 => LevelFilter::ERROR,
+        0 => LevelFilter::WARN,
+        1 => LevelFilter::INFO,
+        _ => LevelFilter::DEBUG,
+    }
+}
+
+/// Show what is logged at the level `term` asks, in its style: the process's
+/// subscriber is installed the first time, and each command after sets what
+/// it shows. A process that already has another subscriber is refused,
+/// saying so: what it logs would not be shown here.
+pub fn install(term: &Term) -> CliResult<()> {
+    static INSTALLED: OnceLock<Result<(), String>> = OnceLock::new();
+    {
+        let mut shown = shown();
+        shown.level = level_of(term.verbosity);
+        shown.style = term.style;
+    }
+    INSTALLED
+        .get_or_init(|| {
+            tracing_subscriber::registry()
+                .with(Lines.with_filter(ShownLevel))
+                .try_init()
+                .map_err(|error| error.to_string())
+        })
+        .clone()
+        .map_err(|error| CliError::failed("the command's log could not be set up").context(error))?;
+    // The level shown is read when each event is: what was decided of a
+    // callsite under the level before is decided again.
+    tracing::callsite::rebuild_interest_cache();
+    Ok(())
+}
+
+/// A surface takes the terminal: lines are kept until it draws, or gives the
+/// terminal back.
+pub fn hold() {
+    shown().holders += 1;
+}
+
+/// The lines kept while the terminal is held, taken: what a surface prints
+/// above itself as it draws.
+pub fn take_kept() -> Vec<String> {
+    std::mem::take(&mut shown().kept)
+}
+
+/// A surface gives the terminal back: once none holds it, what was kept is
+/// printed, and lines go to stderr as they come again.
+pub fn release() {
+    let mut shown = shown();
+    shown.holders = shown.holders.saturating_sub(1);
+    if shown.holders == 0 {
+        let kept = std::mem::take(&mut shown.kept);
+        let mut err = std::io::stderr().lock();
+        for line in kept {
+            let _ = err.write_all(line.as_bytes());
+        }
+        let _ = err.flush();
+    }
+}
+
+/// The filter: the level shown, read as each event comes.
+struct ShownLevel;
+
+impl<S> Filter<S> for ShownLevel {
+    fn enabled(&self, meta: &Metadata<'_>, _: &Context<'_, S>) -> bool {
+        *meta.level() <= shown().level
+    }
+
+    fn callsite_enabled(&self, _: &'static Metadata<'static>) -> tracing::subscriber::Interest {
+        tracing::subscriber::Interest::sometimes()
+    }
+
+    fn max_level_hint(&self) -> Option<LevelFilter> {
+        Some(shown().level)
+    }
+}
+
+/// The layer that makes a line of each event shown.
+struct Lines;
+
+impl<S: Subscriber> Layer<S> for Lines {
+    fn on_event(&self, event: &Event<'_>, _: Context<'_, S>) {
+        let mut fields = Fields::default();
+        event.record(&mut fields);
+        let meta = event.metadata();
+        let who = match fields.cartridge.take() {
+            Some(cartridge) => cartridge,
+            None => fields
+                .log_target
+                .take()
+                .unwrap_or_else(|| meta.target().to_string())
+                .split("::")
+                .next()
+                .unwrap_or_default()
+                .to_string(),
+        };
+        let mut shown = shown();
+        let text = line(*meta.level(), &who, &fields.text(), &shown.style);
+        if shown.holders > 0 {
+            shown.kept.push(text);
+        } else {
+            let mut err = std::io::stderr().lock();
+            let _ = err.write_all(text.as_bytes());
+            let _ = err.flush();
+        }
+    }
+}
+
+/// `warning: <who>: <message>`, a message of several lines continued
+/// indented under it, ending with a newline.
+pub fn line(level: Level, who: &str, message: &str, style: &Style) -> String {
+    let label = match level {
+        Level::ERROR => style.error("error:"),
+        Level::WARN => style.warning("warning:"),
+        Level::INFO => style.dim("info:"),
+        Level::DEBUG => style.dim("debug:"),
+        Level::TRACE => style.dim("trace:"),
+    };
+    let mut lines = message.lines();
+    let mut out = format!("{label} {who}: {}\n", lines.next().unwrap_or_default());
+    for more in lines {
+        out.push_str("  ");
+        out.push_str(more);
+        out.push('\n');
+    }
+    out
+}
+
+/// An event's message, then its other fields as ` key=value`; the cartridge
+/// a host logged a record for, and where in it the record was logged, are
+/// who said it and are left out of the text.
+#[derive(Default)]
+struct Fields {
+    message: String,
+    rest: String,
+    cartridge: Option<String>,
+    log_target: Option<String>,
+}
+
+impl Fields {
+    fn text(&self) -> String {
+        format!("{}{}", self.message, self.rest)
+    }
+}
+
+impl Visit for Fields {
+    fn record_str(&mut self, field: &Field, value: &str) {
+        match field.name() {
+            "message" => self.message.push_str(value),
+            "cartridge" => self.cartridge = Some(value.to_string()),
+            "origin" => {}
+            "log.target" => self.log_target = Some(value.to_string()),
+            name if name.starts_with("log.") => {}
+            name => self.rest.push_str(&format!(" {name}={value}")),
+        }
+    }
+
+    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+        match field.name() {
+            "message" => self.message.push_str(&format!("{value:?}")),
+            "cartridge" => self.cartridge = Some(format!("{value:?}")),
+            "origin" => {}
+            "log.target" => self.log_target = Some(format!("{value:?}")),
+            name if name.starts_with("log.") => {}
+            name => self.rest.push_str(&format!(" {name}={value:?}")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // TEST8074: the level shown is errors when quiet, warnings by default,
+    // info at -v and debug at -vv and beyond.
+    #[test]
+    fn test8074_level_of_verbosity() {
+        assert_eq!(level_of(-1), LevelFilter::ERROR);
+        assert_eq!(level_of(0), LevelFilter::WARN);
+        assert_eq!(level_of(1), LevelFilter::INFO);
+        assert_eq!(level_of(2), LevelFilter::DEBUG);
+    }
+
+    // TEST8075: a line names its level and who said it, and a message of
+    // several lines goes on indented under it.
+    #[test]
+    fn test8075_line_shape() {
+        let style = Style::plain();
+        assert_eq!(
+            line(Level::WARN, "modelcartridge", "the local copy is removed", &style),
+            "warning: modelcartridge: the local copy is removed\n"
+        );
+        assert_eq!(
+            line(Level::ERROR, "testcartridge", "thread 'main' panicked\nat src/main.rs:1:1", &style),
+            "error: testcartridge: thread 'main' panicked\n  at src/main.rs:1:1\n"
+        );
+    }
+}

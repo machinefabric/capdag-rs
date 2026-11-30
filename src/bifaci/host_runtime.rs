@@ -65,6 +65,51 @@ const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(10);
 const REAP_POLL: Duration = Duration::from_millis(20);
 const REAP_LIMIT: Duration = Duration::from_secs(10);
 
+/// How much of a cartridge's stderr its death report quotes: the end of it,
+/// where a crash says why.
+const STDERR_TAIL_LIMIT: usize = 2000;
+/// How long a death waits for the stderr drain to read the last lines the
+/// process wrote once it has ended.
+const STDERR_DRAIN_GRACE: Duration = Duration::from_millis(500);
+
+/// What a cartridge that has ended wrote on stderr, as a failure quotes it:
+/// `\nstderr:\n<tail>`, or nothing when it wrote nothing. Waits, at most
+/// [`STDERR_DRAIN_GRACE`], for the drain to read to the end.
+async fn stderr_said(drain: Option<JoinHandle<()>>, tail: &std::sync::Mutex<String>) -> String {
+    let tail = stderr_read(drain, tail).await;
+    if tail.trim().is_empty() {
+        String::new()
+    } else {
+        format!(". stderr:\n{}", tail.trim_end())
+    }
+}
+
+/// The tail of what a cartridge that has ended wrote on stderr, taken: the
+/// drain is given [`STDERR_DRAIN_GRACE`] to read to the last line, since the
+/// process's end ends the stream. A descendant still holding the pipe keeps
+/// it open; what was read by then is what is taken.
+async fn stderr_read(drain: Option<JoinHandle<()>>, tail: &std::sync::Mutex<String>) -> String {
+    if let Some(drain) = drain {
+        let _ = tokio::time::timeout(STDERR_DRAIN_GRACE, drain).await;
+    }
+    std::mem::take(&mut *tail.lock().expect("a cartridge's stderr tail lock is never poisoned"))
+}
+
+/// Keep `line` at the end of a cartridge's stderr tail, which holds the last
+/// [`STDERR_TAIL_LIMIT`] bytes, cut at a character boundary.
+fn keep_stderr_tail(tail: &std::sync::Mutex<String>, line: &str) {
+    let mut tail = tail.lock().expect("a cartridge's stderr tail lock is never poisoned");
+    tail.push_str(line);
+    tail.push('\n');
+    if tail.len() > STDERR_TAIL_LIMIT {
+        let mut cut = tail.len() - STDERR_TAIL_LIMIT;
+        while !tail.is_char_boundary(cut) {
+            cut += 1;
+        }
+        tail.drain(..cut);
+    }
+}
+
 /// Kill a cartridge's process and collect its exit — by ASKING for it.
 ///
 /// `Child::kill().await` sends the signal and then waits to be TOLD the process
@@ -541,8 +586,10 @@ struct ManagedCartridge {
     removed: bool,
     /// Pending heartbeats sent to this cartridge (ID → sent time).
     pending_heartbeats: HashMap<MessageId, Instant>,
-    /// Stderr handle for capturing crash output.
-    stderr_handle: Option<tokio::process::ChildStderr>,
+    /// The task draining the running process's stderr, and the end of what
+    /// it read (`stderr_tail`): what the death report quotes.
+    stderr_drain: Option<JoinHandle<()>>,
+    stderr_tail: Arc<std::sync::Mutex<String>>,
     /// Last death error message (includes stderr if available). Used for ERR frames
     /// sent when attempting to write to a dead cartridge.
     last_death_message: Option<String>,
@@ -625,7 +672,8 @@ impl ManagedCartridge {
             hello_failed: false,
             removed: false,
             pending_heartbeats: HashMap::new(),
-            stderr_handle: None,
+            stderr_drain: None,
+            stderr_tail: Arc::default(),
             last_death_message: None,
             shutdown_reason: None,
             memory_footprint_mb: 0,
@@ -757,7 +805,8 @@ impl ManagedCartridge {
             hello_failed,
             removed: false,
             pending_heartbeats: HashMap::new(),
-            stderr_handle: None,
+            stderr_drain: None,
+            stderr_tail: Arc::default(),
             last_death_message: None,
             shutdown_reason: None,
             memory_footprint_mb: 0,
@@ -797,7 +846,8 @@ impl ManagedCartridge {
             hello_failed: false,
             removed: false,
             pending_heartbeats: HashMap::new(),
-            stderr_handle: None,
+            stderr_drain: None,
+            stderr_tail: Arc::default(),
             last_death_message: None,
             shutdown_reason: None,
             memory_footprint_mb: 0,
@@ -2477,8 +2527,6 @@ impl CartridgeHostRuntime {
         generation: u64,
         outbound_tx: &mpsc::UnboundedSender<Frame>,
     ) -> Result<(), AsyncHostError> {
-        use tokio::io::AsyncReadExt;
-
         if self
             .cartridges
             .get(cartridge_idx)
@@ -2522,31 +2570,6 @@ impl CartridgeHostRuntime {
             cartridge.restart_count = cartridge.restart_count.saturating_add(1);
             reason = cartridge.shutdown_reason.take();
 
-            // Capture stderr content BEFORE killing the process
-            let mut captured = String::new();
-            if let Some(ref mut stderr) = cartridge.stderr_handle {
-                let mut buf = vec![0u8; 4096];
-                loop {
-                    match tokio::time::timeout(Duration::from_millis(100), stderr.read(&mut buf))
-                        .await
-                    {
-                        Ok(Ok(0)) => break,
-                        Ok(Ok(n)) => {
-                            if let Ok(s) = std::str::from_utf8(&buf[..n]) {
-                                captured.push_str(s);
-                            }
-                            if captured.len() > 2000 {
-                                captured.truncate(2000);
-                                captured.push_str("... [truncated]");
-                                break;
-                            }
-                        }
-                        Ok(Err(_)) | Err(_) => break,
-                    }
-                }
-            }
-            cartridge.stderr_handle = None;
-
             // Capture exit status and kill the process if it's still around
             if let Some(ref mut child) = cartridge.process {
                 match child.try_wait() {
@@ -2578,7 +2601,11 @@ impl CartridgeHostRuntime {
                 exit_info = String::new();
             }
             cartridge.process = None;
-            stderr_content = captured;
+            // The process has ended, so its stderr ends: the drain reads to
+            // the last line the cartridge wrote, which is what a death
+            // report most needs. A descendant still holding the pipe keeps
+            // it open; the report then quotes what was read by now.
+            stderr_content = stderr_read(cartridge.stderr_drain.take(), &cartridge.stderr_tail).await;
         }
 
         if let Some(handle) = writer_handle {
@@ -3191,38 +3218,39 @@ impl CartridgeHostRuntime {
         let stdout = child.stdout.take().unwrap();
         let stderr = child.stderr.take();
 
-        // Forward cartridge stderr to the host tracing output, line by line. A
-        // cartridge that dies ("Master died — Connection closed unexpectedly")
-        // prints its panic / abort message on stderr; draining and discarding
-        // those lines (as this did) hides every cartridge-side crash and leaves
-        // only the relay's after-the-fact "master died" with no cause. Emitted at
-        // debug on this module's target, which the scenario harness's default
-        // filter (`capdag::bifaci::host_runtime=debug`) captures into the saved
-        // test log so cartridge crashes are diagnosable from the log alone.
-        if let Some(cartridge_stderr) = stderr {
-            let cartridge_path = cartridge.path.clone();
+        // Drain the cartridge's stderr for the process's whole life, line by
+        // line (docs 14.1): each log record is logged at its own level as
+        // this cartridge's, each raw line (a native library's print, a crash
+        // message) at debug, and the end of it is kept for a death report.
+        let stderr_tail: Arc<std::sync::Mutex<String>> = Arc::default();
+        let stderr_drain = stderr.map(|cartridge_stderr| {
+            let name = cartridge
+                .installed_identity
+                .as_ref()
+                .map(|identity| identity.id.clone())
+                .unwrap_or_else(|| cartridge.path.display().to_string());
+            let tail = Arc::clone(&stderr_tail);
             tokio::spawn(async move {
                 use tokio::io::AsyncBufReadExt;
                 let mut reader = tokio::io::BufReader::new(cartridge_stderr);
-                let mut line = String::new();
+                let mut line = Vec::new();
                 loop {
                     line.clear();
-                    match reader.read_line(&mut line).await {
+                    match reader.read_until(b'\n', &mut line).await {
                         Ok(0) | Err(_) => break, // EOF or read error: cartridge closed stderr
                         Ok(_) => {
-                            let text = line.trim_end();
-                            if !text.is_empty() {
-                                tracing::debug!(
-                                    cartridge = %cartridge_path.display(),
-                                    "[cartridge stderr] {text}"
-                                );
+                            let text = String::from_utf8_lossy(&line);
+                            let text = text.trim_end();
+                            if text.is_empty() {
+                                continue;
                             }
+                            let quoted = crate::bifaci::cartridge_log::forward_line(&name, text);
+                            keep_stderr_tail(&tail, &quoted);
                         }
                     }
                 }
-            });
-        }
-        let stderr: Option<tokio::process::ChildStderr> = None; // Already consumed above
+            })
+        });
 
         // HELLO handshake — bounded by a hard timeout so a cartridge
         // that fails to start its CBOR-mode reader cannot hold up the
@@ -3240,31 +3268,33 @@ impl CartridgeHostRuntime {
             Ok(Ok(result)) => result,
             Ok(Err(e)) => {
                 // HELLO failure = permanent removal. Binary is broken.
+                kill_and_reap(&mut child).await;
                 let msg = format!(
-                    "Cartridge '{}' HELLO failed: {} — permanently removed",
+                    "Cartridge '{}' HELLO failed: {} — permanently removed{}",
                     self.cartridges[cartridge_idx].path.display(),
-                    e
+                    e,
+                    stderr_said(stderr_drain, &stderr_tail).await
                 );
                 tracing::error!(target: "host_runtime", error = %msg, "[CartridgeHostRuntime] HELLO failed");
                 self.cartridges[cartridge_idx].record_attachment_error(
                     CartridgeAttachmentErrorKind::HandshakeFailed,
                     msg.clone(),
                 );
-                kill_and_reap(&mut child).await;
                 return Err(AsyncHostError::Handshake(msg));
             }
             Err(_) => {
+                kill_and_reap(&mut child).await;
                 let msg = format!(
-                    "Cartridge '{}' HELLO timed out after {:?} — cartridge process did not respond. Permanently quarantining.",
+                    "Cartridge '{}' HELLO timed out after {:?} — cartridge process did not respond. Permanently quarantining.{}",
                     self.cartridges[cartridge_idx].path.display(),
-                    HELLO_TIMEOUT
+                    HELLO_TIMEOUT,
+                    stderr_said(stderr_drain, &stderr_tail).await
                 );
                 tracing::error!(target: "host_runtime", error = %msg, "[CartridgeHostRuntime] HELLO timed out");
                 self.cartridges[cartridge_idx].record_attachment_error(
                     CartridgeAttachmentErrorKind::HandshakeFailed,
                     msg.clone(),
                 );
-                kill_and_reap(&mut child).await;
                 return Err(AsyncHostError::Handshake(msg));
             }
         };
@@ -3375,7 +3405,8 @@ impl CartridgeHostRuntime {
         cartridge.writer_tx = Some(writer_tx);
         cartridge.reader_handle = Some(rh);
         cartridge.writer_handle = Some(wh);
-        cartridge.stderr_handle = stderr;
+        cartridge.stderr_drain = stderr_drain;
+        cartridge.stderr_tail = stderr_tail;
         cartridge.last_death_message = None; // Clear any previous death message
         // Given before the request it was spawned for is forwarded: the
         // writer channel is ordered, so the policy precedes it.

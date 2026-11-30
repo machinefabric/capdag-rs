@@ -238,6 +238,9 @@ const FILES: &[(&str, &str)] = &[
     ("tolerates.machine", "[words cap:in=\"media:enc=utf8\";test-dag-words;out=\"media:dag-word;enc=utf8\"]\n[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[doc -> words -> w]\n[(w, fail-on=\"brave\") -> shout{on_error=absent} -> loud]\n"),
     ("upper.machine", "[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[doc -> shout -> loud]\n"),
     ("tolerates-one.machine", "[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[(doc, fail-on=\"brave\") -> shout{on_error=absent} -> loud]\n"),
+    // Logs a warning and a note through the cartridge's own log, then takes a
+    // moment: the host has said what was logged before the step ends.
+    ("warns.machine", "[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[(doc, warn=\"the shout is loud\", note=\"shouting now\", delay-ms=500) -> shout -> loud]\n"),
     ("slow.machine", "[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[(doc, delay-ms=4000) -> shout -> loud]\n"),
     ("broken.machine", "[words cap:in=\"media:enc=utf8\";test-dag-words;out=\"media:dag-word;enc=utf8\"]\n[doc -> words -> w\n"),
     ("unknown.machine", "[doc -> nosuch -> w]\n"),
@@ -360,6 +363,12 @@ static CASES: &[Case] = &[
     Case::pipes("run_machine_map", &["run", "loud.machine", "in.txt", "--progress", "none", DEV, CARTRIDGE]),
     Case::pipes("run_machine_map_refused", &["run", "refuses.machine", "in.txt", "--progress", "none", DEV, CARTRIDGE]),
     Case::pipes("run_machine_map_tolerated", &["run", "tolerates.machine", "in.txt", "--progress", "none", DEV, CARTRIDGE]),
+    // A cartridge's own log: its warning on stderr in every mode, its info
+    // at -v, nothing of it at -q, and stdout as it is without it.
+    Case::pipes("run_cartridge_warning", &["run", "warns.machine", "in.txt", DEV, CARTRIDGE]),
+    Case::pipes("run_cartridge_warning_plain", &["run", "warns.machine", "in.txt", "--progress", "plain", DEV, CARTRIDGE]),
+    Case::pipes("run_cartridge_warning_json", &["--json", "run", "warns.machine", "in.txt", DEV, CARTRIDGE]),
+    Case::pipes("run_cartridge_warning_quiet", &["-q", "run", "warns.machine", "in.txt", DEV, CARTRIDGE]),
     Case::pipes("run_machine_constant", &["run", "say.machine", DEV, CARTRIDGE]),
     Case::pipes("run_machine_missing_input", &["run", "loud.machine", DEV, CARTRIDGE]),
     Case::pipes("run_machine_bad_option", &["run", "loud.machine", "in.txt", "--shout", DEV, CARTRIDGE]),
@@ -389,6 +398,13 @@ static CASES: &[Case] = &[
         args: &["run", "refuses.machine", "in.txt", DEV, CARTRIDGE],
         stdin: None,
         steps: &[],
+    },
+    Case {
+        name: "run_cartridge_warning_inline",
+        mode: Mode::Inline,
+        args: &["run", "warns.machine", "in.txt", DEV, CARTRIDGE],
+        stdin: None,
+        steps: &[Step::Wait("the shout is loud"), Step::Look("the warning above the run")],
     },
     Case {
         name: "run_stopped_inline",
@@ -1202,3 +1218,46 @@ fn test22293_dry_run_inline() { golden("test22293_dry_run_inline", "dry_run_inli
 // TEST22283: an item of a map whose failure its step's policy tolerates is left out, and the run completes tolerated.
 #[test]
 fn test22283_run_machine_map_tolerated() { golden("test22283_run_machine_map_tolerated", "run_machine_map_tolerated") }
+
+// TEST22294: a warning the cartridge logs itself, outside any LOG frame, is
+// said on the command's stderr, named by the cartridge.
+#[test]
+fn test22294_run_cartridge_warning() { golden("test22294_run_cartridge_warning", "run_cartridge_warning") }
+
+// TEST22295: with progress as lines, a cartridge's warning is said between them.
+#[test]
+fn test22295_run_cartridge_warning_plain() { golden("test22295_run_cartridge_warning_plain", "run_cartridge_warning_plain") }
+
+// TEST22296: under --json a cartridge's warning goes to stderr, and stdout
+// holds the run's records alone.
+#[test]
+fn test22296_run_cartridge_warning_json() { golden("test22296_run_cartridge_warning_json", "run_cartridge_warning_json") }
+
+// TEST22297: -q says nothing of a cartridge's warning.
+#[test]
+fn test22297_run_cartridge_warning_quiet() { golden("test22297_run_cartridge_warning_quiet", "run_cartridge_warning_quiet") }
+
+// TEST22298: in the live view a cartridge's warning is printed above the
+// block, as an ordinary line of the scrollback.
+#[test]
+fn test22298_run_cartridge_warning_inline() { golden("test22298_run_cartridge_warning_inline", "run_cartridge_warning_inline") }
+
+// TEST22299: what a cartridge logs at info is said at -v and not without it;
+// its warning is said either way.
+#[test]
+fn test22299_cartridge_info_at_verbose() {
+    run_child_if_asked();
+    let warning = "warning: <cartridge>: the shout is loud";
+    let note = "info: <cartridge>: shouting now";
+    let plain = record(case("run_cartridge_warning"), "test22299_cartridge_info_at_verbose");
+    assert!(plain.contains(warning), "the warning is said by default:\n{plain}");
+    assert!(!plain.contains(note), "info is not said by default:\n{plain}");
+    let verbose = record(&VERBOSE_WARNING, "test22299_cartridge_info_at_verbose");
+    assert!(verbose.contains(warning), "the warning is said at -v:\n{verbose}");
+    assert!(verbose.contains(note), "info is said at -v:\n{verbose}");
+}
+
+/// `run_cartridge_warning` at -v: its record holds the library's own info,
+/// which differs from run to run, so it is read for the cartridge's lines and
+/// kept as no record.
+static VERBOSE_WARNING: Case = Case::pipes("run_cartridge_warning_verbose", &["-v", "run", "warns.machine", "in.txt", DEV, CARTRIDGE]);
