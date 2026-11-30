@@ -615,6 +615,10 @@ pub enum PlanError {
     /// these sources, which are no file types, are the content of one is not
     /// known. `error` is the registry's account of it. Nothing was searched.
     LiveFeedsUnavailable { sources: Vec<String>, error: String },
+    /// The fabric's file types could not be had from the registry, so
+    /// whether these sources are file types is not known. `error` is the
+    /// registry's account of it. Nothing was searched.
+    FileTypesUnavailable { sources: Vec<String>, error: String },
     /// The definition of a cap in the graph is in the registry and could not
     /// be had from it: its fetch was refused or got no answer, or it is not
     /// fetched yet. `error` is the registry's account of it — the URL, the
@@ -664,6 +668,16 @@ impl std::fmt::Display for PlanError {
                 "the fabric's live feeds could not be had from the registry, so whether {} \
                  what one delivers is not known: {error}",
                 if sources.len() == 1 { format!("{} is", quoted(sources)) } else { format!("{} are", quoted(sources)) }
+            ),
+            PlanError::FileTypesUnavailable { sources, error } => write!(
+                f,
+                "the fabric's file types could not be had from the registry, so whether {} \
+                 not known: {error}",
+                if sources.len() == 1 {
+                    format!("{} is a file type is", quoted(sources))
+                } else {
+                    format!("{} are file types is", quoted(sources))
+                }
             ),
             PlanError::DefinitionUnavailable { cap_urn, error } => write!(
                 f,

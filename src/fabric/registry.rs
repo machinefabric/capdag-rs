@@ -2059,34 +2059,6 @@ impl FabricRegistry {
         })
     }
 
-    /// Whether the URN is a bookend-eligible file format — its stored spec
-    /// has at least one registered file extension — or why its spec is not
-    /// at hand (`get_cached_media_def`).
-    pub fn is_bookend(&self, urn: &str) -> Result<bool, FabricRegistryError> {
-        Ok(self.get_cached_media_def(urn)?.is_bookend())
-    }
-
-    /// Snapshot of every bookend-eligible URN currently in the cache. A
-    /// cached definition whose URN does not parse is an error naming it: the
-    /// cache holds definitions by their normalized URN.
-    pub fn bookend_urns(&self) -> Result<std::collections::HashSet<crate::MediaUrn>, FabricRegistryError> {
-        let cached = self.cached_media_defs.lock().map_err(|e| {
-            FabricRegistryError::CacheError(format!("Failed to lock media def cache: {}", e))
-        })?;
-        cached
-            .values()
-            .filter(|spec| spec.is_bookend())
-            .map(|spec| {
-                crate::MediaUrn::from_string(&spec.urn).map_err(|e| {
-                    FabricRegistryError::ParseError(format!(
-                        "the cached media definition '{}' is not a media URN: {}",
-                        spec.urn, e
-                    ))
-                })
-            })
-            .collect()
-    }
-
     /// Every LIVE-SOURCE definition the pinned MANIFEST declares: media
     /// defs in the live reference family (`is_live_feed`) with their
     /// CONTENT pairing from `metadata.content` — the urn a resolved feed of
