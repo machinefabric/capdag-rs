@@ -2256,7 +2256,9 @@ impl Run {
                                     cancel.raise(CollateralCause::of(&error));
                                     failure.get_or_insert(error);
                                 }
-                                tracing::error!("[execute_plan] map '{map}' run {index} failed: {error}");
+                                // Said by the run: the failure is on the body's
+                                // outcome, and ends the run or drops the item.
+                                tracing::debug!("[execute_plan] map '{map}' run {index} failed: {error}");
                             }
                             if ends_the_run {
                                 if !error.is_collateral() {
