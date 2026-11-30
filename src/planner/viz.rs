@@ -289,7 +289,7 @@ mod tests {
     use crate::planner::cardinality::InputCardinality;
     use crate::planner::plan::MachinePlanEdge;
 
-    const DISBIND: &str = r#"cap:in="media:document;ext=pdf";disbind-pdf;out="media:enc=utf8;ext=txt;page;plain-text""#;
+    const DISBIND: &str = r#"cap:in="media:document;ext=pdf";disbind-pdf;out="media:enc=utf8;ext=txt;text=prose""#;
     const PDF: &str = "media:document;ext=pdf";
 
     fn plan() -> MachinePlan {

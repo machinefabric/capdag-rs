@@ -47,7 +47,7 @@ use crate::urn::media_urn::{MediaUrn, MediaUrnError, MEDIA_IDENTITY};
 /// - `cap:passthrough` — Transform (specifies the operation, even
 ///   though in/out are unconstrained)
 /// - `cap:in=media:void;out=media:model-artifact;warm` — Source
-/// - `cap:in="media:enc=utf8;fmt=json";out="media:ext=log;plain-text";void` — Sink
+/// - `cap:in="media:enc=utf8;fmt=json";out="media:ext=log;text=prose";void` — Sink
 /// - `cap:in=media:void;out=media:void;ping` — Effect (health check)
 /// - `cap:in=media:document;ext=pdf;out="media:enc=utf8";extract` — Transform
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -3029,9 +3029,9 @@ mod tier_tests {
         // Chain both
         let changed_both = cap
             .with_in_spec("media:document;ext=pdf".to_string())
-            .with_out_spec("media:enc=utf8;ext=txt;plain-text".to_string());
+            .with_out_spec("media:enc=utf8;ext=txt;text=prose".to_string());
         assert_eq!(changed_both.in_spec(), "media:document;ext=pdf");
-        assert_eq!(changed_both.out_spec(), "media:enc=utf8;ext=txt;plain-text");
+        assert_eq!(changed_both.out_spec(), "media:enc=utf8;ext=txt;text=prose");
 
         let identity = CapUrn::from_string("cap:effect=none").unwrap();
         let illegal =
@@ -3046,7 +3046,7 @@ mod tier_tests {
     #[test]
     fn test561_in_out_media_urn() {
         let cap =
-            CapUrn::from_string(r#"cap:extract;in="media:document;ext=pdf";out="media:enc=utf8;ext=txt;plain-text""#)
+            CapUrn::from_string(r#"cap:extract;in="media:document;ext=pdf";out="media:enc=utf8;ext=txt;text=prose""#)
                 .unwrap();
 
         let in_urn = cap

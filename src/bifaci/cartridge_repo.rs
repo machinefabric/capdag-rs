@@ -3085,7 +3085,7 @@ mod tests {
         let repo = CartridgeRepo::new(3600, TEST_FABRIC_URL, test_charter_trust());
         let cap1 = "cap:in=\"media:document;ext=pdf\";disbind;out=\"media:disbound-page;enc=utf8;list\"";
         let cap2 =
-            "cap:in=\"media:enc=utf8;ext=txt;plain-text\";disbind;out=\"media:disbound-page;enc=utf8;list\"";
+            "cap:in=\"media:enc=utf8;ext=txt;text=prose\";disbind;out=\"media:disbound-page;enc=utf8;list\"";
 
         let registry = CartridgeRegistryResponse {
             cartridges: vec![

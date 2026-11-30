@@ -176,7 +176,7 @@ mod tests {
         collection.files.push(CollectionFile::new(
             "listing-2".to_string(),
             "/path/to/file2.md".to_string(),
-            "media:enc=utf8;ext=md;plain-text".to_string(),
+            "media:enc=utf8;ext=md;text=prose".to_string(),
         ));
 
         assert!(!collection.is_empty());

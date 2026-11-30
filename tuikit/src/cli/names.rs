@@ -56,8 +56,8 @@ pub fn media(registry: &FabricRegistry, media: &MediaUrn) -> CliResult<String> {
     }
     // A name is a label: with no title at hand, for any reason but a registry
     // that cannot read what it holds, the URN itself names the type.
-    match registry.get_cached_media_def(&urn) {
-        Ok(def) => Ok(def.title),
+    match registry.get_cached_media_title(&urn) {
+        Ok(title) => Ok(title),
         Err(poisoned @ FabricRegistryError::LockPoisoned(_)) => Err(registry_failure(poisoned)),
         Err(_) => Ok(urn),
     }

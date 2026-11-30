@@ -370,7 +370,7 @@ pub const CAP_LLM_VOCAB: &str = "cap:llm-vocab;llm;ml-model;gguf;in=\"media:enc=
 pub const CAP_LLM_MODEL_INFO: &str = "cap:llm-model-info;llm;ml-model;gguf;in=\"media:enc=utf8;fmt=json;llm-generation-request;record\";out=\"media:enc=utf8;fmt=json;llm-model-info;record\"";
 pub const CAP_GENERATE_EMBEDDINGS: &str = "cap:generate-embeddings;ml-model;gguf;in=\"media:enc=utf8\";out=\"media:embedding-vector;enc=utf8;fmt=json;record\"";
 pub const CAP_EMBEDDINGS_DIMENSIONS: &str = "cap:gguf;in=\"media:embeddings;enc=utf8;gguf;model-spec;tokenizer-embedded-gguf\";ml-model;embeddings-dimensions;out=\"media:integer;model-dim;numeric\"";
-pub const CAP_DESCRIBE_IMAGE: &str = "cap:gguf;in=\"media:ext=png;image\";ml-model;describe-image;out=\"media:enc=utf8;ext=txt;image-description;plain-text\";vision";
+pub const CAP_DESCRIBE_IMAGE: &str = "cap:gguf;in=\"media:ext=png;image\";ml-model;describe-image;out=\"media:enc=utf8;ext=txt;text=prose\";vision";
 
 // =============================================================================
 // Model spec → backend classification

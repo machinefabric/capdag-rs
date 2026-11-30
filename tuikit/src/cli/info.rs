@@ -2,8 +2,9 @@
 //! which cartridge provides it and whether that is here — or a media type.
 //!
 //! `--json` prints each capability's definition as the fabric publishes it,
-//! one record per line: what cartridges' builds read to snapshot the caps they
-//! implement (`--no-cache` reads the fabric afresh).
+//! with the media definitions it is held with (each shape of every media URN
+//! it names), one record per line: what cartridges' builds read to snapshot
+//! the caps they implement (`--no-cache` reads the fabric afresh).
 
 use super::ctx::Ctx;
 use super::error::{CliError, CliResult, Exit};
@@ -149,6 +150,14 @@ async fn show_cap(ctx: &Ctx, registry: &capdag::FabricRegistry, cap: &Cap) -> Cl
         // their declared order: cartridges' builds embed it as it is.
         let definition = serde_json::to_string(cap)
             .map_err(|e| CliError::failed(format!("{alias} could not be written as JSON")).context(e.to_string()))?;
+        // What the cap is held with: the definition of each shape of every
+        // media URN it names, as the registry holds them at the manifest's
+        // versions. A cartridge embeds them beside the cap.
+        let held_with = registry
+            .media_defs_held_with(cap)
+            .map_err(|e| CliError::failed(format!("the media definitions {alias} is held with are not at hand")).context(e.to_string()))?;
+        let media = serde_json::to_string(&held_with)
+            .map_err(|e| CliError::failed(format!("{alias}'s media definitions could not be written as JSON")).context(e.to_string()))?;
         let head = serde_json::json!({
             "type": "cap",
             "alias": alias,
@@ -157,7 +166,7 @@ async fn show_cap(ctx: &Ctx, registry: &capdag::FabricRegistry, cap: &Cap) -> Cl
             "installed": installed,
         })
         .to_string();
-        let record = format!("{},\"definition\":{definition}}}", head.trim_end_matches('}'));
+        let record = format!("{},\"definition\":{definition},\"media\":{media}}}", head.trim_end_matches('}'));
         super::term::emit_line(&record);
         return Ok(());
     }

@@ -822,8 +822,8 @@ pub(crate) mod tests {
         plan
     }
 
-    const EXTRACT: &str = r#"cap:in="media:document;ext=pdf";extract;out="media:enc=utf8;ext=txt;plain-text""#;
-    const SUMMARIZE: &str = r#"cap:in="media:enc=utf8;ext=txt;plain-text";summarize;out="media:enc=utf8;summary""#;
+    const EXTRACT: &str = r#"cap:in="media:document;ext=pdf";extract;out="media:enc=utf8;ext=txt;text=prose""#;
+    const SUMMARIZE: &str = r#"cap:in="media:enc=utf8;ext=txt;text=prose";summarize;out="media:enc=utf8;summary""#;
     const RENDER: &str = r#"cap:in="media:document;ext=pdf";render-page-image;out="media:ext=png;image""#;
     const TO_JPEG: &str = r#"cap:in="media:ext=png;image";convert-image;out="media:ext=jpeg;image""#;
 
@@ -903,8 +903,8 @@ pub(crate) mod tests {
     }
 
     const OP_A: &str = r#"cap:in="media:document;ext=pdf";op-a;out="media:enc=utf8;page""#;
-    const OP_B: &str = r#"cap:in="media:ext=md;plain-text";op-b;out="media:enc=utf8;page""#;
-    const CONCAT: &str = r#"cap:in="media:enc=utf8";concat;out="media:enc=utf8;ext=txt;plain-text""#;
+    const OP_B: &str = r#"cap:in="media:ext=md;text=prose";op-b;out="media:enc=utf8;page""#;
+    const CONCAT: &str = r#"cap:in="media:enc=utf8";concat;out="media:enc=utf8;ext=txt;text=prose""#;
 
     // TEST1307: Fan-in `(x, y) -> concat` where concat's stdin arg is a SEQUENCE
     // arg gathers both producers through a `Collect` node: the plan carries a
@@ -986,7 +986,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn test1306_two_sources_need_an_arg_each_or_a_sequence_arg() {
         const A: &str = r#"cap:in="media:document;ext=pdf";a;out="media:enc=utf8""#;
-        const B: &str = r#"cap:in="media:ext=md;plain-text";b;out="media:enc=utf8""#;
+        const B: &str = r#"cap:in="media:ext=md;text=prose";b;out="media:enc=utf8""#;
         const MERGE: &str = r#"cap:in="media:enc=utf8";merge;out="media:enc=utf8;merged""#;
         const OTHER: &str = "media:enc=utf8;other";
         let wirings = |merge: &str| {
@@ -1117,7 +1117,7 @@ pub(crate) mod tests {
     // each on the arg it was bound to.
     #[tokio::test]
     async fn test12763_two_sequences_are_zipped_by_one_map() {
-        const PAGES_B: &str = r#"cap:in="media:ext=md;plain-text";titles;out="media:enc=utf8;title""#;
+        const PAGES_B: &str = r#"cap:in="media:ext=md;text=prose";titles;out="media:enc=utf8;title""#;
         const TEXTS: &str = r#"cap:in="media:document;ext=pdf";texts;out="media:enc=utf8;ocr""#;
         let reg = registry(vec![
             cap(TEXTS, true),
@@ -1227,7 +1227,7 @@ pub(crate) mod tests {
     const REGRESS: &str = r#"cap:in="media:enc=utf8;ext=csv";regress;out="media:fit;record""#;
     const RESIDUALS: &str = "media:residuals;record";
     const PLOT: &str = r#"cap:in="media:residuals;record";plot;out="media:ext=png;image""#;
-    const REPORT: &str = r#"cap:in="media:fit;record";report;out="media:enc=utf8;ext=md;plain-text""#;
+    const REPORT: &str = r#"cap:in="media:fit;record";report;out="media:enc=utf8;ext=md;text=prose""#;
 
     // TEST12765: every output of a step other than its main one that
     // something takes is a node of its own: what reads it is wired from that
@@ -1628,7 +1628,7 @@ pub(crate) mod tests {
         names
     }
 
-    const COMPARE: &str = r#"cap:in="media:enc=utf8;ext=txt;plain-text";compare;out="media:comparison;enc=utf8""#;
+    const COMPARE: &str = r#"cap:in="media:enc=utf8;ext=txt;text=prose";compare;out="media:comparison;enc=utf8""#;
 
     // TEST994: an arg is wired from an input of the machine or from what a
     // step produced, and the analysis says which; neither is asked of the run.
@@ -1754,7 +1754,7 @@ pub(crate) mod tests {
                 cap(COMPARE, false),
                 "benchmark",
                 "media:benchmark;enc=utf8",
-                Some("media:enc=utf8;ext=txt;plain-text"),
+                Some("media:enc=utf8;ext=txt;text=prose"),
             ),
             "threshold",
             "media:numeric;threshold",
@@ -1820,7 +1820,7 @@ pub(crate) mod tests {
         let text = RunInputs {
             media: HashMap::from([(
                 "img".to_string(),
-                MediaUrn::from_string("media:enc=utf8;ext=txt;plain-text").unwrap(),
+                MediaUrn::from_string("media:enc=utf8;ext=txt;text=prose").unwrap(),
             )]),
             ..RunInputs::default()
         };
@@ -1867,7 +1867,7 @@ pub(crate) mod tests {
     async fn test7104_the_main_input_is_found_by_equivalence_not_spelling() {
         let mut summarize = cap(SUMMARIZE, false);
         summarize.args[0].sources = vec![ArgSource::Stdin {
-            stdin: "media:ext=txt;enc=utf8;plain-text".to_string(),
+            stdin: "media:enc=utf8;ext=txt;text=prose".to_string(),
         }];
         let mut summarize =
             with_arg(summarize, "instruction", "media:enc=utf8;instruction", None);
@@ -1895,7 +1895,7 @@ pub(crate) mod tests {
     // steps of one cap carry the two distinct tokens of their cap nodes.
     #[tokio::test]
     async fn test1461_step_requirements_carry_the_plans_own_tokens() {
-        let rewrite = r#"cap:in="media:enc=utf8;ext=txt;plain-text";rewrite;out="media:enc=utf8;ext=txt;plain-text""#;
+        let rewrite = r#"cap:in="media:enc=utf8;ext=txt;text=prose";rewrite;out="media:enc=utf8;ext=txt;text=prose""#;
         let reg = registry(vec![cap(rewrite, false)]);
         let notation = format!(
             "{}[a -> rewrite -> b][b -> rewrite -> c]",
@@ -2065,7 +2065,7 @@ mod anchor_cardinality_tests {
     #[tokio::test]
     async fn test1446_per_anchor_cardinality_drives_foreach() {
         let mut concat = cap(
-            r#"cap:in="media:enc=utf8";concat;out="media:enc=utf8;ext=txt;plain-text""#,
+            r#"cap:in="media:enc=utf8";concat;out="media:enc=utf8;ext=txt;text=prose""#,
             false,
         );
         concat.args[0].is_sequence = true;
@@ -2075,15 +2075,15 @@ mod anchor_cardinality_tests {
                 false,
             ),
             cap(
-                r#"cap:in="media:ext=md;plain-text";op-b;out="media:enc=utf8;page""#,
+                r#"cap:in="media:ext=md;text=prose";op-b;out="media:enc=utf8;page""#,
                 false,
             ),
             concat,
         ]);
         let notation = concat!(
             r#"[a cap:in="media:document;ext=pdf";op-a;out="media:enc=utf8;page"]"#,
-            r#"[b cap:in="media:ext=md;plain-text";op-b;out="media:enc=utf8;page"]"#,
-            r#"[cat cap:in="media:enc=utf8";concat;out="media:enc=utf8;ext=txt;plain-text"]"#,
+            r#"[b cap:in="media:ext=md;text=prose";op-b;out="media:enc=utf8;page"]"#,
+            r#"[cat cap:in="media:enc=utf8";concat;out="media:enc=utf8;ext=txt;text=prose"]"#,
             "[doc_a -> a -> x]",
             "[doc_b -> b -> y]",
             "[(x, y) -> cat -> z]",

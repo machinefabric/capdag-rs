@@ -4983,7 +4983,7 @@ mod tests {
     async fn test8063_the_switch_plans_from_a_file_type_the_cache_does_not_hold() {
         use crate::fabric::stub_registry::{Answer, StubRegistry};
         const NOTES: &str = "media:enc=utf8;ext=tnote;test-notes";
-        const OUTPUT: &str = "media:enc=utf8;ext=txt;plain-text;test-output";
+        const OUTPUT: &str = "media:enc=utf8;ext=txt;test-output;text=prose";
         let cap_urn = format!("cap:render-notes;in=\"{NOTES}\";out=\"{OUTPUT}\"");
         let notes = MediaUrn::from_string(NOTES).unwrap();
         let output = MediaUrn::from_string(OUTPUT).unwrap();
@@ -5089,7 +5089,7 @@ mod tests {
             &["tsrc"],
         )).expect("the registry cache holds the test media def");
         registry.insert_cached_media_def_for_test(test_media_def(
-            "media:enc=utf8;ext=txt;plain-text;test-output",
+            "media:enc=utf8;ext=txt;test-output;text=prose",
             "Test Output",
             &["txt"],
         )).expect("the registry cache holds the test media def");
@@ -5100,14 +5100,14 @@ mod tests {
                 .expect("empty relay switch must construct"),
         );
 
-        let cap_urn = "cap:test-transform;in=\"media:enc=utf8;ext=tsrc;test-source\";out=\"media:enc=utf8;ext=txt;plain-text;test-output\"";
+        let cap_urn = "cap:test-transform;in=\"media:enc=utf8;ext=tsrc;test-source\";out=\"media:enc=utf8;ext=txt;test-output;text=prose\"";
         *switch.aggregate_capabilities.write().await =
             serde_json::to_vec(&vec![CAP_IDENTITY.to_string(), cap_urn.to_string()])
                 .expect("aggregate cap URNs must serialize");
 
         let source = MediaUrn::from_string("media:enc=utf8;ext=tsrc;test-source")
             .expect("test source media URN must parse");
-        let target = MediaUrn::from_string("media:enc=utf8;ext=txt;plain-text;test-output")
+        let target = MediaUrn::from_string("media:enc=utf8;ext=txt;test-output;text=prose")
             .expect("test target media URN must parse");
         switch
             .rebuild_live_cap_fab_from_current_capabilities("test: the cap is advertised")
@@ -6755,7 +6755,7 @@ mod tests {
 
         // Preference for an unrelated cap — no equivalent match, falls back to closest-specificity
         let unrelated =
-            "cap:in=\"media:enc=utf8;ext=txt;plain-text\";generate-thumbnail;out=\"media:ext=png;image;thumbnail\"";
+            "cap:in=\"media:enc=utf8;ext=txt;text=prose\";generate-thumbnail;out=\"media:ext=png;image;thumbnail\"";
         assert_eq!(
             switch.find_master_for_cap(request, Some(unrelated)).await,
             Some(0)

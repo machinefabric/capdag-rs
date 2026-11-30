@@ -184,7 +184,7 @@ mod tests {
     }
 
     fn pages() -> CapUrn {
-        cap(r#"cap:disbind;in="media:document;ext=pdf";out="media:enc=utf8;ext=txt;page;plain-text""#)
+        cap(r#"cap:disbind;in="media:document;ext=pdf";out="media:enc=utf8;ext=txt;text=prose""#)
     }
 
     fn to_jpeg() -> CapUrn {

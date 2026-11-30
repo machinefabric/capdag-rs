@@ -1665,10 +1665,10 @@ mod tests {
 
     fn pdf_extract_embed_registry() -> FabricRegistry {
         let extract = build_cap(
-            "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\"",
+            "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\"",
             "extract",
             &["media:document;ext=pdf"],
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
         );
         let embed = build_cap(
             "cap:embed;in=\"media:enc=utf8\";out=\"media:vec;record\"",
@@ -1684,7 +1684,7 @@ mod tests {
     fn test1163_parse_single_strand_two_caps_connected_via_shared_node() {
         let registry = pdf_extract_embed_registry();
         let notation = "\
-[extract cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\"]\
+[extract cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\"]\
 [embed cap:embed;in=\"media:enc=utf8\";out=\"media:vec;record\"]\
 [doc -> extract -> txt]\
 [txt -> embed -> vec]";
@@ -1714,15 +1714,15 @@ mod tests {
             "media:enc=utf8;fmt=csv",
         );
         let convert_b = build_cap(
-            "cap:convert-b;in=\"media:ext=html\";out=\"media:ext=txt;plain-text\"",
+            "cap:convert-b;in=\"media:ext=html\";out=\"media:ext=txt;text=prose\"",
             "convert_b",
             &["media:ext=html"],
-            "media:ext=txt;plain-text",
+            "media:ext=txt;text=prose",
         );
         let registry = registry_with(vec![convert_a, convert_b]);
         let notation = "\
 [ca cap:convert-a;in=\"media:enc=utf8;fmt=json\";out=\"media:enc=utf8;fmt=csv\"]\
-[cb cap:convert-b;in=\"media:ext=html\";out=\"media:ext=txt;plain-text\"]\
+[cb cap:convert-b;in=\"media:ext=html\";out=\"media:ext=txt;text=prose\"]\
 [input_a -> ca -> output_a]\
 [input_b -> cb -> output_b]";
         let machine = parse_machine(notation, &registry).expect("must parse");
@@ -1755,7 +1755,7 @@ mod tests {
     fn test1165_parse_unknown_cap_in_registry_fails_hard() {
         let registry = registry_with(vec![]);
         let notation = "\
-[ghost cap:ghost;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\"]\
+[ghost cap:ghost;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\"]\
 [a -> ghost -> b]";
         let err = parse_machine(notation, &registry).unwrap_err();
         match err {
@@ -1771,7 +1771,7 @@ mod tests {
     fn test1166_parse_duplicate_alias_is_syntax_error() {
         let registry = pdf_extract_embed_registry();
         let notation = "\
-[extract cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\"]\
+[extract cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\"]\
 [extract cap:embed;in=\"media:enc=utf8\";out=\"media:vec;record\"]\
 [a -> extract -> b]";
         let err = parse_machine(notation, &registry).unwrap_err();
@@ -1786,7 +1786,7 @@ mod tests {
     fn test1167_parse_undefined_alias_is_syntax_error() {
         let registry = pdf_extract_embed_registry();
         let notation = "\
-[extract cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\"]\
+[extract cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\"]\
 [a -> notDefined -> b]";
         let err = parse_machine(notation, &registry).unwrap_err();
         assert!(matches!(
@@ -1804,7 +1804,7 @@ mod tests {
         // node? The parser must reject it.
         let registry = pdf_extract_embed_registry();
         let notation = "\
-[extract cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\"]\
+[extract cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\"]\
 [extract -> extract -> b]";
         let err = parse_machine(notation, &registry).unwrap_err();
         assert!(matches!(
@@ -1874,7 +1874,7 @@ mod tests {
         // serialize is a fixed point.
         let registry = pdf_extract_embed_registry();
         let user_input = "\
-[user_extract cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\"]\
+[user_extract cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\"]\
 [user_embed cap:embed;in=\"media:enc=utf8\";out=\"media:vec;record\"]\
 [doc -> user_extract -> txt]\
 [txt -> user_embed -> vec]";
@@ -1926,12 +1926,12 @@ mod tests {
     // pointing at that cap's URN, so the alias can be used in a wiring
     // without a local header.
     fn extract_with_alias_registry() -> (FabricRegistry, String) {
-        let extract_urn = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\"";
+        let extract_urn = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\"";
         let extract = build_cap(
             extract_urn,
             "extract",
             &["media:document;ext=pdf"],
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
         );
         let canonical = extract.urn_string();
         let registry = registry_with(vec![extract]);
@@ -1968,12 +1968,12 @@ mod tests {
     fn test1884_local_header_shadows_cap_alias() {
         let (registry, _alias_target) = extract_with_alias_registry();
         // Add a DIFFERENT cap that the header binds `pdf2text` to.
-        let other_urn = "cap:other;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\"";
+        let other_urn = "cap:other;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\"";
         let other = build_cap(
             other_urn,
             "other",
             &["media:document;ext=pdf"],
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
         );
         let other_canonical = other.urn_string();
         registry.add_caps_to_cache(vec![other]).expect("the registry cache holds the test caps");
@@ -1992,10 +1992,10 @@ mod tests {
     #[test]
     fn test1885_cap_position_alias_to_media_is_error() {
         let extract = build_cap(
-            "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\"",
+            "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\"",
             "extract",
             &["media:document;ext=pdf"],
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
         );
         let registry = registry_with(vec![extract]);
         // `jsondoc` resolves to a media URN, not a cap.

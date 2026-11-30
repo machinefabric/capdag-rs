@@ -2237,11 +2237,11 @@ mod tests {
     fn test1983_the_default_model_is_the_model_spec_arguments_default() {
         let cap = |args: serde_json::Value, extra: &str| -> Cap {
             serde_json::from_str(&format!(
-                r#"{{"urn":"cap:in=\"media:enc=utf8;plain-text\";generate;out=\"media:enc=utf8;ext=txt;plain-text\"","title":"Generate","aliases":["generate"],"args":{args}{extra}}}"#
+                r#"{{"urn":"cap:in=\"media:enc=utf8;text=prose\";generate;out=\"media:enc=utf8;ext=txt;text=prose\"","title":"Generate","aliases":["generate"],"args":{args}{extra}}}"#
             ))
             .expect("a cap parses")
         };
-        let prompt = serde_json::json!({"media_urn": "media:enc=utf8;plain-text", "name": "prompt", "required": true, "sources": [{"stdin": "media:enc=utf8;plain-text"}]});
+        let prompt = serde_json::json!({"media_urn": "media:enc=utf8;text=prose", "name": "prompt", "required": true, "sources": [{"stdin": "media:enc=utf8;text=prose"}]});
         let model = |name: &str, default: Option<&str>| {
             let mut arg = serde_json::json!({"media_urn": "media:candle;enc=utf8;llm;model-spec", "name": name, "required": false, "sources": [{"cli_flag": format!("--{name}")}]});
             if let Some(default) = default {

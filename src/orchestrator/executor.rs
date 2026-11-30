@@ -4684,9 +4684,9 @@ mod tests {
     }
 
     const OP_A: &str = "cap:in=\"media:document;ext=pdf\";op-a;out=\"media:enc=utf8\"";
-    const OP_B: &str = "cap:in=\"media:ext=md;plain-text\";op-b;out=\"media:enc=utf8\"";
-    const OP_D: &str = "cap:in=\"media:enc=utf8\";op-d;out=\"media:enc=utf8;ext=txt;plain-text\"";
-    const FOLD: &str = "cap:in=\"media:enc=utf8\";fold;out=\"media:enc=utf8;ext=txt;plain-text\"";
+    const OP_B: &str = "cap:in=\"media:ext=md;text=prose\";op-b;out=\"media:enc=utf8\"";
+    const OP_D: &str = "cap:in=\"media:enc=utf8\";op-d;out=\"media:enc=utf8;ext=txt;text=prose\"";
+    const FOLD: &str = "cap:in=\"media:enc=utf8\";fold;out=\"media:enc=utf8;ext=txt;text=prose\"";
 
     fn chains_of(steps: &[ResolvedStep], keep: &[&str]) -> Vec<Vec<String>> {
         let order = topological_sort_steps(steps).expect("acyclic");
@@ -4860,7 +4860,7 @@ mod tests {
             other => panic!("expected a refusal, got {other:?}"),
         }
         // A step nothing is wired into is fed nothing that says more than its in=.
-        assert_eq!(main_input_label(&step("B", OP_B, None), &HashMap::new()).unwrap(), media("media:ext=md;plain-text"));
+        assert_eq!(main_input_label(&step("B", OP_B, None), &HashMap::new()).unwrap(), media("media:ext=md;text=prose"));
     }
 
     // TEST12759: steps are ordered so that a step follows every step that
@@ -5477,8 +5477,8 @@ mod tests {
     // and that the manifest should be fixed.
     //
     // A refusal was only an engine log line. txtcartridge's own text-formats
-    // group, whose `media:ext=txt;plain-text` conforms to its
-    // `media:plain-text`, was refused on every start, and nothing a person
+    // group, whose `media:ext=txt;text=prose` conforms to its
+    // `media:text=prose`, was refused on every start, and nothing a person
     // reads said so.
     #[test]
     fn test20078_refused_adapter_groups_are_stated_per_cartridge() {
@@ -5491,7 +5491,7 @@ mod tests {
             ("datacartridge".to_string(), "1.0".to_string(), vec![group("data", &["media:enc=utf8;fmt=json"])]),
             ("jsoncartridge".to_string(), "0.2".to_string(), vec![group("json", &["media:enc=utf8;fmt=json;record"])]),
             ("txtcartridge".to_string(), "1.338.840".to_string(), vec![
-                group("text-formats", &["media:ext=txt;plain-text", "media:plain-text"]),
+                group("text-formats", &["media:ext=txt;text=prose", "media:text=prose"]),
                 group("no-adapters", &[]),
             ]),
         ];
@@ -5509,15 +5509,15 @@ mod tests {
         }]);
         assert_eq!(stated[2].refused, vec![super::RefusedAdapterGroup {
             group: "text-formats".to_string(),
-            adapter_urn: "media:ext=txt;plain-text".to_string(),
-            conflicting_adapter_urn: "media:plain-text".to_string(),
+            adapter_urn: "media:ext=txt;text=prose".to_string(),
+            conflicting_adapter_urn: "media:text=prose".to_string(),
             conflicting_cartridge_id: "txtcartridge".to_string(),
             conflicting_group: "text-formats".to_string(),
         }]);
 
         let txt = stated[2].refused[0].statement("txtcartridge");
         assert!(txt.contains("adapter group 'text-formats' is not registered"), "{txt}");
-        assert!(txt.contains("media:ext=txt;plain-text conflicts with media:plain-text, declared by the same group"), "{txt}");
+        assert!(txt.contains("media:ext=txt;text=prose conflicts with media:text=prose, declared by the same group"), "{txt}");
         assert!(txt.contains("its caps still run"), "{txt}");
         assert!(txt.contains("The manifest of txtcartridge should be fixed"), "{txt}");
         let json = stated[1].refused[0].statement("jsoncartridge");

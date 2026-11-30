@@ -623,7 +623,7 @@ mod tests {
     fn test12792_a_file_is_named_for_the_outputs_written_name() {
         let dir = tempfile::tempdir().unwrap();
         let result = result_of(vec![
-            terminal("output_7", "media:enc=utf8;ext=md;plain-text", false, vec![b"# summary"]),
+            terminal("output_7", "media:enc=utf8;ext=md;text=prose", false, vec![b"# summary"]),
             terminal("output_3", "media:ext=png;image", true, vec![b"p0", b"p1"]),
         ]);
         let options = |output_names: &[(&str, &str)]| EmitOptions {
@@ -686,7 +686,7 @@ mod tests {
         // produced one is a file — not the stdout pipe case.
         let dir = tempfile::tempdir().unwrap();
         let result = result_of(vec![
-            terminal("kept", "media:enc=utf8;ext=txt;plain-text", false, vec![b"kept text"]),
+            terminal("kept", "media:enc=utf8;ext=txt;text=prose", false, vec![b"kept text"]),
             absent(),
         ]);
         let mut stdout: Vec<u8> = Vec::new();

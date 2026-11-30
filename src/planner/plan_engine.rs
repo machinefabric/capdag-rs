@@ -434,8 +434,8 @@ fn dim_state(dim: &crate::StoredDim, key: &str, tag: Option<&tagged_urn::Constra
 fn titled_media(registry: &FabricRegistry, urn: &str) -> TitledMedia {
     TitledMedia {
         urn: urn.to_string(),
-        title: match registry.get_cached_media_def(urn) {
-            Ok(definition) => MediaTitle::Defined(definition.title),
+        title: match registry.get_cached_media_title(urn) {
+            Ok(title) => MediaTitle::Defined(title),
             Err(e) => MediaTitle::Unavailable { error: e.to_string() },
         },
     }
@@ -1247,7 +1247,7 @@ impl LiveCapFab {
                 )
                 .into_iter()
                 // SOUNDNESS: a wildcard join (`media:ext`) *conforms to* a
-                // value-exact cap input (`media:ext=md;plain-text` — deferred narrowing),
+                // value-exact cap input (`media:ext=md;text=prose` — deferred narrowing),
                 // so path-finding from the join walks into caps that only some
                 // sources satisfy. A generalize machine must accept EVERY
                 // source at its entry cap: keep only tails whose entry cap's
@@ -2131,9 +2131,9 @@ mod tests {
             "media:enc=utf8;page",
         );
         let md2text = build_cap(
-            "cap:in=\"media:ext=md;plain-text\";extract;out=\"media:enc=utf8;page\"",
+            "cap:in=\"media:ext=md;text=prose\";extract;out=\"media:enc=utf8;page\"",
             "md2text",
-            &["media:ext=md;plain-text"],
+            &["media:ext=md;text=prose"],
             "media:enc=utf8;page",
         );
         // The generic denominator consumer: accepts anything WITH an ext.
@@ -2145,18 +2145,18 @@ mod tests {
         );
         // The fold: consumes a SEQUENCE of utf-8 items, emits one txt.
         let mut concat = build_cap(
-            "cap:in=\"media:enc=utf8\";concat;out=\"media:enc=utf8;ext=txt;plain-text\"",
+            "cap:in=\"media:enc=utf8\";concat;out=\"media:enc=utf8;ext=txt;text=prose\"",
             "concat",
             &["media:enc=utf8"],
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
         );
         concat.args[0].is_sequence = true;
 
         let caps = vec![pdf2text, md2text, any2text, concat];
         let bookends: HashSet<MediaUrn> = [
             media("media:document;ext=pdf"),
-            media("media:ext=md;plain-text"),
-            media("media:enc=utf8;ext=txt;plain-text"),
+            media("media:ext=md;text=prose"),
+            media("media:enc=utf8;ext=txt;text=prose"),
             media("media:audio"),
             media("media:video"),
         ]
@@ -2166,7 +2166,7 @@ mod tests {
     }
 
     fn txt() -> MediaUrn {
-        media("media:enc=utf8;ext=txt;plain-text")
+        media("media:enc=utf8;ext=txt;text=prose")
     }
 
     // TEST1410 (region 1, the property): |S|=1 with the single-source preset is
@@ -2219,7 +2219,7 @@ mod tests {
         let request = PlanRequest::auto(
             vec![
                 SourceSpec::single(media("media:document;ext=pdf")),
-                SourceSpec::single(media("media:ext=md;plain-text")),
+                SourceSpec::single(media("media:ext=md;text=prose")),
             ],
             TargetSpec::Exact(vec![txt()]),
         );
@@ -2284,7 +2284,7 @@ mod tests {
         let request = PlanRequest::auto(
             vec![
                 SourceSpec::single(media("media:document;ext=pdf")),
-                SourceSpec::single(media("media:ext=md;plain-text")),
+                SourceSpec::single(media("media:ext=md;text=prose")),
             ],
             TargetSpec::Exact(vec![txt()]),
         );
@@ -2366,7 +2366,7 @@ mod tests {
         let mut request = PlanRequest::auto(
             vec![
                 SourceSpec::single(media("media:document;ext=pdf")),
-                SourceSpec::single(media("media:ext=md;plain-text")),
+                SourceSpec::single(media("media:ext=md;text=prose")),
             ],
             TargetSpec::Exact(vec![txt()]),
         );
@@ -2384,7 +2384,7 @@ mod tests {
             } => {
                 assert_eq!(
                     conflicting_sources,
-                    &vec!["media:document;ext=pdf".to_string(), "media:ext=md;plain-text".to_string()],
+                    &vec!["media:document;ext=pdf".to_string(), "media:ext=md;text=prose".to_string()],
                     "both agreeing-but-constrained sources are named"
                 );
                 assert!(
@@ -2413,7 +2413,7 @@ mod tests {
             .discover_convergent_targets(
                 &[
                     SourceSpec::single(media("media:document;ext=pdf")),
-                    SourceSpec::single(media("media:ext=md;plain-text")),
+                    SourceSpec::single(media("media:ext=md;text=prose")),
                 ],
                 PlanRequest::DEFAULT_MAX_DEPTH,
             )
@@ -2447,23 +2447,23 @@ mod tests {
     fn test1415_independent_when_no_convergence() {
         // A fabric with two disjoint pipelines and NO fold cap.
         let a = build_cap(
-            "cap:in=\"media:document;ext=pdf\";to-txt-a;out=\"media:enc=utf8;ext=txt;plain-text\"",
+            "cap:in=\"media:document;ext=pdf\";to-txt-a;out=\"media:enc=utf8;ext=txt;text=prose\"",
             "a",
             &["media:document;ext=pdf"],
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
         );
         let b = build_cap(
-            "cap:in=\"media:ext=md;plain-text\";to-txt-b;out=\"media:enc=utf8;ext=txt;plain-text\"",
+            "cap:in=\"media:ext=md;text=prose\";to-txt-b;out=\"media:enc=utf8;ext=txt;text=prose\"",
             "b",
-            &["media:ext=md;plain-text"],
-            "media:enc=utf8;ext=txt;plain-text",
+            &["media:ext=md;text=prose"],
+            "media:enc=utf8;ext=txt;text=prose",
         );
         let caps = vec![a, b];
         let registry = registry_with(caps.clone());
         let bookends: HashSet<MediaUrn> = [
             media("media:document;ext=pdf"),
-            media("media:ext=md;plain-text"),
-            media("media:enc=utf8;ext=txt;plain-text"),
+            media("media:ext=md;text=prose"),
+            media("media:enc=utf8;ext=txt;text=prose"),
         ]
         .into_iter()
         .collect();
@@ -2473,7 +2473,7 @@ mod tests {
         let request = PlanRequest::auto(
             vec![
                 SourceSpec::single(media("media:document;ext=pdf")),
-                SourceSpec::single(media("media:ext=md;plain-text")),
+                SourceSpec::single(media("media:ext=md;text=prose")),
             ],
             TargetSpec::Exact(vec![txt()]),
         );
@@ -2503,7 +2503,7 @@ mod tests {
         let mut request = PlanRequest::auto(
             vec![
                 SourceSpec::single(media("media:document;ext=pdf")),
-                SourceSpec::single(media("media:ext=md;plain-text")),
+                SourceSpec::single(media("media:ext=md;text=prose")),
             ],
             TargetSpec::Exact(vec![txt()]),
         );
@@ -2527,7 +2527,7 @@ mod tests {
         let mut request = PlanRequest::auto(
             vec![
                 SourceSpec::single(media("media:document;ext=pdf")),
-                SourceSpec::single(media("media:ext=md;plain-text")),
+                SourceSpec::single(media("media:ext=md;text=prose")),
             ],
             TargetSpec::Exact(vec![txt()]),
         );
@@ -2563,17 +2563,17 @@ mod tests {
             "media:enc=utf8;page",
         );
         let compose = build_cap(
-            "cap:in=\"media:ext=png;image\";compose;out=\"media:enc=utf8;ext=txt;plain-text\"",
+            "cap:in=\"media:ext=png;image\";compose;out=\"media:enc=utf8;ext=txt;text=prose\"",
             "compose",
             &["media:ext=png;image", "media:enc=utf8"],
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
         );
         let caps = vec![pdf2text, compose];
         let registry = registry_with(caps.clone());
         let bookends: HashSet<MediaUrn> = [
             media("media:document;ext=pdf"),
             media("media:ext=png;image"),
-            media("media:enc=utf8;ext=txt;plain-text"),
+            media("media:enc=utf8;ext=txt;text=prose"),
         ]
         .into_iter()
         .collect();
@@ -2585,7 +2585,7 @@ mod tests {
                 SourceSpec::single(media("media:ext=png;image")),
                 SourceSpec::single(media("media:document;ext=pdf")),
             ],
-            TargetSpec::Exact(vec![media("media:enc=utf8;ext=txt;plain-text")]),
+            TargetSpec::Exact(vec![media("media:enc=utf8;ext=txt;text=prose")]),
         );
         request.mode = PlanMode::Configured;
         request.convergence.presence = ConvergencePresence::Converged;
@@ -2739,10 +2739,10 @@ mod tests {
             "media:enc=utf8;page",
         );
         let mut concat = build_cap(
-            "cap:in=\"media:enc=utf8\";concat;out=\"media:enc=utf8;ext=txt;plain-text\"",
+            "cap:in=\"media:enc=utf8\";concat;out=\"media:enc=utf8;ext=txt;text=prose\"",
             "concat",
             &["media:enc=utf8"],
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
         );
         concat.args[0].is_sequence = true;
         let page2html = build_cap(
@@ -2755,7 +2755,7 @@ mod tests {
         let registry = registry_with(caps.clone());
         let bookends: HashSet<MediaUrn> = [
             media("media:document;ext=pdf"),
-            media("media:enc=utf8;ext=txt;plain-text"),
+            media("media:enc=utf8;ext=txt;text=prose"),
             media("media:enc=utf8;ext=html"),
         ]
         .into_iter()
@@ -2766,7 +2766,7 @@ mod tests {
         let request = PlanRequest::auto(
             vec![SourceSpec::single(media("media:document;ext=pdf"))],
             TargetSpec::Exact(vec![
-                media("media:enc=utf8;ext=txt;plain-text"),
+                media("media:enc=utf8;ext=txt;text=prose"),
                 media("media:enc=utf8;ext=html"),
             ]),
         );
@@ -2793,7 +2793,7 @@ mod tests {
         let (fab, registry) = fabric();
         let sources = vec![
             SourceSpec::single(media("media:document;ext=pdf")),
-            SourceSpec::single(media("media:ext=md;plain-text")),
+            SourceSpec::single(media("media:ext=md;text=prose")),
         ];
 
         let mut at_source = PlanRequest::auto(sources.clone(), TargetSpec::Exact(vec![txt()]));
@@ -2838,7 +2838,7 @@ mod tests {
         let mut request = PlanRequest::auto(
             vec![
                 SourceSpec::single(media("media:document;ext=pdf")),
-                SourceSpec::single(media("media:ext=md;plain-text")),
+                SourceSpec::single(media("media:ext=md;text=prose")),
             ],
             TargetSpec::Exact(vec![txt()]),
         );
@@ -2865,7 +2865,7 @@ mod tests {
         let (fab, registry) = fabric();
         let sources = vec![
             SourceSpec::single(media("media:document;ext=pdf")),
-            SourceSpec::single(media("media:ext=md;plain-text")),
+            SourceSpec::single(media("media:ext=md;text=prose")),
         ];
         let policies: [(RankPolicy, fn(&PlanCandidate) -> usize); 2] = [
             (RankPolicy::Shortest, |c: &PlanCandidate| c.cost.cap_steps),
@@ -2971,25 +2971,25 @@ mod tests {
             "media:enc=utf8;page",
         );
         let md2text = build_cap(
-            "cap:in=\"media:ext=md;plain-text\";extract;out=\"media:enc=utf8;page\"",
+            "cap:in=\"media:ext=md;text=prose\";extract;out=\"media:enc=utf8;page\"",
             "md2text",
-            &["media:ext=md;plain-text"],
+            &["media:ext=md;text=prose"],
             "media:enc=utf8;page",
         );
         let mut concat = build_cap(
-            "cap:in=\"media:enc=utf8\";concat;out=\"media:enc=utf8;ext=txt;plain-text\"",
+            "cap:in=\"media:enc=utf8\";concat;out=\"media:enc=utf8;ext=txt;text=prose\"",
             "concat",
             &["media:enc=utf8"],
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
         );
         concat.args[0].is_sequence = true;
         // A fold with two sequence args the legs fit equally: the types do
         // not say which arg each leg is for.
         let mut join2 = build_cap(
-            "cap:in=\"media:enc=utf8\";join2;out=\"media:enc=utf8;ext=txt;plain-text\"",
+            "cap:in=\"media:enc=utf8\";join2;out=\"media:enc=utf8;ext=txt;text=prose\"",
             "join2",
             &["media:enc=utf8", "media:enc=utf8"],
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
         );
         join2.args[0].is_sequence = true;
         join2.args[1].is_sequence = true;
@@ -2997,7 +2997,7 @@ mod tests {
         let registry = registry_with(caps.clone());
         let bookends: HashSet<MediaUrn> = [
             media("media:document;ext=pdf"),
-            media("media:ext=md;plain-text"),
+            media("media:ext=md;text=prose"),
             txt(),
         ]
         .into_iter()
@@ -3008,7 +3008,7 @@ mod tests {
         let request = PlanRequest::auto(
             vec![
                 SourceSpec::single(media("media:document;ext=pdf")),
-                SourceSpec::single(media("media:ext=md;plain-text")),
+                SourceSpec::single(media("media:ext=md;text=prose")),
             ],
             TargetSpec::Exact(vec![txt()]),
         );
@@ -3033,9 +3033,9 @@ mod tests {
         let model_list = media("media:enc=utf8;fmt=json;model-list;record");
         let record_file = media("media:enc=utf8;ext=json;fmt=json;record");
         let list_models = build_cap(
-            "cap:in=\"media:enc=utf8;ext=txt;plain-text\";list-models;out=\"media:enc=utf8;fmt=json;model-list;record\"",
+            "cap:in=\"media:enc=utf8;ext=txt;text=prose\";list-models;out=\"media:enc=utf8;fmt=json;model-list;record\"",
             "list-models",
-            &["media:enc=utf8;ext=txt;plain-text"],
+            &["media:enc=utf8;ext=txt;text=prose"],
             "media:enc=utf8;fmt=json;model-list;record",
         );
         let save_record = build_cap(
@@ -3089,10 +3089,10 @@ mod tests {
             "media:enc=utf8;page",
         );
         let mut concat = build_cap(
-            "cap:in=\"media:enc=utf8\";concat;out=\"media:enc=utf8;ext=txt;plain-text\"",
+            "cap:in=\"media:enc=utf8\";concat;out=\"media:enc=utf8;ext=txt;text=prose\"",
             "concat",
             &["media:enc=utf8"],
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
         );
         concat.args[0].is_sequence = true;
         let thumb = build_cap(
@@ -3142,7 +3142,7 @@ mod tests {
         let mut request = PlanRequest::auto(
             vec![
                 SourceSpec::single(media("media:document;ext=pdf")),
-                SourceSpec::single(media("media:ext=md;plain-text")),
+                SourceSpec::single(media("media:ext=md;text=prose")),
             ],
             TargetSpec::Exact(vec![txt()]),
         );
@@ -3163,10 +3163,10 @@ mod tests {
             "media:enc=utf8;page",
         );
         let mut concat = build_cap(
-            "cap:in=\"media:enc=utf8\";concat;out=\"media:enc=utf8;ext=txt;plain-text\"",
+            "cap:in=\"media:enc=utf8\";concat;out=\"media:enc=utf8;ext=txt;text=prose\"",
             "concat",
             &["media:enc=utf8"],
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
         );
         concat.args[0].is_sequence = true;
         let page2html = build_cap(
@@ -3179,7 +3179,7 @@ mod tests {
         let registry = registry_with(caps.clone());
         let bookends: HashSet<MediaUrn> = [
             media("media:document;ext=pdf"),
-            media("media:enc=utf8;ext=txt;plain-text"),
+            media("media:enc=utf8;ext=txt;text=prose"),
             media("media:enc=utf8;ext=html"),
         ]
         .into_iter()
@@ -3190,7 +3190,7 @@ mod tests {
         let mut request = PlanRequest::auto(
             vec![SourceSpec::single(media("media:document;ext=pdf"))],
             TargetSpec::Exact(vec![
-                media("media:enc=utf8;ext=txt;plain-text"),
+                media("media:enc=utf8;ext=txt;text=prose"),
                 media("media:enc=utf8;ext=html"),
             ]),
         );
@@ -3235,7 +3235,7 @@ mod tests {
         let request = PlanRequest::auto(
             vec![
                 SourceSpec::single(media("media:document;ext=pdf")),
-                SourceSpec::single(media("media:ext=md;plain-text")),
+                SourceSpec::single(media("media:ext=md;text=prose")),
                 SourceSpec::single(media("media:audio")),
             ],
             TargetSpec::Exact(vec![txt()]),
@@ -3260,7 +3260,7 @@ mod tests {
             );
             assert_eq!(
                 candidate.profile.source_media,
-                vec![media("media:document;ext=pdf"), media("media:ext=md;plain-text")],
+                vec![media("media:document;ext=pdf"), media("media:ext=md;text=prose")],
                 "candidate profiles cover exactly the routable sources"
             );
         }
@@ -3571,7 +3571,7 @@ mod tests {
         let request = PlanRequest::auto(
             vec![
                 SourceSpec::single(media("media:document;ext=pdf")),
-                SourceSpec::single(media("media:ext=md;plain-text")),
+                SourceSpec::single(media("media:ext=md;text=prose")),
             ],
             TargetSpec::Exact(vec![txt()]),
         );
@@ -3589,7 +3589,7 @@ mod tests {
         let request = PlanRequest::auto(
             vec![
                 SourceSpec::single(media("media:document;ext=pdf")),
-                SourceSpec::single(media("media:ext=md;plain-text")),
+                SourceSpec::single(media("media:ext=md;text=prose")),
             ],
             TargetSpec::Exact(vec![txt()]),
         );

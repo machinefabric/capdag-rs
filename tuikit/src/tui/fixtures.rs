@@ -178,14 +178,14 @@ fn plan(name: &str, mut nodes: Vec<PlanViewNode>, edges: Vec<PlanViewEdge>) -> P
 }
 
 const PDF: &str = "media:document;ext=pdf";
-const PAGE_TEXT: &str = "media:enc=utf8;ext=txt;page;plain-text";
-const PLAIN: &str = "media:enc=utf8;ext=txt;plain-text";
+const PAGE_TEXT: &str = "media:enc=utf8;page;text=prose";
+const PLAIN: &str = "media:enc=utf8;ext=txt;text=prose";
 const CRITERION: &str = "media:criterion;enc=utf8";
 const TEXT: &str = "media:enc=utf8;text";
 const REPORT: &str = "media:enc=utf8;report";
 const ROWS: &str = "media:fmt=csv;rows";
-const DISBIND: &str = r#"cap:in="media:document;ext=pdf";disbind-pdf;out="media:enc=utf8;ext=txt;page;plain-text""#;
-const SUMMARIZE: &str = r#"cap:in="media:enc=utf8";summarize-en;out="media:enc=utf8;ext=txt;plain-text""#;
+const DISBIND: &str = r#"cap:in="media:document;ext=pdf";disbind-pdf;out="media:enc=utf8;ext=txt;text=prose""#;
+const SUMMARIZE: &str = r#"cap:in="media:enc=utf8";summarize-en;out="media:enc=utf8;ext=txt;text=prose""#;
 
 /// A fabric's names for the fixtures' caps: the summarizer has the alias
 /// `summarize`; every other cap has none, and is named by its URN.
@@ -363,7 +363,7 @@ pub fn converge() -> PlanView {
             input("in_pdf", "pdf", PDF, "PDF", false),
             input("in_png", "png", "media:ext=png;image", "PNG image", false),
             step("extract", "tok-extract", DISBIND, "Extract PDF text", Some("page_text"), PAGE_TEXT, "Page Text", None),
-            step("ocr", "tok-ocr", "cap:ocr-gguf", "OCR", Some("digitized"), "media:digitized-text;enc=utf8;ext=txt;plain-text", "Digitized text", None),
+            step("ocr", "tok-ocr", "cap:ocr-gguf", "OCR", Some("digitized"), "media:enc=utf8;text=prose;text-kind=digitized", "Digitized text", None),
             gather("both", &["extract", "ocr"], TEXT, "Text"),
             step("concat", "tok-concat", "cap:concat-text", "Concatenate", None, PLAIN, "Plain Text", None),
             output("out", "plain", "concat", PLAIN, "Plain Text"),

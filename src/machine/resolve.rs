@@ -900,11 +900,13 @@ fn check_constant(
         constant: value.to_string(),
         reason,
     };
-    // Without the definition there is nothing to hold the constant to, and a
+    // Without the definitions there is nothing to hold the constant to, and a
     // constant nobody checked is not bound. The constant is refused only when
     // the registry holds no such definition; one that could not be fetched is
-    // reported as what kept it.
-    let definition = registry.get_cached_media_def(&arg.media_urn).map_err(|e| {
+    // reported as what kept it. The argument's URN resolves to the definition
+    // of each shape of its base, and the constant is bound when it is a value
+    // of some one of them.
+    let definitions = registry.get_cached_media_defs(&arg.media_urn).map_err(|e| {
         MachineAbstractionError::from_lookup(&arg.media_urn, e, || {
             refused(format!(
                 "the media definition of '{}' is not available, so the constant cannot be validated",
@@ -912,31 +914,34 @@ fn check_constant(
             ))
         })
     })?;
-    if let Some(validation) = &definition.validation {
-        match validation.violation(value) {
-            Ok(None) => {}
-            Ok(Some(rule)) => return Err(refused(format!("it breaks the rule: {rule}"))),
-            Err(issue) => return Err(refused(issue)),
+    let refusal_of = |definition: &crate::StoredMediaDef| -> Option<String> {
+        if let Some(validation) = &definition.validation {
+            match validation.violation(value) {
+                Ok(None) => {}
+                Ok(Some(rule)) => return Some(format!("it breaks the rule: {rule}")),
+                Err(issue) => return Some(issue),
+            }
         }
-    }
-    if let Some(schema) = &definition.schema {
-        let compiled = jsonschema::JSONSchema::compile(schema).map_err(|e| {
-            refused(format!(
-                "the schema of '{}' does not compile: {}",
-                arg.media_urn, e
-            ))
-        })?;
-        let details: Vec<String> = match compiled.validate(value) {
-            Ok(()) => Vec::new(),
-            Err(errors) => errors
-                .map(|e| format!("{}: {}", e.instance_path, e))
-                .collect(),
-        };
-        if !details.is_empty() {
-            return Err(refused(format!("it does not match the schema: {}", details.join("; "))));
+        if let Some(schema) = &definition.schema {
+            let compiled = match jsonschema::JSONSchema::compile(schema) {
+                Ok(compiled) => compiled,
+                Err(e) => return Some(format!("the schema of '{}' does not compile: {}", definition.urn, e)),
+            };
+            let details: Vec<String> = match compiled.validate(value) {
+                Ok(()) => Vec::new(),
+                Err(errors) => errors.map(|e| format!("{}: {}", e.instance_path, e)).collect(),
+            };
+            if !details.is_empty() {
+                return Some(format!("it does not match the schema: {}", details.join("; ")));
+            }
         }
+        None
+    };
+    let refusals: Vec<String> = definitions.iter().filter_map(refusal_of).collect();
+    if refusals.len() < definitions.len() {
+        return Ok(());
     }
-    Ok(())
+    Err(refused(refusals.join("; ")))
 }
 
 // =============================================================================
@@ -1682,18 +1687,18 @@ mod tests {
     #[test]
     fn test1184_resolve_strand_single_cap_produces_one_edge() {
         let extract_cap = build_cap(
-            "cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=txt;plain-text\"",
+            "cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=txt;text=prose\"",
             "extract",
             &["media:document;ext=pdf"],
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
         );
         let registry = registry_with(vec![extract_cap]);
         let strand = strand_from_steps(
             vec![cap_step(
-                "cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=txt;plain-text\"",
+                "cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=txt;text=prose\"",
                 "extract",
                 "media:document;ext=pdf",
-                "media:enc=utf8;ext=txt;plain-text",
+                "media:enc=utf8;ext=txt;text=prose",
             )],
             "pdf to txt",
         );
@@ -1715,22 +1720,22 @@ mod tests {
         assert_eq!(outputs.len(), 1);
         assert!(inputs[0].is_equivalent(&media("media:document;ext=pdf")));
         assert!(outputs[0]
-            .is_equivalent(&media("media:enc=utf8;ext=txt;plain-text")));
+            .is_equivalent(&media("media:enc=utf8;ext=txt;text=prose")));
     }
 
     // TEST1185: Resolving a chained strand reuses the intermediate node between adjacent caps.
     #[test]
     fn test1185_resolve_strand_chained_caps_share_intermediate_node() {
         // Two-step strand: pdf → extract → txt → embed → vec.
-        // The intermediate node `media:enc=utf8;ext=txt;plain-text` is produced
+        // The intermediate node `media:enc=utf8;ext=txt;text=prose` is produced
         // by extract and consumed by embed. The resolver must
         // intern these as the SAME NodeId, so the strand has
         // exactly three node positions, not four.
         let extract = build_cap(
-            "cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=txt;plain-text\"",
+            "cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=txt;text=prose\"",
             "extract",
             &["media:document;ext=pdf"],
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
         );
         let embed = build_cap(
             "cap:in=\"media:enc=utf8\";embed;out=\"media:vec;record\"",
@@ -1743,15 +1748,15 @@ mod tests {
         let strand = strand_from_steps(
             vec![
                 cap_step(
-                    "cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=txt;plain-text\"",
+                    "cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=txt;text=prose\"",
                     "extract",
                     "media:document;ext=pdf",
-                    "media:enc=utf8;ext=txt;plain-text",
+                    "media:enc=utf8;ext=txt;text=prose",
                 ),
                 cap_step(
                     "cap:in=\"media:enc=utf8\";embed;out=\"media:vec;record\"",
                     "embed",
-                    "media:enc=utf8;ext=txt;plain-text",
+                    "media:enc=utf8;ext=txt;text=prose",
                     "media:vec;record",
                 ),
             ],
@@ -1876,10 +1881,10 @@ mod tests {
         let registry = registry_with(vec![]);
         let strand = strand_from_steps(
             vec![cap_step(
-                "cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=txt;plain-text\"",
+                "cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=txt;text=prose\"",
                 "extract",
                 "media:document;ext=pdf",
-                "media:enc=utf8;ext=txt;plain-text",
+                "media:enc=utf8;ext=txt;text=prose",
             )],
             "pdf to txt with empty registry",
         );
@@ -1909,18 +1914,18 @@ mod tests {
         // positions must produce byte-identical canonical
         // anchor URN order. This pins the structural sort.
         let extract = build_cap(
-            "cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=txt;plain-text\"",
+            "cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=txt;text=prose\"",
             "extract",
             &["media:document;ext=pdf"],
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
         );
         let registry = registry_with(vec![extract]);
         let strand = strand_from_steps(
             vec![cap_step(
-                "cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=txt;plain-text\"",
+                "cap:in=\"media:document;ext=pdf\";extract;out=\"media:enc=utf8;ext=txt;text=prose\"",
                 "extract",
                 "media:document;ext=pdf",
-                "media:enc=utf8;ext=txt;plain-text",
+                "media:enc=utf8;ext=txt;text=prose",
             )],
             "pdf to txt",
         );
@@ -2220,10 +2225,10 @@ mod tests {
         // Cap with two stdin args: enc=utf8 (later alphabetically) and pdf (earlier).
         // Args are listed in reverse order so the test fails if sorting is skipped.
         let merge_cap = build_cap(
-            "cap:in=\"media:document;ext=pdf\";merge;out=\"media:enc=utf8;ext=txt;plain-text\"",
+            "cap:in=\"media:document;ext=pdf\";merge;out=\"media:enc=utf8;ext=txt;text=prose\"",
             "merge",
             &["media:enc=utf8", "media:document;ext=pdf"],
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
         );
         let registry = registry_with(vec![merge_cap]);
 
@@ -2231,10 +2236,10 @@ mod tests {
         let nodes = vec![
             media("media:document;ext=pdf"),
             media("media:enc=utf8"),
-            media("media:enc=utf8;ext=txt;plain-text"),
+            media("media:enc=utf8;ext=txt;text=prose"),
         ];
         let cap_urn =
-            CapUrn::from_string("cap:in=\"media:document;ext=pdf\";merge;out=\"media:enc=utf8;ext=txt;plain-text\"")
+            CapUrn::from_string("cap:in=\"media:document;ext=pdf\";merge;out=\"media:enc=utf8;ext=txt;text=prose\"")
                 .unwrap();
         let wirings = vec![PreInternedWiring {
             token_id: "tok-1".parse().unwrap(),
@@ -2271,13 +2276,13 @@ mod tests {
     // strand index. Cycle: node 0 → cap A → node 1 → cap B → node 0.
     #[test]
     fn test1308_cyclic_strand_fails_hard() {
-        let urn_a = "cap:in=\"media:document;ext=pdf\";op-a;out=\"media:enc=utf8;ext=txt;plain-text\"";
-        let urn_b = "cap:in=\"media:enc=utf8;ext=txt;plain-text\";op-b;out=\"media:document;ext=pdf\"";
-        let cap_a = build_cap(urn_a, "op_a", &["media:document;ext=pdf"], "media:enc=utf8;ext=txt;plain-text");
-        let cap_b = build_cap(urn_b, "op_b", &["media:enc=utf8;ext=txt;plain-text"], "media:document;ext=pdf");
+        let urn_a = "cap:in=\"media:document;ext=pdf\";op-a;out=\"media:enc=utf8;ext=txt;text=prose\"";
+        let urn_b = "cap:in=\"media:enc=utf8;ext=txt;text=prose\";op-b;out=\"media:document;ext=pdf\"";
+        let cap_a = build_cap(urn_a, "op_a", &["media:document;ext=pdf"], "media:enc=utf8;ext=txt;text=prose");
+        let cap_b = build_cap(urn_b, "op_b", &["media:enc=utf8;ext=txt;text=prose"], "media:document;ext=pdf");
         let registry = registry_with(vec![cap_a, cap_b]);
 
-        let nodes = vec![media("media:document;ext=pdf"), media("media:enc=utf8;ext=txt;plain-text")];
+        let nodes = vec![media("media:document;ext=pdf"), media("media:enc=utf8;ext=txt;text=prose")];
         // node 0 -> cap_a -> node 1  and  node 1 -> cap_b -> node 0 (cycle)
         let wirings = vec![
             PreInternedWiring {
@@ -2415,16 +2420,16 @@ mod tests {
             "media:enc=utf8;page",
         );
         let cap_b = build_cap(
-            "cap:in=\"media:ext=md;plain-text\";op-b;out=\"media:enc=utf8;page\"",
+            "cap:in=\"media:ext=md;text=prose\";op-b;out=\"media:enc=utf8;page\"",
             "op_b",
-            &["media:ext=md;plain-text"],
+            &["media:ext=md;text=prose"],
             "media:enc=utf8;page",
         );
         let mut concat = build_cap(
-            "cap:in=\"media:enc=utf8\";concat;out=\"media:enc=utf8;ext=txt;plain-text\"",
+            "cap:in=\"media:enc=utf8\";concat;out=\"media:enc=utf8;ext=txt;text=prose\"",
             "concat",
             &["media:enc=utf8"],
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
         );
         concat.args[0].is_sequence = true;
         let registry = registry_with(vec![cap_a, cap_b, concat]);
@@ -2432,10 +2437,10 @@ mod tests {
         // nodes: 0=pdf, 1=md, 2=page(from a), 3=page(from b), 4=txt
         let nodes = vec![
             media("media:document;ext=pdf"),
-            media("media:ext=md;plain-text"),
+            media("media:ext=md;text=prose"),
             media("media:enc=utf8;page"),
             media("media:enc=utf8;page"),
-            media("media:enc=utf8;ext=txt;plain-text"),
+            media("media:enc=utf8;ext=txt;text=prose"),
         ];
         let wirings = vec![
             PreInternedWiring {
@@ -2455,7 +2460,7 @@ mod tests {
                 token_id: "tok-b".parse().unwrap(),
                 foreach_identity: ForEachIdentity::MintIfRequired,
                 cap_urn: CapUrn::from_string(
-                    "cap:in=\"media:ext=md;plain-text\";op-b;out=\"media:enc=utf8;page\"",
+                    "cap:in=\"media:ext=md;text=prose\";op-b;out=\"media:enc=utf8;page\"",
                 )
                 .unwrap(),
                 source_node_ids: vec![1],
@@ -2468,7 +2473,7 @@ mod tests {
                 token_id: "tok-concat".parse().unwrap(),
                 foreach_identity: ForEachIdentity::MintIfRequired,
                 cap_urn: CapUrn::from_string(
-                    "cap:in=\"media:enc=utf8\";concat;out=\"media:enc=utf8;ext=txt;plain-text\"",
+                    "cap:in=\"media:enc=utf8\";concat;out=\"media:enc=utf8;ext=txt;text=prose\"",
                 )
                 .unwrap(),
                 source_node_ids: vec![2, 3],
@@ -2527,26 +2532,26 @@ mod tests {
         // op-a emits a SEQUENCE of pages.
         cap_a.outputs[0].is_sequence = true;
         let cap_b = build_cap(
-            "cap:in=\"media:ext=md;plain-text\";op-b;out=\"media:enc=utf8;page\"",
+            "cap:in=\"media:ext=md;text=prose\";op-b;out=\"media:enc=utf8;page\"",
             "op_b",
-            &["media:ext=md;plain-text"],
+            &["media:ext=md;text=prose"],
             "media:enc=utf8;page",
         );
         let mut concat = build_cap(
-            "cap:in=\"media:enc=utf8\";concat;out=\"media:enc=utf8;ext=txt;plain-text\"",
+            "cap:in=\"media:enc=utf8\";concat;out=\"media:enc=utf8;ext=txt;text=prose\"",
             "concat",
             &["media:enc=utf8"],
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
         );
         concat.args[0].is_sequence = true;
         let registry = registry_with(vec![cap_a, cap_b, concat]);
 
         let nodes = vec![
             media("media:document;ext=pdf"),
-            media("media:ext=md;plain-text"),
+            media("media:ext=md;text=prose"),
             media("media:enc=utf8;page"),
             media("media:enc=utf8;page"),
-            media("media:enc=utf8;ext=txt;plain-text"),
+            media("media:enc=utf8;ext=txt;text=prose"),
         ];
         let wirings = vec![
             PreInternedWiring {
@@ -2566,7 +2571,7 @@ mod tests {
                 token_id: "tok-b".parse().unwrap(),
                 foreach_identity: ForEachIdentity::MintIfRequired,
                 cap_urn: CapUrn::from_string(
-                    "cap:in=\"media:ext=md;plain-text\";op-b;out=\"media:enc=utf8;page\"",
+                    "cap:in=\"media:ext=md;text=prose\";op-b;out=\"media:enc=utf8;page\"",
                 )
                 .unwrap(),
                 source_node_ids: vec![1],
@@ -2579,7 +2584,7 @@ mod tests {
                 token_id: "tok-concat".parse().unwrap(),
                 foreach_identity: ForEachIdentity::MintIfRequired,
                 cap_urn: CapUrn::from_string(
-                    "cap:in=\"media:enc=utf8\";concat;out=\"media:enc=utf8;ext=txt;plain-text\"",
+                    "cap:in=\"media:enc=utf8\";concat;out=\"media:enc=utf8;ext=txt;text=prose\"",
                 )
                 .unwrap(),
                 source_node_ids: vec![2, 3],
@@ -2614,12 +2619,12 @@ mod tests {
     #[test]
     fn test7122_foreach_identity_survives_knit() {
         let cap_urn =
-            "cap:constrained;in=\"media:enc=utf8\";language=en;out=\"media:enc=utf8;ext=txt;plain-text\";summarize";
+            "cap:constrained;in=\"media:enc=utf8\";language=en;out=\"media:enc=utf8;ext=txt;text=prose\";summarize";
         let cap = build_cap(
             cap_urn,
             "summarize",
             &["media:enc=utf8"],
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
         );
         let registry = registry_with(vec![cap]);
         let mut boundary = for_each_step("media:enc=utf8;page");
@@ -2628,7 +2633,7 @@ mod tests {
             cap_urn,
             "Summarize",
             "media:enc=utf8;page",
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
         );
         body.token_id = "tok-cap".parse().unwrap();
         let strand = strand_from_steps(vec![boundary, body], "foreach identity");
@@ -2823,14 +2828,14 @@ mod tests {
     // what it does declare.
     #[test]
     fn test12837_the_resolver_refuses_names_a_definition_does_not_declare() {
-        const CAP: &str = r#"cap:in="media:document;ext=pdf";extract;out="media:enc=utf8;ext=txt;plain-text""#;
+        const CAP: &str = r#"cap:in="media:document;ext=pdf";extract;out="media:enc=utf8;ext=txt;text=prose""#;
         let registry = registry_with(vec![build_cap(
             CAP,
             "extract",
             &["media:document;ext=pdf"],
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
         )]);
-        let nodes = || vec![media("media:document;ext=pdf"), media("media:enc=utf8;ext=txt;plain-text")];
+        let nodes = || vec![media("media:document;ext=pdf"), media("media:enc=utf8;ext=txt;text=prose")];
         let wiring = |arg: &str, target: (Option<String>, NodeId)| {
             vec![PreInternedWiring {
                 token_id: StepToken::mint(),

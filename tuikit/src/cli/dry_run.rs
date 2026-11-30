@@ -407,8 +407,8 @@ pub fn target_choices(registry: &FabricRegistry, plan: &PlanFacts) -> CliResult<
 /// with no title at hand for any reason but a registry that cannot read what
 /// it holds, the planner's name for it).
 pub fn target_choice(registry: &FabricRegistry, target: &p::ConvergentTargetInfo) -> CliResult<Choice> {
-    let title = match registry.get_cached_media_def(&target.media_def.to_string()) {
-        Ok(def) => def.title,
+    let title = match registry.get_cached_media_title(&target.media_def.to_string()) {
+        Ok(title) => title,
         Err(poisoned @ FabricRegistryError::LockPoisoned(_)) => return Err(registry_failure(poisoned)),
         Err(_) => target.display_name.clone(),
     };

@@ -125,62 +125,11 @@ impl FileMedia {
     }
 }
 
-/// Does the content meet the rules? An invalid pattern is a defect of the
-/// definition and an error naming it.
-fn meets(content: &[u8], urn: &MediaUrn, rules: &MediaValidation) -> Result<bool, String> {
-    let text = std::str::from_utf8(content).ok();
-    if let Some(pattern) = &rules.pattern {
-        let re = regex::Regex::new(pattern).map_err(|e| {
-            format!("the media definition '{urn}' declares an invalid validation pattern '{pattern}': {e}")
-        })?;
-        match text {
-            Some(t) if re.is_match(t) => {}
-            _ => return Ok(false),
-        }
-    }
-    if let Some(min) = rules.min_length {
-        if content.len() < min {
-            return Ok(false);
-        }
-    }
-    if let Some(max) = rules.max_length {
-        if content.len() > max {
-            return Ok(false);
-        }
-    }
-    if let Some(allowed) = &rules.allowed_values {
-        match text {
-            Some(t) if allowed.iter().any(|v| v == t.trim()) => {}
-            _ => return Ok(false),
-        }
-    }
-    if rules.min.is_some() || rules.max.is_some() {
-        let Some(value) = text.and_then(|t| t.trim().parse::<f64>().ok()) else {
-            return Ok(false);
-        };
-        if rules.min.is_some_and(|min| value < min) || rules.max.is_some_and(|max| value > max) {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
-fn declares_rules(rules: &Option<MediaValidation>) -> bool {
-    rules.as_ref().is_some_and(|r| {
-        r.pattern.is_some()
-            || r.min_length.is_some()
-            || r.max_length.is_some()
-            || r.allowed_values.is_some()
-            || r.min.is_some()
-            || r.max.is_some()
-    })
-}
-
 /// What a candidate's rules say of the content, as the model takes it.
 fn rules_verdict(content: &[u8], c: &FileMediaCandidate) -> Result<model::Rules, String> {
-    match c.validation.as_ref().filter(|_| declares_rules(&c.validation)) {
+    match c.validation.as_ref().filter(|rules| rules.declares_rules()) {
         None => Ok(model::Rules::Unruled),
-        Some(rules) => Ok(if meets(content, &c.urn, rules)? {
+        Some(rules) => Ok(if rules.content_meets(content, &c.urn.to_string())? {
             model::Rules::Met
         } else {
             model::Rules::Unmet

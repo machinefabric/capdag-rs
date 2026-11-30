@@ -283,10 +283,10 @@ mod tests {
     use crate::planner::{ForEachSource, InputCardinality, MachineNode, MachinePlanEdge};
     use crate::urn::cap_urn::CapUrn;
 
-    const EXTRACT: &str = r#"cap:in="media:document;ext=pdf";extract;out="media:enc=utf8;ext=txt;plain-text""#;
-    const SUMMARIZE: &str = r#"cap:in="media:enc=utf8;ext=txt;plain-text";summarize;out="media:enc=utf8;summary""#;
+    const EXTRACT: &str = r#"cap:in="media:document;ext=pdf";extract;out="media:enc=utf8;ext=txt;text=prose""#;
+    const SUMMARIZE: &str = r#"cap:in="media:enc=utf8;ext=txt;text=prose";summarize;out="media:enc=utf8;summary""#;
     const CONCAT: &str = r#"cap:in="media:enc=utf8";concat;out="media:enc=utf8;joined""#;
-    const SPLIT: &str = r#"cap:in="media:enc=utf8;ext=txt;plain-text";split;out="media:enc=utf8;head""#;
+    const SPLIT: &str = r#"cap:in="media:enc=utf8;ext=txt;text=prose";split;out="media:enc=utf8;head""#;
     const NOW: &str = r#"cap:in="media:void";now;out="media:stamp""#;
     const CONTEXT: &str = "media:context;enc=utf8";
     const REST: &str = "media:enc=utf8;rest";
@@ -387,14 +387,14 @@ mod tests {
             }]
         );
         assert!(extract.outputs.is_empty());
-        assert_eq!(extract.out_media, "media:enc=utf8;ext=txt;plain-text");
+        assert_eq!(extract.out_media, "media:enc=utf8;ext=txt;text=prose");
 
         let summarize = step(&graph, "summarize");
         assert_eq!(
             summarize.inputs,
             vec![
                 StepInput {
-                    stream_urn: "media:enc=utf8;ext=txt;plain-text".to_string(),
+                    stream_urn: "media:enc=utf8;ext=txt;text=prose".to_string(),
                     source: StepSource::Node("extract".to_string()),
                 },
                 StepInput {
@@ -451,7 +451,7 @@ mod tests {
             media(&[
                 ("split", "media:enc=utf8;head"),
                 ("split.rest", REST),
-                ("extract", "media:enc=utf8;ext=txt;plain-text"),
+                ("extract", "media:enc=utf8;ext=txt;text=prose"),
             ])
         );
         // And a step that reads a step's other output from outside the graph
@@ -535,7 +535,7 @@ mod tests {
         };
         refused(
             &|plan| plan.add_edge(MachinePlanEdge::direct("now", "summarize")),
-            "step 'summarize' is wired twice on input stream 'media:enc=utf8;ext=txt;plain-text'",
+            "step 'summarize' is wired twice on input stream 'media:enc=utf8;ext=txt;text=prose'",
         );
         refused(
             // The same arg, its tags in another order.

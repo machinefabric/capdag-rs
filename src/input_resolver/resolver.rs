@@ -167,7 +167,7 @@ mod tests {
         registry.insert_cached_media_def_for_test(StoredMediaDef {
             dims: Vec::new(),
             version: 0,
-            urn: "media:enc=utf8;ext=txt;list;plain-text".to_string(),
+            urn: "media:enc=utf8;ext=txt;list;text=prose".to_string(),
             media_type: "text/plain".to_string(),
             title: "Text".to_string(),
             profile_uri: None,

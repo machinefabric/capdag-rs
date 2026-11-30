@@ -39,12 +39,12 @@ pub const MEDIA_VOID: &str = "media:void";
 /// Media URN for string type — any UTF-8 string (`enc=utf8`): prose, code,
 /// markup or a textual serialization alike. Scalar by default (no list marker).
 pub const MEDIA_STRING: &str = "media:enc=utf8";
-/// Media URN for plain text — UTF-8 text written to be read. What a cap that
-/// reads text as language (summarizing, classifying, embedding, prompting a
-/// model) takes; every prose file type, document page, digitized text and
-/// image description conforms to it, and source code, markup and serialized
-/// data do not.
-pub const MEDIA_PLAIN_TEXT: &str = "media:enc=utf8;plain-text";
+/// Media URN for prose — UTF-8 text written to be read (`text=prose`). What a
+/// cap that reads text as language (summarizing, classifying, embedding,
+/// prompting a model) takes; every prose file type, document page, digitized
+/// text and image description conforms to it, and source code, markup,
+/// serialized data and pip requirements do not.
+pub const MEDIA_PLAIN_TEXT: &str = "media:enc=utf8;text=prose";
 /// Media URN for integer type — numeric (math ops valid), scalar by default
 pub const MEDIA_INTEGER: &str = "media:integer;numeric";
 /// Media URN for number type — numeric, scalar by default
@@ -115,15 +115,11 @@ pub const MEDIA_WEBM: &str = "media:ext=webm;video";
 pub const MEDIA_MKV: &str = "media:ext=mkv;video";
 
 // Semantic AI input types - distinguished by their purpose/context
-/// Media URN for extracted page text
-/// Media URN for a single page of finalised plain text extracted from a
-/// multi-page document (e.g. `cap:disbind-pdf`'s output, one item per page).
-///
-/// The composite URN carries `role=page` (the per-page sequence marker),
-/// `plain-text` (the finalised-text marker that opts into
-/// `cap:save-as-txt`'s persistence path), and `file-type=txt` (binds the
-/// URN to the `.txt` extension at the registry).
-pub const MEDIA_TEXTABLE_PAGE: &str = "media:enc=utf8;ext=txt;page;plain-text";
+/// Media URN for a single page of prose extracted from a multi-page document,
+/// as content: `role=page` (the per-page sequence marker) and `text=prose`.
+/// That a text was a page is not in its bytes, so no file type carries it:
+/// saved as `.txt`, a page reads back as prose (`MEDIA_TXT`).
+pub const MEDIA_TEXTABLE_PAGE: &str = "media:enc=utf8;page;text=prose";
 
 // Document types (PRIMARY naming - type IS the format)
 /// Media URN for PDF documents
@@ -133,13 +129,13 @@ pub const MEDIA_EPUB: &str = "media:document;ext=epub";
 
 // Text format types (PRIMARY naming - type IS the format)
 /// Media URN for Markdown text
-pub const MEDIA_MD: &str = "media:enc=utf8;ext=md;plain-text";
-/// Media URN for plain text
-pub const MEDIA_TXT: &str = "media:enc=utf8;ext=txt;plain-text";
+pub const MEDIA_MD: &str = "media:enc=utf8;ext=md;text=prose";
+/// Media URN for a `.txt` file of prose, the kind the extension presumes
+pub const MEDIA_TXT: &str = "media:enc=utf8;ext=txt;text=prose";
 /// Media URN for reStructuredText
-pub const MEDIA_RST: &str = "media:enc=utf8;ext=rst;plain-text";
+pub const MEDIA_RST: &str = "media:enc=utf8;ext=rst;text=prose";
 /// Media URN for log files
-pub const MEDIA_LOG: &str = "media:enc=utf8;ext=log;plain-text";
+pub const MEDIA_LOG: &str = "media:enc=utf8;ext=log;text=prose";
 /// Media URN for HTML documents
 pub const MEDIA_HTML: &str = "media:enc=utf8;ext=html";
 /// Media URN for XML documents
@@ -309,18 +305,19 @@ pub fn file_media_urn_for_ext(ext: &str) -> String {
 }
 
 /// Helper to build a UTF-8 text file media URN for a given extension
-/// (e.g. `media:enc=utf8;ext=md;plain-text`).
+/// (e.g. `media:enc=utf8;ext=md;text=prose`).
 pub fn text_media_urn_for_ext(ext: &str) -> String {
     if PLAIN_TEXT_EXTENSIONS.contains(&ext) {
-        format!("media:enc=utf8;ext={};plain-text", ext)
+        format!("media:enc=utf8;ext={};text=prose", ext)
     } else {
         format!("media:enc=utf8;ext={}", ext)
     }
 }
 
-/// The file extensions whose content is plain text — prose written to be read
-/// rather than code, markup or data to be parsed. A UTF-8 file of one of these
-/// types also carries `plain-text`, as the fabric's `plain-text` dim declares.
+/// The file extensions whose content is prose — text written to be read rather
+/// than code, markup or data to be parsed. A UTF-8 file of one of these types
+/// carries `text=prose`, as the fabric's `text` dim declares (a `.txt` is prose
+/// by presumption; its bytes may prove it pip requirements instead).
 pub const PLAIN_TEXT_EXTENSIONS: &[&str] = &["txt", "md", "rst", "asciidoc", "org", "log"];
 
 /// Helper to build image media URN with extension
@@ -350,22 +347,18 @@ pub const MEDIA_AVAILABILITY_OUTPUT: &str = "media:enc=utf8;fmt=json;model-avail
 pub const MEDIA_PATH_OUTPUT: &str = "media:enc=utf8;fmt=json;model-path;record";
 /// Media URN for embedding vector output — a JSON record
 pub const MEDIA_EMBEDDING_VECTOR: &str = "media:embedding-vector;enc=utf8;fmt=json;record";
-/// Media URN for vision inference output — a concrete UTF-8 text terminal.
-///
-/// The composite URN carries `image-description` (the vision-specific marker
-/// so downstream tools can still match captions specifically), `plain-text`
-/// (the finalised-text marker that opts into `cap:save-as-txt`'s persistence
-/// path), and `file-type=txt` (binds the URN to the `.txt` extension at the
-/// registry).
-pub const MEDIA_IMAGE_DESCRIPTION: &str = "media:enc=utf8;ext=txt;image-description;plain-text";
+/// Media URN for a vision model's description of an image, as content: prose
+/// (`text=prose`) whose kind is `text-kind=image-description`, so every cap that
+/// reads prose takes it and a cap that wants captions can name it. Where a text
+/// came from is not in its bytes, so no file type carries it.
+pub const MEDIA_IMAGE_DESCRIPTION: &str = "media:enc=utf8;text=prose;text-kind=image-description";
 /// Media URN for OCR output — verbatim text digitized from an image, scalar by default.
 /// Distinct from `MEDIA_IMAGE_DESCRIPTION` (which is a generated caption / answer about
 /// the image) — `digitized-text` carries text that is *present* in the image.
 ///
-/// The composite URN carries `digitized` (the kind of plain text OCR reads), `plain-text`
-/// (text written to be read, so every cap that reads text as language accepts it),
-/// and `file-type=txt` (binds the URN to the `.txt` extension at the registry).
-pub const MEDIA_DIGITIZED_TEXT: &str = "media:digitized;enc=utf8;ext=txt;plain-text";
+/// It is prose (`text=prose`) whose kind is `text-kind=digitized`, as content: so
+/// every cap that reads text as language accepts it, and no file type carries it.
+pub const MEDIA_DIGITIZED_TEXT: &str = "media:enc=utf8;text=prose;text-kind=digitized";
 /// Media URN for a transcript — the JSON record a transcription produces
 pub const MEDIA_TRANSCRIPT_OUTPUT: &str = "media:enc=utf8;fmt=json;record;transcript";
 /// Media URN for decision output — JSON object with identifier and boolean value
@@ -1081,7 +1074,7 @@ mod tests {
     // TEST067: A media is characters iff it declares an encoding (`enc=`). Every
     // textual value carries it — free text and the textual serializations alike
     // (a JSON record is UTF-8) — while a boolean, a number, an image and the top
-    // type do not. Whether text is written to be read is `plain-text`'s to say
+    // type do not. What a text is for is `text`'s to say
     // (TEST1973), never enc's.
     #[test]
     fn test067_is_text() {
@@ -1185,7 +1178,7 @@ mod tests {
         assert_eq!(parsed.extension(), Some("pdf"));
 
         // Test text_media_urn_for_ext — a UTF-8 text file carries enc=utf8 + ext,
-        // and a prose file type is plain text besides
+        // and a prose file type is prose besides
         let md_urn = text_media_urn_for_ext("md");
         let parsed = MediaUrn::from_string(&md_urn).unwrap();
         assert!(
@@ -1196,19 +1189,19 @@ mod tests {
             parsed.has_tag("enc", "utf8"),
             "text ext helper must set enc=utf8"
         );
-        assert!(parsed.has_marker_tag("plain-text"), "Markdown is plain text");
+        assert!(parsed.has_tag("text", "prose"), "Markdown is prose");
         assert_eq!(parsed.extension(), Some("md"));
         assert_eq!(md_urn, MEDIA_MD, "the helper spells the published Markdown URN");
         let html = MediaUrn::from_string(&text_media_urn_for_ext("html")).unwrap();
-        assert!(!html.has_marker_tag("plain-text"), "HTML is markup, not plain text");
+        assert!(html.get_tag("text").is_none(), "HTML is markup, not a text");
         assert_eq!(text_media_urn_for_ext("html"), MEDIA_HTML);
     }
 
-    // TEST1973: Plain text is UTF-8 text written to be read. Every prose file
-    // type and the kinds of plain text conform to MEDIA_PLAIN_TEXT; a bare UTF-8
-    // string, markup and serialized data do not. Every textual value — plain
-    // text and the textual serializations alike — is a UTF-8 string and
-    // conforms to MEDIA_STRING.
+    // TEST1973: Prose is UTF-8 text written to be read. Every prose file type,
+    // a document page and the kinds of prose conform to MEDIA_PLAIN_TEXT; a
+    // bare UTF-8 string, markup, serialized data and pip requirements do not.
+    // Every textual value — prose and the textual serializations alike — is a
+    // UTF-8 string and conforms to MEDIA_STRING.
     #[test]
     fn test1973_plain_text_and_utf8_strings() {
         let plain = MediaUrn::from_string(MEDIA_PLAIN_TEXT).unwrap();
@@ -1219,15 +1212,23 @@ mod tests {
             MEDIA_RST,
             MEDIA_LOG,
             MEDIA_TEXTABLE_PAGE,
-            "media:digitized;enc=utf8;ext=txt;plain-text",
-            "media:enc=utf8;ext=txt;image-description;plain-text",
+            "media:enc=utf8;text=prose;text-kind=digitized",
+            "media:enc=utf8;text=prose;text-kind=image-description",
         ] {
             let m = MediaUrn::from_string(urn).unwrap();
-            assert!(m.conforms_to(&plain), "{} is plain text", urn);
+            assert!(m.conforms_to(&plain), "{} is prose", urn);
         }
-        for urn in [MEDIA_STRING, MEDIA_HTML, MEDIA_JSON, MEDIA_YAML, MEDIA_CSV, "media:code;enc=utf8;python"] {
+        for urn in [
+            MEDIA_STRING,
+            MEDIA_HTML,
+            MEDIA_JSON,
+            MEDIA_YAML,
+            MEDIA_CSV,
+            "media:code;enc=utf8;python",
+            "media:enc=utf8;ext=txt;text=pip-requirements",
+        ] {
             let m = MediaUrn::from_string(urn).unwrap();
-            assert!(!m.conforms_to(&plain), "{} is not plain text", urn);
+            assert!(!m.conforms_to(&plain), "{} is not prose", urn);
         }
         for urn in [MEDIA_PLAIN_TEXT, MEDIA_TXT, MEDIA_HTML, MEDIA_JSON, MEDIA_JSON_LIST, MEDIA_YAML, MEDIA_CSV] {
             let m = MediaUrn::from_string(urn).unwrap();
@@ -1250,8 +1251,8 @@ mod tests {
             .conforms_to(&pdf_requirement));
 
         // Markdown listing conforms to md requirement (PRIMARY type naming)
-        let md_listing = MediaUrn::from_string(MEDIA_MD).unwrap(); // "media:enc=utf8;ext=md;plain-text"
-        let md_requirement = MediaUrn::from_string("media:ext=md;plain-text").unwrap();
+        let md_listing = MediaUrn::from_string(MEDIA_MD).unwrap(); // "media:enc=utf8;ext=md;text=prose"
+        let md_requirement = MediaUrn::from_string("media:ext=md;text=prose").unwrap();
         assert!(md_listing
             .conforms_to(&md_requirement));
 
@@ -1351,7 +1352,7 @@ mod debug_tests {
         let urn = MediaUrn::from_string(MEDIA_AVAILABILITY_OUTPUT).expect("must parse");
         assert_eq!(urn.exact_value("fmt"), Some("json"), "model-availability is a JSON record");
         assert_eq!(urn.exact_value("enc"), Some("utf8"), "a JSON record is UTF-8");
-        assert!(!urn.has_marker_tag("plain-text"), "a JSON record is not plain text");
+        assert!(urn.get_tag("text").is_none(), "a JSON record is not a text");
         assert!(
             urn.is_record(),
             "model-availability must have record marker"
@@ -1370,7 +1371,7 @@ mod debug_tests {
         let urn = MediaUrn::from_string(MEDIA_PATH_OUTPUT).expect("must parse");
         assert_eq!(urn.exact_value("fmt"), Some("json"), "model-path is a JSON record");
         assert_eq!(urn.exact_value("enc"), Some("utf8"), "a JSON record is UTF-8");
-        assert!(!urn.has_marker_tag("plain-text"), "a JSON record is not plain text");
+        assert!(urn.get_tag("text").is_none(), "a JSON record is not a text");
         assert!(urn.is_record(), "model-path must have record marker");
         let reparsed = MediaUrn::from_string(&urn.to_string()).expect("roundtrip must parse");
         assert!(

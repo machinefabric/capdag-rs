@@ -64,7 +64,7 @@ const BARE_BATCH_SIZE: &str = "media:batch-size;numeric";
 const SYSTEM_PROMPT: &str = "media:enc=utf8;system-prompt";
 const HF_TOKEN: &str = "media:enc=utf8;hf-token;secret";
 const MODEL_SPEC_GGUF_LLM: &str = "media:enc=utf8;gguf;llm;model-spec;tokenizer-embedded-gguf";
-const PAGE_TEXT: &str = "media:enc=utf8;ext=txt;page;plain-text";
+const PAGE_TEXT: &str = "media:enc=utf8;page;text=prose";
 const BARE_TEXTABLE: &str = "media:enc=utf8";
 /// The numeric catch-all. After the textable→fmt/enc redesign there is no single
 /// universal "textable" marker shared by numbers and strings: numeric params carry

@@ -143,6 +143,61 @@ pub struct MediaValidation {
 }
 
 impl MediaValidation {
+    /// Whether these rules say anything of a value's content: a pattern, a
+    /// length, the allowed values or a numeric bound. A definition that
+    /// declares none is unruled: its content proves nothing.
+    pub fn declares_rules(&self) -> bool {
+        self.pattern.is_some()
+            || self.min_length.is_some()
+            || self.max_length.is_some()
+            || self.allowed_values.is_some()
+            || self.min.is_some()
+            || self.max.is_some()
+    }
+
+    /// Does `content` meet these rules, as detection judges a file's bytes?
+    /// The pattern and the allowed values read the content as UTF-8 text (bytes
+    /// that are not UTF-8 meet neither), the length rules count bytes, and the
+    /// numeric bounds read the trimmed text as a number. An invalid pattern is
+    /// a defect of the definition `urn` and an error naming it.
+    pub fn content_meets(&self, content: &[u8], urn: &str) -> Result<bool, String> {
+        let text = std::str::from_utf8(content).ok();
+        if let Some(pattern) = &self.pattern {
+            let re = regex::Regex::new(pattern).map_err(|e| {
+                format!("the media definition '{urn}' declares an invalid validation pattern '{pattern}': {e}")
+            })?;
+            match text {
+                Some(t) if re.is_match(t) => {}
+                _ => return Ok(false),
+            }
+        }
+        if let Some(min) = self.min_length {
+            if content.len() < min {
+                return Ok(false);
+            }
+        }
+        if let Some(max) = self.max_length {
+            if content.len() > max {
+                return Ok(false);
+            }
+        }
+        if let Some(allowed) = &self.allowed_values {
+            match text {
+                Some(t) if allowed.iter().any(|v| v == t.trim()) => {}
+                _ => return Ok(false),
+            }
+        }
+        if self.min.is_some() || self.max.is_some() {
+            let Some(value) = text.and_then(|t| t.trim().parse::<f64>().ok()) else {
+                return Ok(false);
+            };
+            if self.min.is_some_and(|min| value < min) || self.max.is_some_and(|max| value > max) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// The first of these rules `value` breaks, described, or `None` when it
     /// breaks none. `Err` when a rule itself cannot be applied (a pattern that
     /// is not a regular expression): a defect in the media definition, not in

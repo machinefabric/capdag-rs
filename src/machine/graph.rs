@@ -728,10 +728,10 @@ mod tests {
 
     fn extract_cap_def() -> crate::cap::definition::Cap {
         build_cap(
-            "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\"",
+            "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\"",
             "extract",
             &["media:document;ext=pdf"],
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
         )
     }
 
@@ -747,10 +747,10 @@ mod tests {
     fn pdf_to_txt_strand() -> crate::planner::Strand {
         strand_from_steps(
             vec![cap_step(
-                "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\"",
+                "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\"",
                 "extract",
                 "media:document;ext=pdf",
-                "media:enc=utf8;ext=txt;plain-text",
+                "media:enc=utf8;ext=txt;text=prose",
             )],
             "pdf to txt",
         )
@@ -761,7 +761,7 @@ mod tests {
             vec![cap_step(
                 "cap:embed;in=\"media:enc=utf8\";out=\"media:vec;record\"",
                 "embed",
-                "media:enc=utf8;ext=txt;plain-text",
+                "media:enc=utf8;ext=txt;text=prose",
                 "media:vec;record",
             )],
             "txt to vec",
@@ -798,7 +798,7 @@ mod tests {
     #[test]
     fn test1156_from_strands_keeps_strands_disjoint() {
         // Two strands, each with one cap. Even though both
-        // touch `media:enc=utf8;ext=txt;plain-text` (one as input, one as
+        // touch `media:enc=utf8;ext=txt;text=prose` (one as input, one as
         // output), `from_strands` does NOT join them — that's
         // the contract: programmatic construction never
         // creates crossings.

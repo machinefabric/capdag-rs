@@ -844,7 +844,7 @@ impl LiveCapFab {
             // The cartridge reports the specific cap URN it implements — we need to find
             // that same cap in the registry. Using is_dispatchable here was wrong because
             // it would match a wildcard registry cap (e.g. in=media:) before reaching
-            // the specific one (e.g. in=media:enc=utf8;ext=txt;plain-text), since .find() returns the
+            // the specific one (e.g. in=media:enc=utf8;ext=txt;text=prose), since .find() returns the
             // first match.
             let matching_cap_owned = all_caps
                 .iter()
@@ -3101,7 +3101,7 @@ mod tests {
     }
 
     // TEST1111: ForEach works for user-provided list sources not in the graph.
-    // This is the original bug — media:enc=utf8;ext=txt;list;plain-text is a user import source,
+    // This is the original bug — media:enc=utf8;ext=txt;list;text=prose is a user import source,
     // not a cap output. Previously, no ForEach edge existed for it because
     // insert_cardinality_transitions() only pre-computed edges for cap outputs.
     // With dynamic synthesis, ForEach is available for ANY list source.
@@ -3117,7 +3117,7 @@ mod tests {
             "Make Decision",
         );
         // Source is a user-provided list that no cap outputs
-        let source = MediaUrn::from_string("media:enc=utf8;ext=txt;list;plain-text").unwrap();
+        let source = MediaUrn::from_string("media:enc=utf8;ext=txt;list;text=prose").unwrap();
         let __caps = &[make_decision];
         let mut bookends = all_bookends(__caps);
         bookends.insert(source.clone());
@@ -3138,7 +3138,7 @@ mod tests {
         assert!(
             path.is_some(),
             "Should find path: ForEach → make_decision. \
-             User-provided list source media:enc=utf8;ext=txt;list;plain-text must be iterable. \
+             User-provided list source media:enc=utf8;ext=txt;list;text=prose must be iterable. \
              Found {} paths: {:?}",
             paths.len(),
             paths.iter().map(|p| &p.description).collect::<Vec<_>>()
@@ -3375,7 +3375,7 @@ mod tests {
 
         let mut concat = make_test_cap_with_arg(
             "media:enc=utf8",
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
             "concat",
             "Concat Text",
         );
@@ -3395,7 +3395,7 @@ mod tests {
 
         let source = MediaUrn::from_string("media:enc=utf8;page").unwrap();
         graph.set_bookends(&[source.clone()].into_iter().collect());
-        let target = MediaUrn::from_string("media:enc=utf8;ext=txt;plain-text").unwrap();
+        let target = MediaUrn::from_string("media:enc=utf8;ext=txt;text=prose").unwrap();
         let paths = graph.find_paths_to_exact_target(&source, &target, true, 4, 20).expect("the source is a file type");
 
         assert!(
@@ -3449,7 +3449,7 @@ mod tests {
 
         let cap = make_test_cap_with_arg(
             "media:document;ext=pdf",
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
             "extract",
             "Extract",
         );
@@ -3457,7 +3457,7 @@ mod tests {
         registry.add_caps_to_cache(vec![cap]).expect("the registry cache holds the test caps");
 
         let cap_urn =
-            CapUrn::from_string("cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\"")
+            CapUrn::from_string("cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\"")
                 .unwrap();
         let strand = Strand {
             steps: vec![StrandStep::new(
@@ -3474,10 +3474,10 @@ mod tests {
                     }],
                 },
                 MediaUrn::from_string("media:document;ext=pdf").unwrap(),
-                MediaUrn::from_string("media:enc=utf8;ext=txt;plain-text").unwrap(),
+                MediaUrn::from_string("media:enc=utf8;ext=txt;text=prose").unwrap(),
             )],
             source_media_urn: MediaUrn::from_string("media:document;ext=pdf").unwrap(),
-            target_media_urn: MediaUrn::from_string("media:enc=utf8;ext=txt;plain-text").unwrap(),
+            target_media_urn: MediaUrn::from_string("media:enc=utf8;ext=txt;text=prose").unwrap(),
             total_steps: 1,
             cap_step_count: 1,
             description: "pdf to txt".to_string(),
@@ -3509,7 +3509,7 @@ mod tests {
         // Note: no caps added to the registry.
 
         let cap_urn =
-            CapUrn::from_string("cap:ghost;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\"")
+            CapUrn::from_string("cap:ghost;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\"")
                 .unwrap();
         let strand = Strand {
             steps: vec![StrandStep::new(
@@ -3526,10 +3526,10 @@ mod tests {
                     }],
                 },
                 MediaUrn::from_string("media:document;ext=pdf").unwrap(),
-                MediaUrn::from_string("media:enc=utf8;ext=txt;plain-text").unwrap(),
+                MediaUrn::from_string("media:enc=utf8;ext=txt;text=prose").unwrap(),
             )],
             source_media_urn: MediaUrn::from_string("media:document;ext=pdf").unwrap(),
-            target_media_urn: MediaUrn::from_string("media:enc=utf8;ext=txt;plain-text").unwrap(),
+            target_media_urn: MediaUrn::from_string("media:enc=utf8;ext=txt;text=prose").unwrap(),
             total_steps: 1,
             cap_step_count: 1,
             description: "ghost strand".to_string(),
@@ -3544,7 +3544,7 @@ mod tests {
     /// the input unchanged. And `count`, which takes `rest`.
     fn split_caps() -> (Cap, Cap) {
         use crate::cap::definition::CapOutput;
-        let mut split = make_test_cap("media:enc=utf8;ext=txt;plain-text", "media:enc=utf8;head", "split", "Split");
+        let mut split = make_test_cap("media:enc=utf8;ext=txt;text=prose", "media:enc=utf8;head", "split", "Split");
         let mut parts = CapOutput::new("media:enc=utf8;part".to_string(), "parts", "the parts".to_string());
         parts.is_sequence = true;
         split.outputs = vec![
@@ -3590,7 +3590,7 @@ mod tests {
         graph.set_bookends(&all_bookends(&[split.clone(), count.clone()]));
         assert_eq!(graph.edges.len(), 4, "split: head, rest, parts; count: one");
 
-        let text = MediaUrn::from_string("media:enc=utf8;ext=txt;plain-text").unwrap();
+        let text = MediaUrn::from_string("media:enc=utf8;ext=txt;text=prose").unwrap();
         let only_step = |target: &str| -> StrandStep {
             let target = MediaUrn::from_string(target).unwrap();
             let paths = graph.find_paths_to_exact_target(&text, &target, false, 3, 10).expect("the source is a file type");
@@ -3657,7 +3657,7 @@ mod tests {
             inputs[0].source = ArgSourceRef::Step { token_id: first.token_id().clone() };
         }
         let strand = |steps: Vec<StrandStep>| Strand {
-            source_media_urn: MediaUrn::from_string("media:enc=utf8;ext=txt;plain-text").unwrap(),
+            source_media_urn: MediaUrn::from_string("media:enc=utf8;ext=txt;text=prose").unwrap(),
             target_media_urn: steps.last().unwrap().to_spec.clone(),
             total_steps: steps.len() as i32,
             cap_step_count: steps.len() as i32,
@@ -4388,7 +4388,7 @@ mod tests {
     async fn test7286_a_synced_graph_plans_from_a_file_type_the_cache_does_not_hold() {
         use crate::fabric::stub_registry::{Answer, StubRegistry};
         const DRAFT: &str = "media:enc=utf8;ext=tdraft;test-draft";
-        const OUTPUT: &str = "media:enc=utf8;ext=txt;plain-text;test-output";
+        const OUTPUT: &str = "media:enc=utf8;ext=txt;test-output;text=prose";
         let draft = MediaUrn::from_string(DRAFT).unwrap();
         let output = MediaUrn::from_string(OUTPUT).unwrap();
         let draft_path = {
@@ -4576,7 +4576,7 @@ mod tests {
 
         let mut abstract_cap = make_test_cap(
             "media:",
-            "media:enc=utf8;ext=txt;page;plain-text",
+            "media:enc=utf8;page;text=prose",
             "disbind",
             "Disbind (abstract)",
         );
@@ -4591,7 +4591,7 @@ mod tests {
         // A concrete cap in the same family DOES become a runnable edge.
         let concrete = make_test_cap(
             "media:document;ext=pdf",
-            "media:enc=utf8;ext=txt;page;plain-text",
+            "media:enc=utf8;page;text=prose",
             "disbind",
             "Disbind PDF",
         );
@@ -4612,7 +4612,7 @@ mod tests {
     #[test]
     fn test12877_a_sink_is_never_a_step_of_a_path() {
         let discard = crate::standard::caps::discard_cap();
-        let render = make_test_cap("media:enc=utf8;ext=txt;plain-text", "media:ext=png;image", "render", "Render");
+        let render = make_test_cap("media:enc=utf8;ext=txt;text=prose", "media:ext=png;image", "render", "Render");
         let thumbnail = make_test_cap("media:", "media:ext=png;image", "thumbnail", "Thumbnail");
         let mut graph = LiveCapFab::new();
         graph.add_cap(&discard);
@@ -4621,7 +4621,7 @@ mod tests {
         graph.set_bookends(&all_bookends(&[render.clone(), thumbnail.clone()]));
         assert_eq!(graph.edges.len(), 2, "the sink adds no edge: {:?}", graph.edges);
 
-        let text = MediaUrn::from_string("media:enc=utf8;ext=txt;plain-text").unwrap();
+        let text = MediaUrn::from_string("media:enc=utf8;ext=txt;text=prose").unwrap();
         let png = MediaUrn::from_string("media:ext=png;image").unwrap();
         let paths = graph.find_paths_to_exact_target(&text, &png, false, 4, 50).expect("the source is a file type");
         let titles: Vec<Vec<String>> = paths

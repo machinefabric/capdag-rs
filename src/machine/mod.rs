@@ -19,7 +19,7 @@
 //! Machine notation has two equally valid surface forms:
 //!
 //! ```text
-//! [extract cap:in="media:document;ext=pdf";extract-text;out="media:enc=utf8;ext=txt;plain-text"]
+//! [extract cap:in="media:document;ext=pdf";extract-text;out="media:enc=utf8;ext=txt;text=prose"]
 //! [embed cap:in="media:enc=utf8";generate-embeddings;out="media:embedding-vector;enc=utf8;fmt=json;record"]
 //! [doc -> extract -> text]
 //! [text -> embed -> vectors]

@@ -531,7 +531,7 @@ impl Machine {
     ///           ],
     ///           "outputs": [
     ///             {
-    ///               "output_media_urn": "media:enc=utf8;ext=txt;plain-text",
+    ///               "output_media_urn": "media:enc=utf8;ext=txt;text=prose",
     ///               "output_name": "output",
     ///               "is_main_output": true,
     ///               "node": "n1"
@@ -662,8 +662,7 @@ fn emit_strand_json(
         }
         let urn_str = urn.to_string();
         let title = fabric_registry
-            .get_cached_media_def(&urn_str)
-            .map(|spec| spec.title)
+            .get_cached_media_title(&urn_str)
             .map_err(|e| {
                 MachineAbstractionError::from_lookup(&urn_str, e, || {
                     MachineAbstractionError::UncachedMediaDef {
@@ -825,10 +824,10 @@ mod tests {
 
     fn extract_cap_def() -> crate::cap::definition::Cap {
         build_cap(
-            "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\"",
+            "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\"",
             "extract",
             &["media:document;ext=pdf"],
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
         )
     }
 
@@ -845,15 +844,15 @@ mod tests {
         strand_from_steps(
             vec![
                 cap_step(
-                    "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\"",
+                    "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\"",
                     "extract",
                     "media:document;ext=pdf",
-                    "media:enc=utf8;ext=txt;plain-text",
+                    "media:enc=utf8;ext=txt;text=prose",
                 ),
                 cap_step(
                     "cap:embed;in=\"media:enc=utf8\";out=\"media:vec;record\"",
                     "embed",
-                    "media:enc=utf8;ext=txt;plain-text",
+                    "media:enc=utf8;ext=txt;text=prose",
                     "media:vec;record",
                 ),
             ],
@@ -987,12 +986,12 @@ mod tests {
         // Two aliases on the extract cap; "ex" is shorter than "extract-pdf".
         registry.insert_cached_alias_for_test(StoredAlias {
             name: "extract-pdf".to_string(),
-            target: "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\"".to_string(),
+            target: "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\"".to_string(),
             version: 1,
         }).expect("the registry cache holds the test alias");
         registry.insert_cached_alias_for_test(StoredAlias {
             name: "ex".to_string(),
-            target: "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\"".to_string(),
+            target: "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\"".to_string(),
             version: 1,
         }).expect("the registry cache holds the test alias");
         // No alias for the embed cap → it must stay a raw URN.
@@ -1060,7 +1059,7 @@ mod tests {
         let registry = registry_with(vec![extract_cap_def(), embed_cap_def()]);
         registry.insert_cached_alias_for_test(StoredAlias {
             name: "extract-pdf".to_string(),
-            target: "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\"".to_string(),
+            target: "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\"".to_string(),
             version: 1,
         }).expect("the registry cache holds the test alias");
         registry.insert_cached_alias_for_test(StoredAlias {
@@ -1107,7 +1106,7 @@ mod tests {
             &registry,
             &[
                 "media:document;ext=pdf",
-                "media:enc=utf8;ext=txt;plain-text",
+                "media:enc=utf8;ext=txt;text=prose",
                 "media:vec;record",
             ],
         );
@@ -1146,28 +1145,28 @@ mod tests {
     #[test]
     fn test1137_two_strand_machine_serializes_to_notation_containing_both_ops() {
         let caption_cap = build_cap(
-            "cap:in=media:image;caption;out=\"media:enc=utf8;ext=txt;plain-text\"",
+            "cap:in=media:image;caption;out=\"media:enc=utf8;ext=txt;text=prose\"",
             "caption",
             &["media:image"],
-            "media:enc=utf8;ext=txt;plain-text",
+            "media:enc=utf8;ext=txt;text=prose",
         );
         let registry = registry_with(vec![extract_cap_def(), caption_cap]);
 
         let extract_strand = strand_from_steps(
             vec![cap_step(
-                "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\"",
+                "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\"",
                 "extract",
                 "media:document;ext=pdf",
-                "media:enc=utf8;ext=txt;plain-text",
+                "media:enc=utf8;ext=txt;text=prose",
             )],
             "extract strand",
         );
         let caption_strand = strand_from_steps(
             vec![cap_step(
-                "cap:in=media:image;caption;out=\"media:enc=utf8;ext=txt;plain-text\"",
+                "cap:in=media:image;caption;out=\"media:enc=utf8;ext=txt;text=prose\"",
                 "caption",
                 "media:image",
-                "media:enc=utf8;ext=txt;plain-text",
+                "media:enc=utf8;ext=txt;text=prose",
             )],
             "caption strand",
         );

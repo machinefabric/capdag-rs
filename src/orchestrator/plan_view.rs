@@ -224,8 +224,7 @@ impl PlanView {
         };
         let title_of = |urn: &str| -> Result<String, PlanViewError> {
             registry
-                .get_cached_media_def(urn)
-                .map(|def| def.title)
+                .get_cached_media_title(urn)
                 .map_err(|e| unavailable(urn, e, PlanViewError::MissingMediaDef(urn.to_string())))
         };
         let cap_of = |urn: &str| -> Result<crate::Cap, PlanViewError> {
@@ -401,7 +400,7 @@ mod tests {
     const RENDER: &str = r#"cap:in="media:document;ext=pdf";render-page-image;out="media:ext=png;image""#;
     const TO_JPEG: &str = r#"cap:in="media:ext=png;image";convert-image;out="media:ext=jpeg;image""#;
     const A: &str = r#"cap:in="media:document;ext=pdf";a;out="media:enc=utf8""#;
-    const B: &str = r#"cap:in="media:ext=md;plain-text";b;out="media:enc=utf8""#;
+    const B: &str = r#"cap:in="media:ext=md;text=prose";b;out="media:enc=utf8""#;
     const MERGE: &str = r#"cap:in="media:enc=utf8";merge;out="media:enc=utf8;merged""#;
     const OTHER: &str = "media:enc=utf8;other";
     const LABEL: &str = "media:enc=utf8;label";
@@ -411,7 +410,7 @@ mod tests {
         ("media:document;ext=pdf", "PDF document"),
         ("media:ext=png;image", "PNG image"),
         ("media:ext=jpeg;image", "JPEG image"),
-        ("media:ext=md;plain-text", "Markdown"),
+        ("media:ext=md;text=prose", "Markdown"),
         ("media:enc=utf8", "Text"),
         ("media:enc=utf8;merged", "Merged text"),
         (LABEL, "Label"),

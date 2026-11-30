@@ -2102,9 +2102,9 @@ mod tests {
 
     fn one_cap_strand(prefix: Option<&str>) -> Strand {
         let input = crate::MediaUrn::from_string("media:enc=utf8;page").unwrap();
-        let output = crate::MediaUrn::from_string("media:enc=utf8;ext=txt;plain-text").unwrap();
+        let output = crate::MediaUrn::from_string("media:enc=utf8;ext=txt;text=prose").unwrap();
         let cap = crate::CapUrn::from_string(
-            "cap:constrained;in=\"media:enc=utf8\";language=en;out=\"media:enc=utf8;ext=txt;plain-text\";summarize",
+            "cap:constrained;in=\"media:enc=utf8\";language=en;out=\"media:enc=utf8;ext=txt;text=prose\";summarize",
         )
         .unwrap();
         let cap_step = StrandStep {
@@ -2180,7 +2180,7 @@ mod tests {
         let mut plan = MachinePlan::new("runtime foreach");
         plan.add_node(MachineNode::cap_with_bindings_token(
             "tok-cap",
-            "cap:constrained;in=\"media:enc=utf8\";language=en;out=\"media:enc=utf8;ext=txt;plain-text\";summarize",
+            "cap:constrained;in=\"media:enc=utf8\";language=en;out=\"media:enc=utf8;ext=txt;text=prose\";summarize",
             ArgumentBindings::new(),
             "tok-cap".parse().unwrap(),
         ));

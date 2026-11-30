@@ -1991,6 +1991,47 @@ impl FabricRegistry {
         Ok(cached_specs.values().cloned().collect())
     }
 
+    /// The cached definitions a media URN resolves to: the definition of each
+    /// shape of its base, in the shapes' order. A URN naming one kind gives
+    /// one; `media:enc=utf8;text=prose|pip-requirements;!ext` gives the prose
+    /// definition and the pip requirements definition. A shape not at hand is
+    /// what [`get_cached_media_def`](Self::get_cached_media_def) says of it.
+    pub fn get_cached_media_defs(&self, urn: &str) -> Result<Vec<StoredMediaDef>, FabricRegistryError> {
+        let parsed = crate::MediaUrn::from_string(urn).map_err(|e| {
+            FabricRegistryError::ParseError(format!("malformed media URN '{}': {}", urn, e))
+        })?;
+        parsed
+            .reference_base()
+            .splits()
+            .into_iter()
+            .map(|shape| self.get_cached_media_def(&shape.to_string()))
+            .collect()
+    }
+
+    /// The title of a media URN, as a cap side is titled: the title of each
+    /// definition it resolves to ([`get_cached_media_defs`](Self::get_cached_media_defs)),
+    /// joined by " or ".
+    pub fn get_cached_media_title(&self, urn: &str) -> Result<String, FabricRegistryError> {
+        Ok(self
+            .get_cached_media_defs(urn)?
+            .into_iter()
+            .map(|def| def.title)
+            .collect::<Vec<_>>()
+            .join(" or "))
+    }
+
+    /// The published definitions `cap` is held with, from the cache: the
+    /// definition of each shape of every media URN it names (its sides, every
+    /// argument and what it accepts, every output), each once. A cap [`get_cap`](Self::get_cap)
+    /// gave holds every one of them; a shape the cache does not hold is what
+    /// [`get_cached_media_def`](Self::get_cached_media_def) says of it.
+    pub fn media_defs_held_with(&self, cap: &Cap) -> Result<Vec<StoredMediaDef>, FabricRegistryError> {
+        referenced_media_urns(cap)?
+            .into_iter()
+            .map(|referenced| self.get_cached_media_def(&referenced.shape))
+            .collect()
+    }
+
     /// Synchronous media-def lookup that warms its own cache: the media
     /// def, or why it is not at hand, as `get_cached_cap` says.
     pub fn get_cached_media_def(&self, urn: &str) -> Result<StoredMediaDef, FabricRegistryError> {
@@ -3184,27 +3225,48 @@ async fn ensure_dims_cached(
     Ok(())
 }
 
-/// Every media URN a cap definition references, normalized, each once: its
-/// `in=` and `out=`, every arg's URN and the type it accepts (its stdin
-/// source's, or its `accepts`), and every output's URN — the main one and
-/// the others alike, since each is the type of a node a machine can hold.
-/// The universal type `media:` is among them: the fabric defines it like any
-/// other media URN, and a node of that type is drawn with its title.
+/// A published media definition a cap is held with: a shape of the base of a
+/// media URN the cap references.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ReferencedShape {
+    /// The reference as the cap writes it, in canonical form.
+    reference: String,
+    /// The canonical text of the shape: the key the manifest pins and the
+    /// registry serves the definition under.
+    shape: String,
+}
+
+/// Every published media definition a cap definition is held with, each once:
+/// the shapes of the media URNs it references — its `in=` and `out=`, every
+/// arg's URN and the type it accepts (its stdin source's, or its `accepts`),
+/// and every output's URN, the main one and the others alike, since each is
+/// the type of a node a machine can hold. The universal type `media:` is
+/// among them: the fabric defines it like any other media URN, and a node of
+/// that type is drawn with its title.
 ///
-/// Each is the published definition the reference resolves to, its
-/// [`reference_base`](crate::MediaUrn::reference_base): a cap that names
+/// A reference resolves to the definition of each shape of its
+/// [`reference_base`](crate::MediaUrn::reference_base), cut by
+/// [`splits`](crate::MediaUrn::splits): a cap that names
 /// `media:enc=utf8;fmt=json;!ext` refines the published
-/// `media:enc=utf8;fmt=json` by an absence, and that definition is the one the
-/// manifest pins and the registry serves. The cap keeps its own URN as written.
+/// `media:enc=utf8;fmt=json` by an absence, and one that names
+/// `media:enc=utf8;text=prose|pip-requirements;!ext` names one kind for each
+/// value, the prose definition and the pip requirements definition. Those are
+/// the definitions the manifest pins and the registry serves. The cap keeps
+/// its own URN as written.
 ///
 /// A malformed URN means the definition is corrupt: it is an error, never a
 /// URN quietly skipped.
-fn referenced_media_urns(cap: &Cap) -> Result<Vec<String>, FabricRegistryError> {
-    let mut referenced: Vec<String> = Vec::new();
+fn referenced_media_urns(cap: &Cap) -> Result<Vec<ReferencedShape>, FabricRegistryError> {
+    let mut referenced: Vec<ReferencedShape> = Vec::new();
     let mut push = |urn: &str| -> Result<(), FabricRegistryError> {
-        let normalized = normalize_media_urn(urn)?;
-        if !referenced.contains(&normalized) {
-            referenced.push(normalized);
+        let parsed = crate::MediaUrn::from_string(urn).map_err(|e| {
+            FabricRegistryError::ParseError(format!("malformed media URN '{}': {}", urn, e))
+        })?;
+        for shape in parsed.reference_base().splits() {
+            let shape = shape.to_string();
+            if !referenced.iter().any(|r| r.shape == shape) {
+                referenced.push(ReferencedShape { reference: parsed.to_string(), shape });
+            }
         }
         Ok(())
     };
@@ -3307,7 +3369,7 @@ async fn fetch_cap_from_registry(
 
     let referenced = referenced_media_urns(&cap)?;
 
-    for media_urn in &referenced {
+    for ReferencedShape { reference, shape: media_urn } in &referenced {
         if lock_cache(cached_media_defs, "media cache")?.contains_key(media_urn) {
             continue;
         }
@@ -3315,8 +3377,8 @@ async fn fetch_cap_from_registry(
         let held = lock_cache(manifest, "manifest")?.media.get(media_urn).copied();
         let Some(media_defver) = held else {
             return Err(FabricRegistryError::NotFound(format!(
-                "cap '{}' references media URN '{}' which is not in manifest v{}",
-                normalized_urn, media_urn, manifest_version
+                "cap '{}' references media URN '{}', whose shape '{}' is not in manifest v{}",
+                normalized_urn, reference, media_urn, manifest_version
             )));
         };
         if let Err(e) = fetch_one_media_def(
@@ -4121,7 +4183,7 @@ mod alias_tests {
         .map(|urn| normalized(urn))
         .collect();
         expected.sort();
-        let mut got = referenced_media_urns(&cap).unwrap();
+        let mut got: Vec<String> = referenced_media_urns(&cap).unwrap().into_iter().map(|r| r.shape).collect();
         got.sort();
         assert_eq!(got, expected);
 
@@ -4457,7 +4519,7 @@ mod parity_port_tests {
         // 1. Object-path rule: the charter's definition location, at the defver.
         let locations = layout_locations("https://fabric.example.test");
         let cache = std::path::Path::new("/tmp/capdag-test-cache-0144");
-        let urn = "media:enc=utf8;ext=md;plain-text";
+        let urn = "media:enc=utf8;ext=md;text=prose";
         let mut hasher = Sha256::new();
         hasher.update(urn.as_bytes());
         let hash = format!("{:x}", hasher.finalize());
@@ -6118,7 +6180,10 @@ mod reference_base_tests {
     async fn test7211_a_cap_naming_a_published_type_refined_by_absence_is_held() {
         let cap = save_probe();
         let cap_urn = normalize_cap_urn(&cap.urn.to_string()).unwrap();
-        assert_eq!(referenced_media_urns(&cap).unwrap(), vec![normalize_media_urn(JSON).unwrap()]);
+        assert_eq!(
+            referenced_media_urns(&cap).unwrap().into_iter().map(|r| r.shape).collect::<Vec<_>>(),
+            vec![normalize_media_urn(JSON).unwrap()]
+        );
 
         let cap_body = serde_json::to_vec(&cap).unwrap();
         let cap_path = layout_locations("http://stub")
@@ -6167,6 +6232,144 @@ mod reference_base_tests {
             assert_eq!(registry.get_cached_media_def(side).unwrap().title, "JSON", "{side}");
         }
         assert_eq!(stub.total_requests(), 2, "already held: nothing more is fetched");
+    }
+
+    const PROSE: &str = "media:enc=utf8;text=prose";
+    const PROSE_BODY: &str = r#"{"urn":"media:enc=utf8;text=prose","version":1,"title":"Prose","media_type":"text/plain"}"#;
+    const PIP_REQUIREMENTS: &str = "media:enc=utf8;text=pip-requirements";
+    const PIP_REQUIREMENTS_BODY: &str = r#"{"urn":"media:enc=utf8;text=pip-requirements","version":1,"title":"Pip Requirements","media_type":"text/plain"}"#;
+    const TEXT_CONTENT: &str = "media:enc=utf8;text=prose|pip-requirements;!ext";
+
+    /// A cap taking prose or pip requirements content and giving JSON.
+    fn set_probe() -> Cap {
+        let mut cap = save_probe();
+        cap.urn = CapUrn::from_string(&format!(r#"cap:in="{TEXT_CONTENT}";out="{JSON}";set-probe"#)).unwrap();
+        cap.args = vec![CapArg::new(
+            TEXT_CONTENT.to_string(),
+            "input",
+            true,
+            vec![ArgSource::Stdin { stdin: TEXT_CONTENT.to_string() }],
+        )];
+        cap.outputs = vec![CapOutput::new(JSON.to_string(), "output", "out".to_string())];
+        cap
+    }
+
+    /// A registry serving `set_probe` and the media definitions `served`,
+    /// whose manifest names the cap and the definitions `listed`.
+    async fn set_probe_registry(
+        served: &[(&'static str, &'static str)],
+        listed: &[&str],
+    ) -> (StubRegistry, FabricRegistry, tempfile::TempDir, String) {
+        let cap = set_probe();
+        let cap_urn = normalize_cap_urn(&cap.urn.to_string()).unwrap();
+        let cap_body = serde_json::to_vec(&cap).unwrap();
+        let path_of = |kind: &str, key: &str| {
+            layout_locations("http://stub")
+                .definition(kind, &cache::key_hash(key), 1)
+                .strip_prefix("http://stub")
+                .unwrap()
+                .to_string()
+        };
+        let mut bodies: HashMap<String, Vec<u8>> = HashMap::new();
+        bodies.insert(path_of("caps", &cap_urn), cap_body);
+        for (urn, body) in served {
+            bodies.insert(path_of("media", &normalize_media_urn(urn).unwrap()), body.as_bytes().to_vec());
+        }
+        let stub = StubRegistry::start(move |path| match bodies.get(path) {
+            Some(body) => Answer::Body(body.clone()),
+            None => Answer::Status(404),
+        })
+        .await;
+        let cache = tempfile::tempdir().unwrap();
+        let mut registry = FabricRegistry::new_for_test_with_config_and_version(
+            RegistryConfig::new().with_anchor(stub.anchor.clone()),
+            12,
+        );
+        registry.cache_dir = cache.path().to_path_buf();
+        for kind in cache::KIND_FOLDERS {
+            fs::create_dir_all(registry.cache_dir.join(kind)).unwrap();
+        }
+        {
+            let mut manifest = registry.manifest.lock().unwrap();
+            manifest.caps.insert(cap_urn.clone(), 1);
+            for urn in listed {
+                manifest.media.insert(normalize_media_urn(urn).unwrap(), 1);
+            }
+        }
+        (stub, registry, cache, cap_urn)
+    }
+
+    // TEST7350: a cap naming a set of values (prose or pip requirements
+    // content) is held with the definition of each shape of its base: the
+    // registry fetches the prose and the pip requirements definitions, each
+    // once, and the cap keeps its URN as written.
+    #[tokio::test]
+    async fn test7350_a_cap_naming_a_set_of_values_is_held_with_each_shape() {
+        let mut referenced = referenced_media_urns(&set_probe()).unwrap();
+        referenced.sort();
+        let mut expected = vec![
+            normalize_media_urn(PIP_REQUIREMENTS).unwrap(),
+            normalize_media_urn(PROSE).unwrap(),
+            normalize_media_urn(JSON).unwrap(),
+        ];
+        expected.sort();
+        assert_eq!(referenced.iter().map(|r| r.shape.clone()).collect::<Vec<_>>(), expected);
+
+        let (stub, registry, _cache, cap_urn) = set_probe_registry(
+            &[(PROSE, PROSE_BODY), (PIP_REQUIREMENTS, PIP_REQUIREMENTS_BODY), (JSON, JSON_BODY)],
+            &[PROSE, PIP_REQUIREMENTS, JSON],
+        )
+        .await;
+        let held = registry.get_cap(&cap_urn).await.unwrap();
+        assert_eq!(held.urn.in_spec(), MediaUrn::from_string(TEXT_CONTENT).unwrap().to_string());
+        assert_eq!(registry.get_cached_media_def(PROSE).unwrap().title, "Prose");
+        assert_eq!(registry.get_cached_media_def(PIP_REQUIREMENTS).unwrap().title, "Pip Requirements");
+        let mut held_with: Vec<String> =
+            registry.media_defs_held_with(&held).unwrap().into_iter().map(|def| def.title).collect();
+        held_with.sort();
+        assert_eq!(held_with, ["JSON", "Pip Requirements", "Prose"], "the cap is held with each shape's definition");
+        assert_eq!(stub.total_requests(), 4, "the cap and its three media definitions, each once");
+    }
+
+    // TEST8486: a media URN naming a set of values resolves, from the cache,
+    // to the definition of each shape of its base, in the shapes' order, and is
+    // titled by each joined with " or ", as the publisher titles a cap side; a
+    // URN naming one kind is titled by its one definition.
+    #[tokio::test]
+    async fn test8486_a_set_of_values_is_titled_by_each_shape() {
+        let (_stub, registry, _cache, cap_urn) = set_probe_registry(
+            &[(PROSE, PROSE_BODY), (PIP_REQUIREMENTS, PIP_REQUIREMENTS_BODY), (JSON, JSON_BODY)],
+            &[PROSE, PIP_REQUIREMENTS, JSON],
+        )
+        .await;
+        registry.get_cap(&cap_urn).await.unwrap();
+        let defs: Vec<String> =
+            registry.get_cached_media_defs(TEXT_CONTENT).unwrap().into_iter().map(|def| def.urn).collect();
+        assert_eq!(defs, [PIP_REQUIREMENTS, PROSE]);
+        assert_eq!(registry.get_cached_media_title(TEXT_CONTENT).unwrap(), "Pip Requirements or Prose");
+        assert_eq!(registry.get_cached_media_title(PROSE).unwrap(), "Prose");
+        assert!(registry.get_cached_media_title("media:enc=utf8;text=prose|absent-kind").is_err());
+    }
+
+    // TEST7351: a manifest holding the prose definition and not the pip
+    // requirements one refuses a cap naming both, naming the shape it lacks.
+    #[tokio::test]
+    async fn test7351_a_shape_the_manifest_lacks_is_refused_by_name() {
+        let (_stub, registry, _cache, cap_urn) = set_probe_registry(
+            &[(PROSE, PROSE_BODY), (JSON, JSON_BODY)],
+            &[PROSE, JSON],
+        )
+        .await;
+        let err = registry.get_cap(&cap_urn).await.unwrap_err();
+        let reference = MediaUrn::from_string(TEXT_CONTENT).unwrap().to_string();
+        let expected = format!(
+            "cap '{cap_urn}' references media URN '{reference}', whose shape '{PIP_REQUIREMENTS}' is not in manifest v12"
+        );
+        assert!(
+            matches!(&err, FabricRegistryError::NotFound(m) if *m == expected),
+            "{err:?}"
+        );
+        assert!(registry.get_cached_cap(&cap_urn).is_err(), "the cap is not held");
     }
 }
 
