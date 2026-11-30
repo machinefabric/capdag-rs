@@ -377,6 +377,8 @@ pub use orchestrator::{
     ProgressMapper,
     ResolvedGraph,
     ResolvedStep,
+    RunNote,
+    RunNoteFn,
     StepInput,
     StepOutput,
     StepSource,

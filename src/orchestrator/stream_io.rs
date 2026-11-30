@@ -685,6 +685,36 @@ impl PipelineLogRecord {
 
 pub type PipelineLogFn = Arc<dyn Fn(PipelineLogRecord) + Send + Sync>;
 
+// =============================================================================
+// Run events
+// =============================================================================
+
+/// What the run itself observes (13.4): an event of the run, said once in its
+/// own form, never as a diagnostic. A run's diagnostics are its cartridges'
+/// LOG frames ([`PipelineLogRecord`]), and a step's failure is its report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunNote {
+    /// Items a live feed dropped at its capture edge before the item it
+    /// delivered: `lost` of them before item `item` (from 0) of `input`, the
+    /// node the map reads it from.
+    FeedGap {
+        step_token_id: StepToken,
+        input: String,
+        item: usize,
+        lost: u64,
+    },
+    /// A step with no activity past its timeout, said once while the run
+    /// keeps waiting.
+    Stalled {
+        step_token_id: StepToken,
+        cap_urn: Option<String>,
+        body_index: Option<usize>,
+        seconds: u64,
+    },
+}
+
+pub type RunNoteFn = Arc<dyn Fn(RunNote) + Send + Sync>;
+
 fn emit_pipeline_log(
     log_fn: Option<&PipelineLogFn>,
     step_token_id: &StepToken,
@@ -2087,6 +2117,7 @@ pub async fn collect_response(
     contract: &ResponseContract,
     step_token_id: &StepToken,
     log_fn: Option<&PipelineLogFn>,
+    note_fn: Option<&RunNoteFn>,
     body_index: Option<usize>,
     stall_tracker: Option<&Arc<PipelineProgressTracker>>,
     sinks: &mut [OutputSink<'_>],
@@ -2490,25 +2521,17 @@ pub async fn collect_response(
                         .map(|(sid, n)| format!("{:?}: pending_grants={}", sid, n))
                         .collect();
                     let consumed_bytes: usize = collected.iter().map(|c| c.bytes.len()).sum();
-                    let details = format!(
-                        "no activity for {}s — continuing to wait. Use Cancel to abort. \
-                         Terminal credit state: consumed_bytes={} [{}]",
-                        activity_timeout_secs,
-                        consumed_bytes,
-                        pending.join("; "),
-                    );
-                    emit_pipeline_log(
-                        log_fn,
-                        step_token_id,
-                        cap_urn,
-                        "warn",
-                        crate::failure::AttributionClass::Internal,
-                        &details,
-                        None,
-                        body_index,
-                        None,
-                    );
-                    tracing::warn!(
+                    // A stall is the run's own observation, said once in its
+                    // own form, never as a diagnostic (13.4).
+                    if let Some(note_fn) = note_fn {
+                        note_fn(RunNote::Stalled {
+                            step_token_id: step_token_id.clone(),
+                            cap_urn: Some(cap_urn.to_string()),
+                            body_index,
+                            seconds: activity_timeout_secs,
+                        });
+                    }
+                    tracing::debug!(
                         cap_urn = %cap_urn,
                         consumed_bytes,
                         pending_grants = ?pending,
@@ -2536,6 +2559,7 @@ pub async fn collect_terminal_output<'w>(
     contract: &ResponseContract,
     step_token_id: &StepToken,
     log_fn: Option<&PipelineLogFn>,
+    note_fn: Option<&RunNoteFn>,
     body_index: Option<usize>,
     stall_tracker: Option<&Arc<PipelineProgressTracker>>,
     writer: Option<&'w mut dyn IncrementalWriter>,
@@ -2562,6 +2586,7 @@ pub async fn collect_terminal_output<'w>(
         contract,
         step_token_id,
         log_fn,
+        note_fn,
         body_index,
         stall_tracker,
         &mut sinks,
@@ -2956,6 +2981,7 @@ mod tests {
             None,
             None,
             None,
+            None,
             5,
             Some(&plumbing),
             &declared_in(&regress_urn()),
@@ -3085,6 +3111,7 @@ mod tests {
             None,
             None,
             None,
+            None,
             5,
             None,
             &declared_in(&regress_urn()),
@@ -3162,6 +3189,7 @@ mod tests {
             &regress_urn(),
             &ResponseContract::of(&regress_cap()).unwrap(),
             &"step_test".parse().unwrap(),
+            None,
             None,
             None,
             None,
@@ -3282,8 +3310,9 @@ mod tests {
     }
 
     // TEST8057: a cap that goes silent for longer than its activity timeout is
-    // warned about exactly once and waited out: the collection is not failed,
-    // and what the cap sends once it speaks again is collected.
+    // said once to have stalled, as the run's own note and never as a log
+    // record, and waited out: the collection is not failed, and what the cap
+    // sends once it speaks again is collected.
     #[tokio::test]
     async fn test8057_silence_is_warned_about_once_and_waited_out() {
         let rid = MessageId::new_uuid();
@@ -3291,6 +3320,9 @@ mod tests {
         let records: Arc<Mutex<Vec<PipelineLogRecord>>> = Arc::default();
         let recorded = Arc::clone(&records);
         let log_fn: PipelineLogFn = Arc::new(move |record| recorded.lock().unwrap().push(record));
+        let notes: Arc<Mutex<Vec<RunNote>>> = Arc::default();
+        let noted = Arc::clone(&notes);
+        let note_fn: RunNoteFn = Arc::new(move |note| noted.lock().unwrap().push(note));
 
         let sender = {
             let rid = rid.clone();
@@ -3313,6 +3345,7 @@ mod tests {
             &contract(TEXT_CAP, SCALAR_CONTRACT),
             &"step_test".parse().unwrap(),
             Some(&log_fn),
+            Some(&note_fn),
             None,
             None,
             &mut sinks,
@@ -3327,17 +3360,20 @@ mod tests {
         assert_eq!(collected.len(), 1);
         assert_eq!(collected[0].bytes, b"before-after", "everything the cap sent is collected");
         let records = records.lock().unwrap();
-        let warnings: Vec<&PipelineLogRecord> = records.iter().filter(|record| record.level == "warn").collect();
-        assert_eq!(
-            warnings.len(),
-            1,
-            "one quiet spell is warned about once, however long it lasts: {:?}",
+        assert!(
+            records.is_empty(),
+            "a stall is no diagnostic: {:?}",
             records.iter().map(|record| &record.message).collect::<Vec<_>>()
         );
-        assert!(
-            warnings[0].message.starts_with("no activity for 1s — continuing to wait"),
-            "{}",
-            warnings[0].message
+        assert_eq!(
+            *notes.lock().unwrap(),
+            vec![RunNote::Stalled {
+                step_token_id: "step_test".parse().unwrap(),
+                cap_urn: Some(TEXT_CAP.to_string()),
+                body_index: None,
+                seconds: 1,
+            }],
+            "one quiet spell is said once, however long it lasts"
         );
     }
 
@@ -3393,6 +3429,7 @@ mod tests {
                 &regress_urn(),
                 &contract,
                 &"step_test".parse().unwrap(),
+                None,
                 None,
                 None,
                 None,
@@ -3527,6 +3564,7 @@ mod tests {
             None,
             None,
             None,
+            None,
             5,
             None,
             &declared_in("cap:echo;effect=none"),
@@ -3570,6 +3608,7 @@ mod tests {
                 "cap:echo;effect=none",
                 &contract("cap:echo;effect=none", shape),
                 &"step_test".parse().unwrap(),
+                None,
                 None,
                 None,
                 None,
@@ -3628,6 +3667,7 @@ mod tests {
                 "cap:echo;effect=none",
                 &contract("cap:echo;effect=none", shape),
                 &"step_test".parse().unwrap(),
+                None,
                 None,
                 None,
                 None,
@@ -3737,6 +3777,7 @@ mod tests {
             TEXT_CAP,
             &contract(TEXT_CAP, STREAMING_SEQUENCE_CONTRACT),
             &"step_test".parse().unwrap(),
+            None,
             None,
             None,
             None,
@@ -3873,6 +3914,7 @@ mod tests {
             None,
             None,
             None,
+            None,
             Some(&mut spool as &mut dyn IncrementalWriter),
             5,
             None,
@@ -3908,6 +3950,7 @@ mod tests {
             &contract(TEXT_CAP, SCALAR_CONTRACT),
             &"step_test".parse().unwrap(),
             Some(&cap.log_fn),
+            None,
             None,
             None,
             None,
@@ -3960,6 +4003,7 @@ mod tests {
             None,
             None,
             None,
+            None,
             5,
             None,
             &declared_in(TEXT_CAP),
@@ -4003,6 +4047,7 @@ mod tests {
             &contract(TEXT_CAP, SCALAR_CONTRACT),
             &"step_test".parse().unwrap(),
             Some(&cap.log_fn),
+            None,
             None,
             None,
             None,

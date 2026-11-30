@@ -19,7 +19,7 @@ use capdag::formal::run::step as model;
 use capdag::orchestrator::observe::{RunEvent, RunKey, RunSignal};
 use capdag::orchestrator::run_control::RunOutcome;
 use capdag::orchestrator::machine_plan::StrandPlan;
-use capdag::orchestrator::StepOutcome;
+use capdag::orchestrator::{RunNote, StepOutcome};
 use capdag::planner::{ExecutionNodeType, MachinePlan};
 
 pub use model::StepState;
@@ -63,6 +63,18 @@ pub struct LogLine {
     pub message: String,
 }
 
+/// What the run itself observed (13.4): said once, in its own form, never as
+/// a cartridge's log line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoteLine {
+    /// A live feed dropped `lost` items at its capture edge before item `item`
+    /// (from 0) of `input`.
+    FeedGap { input: String, item: usize, lost: u64 },
+    /// A step with no activity for `seconds`, still waited for: `step` is its
+    /// row's name, or "machine".
+    Stalled { step: String, token: String, seconds: u64 },
+}
+
 /// One run of a machine, watched.
 #[derive(Debug, Clone)]
 pub struct RunWatch {
@@ -71,6 +83,7 @@ pub struct RunWatch {
     pub label: String,
     pub rows: Vec<Row>,
     pub logs: Vec<LogLine>,
+    pub notes: Vec<NoteLine>,
     pub started: Instant,
     pub ended: Option<(RunOutcome, Duration)>,
 }
@@ -94,13 +107,15 @@ pub struct Changed {
     /// The log line it added, by index in the run's logs: each is said once,
     /// on the signal that added it.
     pub log: Option<usize>,
+    /// The note it added, by index in the run's notes: said once, likewise.
+    pub note: Option<usize>,
 }
 
 impl Changed {
-    pub const NOTHING: Changed = Changed { row: None, log: None };
+    pub const NOTHING: Changed = Changed { row: None, log: None, note: None };
 
     pub fn row(index: usize) -> Changed {
-        Changed { row: Some(index), log: None }
+        Changed { row: Some(index), log: None, note: None }
     }
 }
 
@@ -132,6 +147,7 @@ impl Watch {
                 label,
                 rows,
                 logs: Vec::new(),
+                notes: Vec::new(),
                 started: now,
                 ended: None,
             },
@@ -210,7 +226,7 @@ impl Watch {
                         changed = Some(index);
                     }
                 }
-                Ok(Changed { row: changed, log: None })
+                Ok(Changed { row: changed, log: None, note: None })
             }
             RunSignal::Log(record) => {
                 let level_rank = match record.level.as_str() {
@@ -235,7 +251,30 @@ impl Watch {
                     level: record.level.clone(),
                     message: record.message.clone(),
                 });
-                Ok(Changed { row: index, log: Some(run.logs.len() - 1) })
+                Ok(Changed { row: index, log: Some(run.logs.len() - 1), note: None })
+            }
+            RunSignal::Note(note) => {
+                // Not failures: -q says none of them.
+                if verbosity < 0 {
+                    return Ok(Changed::NOTHING);
+                }
+                let line = match note {
+                    RunNote::FeedGap { input, item, lost, .. } => {
+                        NoteLine::FeedGap { input: input.clone(), item: *item, lost: *lost }
+                    }
+                    RunNote::Stalled { step_token_id, seconds, .. } => {
+                        let token = step_token_id.as_str().to_string();
+                        let step = run
+                            .rows
+                            .iter()
+                            .find(|row| row.token == token)
+                            .map(|row| row.name.clone())
+                            .unwrap_or_else(|| "machine".to_string());
+                        NoteLine::Stalled { step, token, seconds: *seconds }
+                    }
+                };
+                run.notes.push(line);
+                Ok(Changed { row: None, log: None, note: Some(run.notes.len() - 1) })
             }
         }
     }
@@ -415,10 +454,10 @@ mod tests {
         assert_eq!(
             changes,
             [
-                Changed { row: None, log: Some(0) },
+                Changed { row: None, log: Some(0), note: None },
                 Changed::NOTHING,
                 Changed::NOTHING,
-                Changed { row: None, log: Some(1) },
+                Changed { row: None, log: Some(1), note: None },
                 Changed::NOTHING,
             ]
         );
@@ -428,5 +467,46 @@ mod tests {
         let mut quiet = Watch::new(-1);
         quiet.add_run(key, "in.txt".into(), &strand, &registry);
         assert_eq!(quiet.apply(&log("not shown")).unwrap(), Changed::NOTHING);
+    }
+
+    // TEST8089: what the run itself observes is said once in its own form and
+    // never as a log line: a live feed's gap and a stall each add a note,
+    // said as its own line and its own --json record (feed_gap, stalled), and
+    // -q says neither.
+    #[test]
+    fn test8089_a_feed_gap_and_a_stall_are_notes_not_log_lines() {
+        let registry = FabricRegistry::new_for_test();
+        let key = RunKey { run: 0, strand: 1 };
+        let mut watch = Watch::new(0);
+        let strand = StrandPlan { strand: 1, plan: MachinePlan::new("m"), node_names: HashMap::new() };
+        watch.add_run(key, "in.txt".into(), &strand, &registry);
+        let token: capdag::planner::StepToken = "step_map".parse().unwrap();
+        let gap = RunEvent {
+            key,
+            signal: RunSignal::Note(RunNote::FeedGap { step_token_id: token.clone(), input: "camera".into(), item: 4, lost: 2 }),
+        };
+        let stall = RunEvent {
+            key,
+            signal: RunSignal::Note(RunNote::Stalled { step_token_id: token, cap_urn: None, body_index: None, seconds: 30 }),
+        };
+        assert_eq!(watch.apply(&gap).unwrap(), Changed { row: None, log: None, note: Some(0) });
+        assert_eq!(watch.apply(&stall).unwrap(), Changed { row: None, log: None, note: Some(1) });
+        let run = &watch.runs[&key];
+        assert!(run.logs.is_empty(), "neither is a log line");
+        assert_eq!(super::super::live::note_line(&run.notes[0]), "camera: the live feed dropped 2 item(s) before item 5\n");
+        assert_eq!(super::super::live::note_line(&run.notes[1]), "machine: no activity for 30s; still waiting\n");
+        assert_eq!(
+            super::super::live::note_record(key, &run.notes[0]),
+            serde_json::json!({"type": "feed_gap", "run": 0, "strand": 1, "input": "camera", "item": 4, "lost": 2})
+        );
+        assert_eq!(
+            super::super::live::note_record(key, &run.notes[1]),
+            serde_json::json!({"type": "stalled", "run": 0, "strand": 1, "step": "machine", "token": "step_map", "seconds": 30})
+        );
+        // Neither is a failure: -q says neither.
+        let mut quiet = Watch::new(-1);
+        quiet.add_run(key, "in.txt".into(), &strand, &registry);
+        assert_eq!(quiet.apply(&gap).unwrap(), Changed::NOTHING);
+        assert_eq!(quiet.apply(&stall).unwrap(), Changed::NOTHING);
     }
 }

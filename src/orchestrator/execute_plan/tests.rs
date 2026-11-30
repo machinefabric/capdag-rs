@@ -430,6 +430,7 @@ impl EngineRuntime for Scripted {
         progress_fn: Option<&CapProgressFn>,
         _step_progress_fn: Option<&CapStepProgressFn>,
         _log_fn: Option<&PipelineLogFn>,
+        _note_fn: Option<&crate::orchestrator::RunNoteFn>,
         body_coordinate: Option<ForEachBodyCoordinate>,
         _stall_tracker: Option<Arc<PipelineProgressTracker>>,
         persist_sinks: &HashSet<String>,
@@ -1970,6 +1971,7 @@ async fn test1460_a_node_recorded_on_disk_and_in_memory_is_refused() {
             progress_fn: Option<&CapProgressFn>,
             step_progress_fn: Option<&CapStepProgressFn>,
             log_fn: Option<&PipelineLogFn>,
+            note_fn: Option<&crate::orchestrator::RunNoteFn>,
             body_coordinate: Option<ForEachBodyCoordinate>,
             stall_tracker: Option<Arc<PipelineProgressTracker>>,
             persist_sinks: &HashSet<String>,
@@ -1986,6 +1988,7 @@ async fn test1460_a_node_recorded_on_disk_and_in_memory_is_refused() {
                     progress_fn,
                     step_progress_fn,
                     log_fn,
+                    note_fn,
                     body_coordinate,
                     stall_tracker,
                     persist_sinks,
@@ -2315,4 +2318,24 @@ async fn test8434_a_stated_label_is_carried_to_the_runs_result() {
         },
         other => panic!("expected the run to fail, got {other:?}"),
     }
+}
+
+// TEST8088: a live feed's gap is said where it opened: what the feed of each
+// input dropped at its capture edge since last asked, once; a source that is
+// no live feed, or dropped nothing more, says nothing.
+#[test]
+fn test8088_a_feed_gap_is_said_once_where_it_opened() {
+    let nodes = vec!["camera".to_string(), "pages".to_string(), "mic".to_string()];
+    let mut said = vec![0u64; 3];
+    assert_eq!(
+        feed_gaps_since(&nodes, &mut said, &[Some(2), None, Some(0)]),
+        vec![("camera".to_string(), 2)],
+        "two dropped before the item about to run"
+    );
+    assert_eq!(feed_gaps_since(&nodes, &mut said, &[Some(2), None, Some(0)]), vec![], "said once");
+    assert_eq!(
+        feed_gaps_since(&nodes, &mut said, &[Some(3), None, Some(4)]),
+        vec![("camera".to_string(), 1), ("mic".to_string(), 4)],
+        "each input's new gap, by its own count"
+    );
 }
