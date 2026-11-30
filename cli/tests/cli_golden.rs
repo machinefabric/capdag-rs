@@ -363,6 +363,10 @@ static CASES: &[Case] = &[
     Case::pipes("run_machine_tolerated", &["run", "tolerates-one.machine", "brave.txt", DEV, CARTRIDGE]),
     Case::pipes("run_machine_map", &["run", "loud.machine", "in.txt", "--progress", "none", DEV, CARTRIDGE]),
     Case::pipes("run_machine_map_refused", &["run", "refuses.machine", "in.txt", "--progress", "none", DEV, CARTRIDGE]),
+    Case::pipes(
+        "run_machine_map_dropped",
+        &["run", "refuses.machine", "in.txt", "--map-policy", "drop", "--progress", "none", DEV, CARTRIDGE],
+    ),
     Case::pipes("run_machine_map_tolerated", &["run", "tolerates.machine", "in.txt", "--progress", "none", DEV, CARTRIDGE]),
     // A cartridge's own log: its warning on stderr in every mode, its info
     // at -v, nothing of it at -q, and stdout as it is without it.
@@ -1207,6 +1211,12 @@ fn test22281_run_machine_map() { golden("test22281_run_machine_map", "run_machin
 // TEST22282: an item of a map that refuses its input fails the run, named by the step.
 #[test]
 fn test22282_run_machine_map_refused() { golden("test22282_run_machine_map_refused", "run_machine_map_refused") }
+
+// TEST23437: under `--map-policy drop` an item of a map that refuses its input
+// is dropped, said with the item and the step's words, and the others are
+// written: the run completes tolerated, exit 3.
+#[test]
+fn test23437_run_machine_map_dropped() { golden("test23437_run_machine_map_dropped", "run_machine_map_dropped") }
 
 // TEST22292: `--explain` beside inputs is refused, saying a dry run shows how they bind.
 #[test]

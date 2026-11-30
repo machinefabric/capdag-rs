@@ -425,6 +425,14 @@ impl Host for ScenarioHost {
                 self.name
             )));
         }
+        // A script says how its run ends, as a run under the command's own
+        // map policy ends: an item that fails fails it. No script drops one.
+        if setup.map_policy != capdag::MapFailurePolicy::Fail {
+            return Err(HostError::Engine(format!(
+                "the world '{}' scripts how its runs end, and none drops a failed item: --map-policy drop runs on the engine only",
+                self.name
+            )));
+        }
         Ok(Arc::new(ScenarioRuns {
             world: self.name.clone(),
             runs: self.world.runs.clone(),

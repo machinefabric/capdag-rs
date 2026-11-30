@@ -315,7 +315,8 @@ impl Host for EngineHost {
             setup.registry,
             setup.trace,
             setup.persist_dir,
-        );
+        )
+        .with_map_failure_policy(setup.map_policy);
         Ok(Arc::new(EngineRuns { runtime: Arc::new(runtime) }))
     }
 }

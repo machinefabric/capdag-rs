@@ -325,6 +325,9 @@ pub struct Machines {
     pub logs: std::sync::Arc<std::sync::Mutex<Vec<(String, String, String)>>>,
     /// Every overall progress value of every run.
     pub progress: std::sync::Arc<std::sync::Mutex<Vec<f32>>>,
+    /// What a failed run of a map's body does to the run, when it is not
+    /// the CLI runtime's own (`Fail`): [`dropping_failed_items`](Self::dropping_failed_items).
+    map_failure_policy: Option<capdag::MapFailurePolicy>,
 }
 
 #[allow(dead_code)]
@@ -341,7 +344,15 @@ impl Machines {
             dir: tempfile::TempDir::new().expect("Failed to create temp dir"),
             logs: Default::default(),
             progress: Default::default(),
+            map_failure_policy: None,
         }
+    }
+
+    /// Run maps as `capdag run --map-policy drop` does: an item whose run
+    /// fails is dropped and the others are kept.
+    pub fn dropping_failed_items(mut self) -> Self {
+        self.map_failure_policy = Some(capdag::MapFailurePolicy::DropItem);
+        self
     }
 
     /// Run the one-strand machine `notation`, giving its inputs — by the
@@ -462,7 +473,7 @@ impl Machines {
         let cartridge_dir = run_dir.join("cartridges");
         let persist_dir = run_dir.join("outputs");
         std::fs::create_dir_all(&cartridge_dir).expect("Failed to create cartridge dir");
-        let runtime: Arc<dyn EngineRuntime> = Arc::new(CliRuntime::new(
+        let runtime = CliRuntime::new(
             cartridge_dir,
             None, // no registry URL — dev binaries only, no network
             capdag::CartridgeChannel::Release,
@@ -472,7 +483,11 @@ impl Machines {
             self.registry.clone(),
             None,
             persist_dir,
-        ));
+        );
+        let runtime: Arc<dyn EngineRuntime> = Arc::new(match self.map_failure_policy {
+            Some(policy) => runtime.with_map_failure_policy(policy),
+            None => runtime,
+        });
 
         let logs = self.logs.clone();
         let progress = self.progress.clone();

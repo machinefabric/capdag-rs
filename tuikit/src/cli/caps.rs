@@ -60,8 +60,10 @@ pub async fn caps(ctx: &Ctx, args: Args) -> CliResult<Exit> {
                     continue;
                 }
             }
-            if let (Some(wanted), Some(output)) = (&gives, &output) {
-                if !output.conforms_to(wanted) {
+            if let Some(wanted) = &gives {
+                if !gives_only(&cap.urn, wanted).map_err(|e| {
+                    CliError::failed(format!("what {} gives could not be read", cap.urn)).context(e.to_string())
+                })? {
                     continue;
                 }
             }
@@ -159,6 +161,18 @@ pub async fn caps(ctx: &Ctx, args: Args) -> CliResult<Exit> {
     Ok(Exit::Ok)
 }
 
+/// Whether everything `cap` gives, whatever it takes, is of the type `wanted`,
+/// read open: a declared output read complete, as a value the cap gives is;
+/// what an `effect=none` or `effect=patch` cap gives is what its effect makes
+/// of its input, a type as open as that input.
+fn gives_only(cap: &capdag::CapUrn, wanted: &capdag::MediaUrn) -> Result<bool, capdag::MediaUrnError> {
+    let given = cap.gives(&cap.in_media_urn()?);
+    Ok(match cap.effect() {
+        capdag::CapEffect::Declared | capdag::CapEffect::Any => given.satisfies(wanted),
+        capdag::CapEffect::None | capdag::CapEffect::Patch => given.conforms_to(wanted),
+    })
+}
+
 fn listed_cap(
     registry: &capdag::FabricRegistry,
     cap: &Cap,
@@ -199,4 +213,42 @@ fn record(l: &Listed) -> serde_json::Value {
         "gives": l.gives,
         "urn": l.urn,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gives_only;
+    use capdag::{CapUrn, MediaUrn};
+
+    fn keeps(cap: &str, out: &str) -> bool {
+        gives_only(&CapUrn::from_string(cap).unwrap(), &MediaUrn::from_string(out).unwrap()).unwrap()
+    }
+
+    // TEST23436: `caps --out <t>` keeps a cap whose every output is of `t`,
+    // `t` read open: a declared output is read complete, as what the cap
+    // gives is, so the save of a JSON record, which gives no list, is kept
+    // for JSON that is no list, and the save of JSON of any shape, which may
+    // give a list, is not; a pdf and a pdf document are pdfs and `media:` is
+    // not one; an `effect=none` cap gives what it takes, and a patch what its
+    // patch makes of what it takes.
+    #[test]
+    fn test23436_out_keeps_a_cap_whose_every_output_is_of_the_type() {
+        let no_list = "media:enc=utf8;fmt=json;!list";
+        let record_save = r#"cap:in="media:enc=utf8;!ext;fmt=json;!list;record";out="media:enc=utf8;ext=json;fmt=json;record";save-as-json"#;
+        let any_save = r#"cap:in="media:enc=utf8;!ext;fmt=json";out="media:enc=utf8;ext=json;fmt=json;?list;?record";save-as-json"#;
+        assert!(keeps(record_save, no_list), "a record is no list");
+        assert!(!keeps(any_save, no_list), "JSON of any shape may be a list");
+
+        let pdf = "media:ext=pdf";
+        assert!(keeps(r#"cap:op=a;out="media:ext=pdf""#, pdf));
+        assert!(keeps(r#"cap:op=a;out="media:document;ext=pdf""#, pdf));
+        assert!(!keeps("cap:op=a", pdf), "media: is no pdf");
+
+        assert!(keeps(r#"cap:effect=none;in="media:document;ext=pdf";op=a"#, pdf), "it gives the pdf it takes");
+        assert!(!keeps("cap:effect=none;op=a", pdf), "it gives whatever it takes");
+        let json_to_yaml = r#"cap:effect=patch;in="media:enc=utf8;fmt=json";op=a;out="media:enc=utf8;!ext;fmt=yaml""#;
+        assert!(keeps(json_to_yaml, "media:enc=utf8;fmt=yaml"), "it gives YAML");
+        assert!(!keeps(json_to_yaml, "media:enc=utf8;fmt=yaml;!list"), "it gives a list when it is sent one");
+        assert!(!keeps(json_to_yaml, "media:enc=utf8;fmt=json"), "it gives no JSON");
+    }
 }

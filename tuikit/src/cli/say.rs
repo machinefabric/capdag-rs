@@ -115,8 +115,8 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
         }
         f::Refusal::FromNoSource => {
             let from = world.extras.from.clone().expect("a --from that names no source was given");
-            let media = world.from_media().expect("a --from that names no source names a type").to_string();
-            CliError::usage(format!("--from {from} is {media}, which is {says}")).hint(super::line::NO_SOURCE_HINT)
+            let named = world.from_type().expect("a --from that names no source names a type");
+            CliError::usage(super::line::from_no_source(&from, named)).hint(super::line::NO_SOURCE_HINT)
         }
         f::Refusal::OutputIsFile => CliError::usage(format!(
             "{}: {says}",

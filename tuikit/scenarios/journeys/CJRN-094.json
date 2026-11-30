@@ -1,0 +1,21 @@
+{
+  "title": "caps --out keeps a cap whose every output is of the type: the save of a JSON record gives no list, and the save of JSON of any shape may give one",
+  "world": "ordinary",
+  "args": ["caps", "--out", "media:enc=utf8;fmt=json;!list"],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "stdout": ["save-as-json-record "],
+        "absent": ["save-as-json ", "save-as-json-list "]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 0,
+        "stdout": ["\"alias\":\"save-as-json-record\""],
+        "absent": ["\"alias\":\"save-as-json\"", "\"alias\":\"save-as-json-list\""]
+      }
+    }
+  }
+}

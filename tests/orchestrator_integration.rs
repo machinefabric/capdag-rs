@@ -791,12 +791,13 @@ async fn test12801_a_retryable_failure_is_attempted_again() {
 // map, the item it failed on is dropped and the others are produced; the run
 // ends COMPLETED WITH TOLERATED FAILURES, with the failure — its class, its
 // code, its message — on record as the step's. Without the policy the step
-// fails, and the CLI's map drops the item it failed on: the others are
-// produced, no step tolerated anything, and the failure is on the dropped
-// run's outcome. A map every run of which failed fails the run.
+// fails, and a map run under `DropItem` (`capdag run --map-policy drop`)
+// drops the item it failed on: the others are produced, no step tolerated
+// anything, and the failure is on the dropped run's outcome. A map every run
+// of which failed fails the run.
 #[tokio::test]
 async fn test12802_a_tolerated_failure_drops_its_item_and_is_said() {
-    let machines = Machines::new(TAG);
+    let machines = Machines::new(TAG).dropping_failed_items();
     let notation = |policy: &str| {
         format!(
             "{}[doc -> words -> w][(w, fail-on=\"bad\") -> shout{policy} -> s]",
@@ -849,6 +850,25 @@ async fn test12802_a_tolerated_failure_drops_its_item_and_is_said() {
         .err()
         .expect("every run of the map failed");
     assert!(error.to_string().contains("every run of the map failed (2 of 2)"), "{error}");
+}
+
+// TEST8445: the command line's runtime runs maps under `Fail` unless it is told
+// otherwise: an item whose run fails,
+// its step tolerating nothing, fails the map and the run with that item's
+// failure — its class, its code, and the cartridge's words naming the item —
+// and nothing of the map is collected.
+#[tokio::test]
+async fn test8445_a_map_item_that_fails_fails_the_cli_run() {
+    let machines = Machines::new(TAG);
+    let notation = format!("{}[doc -> words -> w][(w, fail-on=\"bad\") -> shout -> s]", dag_headers());
+    let error = machines
+        .run(&notation, &[("doc", Given::One(b"good bad fine"))])
+        .await
+        .err()
+        .expect("the item that failed fails the run");
+    assert_eq!(error.attribution_class(), AttributionClass::Input);
+    assert_eq!(error.failure_code(), Some("SHOUT_REFUSED"));
+    assert!(error.failure_reason().contains("'bad'"), "the failure names the item: {error}");
 }
 
 // =============================================================================

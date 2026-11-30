@@ -778,6 +778,26 @@ impl CapUrn {
         crate::formal::exec::may_flow(self.formal.clone(), next.formal.clone())
     }
 
+    /// What this cap gives when it is sent anything of the type `input`: its
+    /// declared output (`effect=declared`, and the unconstrained `?effect`),
+    /// `input` itself (`effect=none`), or `input` with the keys the declared
+    /// input and output disagree on set to what the output says
+    /// (`effect=patch`). Computed by the proved model (`CapDAG.Exec.capGives`,
+    /// which is `Cap.gives`).
+    ///
+    /// `input` is a type, and nothing is checked of it: what an `effect=none`
+    /// or `effect=patch` cap gives for it is a type as open as `input` is. For
+    /// what the cap gives for a value that exists, checked against what the
+    /// cap declares, see
+    /// [`apply_to_runtime_input_media`](Self::apply_to_runtime_input_media).
+    pub fn gives(&self, input: &MediaUrn) -> MediaUrn {
+        let given = crate::formal::exec::cap_gives(self.formal.clone(), input.inner().formal().clone());
+        TaggedUrn::from_formal(&given)
+            .map_err(MediaUrnError::from)
+            .and_then(MediaUrn::new)
+            .expect("the model gives a media URN for a well-formed cap and a media URN")
+    }
+
     /// Apply this cap URN to a concrete runtime input media URN: what the cap
     /// gives for it.
     ///
