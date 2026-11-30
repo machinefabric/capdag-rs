@@ -130,6 +130,7 @@ async fn run_opening(
         None,
         None,
         None,
+        None,
         Some(&factory),
         None,
         &HashSet::from([FEED.to_string()]),

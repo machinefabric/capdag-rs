@@ -22,7 +22,7 @@ use tokio::sync::mpsc;
 
 use crate::orchestrator::execute_plan::{ForEachItemSnapshot, RunCallbacks, StepReport};
 use crate::orchestrator::executor::ExecutionError;
-use crate::orchestrator::stream_io::PipelineLogRecord;
+use crate::orchestrator::stream_io::{PipelineLogRecord, RunNote};
 use crate::planner::BodyOutcome;
 
 /// Which run a signal is of: the run of a machine (a machine given several
@@ -58,8 +58,10 @@ pub enum RunSignal {
         cap_urn: String,
         progress: f32,
     },
-    /// A diagnostic: a log, a status, a step waiting on a pool.
+    /// A diagnostic a step's cartridge sent: one of its LOG frames.
     Log(PipelineLogRecord),
+    /// What the run itself observes: a live feed's gap, a stall (13.4).
+    Note(RunNote),
     /// The running set of the outcomes of map bodies so far.
     BodyOutcomes(Vec<BodyOutcome>),
     /// The next items a map's body is about to run on, append-only.
@@ -152,6 +154,12 @@ impl RunObserver {
                 let _ = deliver(RunSignal::Log(record));
             }) as crate::PipelineLogFn
         };
+        let note = {
+            let deliver = deliver.clone();
+            Arc::new(move |note: RunNote| {
+                let _ = deliver(RunSignal::Note(note));
+            }) as crate::RunNoteFn
+        };
         let body_outcome = {
             let deliver = deliver.clone();
             Arc::new(move |outcomes: &[BodyOutcome]| {
@@ -178,6 +186,7 @@ impl RunObserver {
             progress: Some(progress),
             step_progress: Some(step_progress),
             log: Some(log),
+            note: Some(note),
             body_outcome: Some(body_outcome),
             foreach_items: Some(foreach_items),
             step_report: Some(step_report),
