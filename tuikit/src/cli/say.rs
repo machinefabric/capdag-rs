@@ -18,6 +18,13 @@ pub async fn line_verdict_error(
     verdict: &f::CliVerdict,
 ) -> CliError {
     let error = match verdict {
+        f::CliVerdict::Refused { r: f::CliRefusal::Line { r: f::Refusal::NoSuchFile { p } } } => {
+            match missing_file_naming_a_cap(world, index(p)).await {
+                Ok(Some(hint)) => line_refusal(world, state, &f::Refusal::NoSuchFile { p: p.clone() }).hint(hint),
+                Ok(None) => line_refusal(world, state, &f::Refusal::NoSuchFile { p: p.clone() }),
+                Err(error) => error,
+            }
+        }
         f::CliVerdict::Refused { r: f::CliRefusal::Line { r } } => line_refusal(world, state, r),
         f::CliVerdict::Refused { r } => cli_refusal(r),
         f::CliVerdict::Is { v } => match v {
@@ -97,6 +104,36 @@ fn options_said(world: &World<'_>, m: usize) -> String {
             .join(", "),
         _ => "it leaves none".to_string(),
     }
+}
+
+/// What a missing file a cap's alias names is told: nothing is looked up to
+/// decide what an argument is, so it is a file that is not there, and the hint
+/// is the machine that runs the cap, on the other files the line gives.
+async fn missing_file_naming_a_cap(world: &World<'_>, p: usize) -> Result<Option<String>, CliError> {
+    let word = world.tables.files[p].path.display().to_string();
+    if !capdag::is_alias_token(&word) {
+        return Ok(None);
+    }
+    let cap = match world.registry.get_cap(&word).await {
+        Ok(cap) => cap,
+        Err(e) => {
+            super::ctx::nothing_by_that_name(e)?;
+            return Ok(None);
+        }
+    };
+    let alias = names::cap(&world.registry, &cap);
+    let machine = names::one_step_machine(&world.registry, &cap)
+        .map_err(|e| CliError::failed(format!("the machine of {alias}'s one step could not be written")).context(e))?;
+    let others: Vec<String> = world
+        .tables
+        .files
+        .iter()
+        .enumerate()
+        .filter(|(at, _)| *at != p)
+        .map(|(_, file)| super::shell_word(&file.path.display().to_string()))
+        .collect();
+    let inputs = if others.is_empty() { "<input>".to_string() } else { others.join(" ") };
+    Ok(Some(format!("{alias} is a capability; a capability runs as a machine: capdag run {} {inputs}", super::shell_word(&machine))))
 }
 
 fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> CliError {

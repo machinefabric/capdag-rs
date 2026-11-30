@@ -332,6 +332,26 @@ pub type ForEachItemsFn =
 /// Delivers each step's report the moment its outcome is known.
 pub type StepReportFn = Arc<dyn Fn(&StepReport) + Send + Sync>;
 
+/// What a step that names an abstract cap ran: the one concrete cap that
+/// specializes it for what the step was sent (07 §Narrowing), each time the
+/// step is called.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Narrowed {
+    pub step_token_id: StepToken,
+    /// The run of a map's body the step was called in, when it is in one.
+    pub body: Option<ForEachBodyCoordinate>,
+    /// The abstract cap the step names.
+    pub abstract_cap_urn: String,
+    /// The concrete cap that ran.
+    pub cap_urn: String,
+    /// What the step was sent, which the abstract cap was narrowed for.
+    pub input_media_urn: String,
+}
+
+/// Delivers each narrowing of a step that names an abstract cap, before the
+/// concrete cap runs.
+pub type NarrowedFn = Arc<dyn Fn(&Narrowed) + Send + Sync>;
+
 /// What a host is told while a plan runs. Every one is optional.
 #[derive(Clone, Default)]
 pub struct RunCallbacks {
@@ -345,6 +365,7 @@ pub struct RunCallbacks {
     pub body_outcome: Option<BodyOutcomeFn>,
     pub foreach_items: Option<ForEachItemsFn>,
     pub step_report: Option<StepReportFn>,
+    pub narrowed: Option<NarrowedFn>,
 }
 
 /// Output of running one resolved segment through an [`EngineRuntime`]: every
@@ -1430,6 +1451,147 @@ impl Run {
         }
     }
 
+    /// A step that names an abstract cap is a call to it, and runs the one
+    /// concrete cap of the fabric that specializes it for what the step is
+    /// sent (07 §Narrowing, with no target; decisions 30 and 52): the call is
+    /// the abstract cap with its input set to what its main input holds, its
+    /// output and tags its own, and `?effect`, and the concrete caps that
+    /// serve it (`is_dispatchable`) are its specializations for that value.
+    /// One is put in the step's place, its args matched to the abstract
+    /// cap's by name, and said ([`RunCallbacks::narrowed`]). None or several
+    /// fail the step, class input, naming them: several are never decided
+    /// for the caller.
+    ///
+    /// Returns, for every arg of the abstract cap, the concrete cap's arg of
+    /// its name, by media URN: what the values given to the step are given
+    /// under. A step naming a concrete cap is left as it is.
+    async fn narrow(
+        &self,
+        step: &mut ResolvedStep,
+        seen: &Values,
+        coordinate: Option<&ForEachBodyCoordinate>,
+    ) -> Result<HashMap<String, String>, ExecutionError> {
+        if !step.cap.is_abstract {
+            return Ok(HashMap::new());
+        }
+        let alias = step.cap.primary_alias().to_string();
+        let in_spec = step.cap.urn.in_spec().to_string();
+        let sent = match step.inputs.iter().find(|input| input.stream_urn == in_spec) {
+            // Nothing is wired into it: it is sent what its input declares.
+            None => step.cap.urn.in_media_urn().map_err(|e| {
+                ExecutionError::HostError(format!("the abstract cap '{alias}' has an in= that is not a media URN: {e}"))
+                    .at_step(&step.token_id)
+            })?,
+            Some(input) => {
+                let mut labels = Vec::new();
+                for node in input.source.nodes() {
+                    let label = seen.get(node).and_then(Held::label).ok_or_else(|| {
+                        ExecutionError::HostError(format!(
+                            "step '{}' reads '{node}', which has no value to narrow '{alias}' for",
+                            step.node
+                        ))
+                        .at_step(&step.token_id)
+                    })?;
+                    labels.push(label.clone());
+                }
+                match labels.as_slice() {
+                    [one] => one.clone(),
+                    several => crate::MediaUrn::least_upper_bound(several),
+                }
+            }
+        };
+        let call = step
+            .cap
+            .urn
+            .clone()
+            .with_in_spec(sent.to_string())
+            .with_effect(crate::urn::cap_urn::CapEffect::Any);
+        let fabric = self.runtime.fabric_registry().manifest_caps().await.map_err(|e| {
+            ExecutionError::HostError(format!("the fabric's caps could not be read to narrow '{alias}': {e}"))
+                .at_step(&step.token_id)
+        })?;
+        let mut serving: Vec<crate::Cap> = fabric
+            .into_iter()
+            .filter(|cap| !cap.is_abstract && cap.urn.is_dispatchable(&call))
+            .collect();
+        let refused = |details: String| {
+            ExecutionError::CartridgeExecutionFailed {
+                cap_urn: step.cap_urn.clone(),
+                code: None,
+                class: AttributionClass::Input,
+                details,
+                arg_urn: None,
+            }
+            .at_step(&step.token_id)
+        };
+        let concrete = match serving.len() {
+            0 => return Err(refused(format!("no concrete cap specializes '{alias}' for input '{sent}'"))),
+            1 => serving.remove(0),
+            n => {
+                let names: Vec<&str> = serving.iter().map(|cap| cap.primary_alias()).collect();
+                return Err(refused(format!(
+                    "'{alias}' is ambiguous for this input: {n} concrete caps match: {}. Name the concrete cap in the machine.",
+                    names.join(", ")
+                )));
+            }
+        };
+        let concrete_alias = concrete.primary_alias().to_string();
+        let mismatch = |what: String| {
+            ExecutionError::HostError(format!(
+                "'{concrete_alias}' specializes '{alias}' and {what}: a specialization differs from its abstract cap by its types only"
+            ))
+            .at_step(&step.token_id)
+        };
+        let mut renamed: HashMap<String, String> = HashMap::new();
+        for arg in step.cap.get_args() {
+            let theirs = concrete
+                .get_args()
+                .iter()
+                .find(|theirs| theirs.name == arg.name)
+                .ok_or_else(|| mismatch(format!("has no argument '{}'", arg.name)))?;
+            renamed.insert(arg.media_urn.clone(), theirs.media_urn.clone());
+        }
+        for input in step.inputs.iter_mut() {
+            input.stream_urn = if input.stream_urn == in_spec {
+                concrete.urn.in_spec().to_string()
+            } else {
+                renamed
+                    .get(&input.stream_urn)
+                    .cloned()
+                    .ok_or_else(|| mismatch(format!("is sent '{}', which is no argument of '{alias}'", input.stream_urn)))?
+            };
+        }
+        for output in step.outputs.iter_mut() {
+            let name = step
+                .cap
+                .outputs
+                .iter()
+                .find(|ours| ours.media_urn == output.output_media_urn)
+                .map(|ours| ours.name.clone())
+                .ok_or_else(|| mismatch(format!("'{alias}' declares no output '{}'", output.output_media_urn)))?;
+            output.output_media_urn = concrete
+                .outputs
+                .iter()
+                .find(|theirs| theirs.name == name)
+                .map(|theirs| theirs.media_urn.clone())
+                .ok_or_else(|| mismatch(format!("has no output '{name}'")))?;
+        }
+        let narrowed = Narrowed {
+            step_token_id: step.token_id.clone(),
+            body: coordinate.cloned(),
+            abstract_cap_urn: step.cap_urn.clone(),
+            cap_urn: concrete.urn.to_string(),
+            input_media_urn: sent.to_string(),
+        };
+        step.cap_urn = concrete.urn.to_string();
+        step.out_media = concrete.urn.out_spec().to_string();
+        step.cap = concrete;
+        if let Some(callback) = &self.callbacks.narrowed {
+            callback(&narrowed);
+        }
+        Ok(renamed)
+    }
+
     /// Run one scope: start every unit as soon as what it reads is there,
     /// units with no path between them at the same time. Returns the values
     /// the scope's units produced.
@@ -1691,7 +1853,13 @@ impl Run {
                     .collect());
             }
         }
-        let steps = steps.split_off(first);
+        let mut steps = steps.split_off(first);
+        // A step naming an abstract cap heads its chain: it is narrowed here,
+        // for what it is sent, and its failure to narrow is its failure.
+        let (mut narrow_failure, renamed_args) = match self.narrow(&mut steps[0], &seen, coordinate.as_ref()).await {
+            Ok(renamed) => (None, renamed),
+            Err(error) => (Some(error), HashMap::new()),
+        };
         let head = &steps[0];
         let last = steps.last().expect("a chain has a step");
 
@@ -1730,11 +1898,19 @@ impl Run {
         // entirely before or entirely after — never between its steps. Every
         // attempt of a step reads what its first one read.
         let step_ids: Vec<&str> = steps.iter().map(|step| step.node.as_str()).collect();
-        let cap_arguments = if body.is_some() {
+        let mut cap_arguments = if body.is_some() {
             self.arguments.dispatch_steps_in_map(&step_ids)
         } else {
             self.arguments.dispatch_steps(&step_ids)
         };
+        // A narrowed head's values are given under the concrete cap's args.
+        if let Some(values) = cap_arguments.get_mut(&head.node) {
+            for (arg_urn, _) in values.iter_mut() {
+                if let Some(theirs) = renamed_args.get(arg_urn.as_str()) {
+                    *arg_urn = theirs.clone();
+                }
+            }
+        }
 
         // The steps this chain did not skip report over the rest of its share.
         let skipped_share = first as f32 / total as f32;
@@ -1755,7 +1931,10 @@ impl Run {
         let backoff = crate::net_retry::RetryPolicy::default();
         let mut failed_attempts: Vec<StepFailure> = Vec::new();
         let segment = loop {
-            let attempt = self
+            let attempt = if let Some(failure) = narrow_failure.take() {
+                Err(failure)
+            } else {
+                self
                 .runtime
                 .run_segment(
                     &graph,
@@ -1771,7 +1950,8 @@ impl Run {
                     &persist,
                     &cancel,
                 )
-                .await;
+                .await
+            };
             let error = match attempt {
                 Ok(segment) => break segment,
                 Err(error) => error,

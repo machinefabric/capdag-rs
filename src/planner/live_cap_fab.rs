@@ -988,7 +988,8 @@ impl LiveCapFab {
         // Abstract caps are dispatch umbrellas — never backed by a cartridge and
         // never a runnable edge. Adding one would put an unbacked edge in the
         // graph (the wizard/planner could offer a path that fails at execution).
-        // They are narrowed to a concrete specialization at the CLI layer instead.
+        // A machine's step that names one is narrowed, each time it is called,
+        // to the concrete cap that specializes it for what it is sent.
         if cap.is_abstract {
             return;
         }

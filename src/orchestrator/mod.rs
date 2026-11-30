@@ -53,8 +53,8 @@ pub use machine_plan::{
 
 pub use execute_plan::{
     execute_plan, BodyOutcomeFn, EngineRuntime, ForEachBodyCoordinate, ForEachItemSnapshot,
-    ForEachItemsFn, MapFailurePolicy, OutputItem, PipelineResult, PlanInput, ProducedTerminal,
-    RunCallbacks, RunVerdict, SegmentOutput, StepFailure, StepOutcome, StepReport, StepReportFn,
+    ForEachItemsFn, MapFailurePolicy, Narrowed, NarrowedFn, OutputItem, PipelineResult, PlanInput,
+    ProducedTerminal, RunCallbacks, RunVerdict, SegmentOutput, StepFailure, StepOutcome, StepReport, StepReportFn,
     PlanTerminal, WriterResult,
 };
 

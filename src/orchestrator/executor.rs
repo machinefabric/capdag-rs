@@ -670,7 +670,10 @@ pub(crate) fn topological_sort_steps(steps: &[ResolvedStep]) -> Result<Vec<usize
 /// - neither step has a policy — a step that may be attempted again, or
 ///   whose failure is tolerated, runs alone: nothing it emits is forwarded
 ///   before an attempt has ended, and what it is given must be there to give
-///   again (15.2 §Error handling).
+///   again (15.2 §Error handling);
+/// - the step does not name an abstract cap — such a step is narrowed for
+///   what it is sent, so it is sent a value that is there, with its label
+///   (07 §Narrowing).
 ///
 /// Every other step heads a chain, and is fed from materialised values.
 /// Chains are returned in head-topological order, so every chain's head
@@ -714,7 +717,8 @@ pub(crate) fn decompose_step_chains(
                 && !keep.contains(&producer.node)
                 && !producer.cap.main_output().is_some_and(|output| output.optional)
                 && producer.policy.is_default()
-                && step.policy.is_default();
+                && step.policy.is_default()
+                && !step.cap.is_abstract;
             pipelined.then_some(src)
         })
         .collect();
