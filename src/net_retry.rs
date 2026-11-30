@@ -278,8 +278,8 @@ where
                     None => policy.backoff_for(attempt),
                 };
                 let wait = jitter(base);
-                eprintln!(
-                    "[net_retry] {label}: attempt {}/{} failed ({reason}); retrying in {} ms",
+                tracing::warn!(
+                    "{label}: attempt {}/{} failed ({reason}); retrying in {} ms",
                     attempt + 1,
                     attempts,
                     wait.as_millis()
@@ -347,8 +347,8 @@ where
             None => policy.backoff_for(attempt),
         };
         let wait = jitter(base);
-        eprintln!(
-            "[net_retry] {label}: attempt {}/{} failed ({reason}); retrying in {} ms",
+        tracing::warn!(
+            "{label}: attempt {}/{} failed ({reason}); retrying in {} ms",
             attempt + 1,
             attempts,
             wait.as_millis()

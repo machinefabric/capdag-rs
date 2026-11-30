@@ -26,8 +26,8 @@ tera = "1"
 socket2 = "0.6"
 thiserror = "1.0"
 tracing = "0.1"
-# The subscriber a cartridge's runtime installs, writing its events to its
-# host as log records on stderr (bifaci::cartridge_log).
+# The subscriber a cartridge's runtime installs, sending its events to its
+# host as the LOG frames of the requests they are under (bifaci::cartridge_log).
 tracing-subscriber = "0.3"
 urlencoding = "2.1"
 uuid = { version = "1.0", features = ["v4"] }
@@ -111,7 +111,7 @@ description = "Core capability URN and definition system for CapDAG"
 edition = "2021"
 license = "MIT"
 name = "capdag"
-version = "1.1123.419"
+version = "1.1124.429"
 # The command and its terminal interface are crates of their own, beside the
 # library in this repository's workspace.
 exclude = ["tuikit", "cli"]

@@ -12,6 +12,8 @@ Options, written in the machine: [(in, <name>=<value>) -> shout -> out]
   delay-ms=<value>  (dag-delay-ms;numeric) — How long to take, in milliseconds [optional]
   warn=<value>  (dag-warn;enc=utf8) — A warning to log [optional]
   note=<value>  (dag-note;enc=utf8) — A note to log at info [optional]
+  fault=<value>  (dag-fault;enc=utf8) — An error to log [optional]
+  crash=<value>  (dag-crash;enc=utf8) — A crash message to end the process with [optional]
 
 Output: dag-shout;enc=utf8
 

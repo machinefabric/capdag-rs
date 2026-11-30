@@ -208,6 +208,11 @@ impl<S> Filter<S> for SentAt {
 /// The key of the request a span is the handling of.
 struct RequestKey(u64);
 
+thread_local! {
+    /// Whether this thread is sending a LOG frame of an event.
+    static SENDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// The layer that sends each event under a request span as its LOG frame.
 struct LogFrames;
 
@@ -239,7 +244,13 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for LogFrames {
         if message.trim().is_empty() {
             return; // A LOG frame says something.
         }
+        // An event made while this thread sends a LOG frame (by whatever the
+        // sending does) is not sent in turn: sending a frame never makes one.
+        if SENDING.with(|sending| sending.replace(true)) {
+            return;
+        }
         logs.log(frame_level(*event.metadata().level()), AttributionClass::Internal, &message);
+        SENDING.with(|sending| sending.set(false));
     }
 }
 

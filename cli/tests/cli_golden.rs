@@ -241,6 +241,7 @@ const FILES: &[(&str, &str)] = &[
     // Logs a warning and a note through the cartridge's own log, then takes a
     // moment: the host has said what was logged before the step ends.
     ("warns.machine", "[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[(doc, warn=\"the shout is loud\", note=\"shouting now\", delay-ms=500) -> shout -> loud]\n"),
+    ("faults.machine", "[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[(doc, fault=\"the shout went wrong\", delay-ms=500) -> shout -> loud]\n"),
     ("slow.machine", "[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[(doc, delay-ms=4000) -> shout -> loud]\n"),
     ("broken.machine", "[words cap:in=\"media:enc=utf8\";test-dag-words;out=\"media:dag-word;enc=utf8\"]\n[doc -> words -> w\n"),
     ("unknown.machine", "[doc -> nosuch -> w]\n"),
@@ -368,7 +369,7 @@ static CASES: &[Case] = &[
     Case::pipes("run_cartridge_warning", &["run", "warns.machine", "in.txt", DEV, CARTRIDGE]),
     Case::pipes("run_cartridge_warning_plain", &["run", "warns.machine", "in.txt", "--progress", "plain", DEV, CARTRIDGE]),
     Case::pipes("run_cartridge_warning_json", &["--json", "run", "warns.machine", "in.txt", DEV, CARTRIDGE]),
-    Case::pipes("run_cartridge_warning_quiet", &["-q", "run", "warns.machine", "in.txt", DEV, CARTRIDGE]),
+    Case::pipes("run_cartridge_warning_quiet", &["-q", "run", "faults.machine", "in.txt", DEV, CARTRIDGE]),
     Case::pipes("run_machine_constant", &["run", "say.machine", DEV, CARTRIDGE]),
     Case::pipes("run_machine_missing_input", &["run", "loud.machine", DEV, CARTRIDGE]),
     Case::pipes("run_machine_bad_option", &["run", "loud.machine", "in.txt", "--shout", DEV, CARTRIDGE]),
@@ -1234,7 +1235,8 @@ fn test22295_run_cartridge_warning_plain() { golden("test22295_run_cartridge_war
 #[test]
 fn test22296_run_cartridge_warning_json() { golden("test22296_run_cartridge_warning_json", "run_cartridge_warning_json") }
 
-// TEST22297: -q says nothing of a cartridge's warning.
+// TEST22297: -q says nothing a cartridge logs, an error included: the
+// cartridge, started at error, sends it, and the command does not say it.
 #[test]
 fn test22297_run_cartridge_warning_quiet() { golden("test22297_run_cartridge_warning_quiet", "run_cartridge_warning_quiet") }
 
@@ -1256,7 +1258,15 @@ fn test22299_cartridge_info_at_verbose() {
     let verbose = record(&VERBOSE_WARNING, "test22299_cartridge_info_at_verbose");
     assert!(verbose.contains(warning), "the warning is said at -v:\n{verbose}");
     assert!(verbose.contains(note), "info is said at -v:\n{verbose}");
+    // The error -q is silent about (TEST22297) is one the cartridge sends: it
+    // is said without -q.
+    let fault = record(&FAULT, "test22299_cartridge_info_at_verbose");
+    assert!(fault.contains("error: shout: the shout went wrong"), "an error LOG is said by default:\n{fault}");
 }
+
+/// `faults.machine` without -q: read for the cartridge's error, kept as no
+/// record.
+static FAULT: Case = Case::pipes("run_cartridge_fault", &["run", "faults.machine", "in.txt", DEV, CARTRIDGE]);
 
 /// `run_cartridge_warning` at -v: its record holds the library's own info,
 /// which differs from run to run, so it is read for the cartridge's lines and
