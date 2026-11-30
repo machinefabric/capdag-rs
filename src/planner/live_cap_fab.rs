@@ -3806,6 +3806,75 @@ mod tests {
         );
     }
 
+    // TEST7278: a strand is written from what its source is labelled, a
+    // complete thing: a JSON record file, and one with a marker the cap does
+    // not name, take the edge into the collection of JSON objects, whose input
+    // refuses lists, and the strand through it and the save of a JSON list of
+    // records is written as notation; the text reads back with its input typed
+    // by what the steps need, writes the same text again, and a run binds the
+    // source to that input.
+    #[test]
+    fn test7278_a_strand_is_written_from_what_its_source_is_labelled() {
+        use crate::machine::test_fixtures::{build_cap, media, registry_with, SAVE_AS_JSON_LIST_OF_RECORDS};
+        let collect = r#"cap:collect-json-objects;in="media:enc=utf8;fmt=json;!list;record";out="media:enc=utf8;fmt=json;list;record""#;
+        let mut collect_cap = build_cap(
+            collect,
+            "Collect JSON Objects into Array",
+            &["media:enc=utf8;fmt=json;!list;record"],
+            "media:enc=utf8;fmt=json;list;record",
+        );
+        collect_cap.args[0].is_sequence = true;
+        let save_cap = build_cap(
+            SAVE_AS_JSON_LIST_OF_RECORDS,
+            "Save as JSON List of Records",
+            &["media:enc=utf8;fmt=json;list;record;!ext"],
+            "media:enc=utf8;ext=json;fmt=json;list;record",
+        );
+        let caps = vec![collect_cap, save_cap];
+        let target = media("media:enc=utf8;ext=json;fmt=json;list;record");
+        let sources = [
+            media("media:enc=utf8;ext=json;fmt=json;record"),
+            media("media:enc=utf8;ext=json;fmt=json;market-quote;record"),
+        ];
+        let mut fab = LiveCapFab::new();
+        fab.sync_from_caps(
+            &caps,
+            &sources.iter().cloned().chain([target.clone()]).collect(),
+        );
+        let registry = registry_with(caps);
+
+        for source in &sources {
+            assert!(
+                !source.conforms_to(&media("media:enc=utf8;fmt=json;!list;record")),
+                "read as a type, {source} may be a list"
+            );
+            let strands = fab.find_paths_to_exact_target(source, &target, false, 4, 10);
+            let strand = strands
+                .iter()
+                .find(|strand| strand.cap_step_count == 2)
+                .unwrap_or_else(|| panic!("from {source}, the collection then the save is a route: {strands:?}"));
+            let notation = strand
+                .to_machine_notation(&registry)
+                .unwrap_or_else(|e| panic!("the strand from {source} is written as a machine: {e}"));
+            let machine = crate::machine::parse_machine(&notation, &registry)
+                .unwrap_or_else(|e| panic!("{notation} must read back: {e}"));
+            assert_eq!(
+                machine.to_machine_notation().expect("the machine read back is written"),
+                notation,
+                "the text read back writes the same text"
+            );
+            let inputs = machine.strands()[0].input_anchors();
+            assert_eq!(inputs.len(), 1, "{notation}");
+            assert!(
+                inputs[0].is_equivalent(&media("media:enc=utf8;fmt=json;!list;record")),
+                "{notation}: the input is {}",
+                inputs[0]
+            );
+            crate::machine::assign_sources_to_anchors(std::slice::from_ref(source), &inputs, 0)
+                .unwrap_or_else(|e| panic!("a run binds {source} to {}: {e}", inputs[0]));
+        }
+    }
+
     // TEST1293: IDDFS round-trip does not produce paths with 0 cap steps.
     // Identity-only round trips (no real transformation) must be excluded.
     #[test]

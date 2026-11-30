@@ -185,7 +185,9 @@ pub fn resolve_strand(
     // correctly.
     let mut producer_node: HashMap<StepToken, NodeId> = HashMap::new();
     // The single shared strand input anchor node, allocated on first `StrandInput`
-    // reference and refined to the most specific consuming `from_spec`.
+    // reference and refined to the narrowest consuming `from_spec`. It holds
+    // what the route was planned from, the source as it is labelled: a given
+    // node, a complete thing, read as one wherever it is compared.
     let mut strand_input_node: Option<NodeId> = None;
     let mut pending_foreach_token_id: Option<StepToken> = None;
 
@@ -207,7 +209,7 @@ pub fn resolve_strand(
                         ArgSourceRef::StrandInput => match strand_input_node {
                             Some(id) => {
                                 let held = &nodes[id as usize];
-                                match narrower_of(held, &step.from_spec) {
+                                match narrower_of(held, &step.from_spec, true) {
                                     Some(true) => nodes[id as usize] = step.from_spec.clone(),
                                     Some(false) => {}
                                     None => {
@@ -282,7 +284,8 @@ pub fn resolve_strand(
         return Err(MachineAbstractionError::NoCapabilitySteps);
     }
 
-    resolve_pre_interned(nodes, &pre_interned, registry, strand_index)
+    let given_inputs: Vec<NodeId> = strand_input_node.into_iter().collect();
+    resolve_pre_interned(nodes, &given_inputs, &pre_interned, registry, strand_index)
 }
 
 /// The name a strand step's taken output has in its cap's definition: `None`
@@ -315,20 +318,6 @@ fn strand_output_name(
     }
 }
 
-/// Resolve a planner-path wiring set into a `MachineStrand`.
-///
-/// The caller supplies `ResolvedWiring`s whose sources and
-/// targets are concrete `MediaUrn`s (no NodeIds yet). This
-/// function interns equivalent URNs into shared `NodeId`s —
-/// the planner-path identity rule — and then delegates to
-/// `resolve_pre_interned` for matching, ordering, anchor
-/// computation, and cycle detection.
-///
-/// The notation parser path uses `resolve_pre_interned`
-/// directly with `NodeId`s pre-allocated by user node name, so
-/// that two distinct names that share a `MediaUrn` stay
-/// distinct nodes.
-
 /// Resolve a pre-interned wiring set into a `MachineStrand`.
 ///
 /// The caller has already allocated `NodeId`s for every
@@ -344,13 +333,19 @@ fn strand_output_name(
 /// 3. Canonical edge ordering with a structural tiebreaker.
 /// 4. Anchor computation (NodeIds with no producer / no
 ///    consumer in the strand).
+///
+/// `given_inputs` are the nodes no wiring produces that hold what a value bound
+/// to them is labelled, a complete thing: the source a route was planned from.
+/// Each fits an arg it satisfies. Every other node no wiring produces holds a
+/// type, and fits an arg it conforms to.
 pub fn resolve_pre_interned(
     nodes: Vec<MediaUrn>,
+    given_inputs: &[NodeId],
     wirings: &[PreInternedWiring],
     registry: &FabricRegistry,
     strand_index: usize,
 ) -> Result<MachineStrand, MachineAbstractionError> {
-    resolve_wirings(nodes, None, wirings, registry, strand_index)
+    resolve_wirings(nodes, None, given_inputs, wirings, registry, strand_index)
 }
 
 /// [`resolve_pre_interned`] for wirings read from notation: `node_names` is
@@ -364,12 +359,14 @@ pub(crate) fn resolve_named_wirings(
     strand_index: usize,
 ) -> Result<MachineStrand, MachineAbstractionError> {
     assert_eq!(nodes.len(), node_names.len(), "every node of a strand read from notation has a name");
-    resolve_wirings(nodes, Some(node_names), wirings, registry, strand_index)
+    // The text types every node it names: none is given.
+    resolve_wirings(nodes, Some(node_names), &[], wirings, registry, strand_index)
 }
 
 fn resolve_wirings(
     nodes: Vec<MediaUrn>,
     node_names: Option<&[String]>,
+    given_inputs: &[NodeId],
     wirings: &[PreInternedWiring],
     registry: &FabricRegistry,
     strand_index: usize,
@@ -392,10 +389,14 @@ fn resolve_wirings(
     // `effect=patch` cap says how what it gives follows from what it takes, not
     // what it gives, so a node it produces holds what it gives for what it is
     // sent: a complete thing when what it is sent is one (read below), and
-    // otherwise a type, as every node nothing produces holds: one the text or an
-    // input anchor wrote.
+    // otherwise a type. A node nothing produces holds a type the text wrote,
+    // unless the caller hands it in `given_inputs`: the source a route was
+    // planned from, as it is labelled.
     let mut node_is_sequence = vec![false; nodes.len()];
     let mut node_is_given = vec![false; nodes.len()];
+    for node in given_inputs {
+        node_is_given[*node as usize] = true;
+    }
     let mut wiring_outputs: Vec<Vec<EdgeOutput>> = Vec::with_capacity(wirings.len());
     for wiring in wirings {
         let cap = cap_definition(registry, &wiring.cap_urn)?;
@@ -2115,6 +2116,7 @@ mod tests {
         let nodes = vec![text.clone(), record.clone(), media("media:enc=utf8;fmt=yaml;record")];
         let strand = resolve_pre_interned(
             nodes,
+            &[],
             &[wiring("tok-1", make, 0, 1), wiring("tok-2", to_yaml, 1, 2)],
             &registry,
             0,
@@ -2125,7 +2127,7 @@ mod tests {
         // The record as an input of the machine: a type, which may be a list.
         let nodes = vec![record.clone(), media("media:enc=utf8;fmt=yaml;record")];
         assert!(matches!(
-            resolve_pre_interned(nodes, &[wiring("tok-3", to_yaml, 0, 1)], &registry, 0),
+            resolve_pre_interned(nodes, &[], &[wiring("tok-3", to_yaml, 0, 1)], &registry, 0),
             Err(MachineAbstractionError::UnmatchedSourceInCapArgs { .. })
         ));
     }
@@ -2245,7 +2247,7 @@ mod tests {
             included_as: Vec::new(),
         }];
 
-        let strand = resolve_pre_interned(nodes, &wirings, &registry, 0).unwrap();
+        let strand = resolve_pre_interned(nodes, &[], &wirings, &registry, 0).unwrap();
         assert_eq!(strand.edges().len(), 1);
 
         let bindings = &strand.edges()[0].assignment;
@@ -2300,7 +2302,7 @@ mod tests {
             },
         ];
 
-        let err = resolve_pre_interned(nodes, &wirings, &registry, 5).unwrap_err();
+        let err = resolve_pre_interned(nodes, &[], &wirings, &registry, 5).unwrap_err();
         match err {
             MachineAbstractionError::CyclicMachineStrand { strand_index } => {
                 assert_eq!(strand_index, 5);
@@ -2477,7 +2479,7 @@ mod tests {
             },
         ];
 
-        let strand = resolve_pre_interned(nodes, &wirings, &registry, 0)
+        let strand = resolve_pre_interned(nodes, &[], &wirings, &registry, 0)
             .expect("gather wiring must resolve");
         let concat_edge = strand
             .edges()
@@ -2588,7 +2590,7 @@ mod tests {
             },
         ];
 
-        let strand = resolve_pre_interned(nodes, &wirings, &registry, 3)
+        let strand = resolve_pre_interned(nodes, &[], &wirings, &registry, 3)
             .expect("a gather with a sequence member must resolve (execution flattens)");
         let concat_edge = strand
             .edges()
@@ -2750,6 +2752,71 @@ mod tests {
         }
     }
 
+    // TEST7279: a strand's input holds what the route was planned from, a
+    // complete thing. A market quote record, which names no `list`, feeds the
+    // collection of JSON objects, whose input refuses lists; a second step
+    // that reads the input as a record with no list keeps the quote, which is
+    // one; and the same record handed to the resolver as a given input fits,
+    // while as a type it may be a list.
+    #[test]
+    fn test7279_a_strand_input_is_what_its_source_is_labelled() {
+        const COLLECT: &str = r#"cap:collect-json-objects;in="media:enc=utf8;fmt=json;!list;record";out="media:enc=utf8;fmt=json;list;record""#;
+        const TO_YAML: &str = r#"cap:in="media:enc=utf8;fmt=json;!list;record";to-yaml;out="media:enc=utf8;fmt=yaml;record""#;
+        const QUOTE: &str = "media:enc=utf8;fmt=json;market-quote;record";
+        const NO_LIST: &str = "media:enc=utf8;fmt=json;!list;record";
+        let mut collect = build_cap(COLLECT, "collect", &[NO_LIST], "media:enc=utf8;fmt=json;list;record");
+        collect.args[0].is_sequence = true;
+        let registry = registry_with(vec![
+            collect,
+            build_cap(TO_YAML, "to yaml", &[NO_LIST], "media:enc=utf8;fmt=yaml;record"),
+        ]);
+        assert!(!media(QUOTE).conforms_to(&media(NO_LIST)), "as a type the quote may be a list");
+        assert!(media(QUOTE).satisfies(&media(NO_LIST)), "the quote is no list");
+
+        let strand_of = |steps: Vec<StrandStep>| Strand {
+            source_media_urn: media(QUOTE),
+            target_media_urn: steps[steps.len() - 1].to_spec.clone(),
+            total_steps: steps.len() as i32,
+            cap_step_count: steps.len() as i32,
+            description: "from a market quote".to_string(),
+            steps,
+        };
+        let collecting = || cap_step(COLLECT, "collect", QUOTE, "media:enc=utf8;fmt=json;list;record");
+        let resolved = resolve_strand(&strand_of(vec![collecting()]), &registry, 0)
+            .expect("the quote feeds the collection");
+        let anchor = resolved.input_anchor_ids()[0];
+        assert!(resolved.node_urn(anchor).is_equivalent(&media(QUOTE)));
+
+        let to_yaml = cap_step(TO_YAML, "to yaml", NO_LIST, "media:enc=utf8;fmt=yaml;record");
+        for steps in [vec![collecting(), to_yaml.clone()], vec![to_yaml.clone(), collecting()]] {
+            let resolved = resolve_strand(&strand_of(steps), &registry, 0)
+                .expect("the quote is a record with no list");
+            let anchor = resolved.input_anchor_ids()[0];
+            assert!(
+                resolved.node_urn(anchor).is_equivalent(&media(QUOTE)),
+                "the input holds the quote, whichever step comes first: {}",
+                resolved.node_urn(anchor)
+            );
+        }
+
+        let wiring = || PreInternedWiring {
+            token_id: StepToken::mint(),
+            foreach_identity: ForEachIdentity::MintIfRequired,
+            cap_urn: CapUrn::from_string(COLLECT).unwrap(),
+            named_sources: Vec::new(),
+            source_node_ids: vec![0],
+            targets: vec![(None, 1)],
+            policy: StepPolicy::default(),
+            included_as: Vec::new(),
+        };
+        let nodes = || vec![media(QUOTE), media("media:enc=utf8;fmt=json;list;record")];
+        resolve_pre_interned(nodes(), &[0], &[wiring()], &registry, 0).expect("a given quote fits");
+        assert!(matches!(
+            resolve_pre_interned(nodes(), &[], &[wiring()], &registry, 0),
+            Err(MachineAbstractionError::UnmatchedSourceInCapArgs { .. })
+        ));
+    }
+
     // TEST12837: the resolver holds a wiring it is handed to the names its
     // cap's definition declares, whoever built the wiring: a member or a
     // target naming what the cap does not declare is refused by name, with
@@ -2783,11 +2850,11 @@ mod tests {
             .map(|cap| (cap.args[0].name.clone(), cap.outputs[0].name.clone()))
             .expect("the fixture is in the registry");
         let resolved =
-            resolve_pre_interned(nodes(), &wiring(&input.0, (Some(input.1.clone()), 1)), &registry, 0)
+            resolve_pre_interned(nodes(), &[], &wiring(&input.0, (Some(input.1.clone()), 1)), &registry, 0)
                 .unwrap();
         assert_eq!(resolved.edges()[0].main_target(), Some(1));
 
-        match resolve_pre_interned(nodes(), &wiring("document", (None, 1)), &registry, 2) {
+        match resolve_pre_interned(nodes(), &[], &wiring("document", (None, 1)), &registry, 2) {
             Err(error @ MachineAbstractionError::UnknownArgName { .. }) => {
                 let said = error.to_string();
                 assert!(said.starts_with("strand 2: "), "{said}");
@@ -2800,6 +2867,7 @@ mod tests {
         }
         match resolve_pre_interned(
             nodes(),
+            &[],
             &wiring(&input.0, (Some("text".to_string()), 1)),
             &registry,
             2,

@@ -124,6 +124,9 @@ impl<'a> CandidateSink<'a> {
 /// per wiring so identical leg fragments never collide within one machine.
 struct Assembler {
     nodes: Vec<MediaUrn>,
+    /// The nodes that hold a source of the plan, as it is labelled: a
+    /// complete thing, which fits an arg it satisfies.
+    sources: Vec<NodeId>,
     wirings: Vec<PreInternedWiring>,
 }
 
@@ -131,8 +134,17 @@ impl Assembler {
     fn new() -> Self {
         Self {
             nodes: Vec::new(),
+            sources: Vec::new(),
             wirings: Vec::new(),
         }
+    }
+
+    /// A node holding one of the plan's sources, `urn` being what it is
+    /// labelled.
+    fn add_source(&mut self, urn: MediaUrn) -> NodeId {
+        let id = self.add_node(urn);
+        self.sources.push(id);
+        id
     }
 
     fn add_node(&mut self, urn: MediaUrn) -> NodeId {
@@ -214,7 +226,7 @@ impl Assembler {
     }
 
     fn resolve(self, registry: &FabricRegistry) -> Result<MachineStrand, PlanError> {
-        resolve_pre_interned(self.nodes, &self.wirings, registry, 0)
+        resolve_pre_interned(self.nodes, &self.sources, &self.wirings, registry, 0)
             .map_err(|e| PlanError::Internal(format!("candidate assembly failed to resolve: {e}")))
     }
 
@@ -222,7 +234,7 @@ impl Assembler {
     /// cannot bind the candidate's members to its caps' args for these types —
     /// no valid candidate, dropped. Any other refusal is a defect and fails.
     fn resolve_candidate(self, registry: &FabricRegistry) -> Result<Option<MachineStrand>, PlanError> {
-        match resolve_pre_interned(self.nodes, &self.wirings, registry, 0) {
+        match resolve_pre_interned(self.nodes, &self.sources, &self.wirings, registry, 0) {
             Ok(strand) => Ok(Some(strand)),
             Err(MachineAbstractionError::UnmatchedSourceInCapArgs { .. })
             | Err(MachineAbstractionError::AmbiguousMachineNotation { .. }) => Ok(None),
@@ -785,7 +797,7 @@ impl LiveCapFab {
 
         let shared = shared_prefix_len(&per_target, &request.divergence.location);
         let mut asm = Assembler::new();
-        let src_node = asm.add_node(source.media_urn.clone());
+        let src_node = asm.add_source(source.media_urn.clone());
         // Shared prefix (may be empty): chain once.
         let mut branch_node = src_node;
         let prefix_caps: Vec<(CapUrn, MediaUrn)> = cap_steps_of(&per_target[0])
@@ -1343,7 +1355,7 @@ impl LiveCapFab {
                 let mut asm = Assembler::new();
                 let mut leg_exits: Vec<NodeId> = Vec::with_capacity(sources.len());
                 for (s, leg) in sources.iter().zip(legs.iter()) {
-                    let entry = asm.add_node(s.media_urn.clone());
+                    let entry = asm.add_source(s.media_urn.clone());
                     let exit = match leg {
                         Some(leg) => asm.append_strand(leg, entry),
                         None => entry,
@@ -1477,7 +1489,7 @@ impl LiveCapFab {
             let mut max_leg = 0usize;
             let mut ok = true;
             for (s, (_a_idx, media)) in sources.iter().zip(assignments.iter()) {
-                let entry = asm.add_node(s.media_urn.clone());
+                let entry = asm.add_source(s.media_urn.clone());
                 if s.media_urn.satisfies(media) {
                     leg_exits.push(entry);
                     continue;
@@ -1601,7 +1613,7 @@ impl LiveCapFab {
                 let strand = paths.remove(0);
                 cap_steps += strand.cap_step_count as usize;
                 let mut asm = Assembler::new();
-                let entry = asm.add_node(s.media_urn.clone());
+                let entry = asm.add_source(s.media_urn.clone());
                 asm.append_strand(&strand, entry);
                 strands.push(asm.resolve(registry)?);
             }
@@ -1697,7 +1709,7 @@ impl LiveCapFab {
             }
             let solo = paths.remove(0);
             let mut asm = Assembler::new();
-            let entry = asm.add_node(dropped.media_urn.clone());
+            let entry = asm.add_source(dropped.media_urn.clone());
             asm.append_strand(&solo, entry);
             let solo_strand = asm.resolve(registry)?;
 
@@ -2561,6 +2573,74 @@ mod tests {
         );
     }
 
+    // TEST7280: a plan's machines hold each of its sources as it is labelled,
+    // a complete thing: from a JSON record file, which names no `list`, the
+    // route through the collection of JSON objects (whose input refuses lists)
+    // and the save of a JSON list of records is a candidate, and so is the
+    // fan-out from it to that file and to a YAML list of records.
+    #[test]
+    fn test7280_a_plan_holds_its_source_as_it_is_labelled() {
+        let mut collect = build_cap(
+            r#"cap:collect-json-objects;in="media:enc=utf8;fmt=json;!list;record";out="media:enc=utf8;fmt=json;list;record""#,
+            "collect",
+            &["media:enc=utf8;fmt=json;!list;record"],
+            "media:enc=utf8;fmt=json;list;record",
+        );
+        collect.args[0].is_sequence = true;
+        let save_json = build_cap(
+            crate::machine::test_fixtures::SAVE_AS_JSON_LIST_OF_RECORDS,
+            "save json",
+            &["media:enc=utf8;fmt=json;list;record;!ext"],
+            "media:enc=utf8;ext=json;fmt=json;list;record",
+        );
+        let save_yaml = build_cap(
+            r#"cap:in="media:enc=utf8;fmt=json;list;record;!ext";out="media:enc=utf8;ext=yaml;fmt=yaml;list;record";save-as-yaml"#,
+            "save yaml",
+            &["media:enc=utf8;fmt=json;list;record;!ext"],
+            "media:enc=utf8;ext=yaml;fmt=yaml;list;record",
+        );
+        let caps = vec![collect, save_json, save_yaml];
+        let registry = registry_with(caps.clone());
+        let source = media("media:enc=utf8;ext=json;fmt=json;record");
+        let json_list = media("media:enc=utf8;ext=json;fmt=json;list;record");
+        let yaml_list = media("media:enc=utf8;ext=yaml;fmt=yaml;list;record");
+        let bookends: HashSet<MediaUrn> =
+            [source.clone(), json_list.clone(), yaml_list.clone()].into_iter().collect();
+        let mut fab = LiveCapFab::new();
+        fab.sync_from_caps(&caps, &bookends);
+
+        let single = fab
+            .plan(
+                &PlanRequest::single(
+                    SourceSpec::single(source.clone()),
+                    json_list.clone(),
+                    PlanRequest::DEFAULT_MAX_DEPTH,
+                    PlanRequest::DEFAULT_MAX_PATHS,
+                ),
+                &registry,
+            )
+            .expect("the record file plans to a JSON list of records");
+        assert!(single.excluded.is_empty(), "no route is excluded: {:?}", single.excluded);
+        assert!(
+            single.candidates.iter().any(|c| c.notation.contains("collect-json-objects")),
+            "the collection is a candidate: {:?}",
+            single.candidates.iter().map(|c| &c.notation).collect::<Vec<_>>()
+        );
+
+        let fan_out = fab
+            .plan(
+                &PlanRequest::auto(
+                    vec![SourceSpec::single(source)],
+                    TargetSpec::Exact(vec![json_list, yaml_list]),
+                ),
+                &registry,
+            )
+            .expect("the record file fans out to both lists");
+        let top = &fan_out.candidates[0];
+        assert!(top.profile.diverged, "{}", top.notation);
+        assert_eq!(top.notation.matches("collect-json-objects").count(), 1, "{}", top.notation);
+    }
+
     // TEST1420 (region 7, divergence): one pdf → two targets. The per-target
     // strands share the pdf2text prefix and branch after it (Auto location =
     // longest common prefix); the candidate is marked diverged.
@@ -3337,7 +3417,7 @@ mod tests {
             policy: crate::machine::StepPolicy::default(),
             included_as: Vec::new(),
         };
-        let refusal = resolve_pre_interned(vec![media(JSON_RECORD), media(JSON_RECORD)], &[wiring], &registry, 0)
+        let refusal = resolve_pre_interned(vec![media(JSON_RECORD), media(JSON_RECORD)], &[], &[wiring], &registry, 0)
             .expect_err("a JSON record is no YAML record");
         assert!(
             matches!(refusal, MachineAbstractionError::SourceDoesNotConformToArg { .. }),
