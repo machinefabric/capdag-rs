@@ -127,16 +127,16 @@ fn golden_registry(cartridge: &Path) -> Arc<capdag::FabricRegistry> {
             .filter(|(result, _)| capdag::MediaUrn::from_string(result).unwrap().is_equivalent(&capdag::MediaUrn::from_string(&urn).unwrap()))
             .map(|(_, extension)| extension.to_string())
             .collect();
-        registry.insert_cached_media_def_for_test(media_def(&urn, &title, extensions));
-        registry.list_media_in_manifest_for_test(&urn, 1);
+        registry.insert_cached_media_def_for_test(media_def(&urn, &title, extensions)).expect("the registry cache holds the test media def");
+        registry.list_media_in_manifest_for_test(&urn, 1).expect("the test manifest lists the media");
     }
-    registry.insert_cached_media_def_for_test(media_def(TEXT_FILE, "Text file", vec!["txt".to_string()]));
-    registry.list_media_in_manifest_for_test(TEXT_FILE, 1);
+    registry.insert_cached_media_def_for_test(media_def(TEXT_FILE, "Text file", vec!["txt".to_string()])).expect("the registry cache holds the test media def");
+    registry.list_media_in_manifest_for_test(TEXT_FILE, 1).expect("the test manifest lists the media");
     registry.insert_cached_alias_for_test(capdag::StoredAlias {
         name: "txt".to_string(),
         target: TEXT_FILE.to_string(),
         version: 1,
-    });
+    }).expect("the registry cache holds the test alias");
     for (alias, tag) in CAP_ALIASES {
         let cap = caps
             .iter()
@@ -146,9 +146,9 @@ fn golden_registry(cartridge: &Path) -> Arc<capdag::FabricRegistry> {
             name: alias.to_string(),
             target: cap.urn.to_string(),
             version: 1,
-        });
+        }).expect("the registry cache holds the test alias");
     }
-    registry.add_caps_to_cache(caps);
+    registry.add_caps_to_cache(caps).expect("the registry cache holds the test caps");
     Arc::new(registry)
 }
 

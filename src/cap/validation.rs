@@ -1254,7 +1254,7 @@ mod tests {
             validation: None,
             metadata: None,
             extensions: Vec::new(),
-        });
+        }).expect("the registry cache holds the test media def");
         let validator = InputValidator::new(schema_registry, fabric_registry);
 
         let urn = CapUrn::from_string(&test_urn("type=test;cap")).unwrap();
@@ -1341,7 +1341,7 @@ mod tests {
             validation: None,
             metadata: None,
             extensions: Vec::new(),
-        });
+        }).expect("the registry cache holds the test media def");
 
         let arg = CapArg::new(
             MEDIA_INTEGER, "arg0",

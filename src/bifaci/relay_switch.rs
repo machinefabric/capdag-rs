@@ -4872,12 +4872,12 @@ mod tests {
                 "media:enc=utf8;fmt=json;market-quote;record",
                 "Market Quote",
                 &[],
-            ));
+            )).expect("the registry cache holds the test media def");
             registry.insert_cached_media_def_for_test(test_media_def(
                 "media:enc=utf8;ext=json;fmt=json;record",
                 "JSON Record File",
                 &["json"],
-            ));
+            )).expect("the registry cache holds the test media def");
             let switch = RelaySwitch::new(wrap_with_test_ids(vec![]), registry, test_policy())
                 .await
                 .expect("empty relay switch must construct");
@@ -4886,7 +4886,7 @@ mod tests {
         };
 
         let known = test_fabric_registry();
-        known.insert_cached_media_def_for_test(feed);
+        known.insert_cached_media_def_for_test(feed).expect("the registry cache holds the test media def");
         let switch = switch_with(known).await;
         switch
             .get_reachable_targets(&quote, false, 4)
@@ -4894,7 +4894,7 @@ mod tests {
             .expect("the live market quotes deliver quotes, planned as a sequence");
 
         let unknown = test_fabric_registry();
-        unknown.list_media_in_manifest_for_test("media:live;market-quotes", 1);
+        unknown.list_media_in_manifest_for_test("media:live;market-quotes", 1).expect("the test manifest lists the media");
         unknown.set_offline(true);
         let switch = switch_with(unknown).await;
         match switch.get_reachable_targets(&quote, true, 4).await {
@@ -4960,8 +4960,8 @@ mod tests {
                 let registry = Arc::new(FabricRegistry::new_for_test_with_config(
                     crate::fabric::registry::RegistryConfig::new().with_anchor(stub.anchor.clone()),
                 ));
-                registry.list_media_in_manifest_for_test(NOTES, 1);
-                registry.insert_cached_media_def_for_test(test_media_def(OUTPUT, "Test Output", &["txt"]));
+                registry.list_media_in_manifest_for_test(NOTES, 1).expect("the test manifest lists the media");
+                registry.insert_cached_media_def_for_test(test_media_def(OUTPUT, "Test Output", &["txt"])).expect("the registry cache holds the test media def");
                 let mut cap = crate::cap::definition::Cap::with_description(
                     crate::urn::cap_urn::CapUrn::from_string(&cap_urn).unwrap(),
                     "Render Notes".to_string(),
@@ -4974,7 +4974,7 @@ mod tests {
                     true,
                     vec![crate::cap::definition::ArgSource::Stdin { stdin: NOTES.to_string() }],
                 ));
-                registry.add_caps_to_cache(vec![cap]);
+                registry.add_caps_to_cache(vec![cap]).expect("the registry cache holds the test caps");
                 let switch = RelaySwitch::new(wrap_with_test_ids(vec![]), registry, test_policy())
                     .await
                     .expect("empty relay switch must construct");
@@ -5030,12 +5030,12 @@ mod tests {
             "media:enc=utf8;ext=tsrc;test-source",
             "Test Source",
             &["tsrc"],
-        ));
+        )).expect("the registry cache holds the test media def");
         registry.insert_cached_media_def_for_test(test_media_def(
             "media:enc=utf8;ext=txt;plain-text;test-output",
             "Test Output",
             &["txt"],
-        ));
+        )).expect("the registry cache holds the test media def");
 
         let switch = Arc::new(
             RelaySwitch::new(wrap_with_test_ids(vec![]), registry.clone(), test_policy())
@@ -5081,7 +5081,7 @@ mod tests {
                 stdin: "media:enc=utf8;ext=tsrc;test-source".to_string(),
             }],
         ));
-        registry.add_caps_to_cache(vec![cap]);
+        registry.add_caps_to_cache(vec![cap]).expect("the registry cache holds the test caps");
 
         tokio::time::timeout(std::time::Duration::from_secs(2), async {
             loop {

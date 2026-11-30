@@ -744,7 +744,7 @@ pub(crate) mod tests {
 
     pub(crate) fn registry(caps: Vec<Cap>) -> Arc<FabricRegistry> {
         let r = FabricRegistry::new_for_test();
-        r.add_caps_to_cache(caps);
+        r.add_caps_to_cache(caps).expect("the registry cache holds the test caps");
         Arc::new(r)
     }
 
@@ -1366,7 +1366,7 @@ pub(crate) mod tests {
             validation: None,
             metadata: None,
             extensions: Vec::new(),
-        });
+        }).expect("the registry cache holds the test media def");
         let plan = one_plan(
             &format!("{}[(reference=\"fred/UNRATE\") -> fetch -> series]", header("fetch", FETCH)),
             reg,
@@ -1731,7 +1731,7 @@ pub(crate) mod tests {
             validation: None,
             metadata: None,
             extensions: Vec::new(),
-        });
+        }).expect("the registry cache holds the test media def");
         let notation = format!(
             "{}[(text, instruction=\"be brief\") -> summarize -> summary]",
             header("summarize", SUMMARIZE)

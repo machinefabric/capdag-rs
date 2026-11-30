@@ -257,7 +257,7 @@ mod tests {
             validation: None,
             metadata: None,
             extensions: Vec::new(),
-        });
+        }).expect("the registry cache holds the test media def");
 
         let arg = CapArg::new(
             "media:enc=utf8;fmt=json;record;user-data", "arg0",
@@ -301,7 +301,7 @@ mod tests {
             validation: None,
             metadata: None,
             extensions: Vec::new(),
-        });
+        }).expect("the registry cache holds the test media def");
 
         let arg = CapArg::new(
             "media:enc=utf8;fmt=json;record;user-data", "arg0",
@@ -346,7 +346,7 @@ mod tests {
             validation: None,
             metadata: None,
             extensions: Vec::new(),
-        });
+        }).expect("the registry cache holds the test media def");
 
         let output = CapOutput::new("media:enc=utf8;fmt=json;query-result;record", "output", "Query result");
 
@@ -379,7 +379,7 @@ mod tests {
             validation: None,
             metadata: None,
             extensions: Vec::new(),
-        });
+        }).expect("the registry cache holds the test media def");
 
         // Argument using built-in spec ID (should resolve from registry, no schema)
         let arg = CapArg::new(
@@ -473,7 +473,7 @@ mod tests {
             validation: None,
             metadata: None,
             extensions: Vec::new(),
-        });
+        }).expect("the registry cache holds the test media def");
 
         let arg = CapArg::new(
             "media:user-data;enc=utf8;record", "arg0",
@@ -528,7 +528,7 @@ mod tests {
                 validation: None,
                 metadata: None,
                 extensions: Vec::new(),
-            });
+            }).expect("the registry cache holds the test media def");
         }
         let resolved = resolve_media_urn("media:enc=utf8", &registry)
             .await

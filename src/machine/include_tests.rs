@@ -160,7 +160,7 @@ fn test12803_an_included_machine_is_its_steps_written_in() {
                 validation: None,
                 metadata: None,
                 extensions: Vec::new(),
-            });
+            }).expect("the registry cache holds the test media def");
         }
     }
     let payload: serde_json::Value =
@@ -556,7 +556,7 @@ fn registry_with_a_refinement() -> FabricRegistry {
             vec![CapArg::new(NOTE, "note", true, vec![ArgSource::Stdin { stdin: NOTE.to_string() }])],
             vec![CapOutput::new("media:tightened", "tightened", "Tightened")],
         ),
-    ]);
+    ]).expect("the registry cache holds the test caps");
     registry
 }
 
