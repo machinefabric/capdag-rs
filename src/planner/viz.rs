@@ -24,6 +24,8 @@ pub struct DiagramNames<'a> {
 /// the semantic role (which drives the shape in each backend).
 struct RenderedNode {
     id: String,
+    /// Where the node comes in the diagram: its place in the plan's order.
+    seq: usize,
     label_lines: Vec<String>,
     role: NodeRole,
 }
@@ -47,7 +49,9 @@ fn describe_node(node: &MachineNode, names: &DiagramNames<'_>) -> (Vec<String>, 
             preferred_cap,
             ..
         } => {
-            let mut lines = vec![node.id.clone(), (names.cap)(cap_urn)];
+            // A step is named by its cap: its id is a token made afresh for
+            // each run, which would make the diagram differ from run to run.
+            let mut lines = vec![(names.cap)(cap_urn)];
             if let Some(pref) = preferred_cap {
                 lines.push(format!("prefer: {}", (names.cap)(pref)));
             }
@@ -103,24 +107,34 @@ fn edge_label(edge_type: &EdgeType, names: &DiagramNames<'_>) -> String {
     }
 }
 
-/// Assign each plan node a diagram-safe id (`p<plan>_n<seq>`), deterministically
-/// (nodes are sorted by their original id so output is stable).
+/// Assign each plan node a diagram-safe id (`p<plan>_n<seq>`), the same on
+/// every run of the same machine. A step's node id is a token made afresh
+/// for each run, so nodes are numbered in the plan's own order: as its edges
+/// first name them, in the order the machine's statements give them, then
+/// any node no edge names, by its label.
 fn assign_ids(plan_idx: usize, plan: &MachinePlan, names: &DiagramNames<'_>) -> HashMap<String, RenderedNode> {
-    let mut ids: Vec<&String> = plan.nodes.keys().collect();
-    ids.sort();
-    ids.into_iter()
+    let mut order: Vec<&String> = Vec::with_capacity(plan.nodes.len());
+    for edge in &plan.edges {
+        for node_id in [&edge.from_node, &edge.to_node] {
+            if plan.nodes.contains_key(node_id) && !order.contains(&node_id) {
+                order.push(node_id);
+            }
+        }
+    }
+    let mut unnamed: Vec<(&String, Vec<String>)> = plan
+        .nodes
+        .iter()
+        .filter(|(node_id, _)| !order.contains(node_id))
+        .map(|(node_id, node)| (node_id, describe_node(node, names).0))
+        .collect();
+    unnamed.sort_by(|a, b| a.1.cmp(&b.1));
+    order.extend(unnamed.into_iter().map(|(node_id, _)| node_id));
+    order
+        .into_iter()
         .enumerate()
         .map(|(seq, node_id)| {
-            let node = &plan.nodes[node_id];
-            let (label_lines, role) = describe_node(node, names);
-            (
-                node_id.clone(),
-                RenderedNode {
-                    id: format!("p{plan_idx}_n{seq}"),
-                    label_lines,
-                    role,
-                },
-            )
+            let (label_lines, role) = describe_node(&plan.nodes[node_id], names);
+            (node_id.clone(), RenderedNode { id: format!("p{plan_idx}_n{seq}"), seq, label_lines, role })
         })
         .collect()
 }
@@ -140,9 +154,9 @@ pub fn plans_to_mermaid(plans: &[MachinePlan], names: &DiagramNames<'_>) -> Stri
             plan.name.as_str()
         });
         out.push_str(&format!("  subgraph p{i} [\"{title}\"]\n"));
-        // Stable node order.
+        // The nodes in the plan's order.
         let mut nodes: Vec<&RenderedNode> = rendered.values().collect();
-        nodes.sort_by(|a, b| a.id.cmp(&b.id));
+        nodes.sort_by_key(|node| node.seq);
         for rn in nodes {
             let label = rn
                 .label_lines
@@ -212,7 +226,7 @@ pub fn plans_to_dot(plans: &[MachinePlan], names: &DiagramNames<'_>) -> String {
             "  subgraph cluster_{i} {{\n    label=\"{title}\";\n"
         ));
         let mut nodes: Vec<&RenderedNode> = rendered.values().collect();
-        nodes.sort_by(|a, b| a.id.cmp(&b.id));
+        nodes.sort_by_key(|node| node.seq);
         for rn in nodes {
             let label = rn
                 .label_lines
@@ -279,12 +293,18 @@ mod tests {
     const PDF: &str = "media:document;ext=pdf";
 
     fn plan() -> MachinePlan {
+        plan_with_step("step_0")
+    }
+
+    /// The plan of one disbind-pdf step, whose node is `step`: a run names
+    /// each step by a token made afresh for it.
+    fn plan_with_step(step: &str) -> MachinePlan {
         let mut plan = MachinePlan::new("pages");
         plan.add_node(MachineNode::input_slot("doc", "doc", PDF, InputCardinality::Single));
-        plan.add_node(MachineNode::cap("step_0", DISBIND));
-        plan.add_node(MachineNode::output("pages", "pages", "step_0"));
-        plan.add_edge(MachinePlanEdge::direct("doc", "step_0"));
-        plan.add_edge(MachinePlanEdge::direct("step_0", "pages"));
+        plan.add_node(MachineNode::cap(step, DISBIND));
+        plan.add_node(MachineNode::output("pages", "pages", step));
+        plan.add_edge(MachinePlanEdge::direct("doc", step));
+        plan.add_edge(MachinePlanEdge::direct(step, "pages"));
         plan
     }
 
@@ -309,5 +329,27 @@ mod tests {
         let source = plans_to_dot(&[plan()], &urns);
         assert!(source.contains("disbind-pdf;out="), "{source}");
         assert!(source.contains("media:document;ext=pdf"), "{source}");
+    }
+
+    // TEST23348: a diagram of a machine is the same on every run: a step is
+    // labelled by its cap's alias, never by the token a run names the step
+    // by, and the nodes are named and listed in the plan's order whatever the
+    // tokens are. Two runs of one machine, whose steps' tokens differ, draw
+    // the same Mermaid and the same Graphviz source.
+    #[test]
+    fn test23348_a_diagram_is_the_same_on_every_run() {
+        let first = "3f2a9c1e-0b7d-4e21-9a4f-5c6d7e8f9a0b";
+        let second = "07c4e8d2-91ab-4f3c-b6d5-e2f1a0b9c8d7";
+        for draw in [plans_to_mermaid, plans_to_dot] {
+            let one = draw(&[plan_with_step(first)], &aliases());
+            let other = draw(&[plan_with_step(second)], &aliases());
+            assert_eq!(one, other, "two runs of one machine draw it the same");
+            assert!(!one.contains(first), "a step is not labelled by its run's token:\n{one}");
+        }
+        assert_eq!(
+            plans_to_mermaid(&[plan_with_step(first)], &aliases()),
+            "flowchart LR\n  subgraph p0 [\"pages\"]\n    p0_n0([\"doc<br/>pdf<br/>Single\"])\n    p0_n1[\"disbind-pdf\"]\n    p0_n2(((\"pages\")))\n    p0_n0 --> p0_n1\n    p0_n1 --> p0_n2\n  end\n",
+            "the step is labelled by its cap's alias, the nodes in the plan's order"
+        );
     }
 }

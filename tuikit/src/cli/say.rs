@@ -228,8 +228,16 @@ async fn named(ctx: &Ctx, world: &mut World<'_>, state: &RunState, positionals: 
                         .collect()
                 })
                 .unwrap_or_default();
-            ask::named(ctx, &Question { what: "the machine".into(), flag: "capdag run ".into() }, &choices)
-                .hint(format!("run one of them on the same inputs: capdag run '<machine>'{}", same_inputs(world, positionals)))
+            let error = ask::named(ctx, &Question { what: "the machine".into(), flag: "capdag run ".into() }, &choices);
+            match choices.first() {
+                // The first machine, as a command that runs as printed.
+                Some(first) => error.hint(format!(
+                    "run the first on the same inputs: capdag run {}{}",
+                    super::shell_word(&first.value),
+                    same_inputs(world, positionals)
+                )),
+                None => error,
+            }
         }
         f::Stage::Path { p } => match candidates(world, state, positionals, Some(index(p))).await {
             Ok((m, js)) => {

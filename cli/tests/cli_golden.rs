@@ -556,7 +556,6 @@ fn normalised(text: &str, root: &Path, cartridge: &Path) -> String {
     // A fetch is made with the time as a cache-buster.
     let busters = regex::Regex::new(r"\bcb=\d+").unwrap();
     let text = busters.replace_all(&text, "cb=<time>");
-    let text = canonical_diagrams(&text);
     // A screen's lines end where its text does.
     text.lines().map(str::trim_end).collect::<Vec<_>>().join("\n") + "\n"
 }
@@ -566,40 +565,6 @@ fn normalised(text: &str, root: &Path, cartridge: &Path) -> String {
 /// opened and the moment it is marked close-on-exec would hold that terminal
 /// open, so its case would never see it end.
 static STARTING: Mutex<()> = Mutex::new(());
-
-/// Diagram source (`graph --format dot|mermaid`) names its nodes
-/// `p<plan>_n<k>`, numbered in the order of the plan's node ids, and a step's
-/// id is a token made afresh for each run: each node is named by its label
-/// instead, and each run of lines naming nodes is put in order.
-fn canonical_diagrams(text: &str) -> String {
-    let id = regex::Regex::new(r"p\d+_n\d+").unwrap();
-    let declared = regex::Regex::new(r#"(p\d+_n\d+)"?\s*(?:\[label=|[\[\(\{]+)"([^"]*)""#).unwrap();
-    let labels: std::collections::HashMap<String, String> = declared
-        .captures_iter(text)
-        .map(|found| (found[1].to_string(), found[2].to_string()))
-        .collect();
-    if labels.is_empty() {
-        return text.to_string();
-    }
-    let mut lines: Vec<String> = Vec::new();
-    let mut naming: Vec<String> = Vec::new();
-    for line in text.lines() {
-        if id.is_match(line) {
-            let named = id.replace_all(line, |found: &regex::Captures| match labels.get(&found[0]) {
-                Some(label) => format!("«{label}»"),
-                None => found[0].to_string(),
-            });
-            naming.push(named.into_owned());
-        } else {
-            naming.sort();
-            lines.append(&mut naming);
-            lines.push(line.to_string());
-        }
-    }
-    naming.sort();
-    lines.append(&mut naming);
-    lines.join("\n") + "\n"
-}
 
 /// A pipe, closed in every process started from here: its read end and its
 /// write end.
@@ -1020,11 +985,13 @@ fn test22229_graph() { golden("test22229_graph", "graph") }
 #[test]
 fn test22230_graph_width() { golden("test22230_graph_width", "graph_width") }
 
-// TEST22231: `graph --format mermaid` prints Mermaid source.
+// TEST22231: `graph --format mermaid` prints Mermaid source, the same on every
+// run: each step labelled by its cap's alias, the nodes in the plan's order.
 #[test]
 fn test22231_graph_mermaid() { golden("test22231_graph_mermaid", "graph_mermaid") }
 
-// TEST22232: `graph --format dot` prints Graphviz source by alias.
+// TEST22232: `graph --format dot` prints Graphviz source by alias, the same on
+// every run.
 #[test]
 fn test22232_graph_dot() { golden("test22232_graph_dot", "graph_dot") }
 

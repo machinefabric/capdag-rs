@@ -173,5 +173,5 @@ exit: 0
      [(input=value_4) -> shout -> (output=value_5)]
 --- stderr ---
 
-Run one:  capdag run '<machine>' in.txt
-Keep one: echo '<machine>' > <name>.machine
+Run the first:  capdag run '[(input=value) -> shout -> (output=value_2)]' in.txt
+Keep the first: echo '[(input=value) -> shout -> (output=value_2)]' > first.machine

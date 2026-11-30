@@ -3,17 +3,17 @@ exit: 0
 --- stdout ---
 flowchart LR
   subgraph p0 ["machine_strand_0"]
-    «<token><br/>shout» --> «loud»
-    «<token><br/>shout»["<token><br/>shout"]
-    «<token><br/>words» --> «foreach_1<br/>ForEach»
-    «<token><br/>words»["<token><br/>words"]
-    «doc<br/>enc=utf8<br/>Single» --> «<token><br/>words»
-    «doc<br/>enc=utf8<br/>Single»(["doc<br/>enc=utf8<br/>Single"])
-    «foreach_1<br/>ForEach» ==>|"each"| «foreach_1_item_0<br/>item<br/>dag-word;enc=utf8»
-    «foreach_1<br/>ForEach»{{"foreach_1<br/>ForEach"}}
-    «foreach_1_item_0<br/>item<br/>dag-word;enc=utf8» --> «<token><br/>shout»
-    «foreach_1_item_0<br/>item<br/>dag-word;enc=utf8»("foreach_1_item_0<br/>item<br/>dag-word;enc=utf8")
-    «loud»((("loud")))
+    p0_n0(["doc<br/>enc=utf8<br/>Single"])
+    p0_n1["words"]
+    p0_n2("foreach_1_item_0<br/>item<br/>dag-word;enc=utf8")
+    p0_n3["shout"]
+    p0_n4{{"foreach_1<br/>ForEach"}}
+    p0_n5((("loud")))
+    p0_n0 --> p0_n1
+    p0_n2 --> p0_n3
+    p0_n1 --> p0_n4
+    p0_n4 ==>|"each"| p0_n2
+    p0_n3 --> p0_n5
   end
 
 --- stderr ---
