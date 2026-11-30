@@ -171,9 +171,7 @@ pub async fn with_stderr(
                 .trim_end()
                 .lines()
                 .map(|line| match crate::bifaci::cartridge_log::read_line(line) {
-                    crate::bifaci::cartridge_log::StderrLine::Record(record) => {
-                        format!("{} {}: {}", record.level.as_str(), record.target, record.message)
-                    }
+                    crate::bifaci::cartridge_log::StderrLine::Record(record) => record.quoted(),
                     _ => line.to_string(),
                 })
                 .collect();
