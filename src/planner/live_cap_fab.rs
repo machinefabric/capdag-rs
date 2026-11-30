@@ -3807,12 +3807,13 @@ mod tests {
     }
 
     // TEST7278: a strand is written from what its source is labelled, a
-    // complete thing: a JSON record file, and one with a marker the cap does
-    // not name, take the edge into the collection of JSON objects, whose input
-    // refuses lists, and the strand through it and the save of a JSON list of
-    // records is written as notation; the text reads back with its input typed
-    // by what the steps need, writes the same text again, and a run binds the
-    // source to that input.
+    // complete thing: a JSON record file, and a market quote record, a live
+    // feed's content planned as a sequence, take the edge into the collection
+    // of JSON objects, whose input refuses lists and names no market quote,
+    // and the strand through it and the save of a JSON list of records is
+    // written as notation; the text reads back with its input typed by what
+    // the steps need, writes the same text again, and a run binds the source
+    // to that input.
     #[test]
     fn test7278_a_strand_is_written_from_what_its_source_is_labelled() {
         use crate::machine::test_fixtures::{build_cap, media, registry_with, SAVE_AS_JSON_LIST_OF_RECORDS};
@@ -3832,23 +3833,18 @@ mod tests {
         );
         let caps = vec![collect_cap, save_cap];
         let target = media("media:enc=utf8;ext=json;fmt=json;list;record");
-        let sources = [
-            media("media:enc=utf8;ext=json;fmt=json;record"),
-            media("media:enc=utf8;ext=json;fmt=json;market-quote;record"),
-        ];
+        let record_file = media("media:enc=utf8;ext=json;fmt=json;record");
+        let sources = [(record_file.clone(), false), (media("media:enc=utf8;fmt=json;market-quote;record"), true)];
         let mut fab = LiveCapFab::new();
-        fab.sync_from_caps(
-            &caps,
-            &sources.iter().cloned().chain([target.clone()]).collect(),
-        );
+        fab.sync_from_caps(&caps, &[record_file, target.clone()].into_iter().collect());
         let registry = registry_with(caps);
 
-        for source in &sources {
+        for (source, is_sequence) in &sources {
             assert!(
                 !source.conforms_to(&media("media:enc=utf8;fmt=json;!list;record")),
                 "read as a type, {source} may be a list"
             );
-            let strands = fab.find_paths_to_exact_target(source, &target, false, 4, 10);
+            let strands = fab.find_paths_to_exact_target(source, &target, *is_sequence, 4, 10);
             let strand = strands
                 .iter()
                 .find(|strand| strand.cap_step_count == 2)
