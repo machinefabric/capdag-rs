@@ -302,7 +302,7 @@ mod tests {
             validation: None,
             metadata: None,
             extensions: vec!["json".to_string()],
-        });
+        }).expect("the registry cache holds the test media def");
         (Arc::new(registry), temp_dir)
     }
 

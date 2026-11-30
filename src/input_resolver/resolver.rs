@@ -145,7 +145,7 @@ mod tests {
             validation: None,
             metadata: None,
             extensions: vec!["pdf".to_string()],
-        });
+        }).expect("the registry cache holds the test media def");
 
         // JSON family
         registry.insert_cached_media_def_for_test(StoredMediaDef {
@@ -161,7 +161,7 @@ mod tests {
             validation: None,
             metadata: None,
             extensions: vec!["json".to_string()],
-        });
+        }).expect("the registry cache holds the test media def");
 
         // Plain text
         registry.insert_cached_media_def_for_test(StoredMediaDef {
@@ -177,7 +177,7 @@ mod tests {
             validation: None,
             metadata: None,
             extensions: vec!["txt".to_string()],
-        });
+        }).expect("the registry cache holds the test media def");
     }
 
     async fn resolve(paths: &[&str], registry: &FabricRegistry) -> ResolvedInputSet {

@@ -87,7 +87,7 @@ pub fn build_cap_with_slot_stdin_pairs(
 /// Build a unified `FabricRegistry` pre-populated with the supplied caps.
 pub fn registry_with(caps: Vec<Cap>) -> FabricRegistry {
     let registry = FabricRegistry::new_for_test();
-    registry.add_caps_to_cache(caps);
+    registry.add_caps_to_cache(caps).expect("the registry cache holds the test caps");
     registry
 }
 
@@ -111,7 +111,7 @@ pub fn seed_media_titles(registry: &FabricRegistry, urns: &[&str]) {
             validation: None,
             metadata: None,
             extensions: Vec::new(),
-        });
+        }).expect("the registry cache holds the test media def");
     }
 }
 
@@ -139,7 +139,7 @@ pub fn seed_dim(registry: &FabricRegistry, name: &str, title: &str, values: &[(&
                 extensions: Vec::new(),
             })
             .collect(),
-    });
+    }).expect("the registry cache holds the test dim");
 }
 
 /// Convenience: parse a media URN string. Panics on parse

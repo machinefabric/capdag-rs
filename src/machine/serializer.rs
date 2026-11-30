@@ -980,12 +980,12 @@ mod tests {
             name: "extract-pdf".to_string(),
             target: "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\"".to_string(),
             version: 1,
-        });
+        }).expect("the registry cache holds the test alias");
         registry.insert_cached_alias_for_test(StoredAlias {
             name: "ex".to_string(),
             target: "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\"".to_string(),
             version: 1,
-        });
+        }).expect("the registry cache holds the test alias");
         // No alias for the embed cap → it must stay a raw URN.
 
         let m1 = Machine::from_strand(&pdf_to_vec_strand(), &registry).unwrap();
@@ -1031,12 +1031,12 @@ mod tests {
             name: "extract-pdf".to_string(),
             target: "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\"".to_string(),
             version: 1,
-        });
+        }).expect("the registry cache holds the test alias");
         registry.insert_cached_alias_for_test(StoredAlias {
             name: "pdf".to_string(),
             target: "media:document;ext=pdf".to_string(),
             version: 1,
-        });
+        }).expect("the registry cache holds the test alias");
 
         let m1 = Machine::from_strand(&pdf_to_vec_strand(), &registry).unwrap();
         let aliased = m1

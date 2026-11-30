@@ -132,7 +132,7 @@ fn registry() -> Arc<FabricRegistry> {
         void_cap(NOW, "now"),
         say,
         sink,
-    ]);
+    ]).expect("the registry cache holds the test caps");
     // A constant is held to its arg's media definition.
     registry.insert_cached_media_def_for_test(crate::fabric::registry::StoredMediaDef {
         dims: Vec::new(),
@@ -147,7 +147,7 @@ fn registry() -> Arc<FabricRegistry> {
         validation: None,
         metadata: None,
         extensions: Vec::new(),
-    });
+    }).expect("the registry cache holds the test media def");
     Arc::new(registry)
 }
 
@@ -2184,7 +2184,7 @@ impl InProcess {
         use crate::bifaci::local_socket::UnixStream;
         use tokio::io::{BufReader, BufWriter};
         let registry = FabricRegistry::new_for_test();
-        registry.add_caps_to_cache(vec![json_cap(SHAPE, "shape"), json_cap(PASS, "pass")]);
+        registry.add_caps_to_cache(vec![json_cap(SHAPE, "shape"), json_cap(PASS, "pass")]).expect("the registry cache holds the test caps");
         let registry = Arc::new(registry);
         let host = crate::bifaci::in_process_host::InProcessCartridgeHost::new(
             crate::bifaci::in_process_host::InProcessHostIdentity::for_test("labels"),

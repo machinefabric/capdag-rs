@@ -50,7 +50,7 @@ impl ScenarioHost {
         if !(speed > 0.0) {
             return Err(format!("a speed is a number above 0, and {speed} is not"));
         }
-        let registry = fabric.registry();
+        let registry = fabric.registry().map_err(|e| format!("the world '{name}': {e}"))?;
         let host = Self {
             name: name.to_string(),
             world,

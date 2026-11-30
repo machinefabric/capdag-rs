@@ -46,7 +46,7 @@ fn registry() -> Arc<capdag::FabricRegistry> {
                 validation: None,
                 metadata: None,
                 extensions: Vec::new(),
-            });
+            }).expect("the registry cache holds the test media def");
         }
     }
     registry

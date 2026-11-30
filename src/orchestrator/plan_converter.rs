@@ -325,7 +325,7 @@ mod tests {
         split
             .outputs
             .push(CapOutput::new(REST.to_string(), "rest", "the rest".to_string()));
-        registry.add_caps_to_cache(vec![cap(EXTRACT), summarize, concat, split, cap(NOW)]);
+        registry.add_caps_to_cache(vec![cap(EXTRACT), summarize, concat, split, cap(NOW)]).expect("the registry cache holds the test caps");
         registry
     }
 
@@ -575,7 +575,7 @@ mod tests {
 
     fn format_registry() -> FabricRegistry {
         let registry = FabricRegistry::new_for_test();
-        registry.add_caps_to_cache(vec![cap(PARSE_CSV), cap(JSON_TO_YAML), cap(TIDY), cap(YAML_TO_CSV)]);
+        registry.add_caps_to_cache(vec![cap(PARSE_CSV), cap(JSON_TO_YAML), cap(TIDY), cap(YAML_TO_CSV)]).expect("the registry cache holds the test caps");
         registry
     }
 

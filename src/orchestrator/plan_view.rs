@@ -445,7 +445,7 @@ mod tests {
         let reg = registry(caps);
         for (urn, title) in TITLES {
             if !leaving_out.contains(urn) {
-                reg.insert_cached_media_def_for_test(media_def(urn, title));
+                reg.insert_cached_media_def_for_test(media_def(urn, title)).expect("the registry cache holds the test media def");
             }
         }
         reg

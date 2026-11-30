@@ -2809,7 +2809,7 @@ mod tests {
             "choose",
             "Make a Decision",
         );
-        registry.add_caps_to_cache(vec![disbind.clone(), choose.clone()]);
+        registry.add_caps_to_cache(vec![disbind.clone(), choose.clone()]).expect("the registry cache holds the test caps");
 
         // Create cap URN strings as cartridges would report them
         let cap_urns: Vec<String> = vec![disbind.urn.to_string(), choose.urn.to_string()];
@@ -2840,7 +2840,7 @@ mod tests {
         let unknown = make_test_cap("media:ext=wav", "media:enc=utf8", "transcribe", "Transcribe");
         // Only two of the three are in the registry: the third is advertised
         // by a cartridge and has no definition cached.
-        registry.add_caps_to_cache(vec![disbind.clone(), choose.clone()]);
+        registry.add_caps_to_cache(vec![disbind.clone(), choose.clone()]).expect("the registry cache holds the test caps");
         let advertised: Vec<String> = vec![
             disbind.urn.to_string(),
             crate::standard::caps::identity_urn().to_string(),
@@ -3413,7 +3413,7 @@ mod tests {
         }
 
         let registry = FabricRegistry::new_for_test();
-        registry.add_caps_to_cache(vec![concat, scalar_consumer_for_registry]);
+        registry.add_caps_to_cache(vec![concat, scalar_consumer_for_registry]).expect("the registry cache holds the test caps");
         for path in paths {
             path.to_machine_notation(&registry)
                 .expect("every enumerated path must satisfy machine cardinality invariants");
@@ -3433,7 +3433,7 @@ mod tests {
             "Extract",
         );
         let registry = FabricRegistry::new_for_test();
-        registry.add_caps_to_cache(vec![cap]);
+        registry.add_caps_to_cache(vec![cap]).expect("the registry cache holds the test caps");
 
         let cap_urn =
             CapUrn::from_string("cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;plain-text\"")
@@ -3628,7 +3628,7 @@ mod tests {
 
         let (split, count) = split_caps();
         let registry = FabricRegistry::new_for_test();
-        registry.add_caps_to_cache(vec![split.clone(), count.clone()]);
+        registry.add_caps_to_cache(vec![split.clone(), count.clone()]).expect("the registry cache holds the test caps");
 
         let first = text_strand_step(&split, Some("media:enc=utf8;rest"), "media:enc=utf8;rest");
         let mut second = text_strand_step(&count, None, "media:integer;numeric");
@@ -4304,15 +4304,15 @@ mod tests {
             ("media:enc=utf8;ext=log", &[][..]),
             ("media:enc=utf8;fmt=json;market-quote;record", &[][..]),
         ] {
-            registry.insert_cached_media_def_for_test(definition(urn, extensions));
-            registry.list_media_in_manifest_for_test(urn, 1);
+            registry.insert_cached_media_def_for_test(definition(urn, extensions)).expect("the registry cache holds the test media def");
+            registry.list_media_in_manifest_for_test(urn, 1).expect("the test manifest lists the media");
         }
         registry.insert_cached_media_def_for_test(crate::StoredMediaDef {
             media_type: "application/x-live-feed-reference".to_string(),
             metadata: Some(serde_json::json!({ "content": "media:enc=utf8;fmt=json;market-quote;record" })),
             ..definition("media:live;market-quotes", &[])
-        });
-        registry.list_media_in_manifest_for_test("media:live;market-quotes", 1);
+        }).expect("the registry cache holds the test media def");
+        registry.list_media_in_manifest_for_test("media:live;market-quotes", 1).expect("the test manifest lists the media");
         registry.add_caps_to_cache(vec![
             make_test_cap("media:enc=utf8", "media:enc=utf8;word-list", "split-words", "Split Words"),
             make_test_cap("media:enc=utf8", "media:enc=utf8;ext=log", "log-text", "Log Text"),
@@ -4322,7 +4322,7 @@ mod tests {
                 "quote-words",
                 "Quote Words",
             ),
-        ]);
+        ]).expect("the registry cache holds the test caps");
 
         let fab = LiveCapFab::from_fabric(&registry).await.expect("the fabric is read");
 
@@ -4395,7 +4395,7 @@ mod tests {
         let registry = FabricRegistry::new_for_test_with_config(
             crate::fabric::registry::RegistryConfig::new().with_anchor(stub.anchor.clone()),
         );
-        registry.list_media_in_manifest_for_test(DRAFT, 1);
+        registry.list_media_in_manifest_for_test(DRAFT, 1).expect("the test manifest lists the media");
         registry.insert_cached_media_def_for_test(crate::StoredMediaDef {
             version: 1,
             urn: OUTPUT.to_string(),
@@ -4403,9 +4403,9 @@ mod tests {
             title: "Test Output".to_string(),
             extensions: vec!["txt".to_string()],
             ..crate::StoredMediaDef::default()
-        });
+        }).expect("the registry cache holds the test media def");
         let render = make_test_cap(DRAFT, OUTPUT, "render-draft", "Render Draft");
-        registry.add_caps_to_cache(vec![render.clone()]);
+        registry.add_caps_to_cache(vec![render.clone()]).expect("the registry cache holds the test caps");
 
         let mut graph = LiveCapFab::new();
         let outcome = graph.sync_from_cap_urns(&[render.urn.to_string()], &Arc::new(registry)).await;
