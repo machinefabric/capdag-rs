@@ -245,58 +245,63 @@ fn strand_description(from: &MediaUrn, to: &MediaUrn, strand: &Strand) -> String
     format!("{from} → {to} by {}", caps.join(" > "))
 }
 
-/// A strand no machine holds, as an excluded candidate says it: its cap steps
-/// by their titles and, where the resolver places the refusal at a step's
-/// input, that step with what it takes against what it is given, by the
-/// titles of those media.
-fn excluded_candidate(
-    from: &MediaUrn,
-    to: &MediaUrn,
-    strand: &Strand,
-    refusal: &MachineAbstractionError,
-    registry: &FabricRegistry,
-) -> Result<ExcludedCandidate, PlanError> {
-    let steps = strand
-        .steps
-        .iter()
-        .filter_map(|step| match &step.step_type {
-            StrandStepType::Cap { cap_urn, title, .. } => Some(ExcludedStep {
-                cap_urn: cap_urn.to_string(),
-                title: title.clone(),
-            }),
+impl ExcludedCandidate {
+    /// A strand from `from` to `to` that no machine holds, as `refusal` says,
+    /// named as an excluded candidate says it: its cap steps by their titles
+    /// and, where the resolver places the refusal at a step's input, that step
+    /// with what it takes against what it is given, by the titles of those
+    /// media. Anything that searches strands and writes them as machines names
+    /// a strand it cannot write this way: the plan engine, and a host listing
+    /// the strands between two media.
+    pub fn of_strand(
+        from: &MediaUrn,
+        to: &MediaUrn,
+        strand: &Strand,
+        refusal: &MachineAbstractionError,
+        registry: &FabricRegistry,
+    ) -> Result<Self, PlanError> {
+        let steps = strand
+            .steps
+            .iter()
+            .filter_map(|step| match &step.step_type {
+                StrandStepType::Cap { cap_urn, title, .. } => Some(ExcludedStep {
+                    cap_urn: cap_urn.to_string(),
+                    title: title.clone(),
+                }),
+                _ => None,
+            })
+            .collect();
+        let refused = match refusal {
+            MachineAbstractionError::SourceDoesNotConformToArg { cap_urn, name, accepts, source_urn, .. } => {
+                Some(StrandRefusal {
+                    cap_urn: cap_urn.clone(),
+                    cap_title: refused_step_title(strand, cap_urn)?,
+                    input: Some(refusing_input(registry, name, accepts, source_urn)?),
+                    given: titled_media(registry, source_urn),
+                })
+            }
+            MachineAbstractionError::UnmatchedSourceInCapArgs { cap_urn, source_urn, .. } => {
+                // A strand feeds a step through its main input.
+                let input = match main_input(registry, cap_urn)? {
+                    Some((name, accepts)) => Some(refusing_input(registry, &name, &accepts, source_urn)?),
+                    None => None,
+                };
+                Some(StrandRefusal {
+                    cap_urn: cap_urn.clone(),
+                    cap_title: refused_step_title(strand, cap_urn)?,
+                    input,
+                    given: titled_media(registry, source_urn),
+                })
+            }
             _ => None,
+        };
+        Ok(ExcludedCandidate {
+            strand: strand_description(from, to, strand),
+            steps,
+            refusal: refused,
+            reason: refusal.to_string(),
         })
-        .collect();
-    let refused = match refusal {
-        MachineAbstractionError::SourceDoesNotConformToArg { cap_urn, name, accepts, source_urn, .. } => {
-            Some(StrandRefusal {
-                cap_urn: cap_urn.clone(),
-                cap_title: refused_step_title(strand, cap_urn)?,
-                input: Some(refusing_input(registry, name, accepts, source_urn)?),
-                given: titled_media(registry, source_urn),
-            })
-        }
-        MachineAbstractionError::UnmatchedSourceInCapArgs { cap_urn, source_urn, .. } => {
-            // A strand feeds a step through its main input.
-            let input = match main_input(registry, cap_urn)? {
-                Some((name, accepts)) => Some(refusing_input(registry, &name, &accepts, source_urn)?),
-                None => None,
-            };
-            Some(StrandRefusal {
-                cap_urn: cap_urn.clone(),
-                cap_title: refused_step_title(strand, cap_urn)?,
-                input,
-                given: titled_media(registry, source_urn),
-            })
-        }
-        _ => None,
-    };
-    Ok(ExcludedCandidate {
-        strand: strand_description(from, to, strand),
-        steps,
-        refusal: refused,
-        reason: refusal.to_string(),
-    })
+    }
 }
 
 /// The title of the strand's step the resolver refused, by the cap it names.
@@ -727,7 +732,7 @@ impl LiveCapFab {
                 let notation = match strand.to_machine_notation(registry) {
                     Ok(notation) => notation,
                     Err(refusal) => {
-                        out.exclude(excluded_candidate(&source.media_urn, &targets[0], strand, &refusal, registry)?);
+                        out.exclude(ExcludedCandidate::of_strand(&source.media_urn, &targets[0], strand, &refusal, registry)?);
                         continue;
                     }
                 };
@@ -1232,7 +1237,7 @@ impl LiveCapFab {
                 let notation = match strand.to_machine_notation(registry) {
                     Ok(notation) => notation,
                     Err(refusal) => {
-                        out.exclude(excluded_candidate(&apex.media, target, strand, &refusal, registry)?);
+                        out.exclude(ExcludedCandidate::of_strand(&apex.media, target, strand, &refusal, registry)?);
                         continue;
                     }
                 };
@@ -3310,7 +3315,7 @@ mod tests {
             source_urn: media(JSON_RECORD).to_string(),
         };
         let strand = strand_from_steps(vec![cap_step(generate, "Generate", JSON_RECORD, JSON_RECORD)], "generate");
-        let excluded = excluded_candidate(&media(JSON_RECORD), &media(JSON_RECORD), &strand, &refusal, &registry)
+        let excluded = ExcludedCandidate::of_strand(&media(JSON_RECORD), &media(JSON_RECORD), &strand, &refusal, &registry)
             .expect("the refused cap is a step of the strand");
         let refused = excluded.refusal.expect("refused at a step");
         assert_eq!(refused.input, None);
@@ -3347,7 +3352,7 @@ mod tests {
             vec![cap_step(to_json, "YAML to JSON", JSON_RECORD, JSON_RECORD)],
             "JSON record through YAML to JSON",
         );
-        let excluded = excluded_candidate(&media(JSON_RECORD), &media(JSON_RECORD), &strand, &refusal, &registry)
+        let excluded = ExcludedCandidate::of_strand(&media(JSON_RECORD), &media(JSON_RECORD), &strand, &refusal, &registry)
             .expect("the refused cap is a step of the strand");
         assert_eq!(
             excluded.refusal,
