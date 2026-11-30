@@ -61,6 +61,7 @@ use crate::bifaci::peer_hold::{
 };
 use crate::cap::registry::FabricRegistry;
 use crate::planner::live_cap_fab::{LiveCapFab, ReachableTargetInfo, Strand};
+use crate::planner::plan_space::PlanError;
 use crate::urn::media_urn::MediaUrn;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -1324,13 +1325,14 @@ impl RelaySwitch {
     /// Get all reachable targets from a source media URN.
     ///
     /// Uses the prebuilt LiveCapFab for efficient BFS traversal.
-    /// Results are sorted by (min_path_length, display_name).
+    /// Results are sorted by (min_path_length, display_name). A source that
+    /// is no file type is refused (`LiveCapFab::admits_source`).
     pub async fn get_reachable_targets(
         &self,
         source: &MediaUrn,
         is_sequence: bool,
         max_depth: usize,
-    ) -> Vec<ReachableTargetInfo> {
+    ) -> Result<Vec<ReachableTargetInfo>, PlanError> {
         let graph = self.live_cap_fab.read().await;
         graph.get_reachable_targets(source, is_sequence, max_depth)
     }
@@ -1346,7 +1348,7 @@ impl RelaySwitch {
         is_sequence: bool,
         max_depth: usize,
         max_paths: usize,
-    ) -> Vec<Strand> {
+    ) -> Result<Vec<Strand>, PlanError> {
         self.find_paths_to_exact_target_with_step_title_query(
             source,
             target,
@@ -1366,7 +1368,7 @@ impl RelaySwitch {
         max_depth: usize,
         max_paths: usize,
         step_title_query: Option<&str>,
-    ) -> Vec<Strand> {
+    ) -> Result<Vec<Strand>, PlanError> {
         let graph = self.live_cap_fab.read().await;
         graph.find_paths_to_exact_target_with_step_title_query(
             source,
@@ -1420,7 +1422,8 @@ impl RelaySwitch {
         graph.discover_convergent_targets(sources, max_depth)
     }
 
-    /// Find paths with streaming progress callback.
+    /// Find paths with streaming progress callback. A source that is no file
+    /// type is refused (`LiveCapFab::admits_source`) before any event.
     pub async fn find_paths_streaming<F>(
         &self,
         source: &MediaUrn,
@@ -1430,7 +1433,7 @@ impl RelaySwitch {
         max_paths: usize,
         cancelled: &std::sync::atomic::AtomicBool,
         on_event: F,
-    ) -> Vec<Strand>
+    ) -> Result<Vec<Strand>, PlanError>
     where
         F: FnMut(crate::planner::PathFindingEvent),
     {
@@ -1457,7 +1460,7 @@ impl RelaySwitch {
         step_title_query: Option<&str>,
         cancelled: &std::sync::atomic::AtomicBool,
         on_event: F,
-    ) -> Vec<Strand>
+    ) -> Result<Vec<Strand>, PlanError>
     where
         F: FnMut(crate::planner::PathFindingEvent),
     {
@@ -4577,10 +4580,29 @@ impl RelaySwitch {
             .bookend_urns()
             .expect("the media def cache holds definitions by their normalized URN");
 
+        // The content each live feed of the fabric delivers, which a plan
+        // may begin on as a sequence. Read before the graph is locked: it may
+        // fetch the live media definitions, which no cap names. A registry
+        // that cannot give them is kept as such, and a plan from content is
+        // refused with its account, never from a graph taken to know no feed.
+        let live_contents = LiveCapFab::live_contents_of(&self.fabric_registry).await;
+
         let mut graph = self.live_cap_fab.write().await;
         let outcome = graph
             .sync_from_cap_urns(&all_caps, &self.fabric_registry, &bookend_urns)
             .await;
+        match live_contents {
+            Ok(contents) => graph.set_live_contents(&contents),
+            Err(error) => {
+                tracing::error!(
+                    target: "relay_switch",
+                    reason = reason,
+                    error = %error,
+                    "[RelaySwitch] the fabric's live feeds could not be read; a plan from content is refused until they can"
+                );
+                graph.set_live_contents_unavailable(error.to_string());
+            }
+        }
         // Said at info, with what it kept: the graph every path search walks
         // is replaced here, and a rebuild that kept less than the one before
         // it is the difference between a wizard offering thirty paths and one.
@@ -4824,6 +4846,70 @@ mod tests {
         }
     }
 
+    // TEST8216: the switch's graph knows what the fabric's live feeds deliver.
+    // With the live market quotes' definition at hand, a market quote record
+    // asked as one value is planned as a sequence. With the feed listed in the
+    // manifest and its definition not to be had, a source that is no file type
+    // is refused with the registry's account, naming it, and never taken to be
+    // no feed's content; a file is planned all the same.
+    #[tokio::test]
+    async fn test8216_the_switch_plans_from_a_live_feeds_content_and_says_when_the_feeds_are_unknown() {
+        let quote = MediaUrn::from_string("media:enc=utf8;fmt=json;market-quote;record").unwrap();
+        let record_file = MediaUrn::from_string("media:enc=utf8;ext=json;fmt=json;record").unwrap();
+        let feed = crate::fabric::registry::StoredMediaDef {
+            media_type: "application/x-live-feed-reference".to_string(),
+            metadata: Some(serde_json::json!({ "content": "media:enc=utf8;fmt=json;market-quote;record" })),
+            ..test_media_def("media:live;market-quotes", "Market Quotes Feed", &[])
+        };
+        let switch_with = |registry: Arc<FabricRegistry>| async move {
+            registry.insert_cached_media_def_for_test(test_media_def(
+                "media:enc=utf8;fmt=json;market-quote;record",
+                "Market Quote",
+                &[],
+            ));
+            registry.insert_cached_media_def_for_test(test_media_def(
+                "media:enc=utf8;ext=json;fmt=json;record",
+                "JSON Record File",
+                &["json"],
+            ));
+            let switch = RelaySwitch::new(wrap_with_test_ids(vec![]), registry, test_policy())
+                .await
+                .expect("empty relay switch must construct");
+            switch.rebuild_live_cap_fab_from_current_capabilities("test: the feeds are read").await;
+            switch
+        };
+
+        let known = test_fabric_registry();
+        known.insert_cached_media_def_for_test(feed);
+        let switch = switch_with(known).await;
+        switch
+            .get_reachable_targets(&quote, false, 4)
+            .await
+            .expect("the live market quotes deliver quotes, planned as a sequence");
+
+        let unknown = test_fabric_registry();
+        unknown.list_media_in_manifest_for_test("media:live;market-quotes", 1);
+        unknown.set_offline(true);
+        let switch = switch_with(unknown).await;
+        match switch.get_reachable_targets(&quote, true, 4).await {
+            Err(error @ PlanError::LiveFeedsUnavailable { .. }) => {
+                let said = error.to_string();
+                assert!(
+                    said.starts_with(
+                        "the fabric's live feeds could not be had from the registry, so whether \
+                         'media:enc=utf8;fmt=json;market-quote;record' is what one delivers is not known: "
+                    ),
+                    "{said}"
+                );
+            }
+            other => panic!("expected the quote to be refused for want of the feeds, got {other:?}"),
+        }
+        switch
+            .get_reachable_targets(&record_file, false, 4)
+            .await
+            .expect("a file is planned whatever the feeds");
+    }
+
     // TEST0130: A cartridge can advertise a cap before the registry cache
     // has finished hydrating that cap's canonical definition. LiveCapFab
     // must retry the already-advertised aggregate capability set when the
@@ -4835,7 +4921,7 @@ mod tests {
         registry.insert_cached_media_def_for_test(test_media_def(
             "media:enc=utf8;test-source",
             "Test Source",
-            &[],
+            &["tsrc"],
         ));
         registry.insert_cached_media_def_for_test(test_media_def(
             "media:enc=utf8;ext=txt;plain-text;test-output",
@@ -4858,10 +4944,14 @@ mod tests {
             .expect("test source media URN must parse");
         let target = MediaUrn::from_string("media:enc=utf8;ext=txt;plain-text;test-output")
             .expect("test target media URN must parse");
+        switch
+            .rebuild_live_cap_fab_from_current_capabilities("test: the cap is advertised")
+            .await;
         assert!(
             switch
                 .find_paths_to_exact_target(&source, &target, false, 2, 8)
                 .await
+                .expect("the test source is a file type")
                 .is_empty(),
             "cap must not be reachable before its registry definition is cached"
         );
@@ -4889,7 +4979,8 @@ mod tests {
             loop {
                 let paths = switch
                     .find_paths_to_exact_target(&source, &target, false, 2, 8)
-                    .await;
+                    .await
+                    .expect("the test source is a file type");
                 if !paths.is_empty() {
                     return;
                 }
