@@ -342,11 +342,11 @@ mod tests {
         (sent, logs)
     }
 
-    // TEST7280: an event logged while a request is handled is a LOG frame on
+    // TEST7286: an event logged while a request is handled is a LOG frame on
     // that request: its level, its message and other fields, and the
     // internal class; events below the level the host asked for are not sent.
     #[tokio::test]
-    async fn test7280_an_event_in_a_request_is_its_log_frame() {
+    async fn test7286_an_event_in_a_request_is_its_log_frame() {
         let _subscriber = tracing::subscriber::set_default(subscriber(LogLevel::Info));
         let (sent, logs) = request(7);
         in_request(logs, async {
@@ -366,10 +366,10 @@ mod tests {
         assert!(frames.iter().all(|frame| frame.id == MessageId::Uint(7)), "each is the request's own");
     }
 
-    // TEST7281: an event under no request goes nowhere, and each request's
+    // TEST7287: an event under no request goes nowhere, and each request's
     // events go to that request alone.
     #[tokio::test]
-    async fn test7281_an_event_outside_a_request_goes_nowhere() {
+    async fn test7287_an_event_outside_a_request_goes_nowhere() {
         let _subscriber = tracing::subscriber::set_default(subscriber(LogLevel::Warn));
         let (first, first_logs) = request(1);
         let (second, second_logs) = request(2);
@@ -381,10 +381,10 @@ mod tests {
         assert_eq!(second.logs(), vec![("warn".into(), "internal".into(), "second".into())]);
     }
 
-    // TEST7282: the level variable takes the six level words and nothing
+    // TEST7288: the level variable takes the six level words and nothing
     // else, and a host names its own level as one of them.
     #[test]
-    fn test7282_level_words() {
+    fn test7288_level_words() {
         for word in ["off", "error", "warn", "info", "debug", "trace"] {
             assert_eq!(LogLevel::parse(word).map(LogLevel::as_str), Some(word));
         }
@@ -397,10 +397,10 @@ mod tests {
         }
     }
 
-    // TEST7283: a task the handler starts carrying its request's span logs
+    // TEST7289: a task the handler starts carrying its request's span logs
     // to that request.
     #[tokio::test]
-    async fn test7283_a_task_carrying_the_span_logs_to_its_request() {
+    async fn test7289_a_task_carrying_the_span_logs_to_its_request() {
         let _subscriber = tracing::subscriber::set_default(subscriber(LogLevel::Warn));
         let (sent, logs) = request(3);
         in_request(logs, async {
