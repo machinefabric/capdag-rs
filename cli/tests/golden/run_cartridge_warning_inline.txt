@@ -1,0 +1,9 @@
+$ capdag run warns.machine in.txt --dev-bin <cartridge>
+exit: 0
+--- stdout ---
+HELLO BRAVE WORLD
+--- screen: the warning above the run ---
+warning: <cartridge>: the shout is loud
+--- screen: at the end ---
+warning: <cartridge>: the shout is loud
+✓ in.txt  1 step · <time>

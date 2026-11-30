@@ -45,10 +45,10 @@ Options:
           [default: auto]
 
   -v, --verbose...
-          Say more: -v adds the cartridges' info logs and URNs, -vv their debug logs
+          Say more: -v adds info logs and URNs, -vv debug logs
 
   -q, --quiet
-          Say only what failed
+          Say only what failed: errors, and no warnings
 
   -h, --help
           Print help (see a summary with '-h')

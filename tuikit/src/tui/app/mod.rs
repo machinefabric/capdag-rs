@@ -81,6 +81,9 @@ fn enter(stdout: &mut Stdout) -> io::Result<()> {
         ENHANCED_KEYS.store(true, Ordering::SeqCst);
     }
     ACTIVE.store(true, Ordering::SeqCst);
+    // What is logged while the screen is ours is printed once it is given
+    // back (`cli::log`).
+    crate::cli::log::hold();
     Ok(())
 }
 
@@ -89,6 +92,14 @@ fn leave() -> io::Result<()> {
     if !ACTIVE.swap(false, Ordering::SeqCst) {
         return Ok(());
     }
+    let restored = restore();
+    // The screen is given back, or as much of it as could be: what was
+    // logged while it was ours is printed now either way.
+    crate::cli::log::release();
+    restored
+}
+
+fn restore() -> io::Result<()> {
     let mut stdout = io::stdout();
     if ENHANCED_KEYS.swap(false, Ordering::SeqCst) {
         execute!(stdout, PopKeyboardEnhancementFlags)?;

@@ -61,13 +61,13 @@ Options:
           What a live source captures, as JSON ('{"duration_ms":5000}')
 
   -v, --verbose...
-          Say more: -v adds the cartridges' info logs and URNs, -vv their debug logs
+          Say more: -v adds info logs and URNs, -vv debug logs
 
   -o, --output <DIR>
           Write results into this directory (default: the working directory)
 
   -q, --quiet
-          Say only what failed
+          Say only what failed: errors, and no warnings
 
       --force
           Overwrite result files that exist

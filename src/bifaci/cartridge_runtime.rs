@@ -103,6 +103,11 @@ pub enum RuntimeError {
     #[error("Cap URN parse error: {0}")]
     CapUrn(String),
 
+    /// The cartridge's log could not be set up: the level its host named is
+    /// no level, or the process already had a tracing subscriber.
+    #[error("{0}")]
+    Logging(String),
+
     #[error("Deserialization error: {0}")]
     Deserialize(String),
 
@@ -5879,6 +5884,23 @@ impl CartridgeRuntime {
     /// routed to the appropriate pending request by MessageId.
     pub async fn run(&self) -> Result<(), RuntimeError> {
         let args: Vec<String> = std::env::args().collect();
+        // What the cartridge and every crate it uses log goes to stderr: as
+        // records its host logs at their level under a host, as lines a
+        // person reads on a command line (`bifaci::cartridge_log`).
+        let mode = if args.len() == 1 {
+            crate::bifaci::cartridge_log::LogMode::Records
+        } else {
+            crate::bifaci::cartridge_log::LogMode::Lines
+        };
+        // A log that cannot be set up is said as a plain line, there being
+        // no log to say it in: the host quotes it where the cartridge's
+        // start fails.
+        let installed = crate::bifaci::cartridge_log::LogLevel::from_env()
+            .and_then(|level| crate::bifaci::cartridge_log::install_cartridge_logging(mode, level));
+        if let Err(problem) = installed {
+            eprintln!("{problem}");
+            return Err(RuntimeError::Logging(problem));
+        }
 
         // No CLI arguments at all → Cartridge CBOR mode
         if args.len() == 1 {
