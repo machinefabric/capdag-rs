@@ -383,6 +383,8 @@ pub use orchestrator::{
     StepOutput,
     StepSource,
     MapFailurePolicy,
+    Narrowed,
+    NarrowedFn,
     PlanTerminal,
     ProducedTerminal,
     RunCallbacks,
