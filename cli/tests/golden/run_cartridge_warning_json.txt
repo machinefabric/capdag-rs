@@ -1,7 +1,7 @@
 $ capdag --json run warns.machine in.txt --dev-bin <cartridge>
 exit: 0
 --- stdout ---
-{"index":0,"items":null,"progress":0.0,"run":0,"state":"running","step":"shout","strand":0,"token":"<token>","type":"step"}
+{"index":0,"items":null,"progress":0.0,"run":0,"state":"waiting","step":"shout","strand":0,"token":"<token>","type":"step"}
 {"level":"warn","message":"the shout is loud","run":0,"step":"shout","strand":0,"type":"log"}
 {"index":0,"items":null,"progress":1.0,"run":0,"state":"done","step":"shout","strand":0,"token":"<token>","type":"step"}
 {"label":"in.txt","outcome":"completed","outputs":["<work>/in.loud.txt"],"run":0,"seconds":"<time>","strand":0,"type":"run_finished"}
