@@ -3,5 +3,5 @@ exit: 0
 --- stdout ---
 HELLO BRAVE WORLD
 --- screen: at the end ---
-warning: testcartridge: the shout is loud
+warning: shout: the shout is loud
 ✓ in.txt  1 step · <time>
