@@ -885,7 +885,7 @@ fn give(
             node_media.insert(node.to_string(), urn);
         }
         Some(existing) => {
-            if let Some(narrower) = narrower_of(existing, &urn) {
+            if let Some(narrower) = narrower_of(existing, &urn, false) {
                 if narrower {
                     node_media.insert(node.to_string(), urn);
                 }
@@ -902,14 +902,19 @@ fn give(
     Ok(())
 }
 
-/// Whether `given` should replace `held` as one node's type: `Some(true)` when
-/// `given` is strictly inside `held`, `Some(false)` when `held` is inside
-/// `given` (equivalent types included), `None` when neither is inside the
-/// other.
-pub(crate) fn narrower_of(held: &MediaUrn, given: &MediaUrn) -> Option<bool> {
-    let given_inside = given.conforms_to(held);
-    let held_inside = held.conforms_to(given);
-    match (given_inside, held_inside) {
+/// Whether `other` should replace `held` as what one node holds: `Some(true)`
+/// when `other` is strictly inside `held`, `Some(false)` when `held` is inside
+/// `other` (equivalent ones included), `None` when neither is inside the other.
+///
+/// `given` says the node holds a complete thing, what a value it is bound to is
+/// labelled, so inclusion is read as `satisfies`; a node the text typed holds a
+/// type, and inclusion is read as `conforms_to` ([`source_fits`]).
+///
+/// [`source_fits`]: super::resolve::source_fits
+pub(crate) fn narrower_of(held: &MediaUrn, other: &MediaUrn, given: bool) -> Option<bool> {
+    let other_inside = super::resolve::source_fits(other, given, held);
+    let held_inside = super::resolve::source_fits(held, given, other);
+    match (other_inside, held_inside) {
         (true, false) => Some(true),
         (_, true) => Some(false),
         (false, false) => None,
@@ -1060,7 +1065,7 @@ fn narrowest_inside_all(types: &[MediaUrn]) -> Option<MediaUrn> {
     let (first, rest) = types.split_first()?;
     let mut narrowest = first.clone();
     for urn in rest {
-        match narrower_of(&narrowest, urn) {
+        match narrower_of(&narrowest, urn, false) {
             Some(true) => narrowest = urn.clone(),
             Some(false) => {}
             None => return None,
@@ -1309,7 +1314,7 @@ fn type_nodes(
             continue;
         }
         if let Some(held) = node_media.get(node) {
-            if narrower_of(held, must) == Some(true) {
+            if narrower_of(held, must, false) == Some(true) {
                 node_media.insert(node.clone(), must.clone());
             }
         }
