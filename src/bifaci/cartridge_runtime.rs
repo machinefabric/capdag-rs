@@ -1471,8 +1471,9 @@ pub(crate) enum LabelRule {
     /// declared `out=` read complete, as the proved model's audit decides
     /// ([`CapUrn::declared_output_holds`]).
     Declared(CapUrn),
-    /// An output other than the main one: a stated label is inside its media
-    /// URN ([`MediaUrn::satisfies`]).
+    /// An output other than the main one: a stated label, read complete, is
+    /// inside its media URN read complete ([`MediaUrn::within_complete`]). An
+    /// output does not give what it does not mention.
     Within(MediaUrn),
 }
 
@@ -1503,7 +1504,7 @@ impl LabelRule {
                 Err(e) => refused(e.to_string()),
             },
             Self::Within(output) => {
-                if stated.satisfies(output) {
+                if stated.within_complete(output) {
                     Ok(())
                 } else {
                     refused(format!("it is not inside the output '{output}'"))
@@ -2770,12 +2771,17 @@ struct ResponseOutput {
     /// The output's media URN: its identity, and — for an output other than
     /// the main one — what its STREAM_START names.
     urn: MediaUrn,
-    /// A required output the handler never wrote to is sent as an empty
-    /// value when the handler returns; an optional one is not sent — it did
-    /// not fire.
+    /// What a failure names the output by: its declared `name`, or its media
+    /// URN for a cap served without a definition.
+    name: String,
+    /// Whether the cap requires this output. When the handler returns without
+    /// writing to it, a required sequence is sent empty (a sequence of no
+    /// items); a required single value fails the request, since an empty value
+    /// is not known to be of the output's type; an optional output is not
+    /// sent: it did not fire.
     required: bool,
-    /// The declared cardinality, which an empty stream opened by the runtime
-    /// states in the handler's place.
+    /// The declared cardinality: whether a required output never written is
+    /// an empty sequence or a missing value.
     is_sequence: bool,
     stream: OutputStream,
 }
@@ -2784,6 +2790,9 @@ struct ResponseOutput {
 /// output its definition declares, each with a stream of its own.
 pub struct ResponseOutputs {
     cap_urn: String,
+    /// What a failure names the cartridge serving the cap by: its manifest's
+    /// name.
+    implementation: String,
     main: ResponseOutput,
     others: Vec<ResponseOutput>,
 }
@@ -2798,7 +2807,7 @@ impl ResponseOutputs {
     /// it `carries = "input"`, and its stream names itself. Each stream holds
     /// what its handler states of it to its [`LabelRule`]: the main output of
     /// a declared cap, inside the declared `out=`; another output, inside its
-    /// URN; an output whose type its input fixes, nothing. A cap served
+    /// URN read complete; an output whose type its input fixes, nothing. A cap served
     /// without a definition in the manifest (a built-in the cartridge did not
     /// advertise) answers on the one output its URN states.
     pub(crate) fn for_cap(
@@ -2825,6 +2834,7 @@ impl ResponseOutputs {
         let main_urn = declared_main.map_or(out_spec, |o| o.media_urn.clone());
         let main = ResponseOutput {
             urn: parse(&main_urn)?,
+            name: declared_main.map_or_else(|| main_urn.clone(), |o| o.name.clone()),
             // A cap whose `out=` is void has no output: its stream exists for
             // progress and logs, and is never opened on the handler's behalf.
             required: !out_is_void && !declared_main.map_or(false, |o| o.optional),
@@ -2847,6 +2857,7 @@ impl ResponseOutputs {
             };
             others.push(ResponseOutput {
                 urn,
+                name: output.name.clone(),
                 required: !output.optional,
                 is_sequence: output.is_sequence,
                 stream: open(label)
@@ -2856,6 +2867,7 @@ impl ResponseOutputs {
         }
         Ok(Self {
             cap_urn: cap_urn.to_string(),
+            implementation: manifest.map_or_else(|| "the cartridge".to_string(), |m| m.name.clone()),
             main,
             others,
         })
@@ -2869,7 +2881,9 @@ impl ResponseOutputs {
             .expect("MEDIA_IDENTITY is a valid MediaUrn");
         Self {
             cap_urn: String::new(),
+            implementation: String::new(),
             main: ResponseOutput {
+                name: urn.to_string(),
                 urn,
                 required: false,
                 is_sequence: false,
@@ -2900,21 +2914,31 @@ impl ResponseOutputs {
     }
 
     /// End every output once the handler has returned successfully: a stream
-    /// the handler wrote to is closed; a required output it never wrote to is
-    /// opened and closed empty, in its declared cardinality; an optional one
-    /// it never wrote to sends nothing.
-    async fn finish(&self) {
-        for output in std::iter::once(&self.main).chain(self.others.iter()) {
+    /// the handler wrote to is closed; a required sequence it never wrote to
+    /// is opened and closed empty; an optional output it never wrote to sends
+    /// nothing. A required single value it never wrote to fails the request,
+    /// before any output is closed: an empty value is not known to be of the
+    /// output's type.
+    async fn finish(&self) -> Result<(), RuntimeError> {
+        let outputs = || std::iter::once(&self.main).chain(self.others.iter());
+        if let Some(missing) = outputs()
+            .find(|o| o.required && !o.is_sequence && !o.stream.is_started())
+        {
+            return Err(RuntimeError::Handler(format!(
+                "{} did not give its output '{}', which {} requires as one value",
+                self.implementation, missing.name, self.cap_urn
+            )));
+        }
+        for output in outputs() {
             if !output.stream.is_started() {
                 if !output.required {
                     continue;
                 }
-                if output.stream.start(output.is_sequence, None).is_err() {
-                    continue;
-                }
+                output.stream.start(true, None)?;
             }
-            let _ = output.stream.close().await;
+            output.stream.close().await?;
         }
+        Ok(())
     }
 }
 
@@ -5298,10 +5322,8 @@ async fn dispatch_op(
         }
     });
 
-    if result.is_ok() {
-        req.outputs.finish().await;
-    }
-    result
+    result?;
+    req.outputs.finish().await
 }
 
 /// Outcome of pushing one frame through the terminal gate + writer.
@@ -13666,7 +13688,8 @@ mod tests {
     // TEST7273: a handler may state what an output gave, inside what the
     // output declares, before its stream starts. A declared cap's main output
     // takes a label inside its declared out=, read complete, and its
-    // STREAM_START carries it; another output takes one inside its own URN.
+    // STREAM_START carries it; another output takes one inside its own URN,
+    // read complete.
     // A label outside the output, one stated after the stream started, one on
     // the main output of an effect=none cap and one on an output that carries
     // the input are each refused, naming the stream's default label and the
@@ -13710,23 +13733,70 @@ mod tests {
         assert!(fixed.contains("fixed by its input"), "{fixed}");
         assert!(fixed.contains(&list_of_records.to_string()) && fixed.contains("media:enc=utf8;fmt=json"), "{fixed}");
 
-        // Another output: inside its own URN it is stated, an output that
-        // carries the input takes none.
+        // Another output: inside its own URN read complete it is stated, a
+        // tag the URN does not say is outside it, and an output that carries
+        // the input takes none.
         let cap = regress_cap();
         let manifest = create_test_manifest("Regress", "1.0.0", "Test", vec![cap.clone()]);
         let (outputs, frames) = recorded_outputs(&cap.urn_string(), Some(&manifest));
+        let note_urn = MediaUrn::from_string("media:note;enc=utf8").unwrap();
         let short_note = MediaUrn::from_string("media:enc=utf8;note;short").unwrap();
         let note = outputs.stream_for(NOTE).unwrap();
-        note.label(&short_note).unwrap();
+        let more = refused_label(note.label(&short_note));
+        assert!(more.contains(NOTE) && more.contains(&short_note.to_string()), "{more}");
+        note.label(&note_urn).unwrap();
         note.start(false, None).unwrap();
         let sent = starts(&frames);
         assert_eq!(sent[0].0.as_deref(), Some(NOTE));
-        assert_eq!(sent[0].1, short_note.to_string());
+        assert_eq!(sent[0].1, note_urn.to_string());
         let outside_note = refused_label(outputs.stream_for(RESIDUALS).unwrap().label(&short_note));
         assert!(outside_note.contains(RESIDUALS) && outside_note.contains(&short_note.to_string()), "{outside_note}");
         let series = MediaUrn::from_string(SERIES).unwrap();
         let carried = refused_label(outputs.stream_for(REJECTED).unwrap().label(&series));
         assert!(carried.contains("fixed by its input"), "{carried}");
+    }
+
+    // TEST7371: a label a handler states for an output other than the main
+    // one is held to that output read complete: an output does not give what
+    // it does not mention. An output declared `media:enc=utf8;fmt=json`
+    // refuses `media:enc=utf8;fmt=json;record`, naming both, and takes
+    // `media:enc=utf8;fmt=json`; one declared `media:enc=utf8;fmt=json;?record`
+    // takes both.
+    #[tokio::test]
+    async fn test7371_another_outputs_stated_label_is_inside_it_read_complete() {
+        use crate::cap::definition::CapOutput;
+        let json = MediaUrn::from_string("media:enc=utf8;fmt=json").unwrap();
+        let record = MediaUrn::from_string("media:enc=utf8;fmt=json;record").unwrap();
+        let summarize = |data: &str| {
+            let urn = CapUrn::from_string(r#"cap:in="media:enc=utf8";summarize;out="media:enc=utf8;summary""#).unwrap();
+            let mut cap = Cap::new(urn, "Summarize".to_string(), vec!["summarize".to_string()]);
+            cap.add_arg(CapArg::new(
+                "media:enc=utf8", "input",
+                true,
+                vec![ArgSource::Stdin { stdin: "media:enc=utf8".to_string() }],
+            ));
+            cap.add_output(CapOutput::new("media:enc=utf8;summary", "summary", "The summary"));
+            cap.add_output(CapOutput::new(data, "data", "What it read"));
+            crate::cap::validation::validate_cap_definition(&cap).expect("the fixture is a valid definition");
+            let manifest = create_test_manifest("Summarize", "1.0.0", "Test", vec![cap.clone()]);
+            recorded_outputs(&cap.urn_string(), Some(&manifest))
+        };
+
+        let (outputs, frames) = summarize("media:enc=utf8;fmt=json");
+        let data = outputs.stream_for("media:enc=utf8;fmt=json").unwrap();
+        let refused = refused_label(data.label(&record));
+        assert!(refused.contains(&record.to_string()) && refused.contains("media:enc=utf8;fmt=json'"), "{refused}");
+        data.label(&json).unwrap();
+        data.start(false, None).unwrap();
+        assert_eq!(starts(&frames)[0].1, json.to_string());
+
+        for stated in [&record, &json] {
+            let (outputs, frames) = summarize("media:enc=utf8;fmt=json;?record");
+            let data = outputs.stream_for("media:enc=utf8;fmt=json;?record").unwrap();
+            data.label(stated).unwrap();
+            data.start(false, None).unwrap();
+            assert_eq!(starts(&frames)[0].1, stated.to_string());
+        }
     }
 
     /// An op that writes two residual rows and nothing else, or fails.
@@ -13762,67 +13832,132 @@ mod tests {
         }
     }
 
+    /// An op that writes one value on its main output and nothing else.
+    struct MainOnlyOp;
+
+    #[async_trait]
+    impl Op<()> for MainOnlyOp {
+        async fn perform(&self, _dry: &mut DryContext, wet: &mut WetContext) -> OpResult<()> {
+            let req: Arc<Request> = wet
+                .get_required(WET_KEY_REQUEST)
+                .map_err(|e| OpError::ExecutionFailed(e.to_string()))?;
+            let main = req.output();
+            main.start(false, None).map_err(|e| OpError::ExecutionFailed(e.to_string()))?;
+            main.emit_cbor(&ciborium::Value::Text("{}".to_string()))
+                .await
+                .map_err(|e| OpError::ExecutionFailed(e.to_string()))?;
+            Ok(())
+        }
+        fn metadata(&self) -> OpMetadata {
+            OpMetadata::builder("MainOnlyOp").build()
+        }
+    }
+
+    /// An op that writes nothing.
+    struct Silent;
+
+    #[async_trait]
+    impl Op<()> for Silent {
+        async fn perform(&self, _dry: &mut DryContext, _wet: &mut WetContext) -> OpResult<()> {
+            Ok(())
+        }
+        fn metadata(&self) -> OpMetadata {
+            OpMetadata::builder("Silent").build()
+        }
+    }
+
+    /// An input package with no streams.
+    fn empty_input() -> InputPackage {
+        let (tx, rx) = crossbeam_channel::unbounded();
+        drop(tx);
+        demux_multi_stream(rx, None, None, None)
+    }
+
+    fn no_peer() -> Arc<dyn PeerInvoker> {
+        Arc::new(NoPeerInvoker)
+    }
+
+    // TEST7370: what the runtime does for an output the handler did not write
+    // to, once it has returned OK. A required single value fails the request,
+    // HANDLER_ERROR, class internal, naming the cartridge, the output and the
+    // cap; nothing is closed or made up for it. A required sequence is sent as
+    // an empty sequence: STREAM_START stating a sequence, then STREAM_END
+    // promising no chunks. An optional output is not sent: it did not fire.
+    #[tokio::test]
+    async fn test7370_an_unwritten_required_value_fails_and_a_required_sequence_is_empty() {
+        let cap = regress_cap();
+        let manifest = create_test_manifest("Regress", "1.0.0", "Test", vec![cap.clone()]);
+
+        // The fit written, nothing else: the residuals are an empty sequence,
+        // the optional outputs are not sent.
+        let (outputs, frames) = recorded_outputs(&cap.urn_string(), Some(&manifest));
+        dispatch_op(Box::new(MainOnlyOp), empty_input(), outputs, no_peer(), full_network())
+            .await
+            .expect("every required single value was written");
+        let sent = starts(&frames);
+        assert_eq!(sent.len(), 2, "the fit and the empty residuals, nothing optional: {sent:?}");
+        let residuals = sent
+            .iter()
+            .find(|(o, ..)| o.as_deref() == Some(RESIDUALS))
+            .expect("the residuals are sent");
+        assert_eq!(residuals.2, Some(true), "the residuals are declared a sequence");
+        let all = frames.lock().unwrap().clone();
+        let residual_frames: Vec<&Frame> =
+            all.iter().filter(|f| f.stream_id.as_deref() == Some(residuals.3.as_str())).collect();
+        assert_eq!(residual_frames.len(), 2, "STREAM_START and STREAM_END only");
+        assert_eq!(residual_frames[1].frame_type, FrameType::StreamEnd);
+        assert_eq!(residual_frames[1].chunk_count, Some(0));
+        assert_eq!(all.iter().filter(|f| f.frame_type == FrameType::StreamEnd).count(), 2);
+
+        // Nothing written: the fit is missing, and the request fails.
+        let (outputs, frames) = recorded_outputs(&cap.urn_string(), Some(&manifest));
+        let failure = dispatch_op(Box::new(Silent), empty_input(), outputs, no_peer(), full_network())
+            .await
+            .expect_err("the fit is required as one value");
+        assert_eq!(failure.failure_code(), None, "sent as HANDLER_ERROR");
+        assert_eq!(failure.attribution_class(), crate::failure::AttributionClass::Internal);
+        match &failure {
+            RuntimeError::Handler(message) => assert_eq!(
+                message,
+                &format!("Regress did not give its output 'fit', which {} requires as one value", cap.urn_string()),
+            ),
+            other => panic!("expected the handler's failure, got {other:?}"),
+        }
+        assert!(frames.lock().unwrap().is_empty(), "nothing is sent for a request that failed");
+    }
+
     // TEST12720: what the runtime sends for outputs the handler did not write
-    // to, once it has returned. A required output is sent empty in its declared
-    // cardinality, so its consumers get a value; an optional one is not sent —
-    // it did not fire. A handler that failed gets nothing sent on its behalf.
+    // to, once it has returned, beyond TEST7370. A handler that wrote a
+    // required sequence and not the required single value fails, and what it
+    // wrote is left open — the request ends with ERR. A handler that failed
+    // gets nothing sent on its behalf. A cap whose `out=` is void has no
+    // output; one served without a definition answers on the one output its
+    // URN states, a single value it must write; a main output declared a
+    // sequence is sent empty; one declared optional is not sent.
     #[tokio::test]
     async fn test12720_unwritten_outputs_when_the_handler_returns() {
         let cap = regress_cap();
         let manifest = create_test_manifest("Regress", "1.0.0", "Test", vec![cap.clone()]);
-        let empty_input = || {
-            let (tx, rx) = crossbeam_channel::unbounded();
-            drop(tx);
-            demux_multi_stream(rx, None, None, None)
-        };
-        let peer = || -> Arc<dyn PeerInvoker> { Arc::new(NoPeerInvoker) };
 
+        // The residuals written, the fit not: the request fails naming the
+        // fit, and the residuals' stream is not closed for it.
         let (outputs, frames) = recorded_outputs(&cap.urn_string(), Some(&manifest));
-        dispatch_op(Box::new(ResidualsOnlyOp { fail: false }), empty_input(), outputs, peer(), full_network())
+        let failure = dispatch_op(Box::new(ResidualsOnlyOp { fail: false }), empty_input(), outputs, no_peer(), full_network())
             .await
-            .unwrap();
+            .expect_err("the fit is required as one value");
+        assert!(failure.failure_reason().contains("'fit'"), "{}", failure.failure_reason());
         let sent = starts(&frames);
-        let outputs_named: Vec<&str> = sent.iter().filter_map(|(o, ..)| o.as_deref()).collect();
-        assert_eq!(sent.len(), 2, "the written output and the required unwritten one: {sent:?}");
-        assert_eq!(outputs_named, vec![RESIDUALS], "the residuals are named; optional outputs did not fire: {sent:?}");
-        // The other stream is the main output's: it names none.
-        let fit = sent.iter().find(|(o, ..)| o.is_none()).expect("the main output's stream");
-        assert_eq!(fit.1, FIT);
-        assert_eq!(fit.2, Some(false), "the fit is declared a single value");
-        // The empty stream is a whole stream: STREAM_END promising no chunks.
-        let all = frames.lock().unwrap().clone();
-        let fit_frames: Vec<&Frame> = all.iter().filter(|f| f.stream_id.as_deref() == Some(fit.3.as_str())).collect();
-        assert_eq!(fit_frames.len(), 2, "STREAM_START and STREAM_END only");
-        assert_eq!(fit_frames[1].frame_type, FrameType::StreamEnd);
-        assert_eq!(fit_frames[1].chunk_count, Some(0));
-        // Every stream that was opened was closed.
-        let ended = all.iter().filter(|f| f.frame_type == FrameType::StreamEnd).count();
-        assert_eq!(ended, 2);
-
-        // A required SEQUENCE output nobody wrote to is an empty sequence.
-        struct Silent;
-        #[async_trait]
-        impl Op<()> for Silent {
-            async fn perform(&self, _dry: &mut DryContext, _wet: &mut WetContext) -> OpResult<()> {
-                Ok(())
-            }
-            fn metadata(&self) -> OpMetadata {
-                OpMetadata::builder("Silent").build()
-            }
-        }
-        let (outputs, frames) = recorded_outputs(&cap.urn_string(), Some(&manifest));
-        dispatch_op(Box::new(Silent), empty_input(), outputs, peer(), full_network()).await.unwrap();
-        let sent = starts(&frames);
-        assert_eq!(sent.len(), 2, "{sent:?}");
-        let residuals = sent.iter().find(|(o, ..)| o.as_deref() == Some(RESIDUALS)).unwrap();
-        assert_eq!(residuals.2, Some(true), "the residuals are declared a sequence");
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert_eq!(sent[0].0.as_deref(), Some(RESIDUALS));
+        assert!(frames.lock().unwrap().iter().all(|f| f.frame_type != FrameType::StreamEnd));
 
         // A failed handler: only what it wrote itself, and that left open —
         // the request ends with ERR, not with outputs made up for it.
         let (outputs, frames) = recorded_outputs(&cap.urn_string(), Some(&manifest));
-        dispatch_op(Box::new(ResidualsOnlyOp { fail: true }), empty_input(), outputs, peer(), full_network())
+        let failure = dispatch_op(Box::new(ResidualsOnlyOp { fail: true }), empty_input(), outputs, no_peer(), full_network())
             .await
             .expect_err("the handler failed");
+        assert!(failure.failure_reason().contains("no fit"), "its own failure: {}", failure.failure_reason());
         let sent = starts(&frames);
         assert_eq!(sent.len(), 1, "{sent:?}");
         assert_eq!(sent[0].0.as_deref(), Some(RESIDUALS));
@@ -13830,7 +13965,7 @@ mod tests {
 
         // A cap whose `out=` is void has no output: nothing is opened for it.
         let (outputs, frames) = recorded_outputs(r#"cap:in="media:enc=utf8";sink;out=media:void"#, None);
-        dispatch_op(Box::new(Silent), empty_input(), outputs, peer(), full_network()).await.unwrap();
+        dispatch_op(Box::new(Silent), empty_input(), outputs, no_peer(), full_network()).await.unwrap();
         assert!(frames.lock().unwrap().is_empty());
 
         // The main output's label follows the cap's effect, and is not its
@@ -13838,19 +13973,28 @@ mod tests {
         // input's type and names the output its `out=`.
         let pass = r#"cap:effect=none;in="media:enc=utf8;line";out="media:enc=utf8";pass"#;
         let (outputs, frames) = recorded_outputs(pass, None);
-        dispatch_op(Box::new(Silent), empty_input(), outputs, peer(), full_network()).await.unwrap();
+        dispatch_op(Box::new(MainOnlyOp), empty_input(), outputs, no_peer(), full_network()).await.unwrap();
         let sent = starts(&frames);
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].0, None, "the main output's stream names no output");
         assert_eq!(sent[0].1, derive_response_media(pass).unwrap());
         assert_ne!(sent[0].1, "media:enc=utf8", "the label is the input's type: {}", sent[0].1);
 
-        // A cap served without a definition answers on the one output its URN states.
-        let (outputs, frames) = recorded_outputs(r#"cap:in="media:enc=utf8";count;out="media:integer""#, None);
-        dispatch_op(Box::new(Silent), empty_input(), outputs, peer(), full_network()).await.unwrap();
+        // A cap served without a definition answers on the one output its URN
+        // states: a single value, which a handler that wrote nothing did not
+        // give, named by its URN for want of a name.
+        let count = r#"cap:in="media:enc=utf8";count;out="media:integer""#;
+        let (outputs, frames) = recorded_outputs(count, None);
+        dispatch_op(Box::new(MainOnlyOp), empty_input(), outputs, no_peer(), full_network()).await.unwrap();
         let sent = starts(&frames);
         assert_eq!(sent.len(), 1);
         assert_eq!((sent[0].0.as_deref(), sent[0].1.as_str()), (None, "media:integer"));
+        let (outputs, frames) = recorded_outputs(count, None);
+        let failure = dispatch_op(Box::new(Silent), empty_input(), outputs, no_peer(), full_network())
+            .await
+            .expect_err("the one output is required as one value");
+        assert!(failure.failure_reason().contains("'media:integer'"), "{}", failure.failure_reason());
+        assert!(frames.lock().unwrap().is_empty());
 
         // A cap of one text input and the one output `declare` makes.
         let one_output = |urn: &str, name: &str, declare: &dyn Fn(crate::cap::definition::CapOutput) -> crate::cap::definition::CapOutput| {
@@ -13874,7 +14018,7 @@ mod tests {
             output
         });
         let (outputs, frames) = recorded_outputs(&listing.urn_string(), Some(&manifest));
-        dispatch_op(Box::new(Silent), empty_input(), outputs, peer(), full_network()).await.unwrap();
+        dispatch_op(Box::new(Silent), empty_input(), outputs, no_peer(), full_network()).await.unwrap();
         let sent = starts(&frames);
         assert_eq!(sent.len(), 1, "{sent:?}");
         assert_eq!((sent[0].0.as_deref(), sent[0].2), (None, Some(true)));
@@ -13882,7 +14026,7 @@ mod tests {
         // nobody wrote to it.
         let (maybe, manifest) = one_output(r#"cap:in="media:enc=utf8";maybe;out="media:integer""#, "maybe", &|output| output.optional(true));
         let (outputs, frames) = recorded_outputs(&maybe.urn_string(), Some(&manifest));
-        dispatch_op(Box::new(Silent), empty_input(), outputs, peer(), full_network()).await.unwrap();
+        dispatch_op(Box::new(Silent), empty_input(), outputs, no_peer(), full_network()).await.unwrap();
         assert!(frames.lock().unwrap().is_empty());
 
         // A request made from a bare stream has an output nothing is known
@@ -13896,7 +14040,7 @@ mod tests {
             None,
             Limits::default().max_chunk,
         );
-        dispatch_op(Box::new(Silent), empty_input(), ResponseOutputs::undeclared(bare), peer(), full_network()).await.unwrap();
+        dispatch_op(Box::new(Silent), empty_input(), ResponseOutputs::undeclared(bare), no_peer(), full_network()).await.unwrap();
         assert!(frames.lock().unwrap().is_empty());
     }
 

@@ -377,7 +377,7 @@ impl ResponseAudit {
             let (expected, holds) = if output.carries_input {
                 (&self.runtime_input, emitted.is_equivalent(&self.runtime_input))
             } else {
-                (&output.urn, emitted.satisfies(&output.urn))
+                (&output.urn, emitted.within_complete(&output.urn))
             };
             if !holds {
                 return Err(self.breach(format!(
@@ -431,18 +431,29 @@ impl ResponseAudit {
         self.output_of(stream_id).map_or(false, |o| o.main)
     }
 
-    /// Audit a successful end of the request: every required output has a
-    /// stream. An optional output without one did not fire.
-    pub fn audit_end(&self) -> Result<(), StreamIoError> {
-        for (output, opened) in self.contract.outputs.iter().zip(&self.opened) {
-            if !output.optional && !opened {
+    /// Audit a successful end of the request, and say which outputs it gave
+    /// as empty sequences. A required output that is one value must have a
+    /// stream: an empty value is not known to be of the output's type. A
+    /// required sequence without one is empty, and the step gives it so; an
+    /// optional output without one did not fire.
+    ///
+    /// Returns the indices, among the contract's outputs, of the required
+    /// sequences that had no stream.
+    pub fn audit_end(&self) -> Result<Vec<usize>, StreamIoError> {
+        let mut empty = Vec::new();
+        for (index, (output, opened)) in self.contract.outputs.iter().zip(&self.opened).enumerate() {
+            if output.optional || *opened {
+                continue;
+            }
+            if !output.shape.is_sequence {
                 return Err(self.breach(format!(
-                    "the request ended without a stream for required output '{}'",
-                    output.urn
+                    "the request ended without a stream for required output '{}' ({}), which is one value",
+                    output.name, output.urn
                 )));
             }
+            empty.push(index);
         }
-        Ok(())
+        Ok(empty)
     }
 
     /// What the value a stream carries is: its label, which the engine keeps
@@ -469,20 +480,59 @@ impl ResponseAudit {
                 self.cap_urn_str, index
             ))
         })?;
+        if !self.follows_input(output) {
+            return self.emitted_media(frame.media_urn.as_deref());
+        }
+        self.followed_label(output, runtime_input)
+    }
+
+    /// What the empty sequence a required output gave without a stream
+    /// ([`audit_end`](Self::audit_end)) is: what its stream would have been
+    /// labelled with had it stated nothing. An output that carries the input,
+    /// or the main output of an `effect=none` or `effect=patch` cap, follows
+    /// `runtime_input` as [`value_label`](Self::value_label) says; any other
+    /// output is its declared media URN.
+    pub fn empty_sequence_label(
+        &self,
+        index: usize,
+        runtime_input: &crate::MediaUrn,
+    ) -> Result<crate::MediaUrn, StreamIoError> {
+        let output = self.contract.outputs.get(index).ok_or_else(|| {
+            StreamIoError::Protocol(format!(
+                "empty sequence label: cap '{}' declares no output #{}",
+                self.cap_urn_str, index
+            ))
+        })?;
+        if !self.follows_input(output) {
+            return Ok(output.urn.clone());
+        }
+        self.followed_label(output, runtime_input)
+    }
+
+    /// Whether what `output` holds is decided by what the cap was fed: it
+    /// carries the input, or it is the main output of an `effect=none` or
+    /// `effect=patch` cap.
+    fn follows_input(&self, output: &DeclaredOutput) -> bool {
+        output.carries_input
+            || (output.main
+                && matches!(
+                    self.cap.effect(),
+                    crate::urn::cap_urn::CapEffect::None | crate::urn::cap_urn::CapEffect::Patch
+                ))
+    }
+
+    /// The label of an output that follows its input, given `runtime_input`.
+    fn followed_label(
+        &self,
+        output: &DeclaredOutput,
+        runtime_input: &crate::MediaUrn,
+    ) -> Result<crate::MediaUrn, StreamIoError> {
         if output.carries_input {
             return Ok(runtime_input.clone());
         }
-        let follows_input = output.main
-            && matches!(
-                self.cap.effect(),
-                crate::urn::cap_urn::CapEffect::None | crate::urn::cap_urn::CapEffect::Patch
-            );
-        if !follows_input {
-            return self.emitted_media(frame.media_urn.as_deref());
-        }
         self.cap.apply_to_runtime_input_media(runtime_input).map_err(|e| {
             StreamIoError::Protocol(format!(
-                "value label: what cap '{}' gives for '{}' cannot be known: {}",
+                "label: what cap '{}' gives for '{}' cannot be known: {}",
                 self.cap_urn_str, runtime_input, e
             ))
         })
@@ -1962,9 +2012,25 @@ impl TerminalOutput {
                         }));
                     }
                     // A request that succeeded owes a stream for every
-                    // required output.
-                    if let Err(e) = self.effect_audit.audit_end() {
-                        return Some(Err(e));
+                    // required single value; a required sequence without one
+                    // is empty. When that is the main output, what it holds
+                    // is an empty sequence, labelled as its stream would
+                    // have been.
+                    let empty = match self.effect_audit.audit_end() {
+                        Ok(empty) => empty,
+                        Err(e) => return Some(Err(e)),
+                    };
+                    if let Some(&main) = empty
+                        .iter()
+                        .find(|&&index| self.effect_audit.contract().outputs()[index].main)
+                    {
+                        match self.effect_audit.empty_sequence_label(main, &self.runtime_input) {
+                            Ok(label) => {
+                                self.is_sequence = Some(true);
+                                self.label = Some(label);
+                            }
+                            Err(e) => return Some(Err(e)),
+                        }
                     }
                     // Terminal metadata IS the final progress event (L5).
                     let final_progress = frame.final_progress().unwrap_or(1.0) as f32;
@@ -2247,8 +2313,21 @@ pub async fn collect_response(
                         }
 
                         // A request that succeeded owes a stream for every
-                        // required output.
-                        effect_audit.audit_end()?;
+                        // required single value; a required sequence without
+                        // one is an empty sequence, which the step gives on
+                        // that output.
+                        for output in effect_audit.audit_end()? {
+                            let Some(index) = sink_of[output] else { continue };
+                            let label = effect_audit
+                                .empty_sequence_label(output, &runtime_input.resolve().await?)?;
+                            let slot = &mut collected[index];
+                            slot.fired = true;
+                            slot.is_sequence = Some(true);
+                            if let Some(w) = sinks[index].writer.as_mut() {
+                                w.on_stream_start(Some(true), &label.to_string(), None, None).await?;
+                            }
+                            slot.label = Some(label);
+                        }
 
                         // A payload on END itself is the main output's.
                         if let (Some(index), Some(payload)) = (main_sink, &frame.payload) {
@@ -2838,8 +2917,8 @@ mod tests {
     // TEST12724: every response stream is audited against the output it names.
     // It must name a declared output, once; what it carries must be what that
     // output carries; and its shape must be that output's. A request that
-    // succeeds owes a stream for every required output and none for an
-    // optional one.
+    // succeeds owes a stream for every required single value; a required
+    // sequence without one is empty, and an optional output owes none.
     #[test]
     fn test12724_a_response_stream_is_audited_against_the_output_it_names() {
         let rid = MessageId::new_uuid();
@@ -2851,8 +2930,8 @@ mod tests {
         assert_eq!(ok.audit_frame(&response_start(&rid, "b", "media:residual;record;list;fmt=json;enc=utf8", RESIDUALS, true)).unwrap().name, "residuals");
         // An output that carries the input is labelled with the input's type.
         assert_eq!(ok.audit_frame(&response_start(&rid, "c", REJECTED, SERIES, false)).unwrap().name, "rejected");
-        // What an output carries may be more specific than the output's URN.
-        assert_eq!(ok.audit_frame(&response_start(&rid, "d", NOTE, "media:enc=utf8;note;warning", false)).unwrap().name, "note");
+        // What an output carries is inside its URN, read complete.
+        assert_eq!(ok.audit_frame(&response_start(&rid, "d", NOTE, NOTE, false)).unwrap().name, "note");
         assert!(ok.is_main_stream(Some("a")) && !ok.is_main_stream(Some("b")));
         assert_eq!(ok.output_of(Some("c")).map(|o| o.name.as_str()), Some("rejected"));
         assert!(ok.output_of(Some("never-started")).is_none() && !ok.is_main_stream(Some("never-started")));
@@ -2938,20 +3017,29 @@ mod tests {
         assert!(reshaped.audit_frame(&response_start(&rid, "a", FIT, FIT, true)).is_err());
         reshaped.audit_frame(&response_start(&rid, "b", FIT, FIT, false)).unwrap();
 
-        // The end of a successful request: both required outputs, or it is a breach naming the missing one.
-        let mut only_fit = audit();
-        only_fit.audit_frame(&response_start(&rid, "a", FIT, FIT, false)).unwrap();
-        match only_fit.audit_end() {
+        // The end of a successful request: the fit, one value, must have a
+        // stream, or it is a breach naming it; the residuals, a sequence, are
+        // empty without one.
+        let mut only_residuals = audit();
+        only_residuals.audit_frame(&response_start(&rid, "b", RESIDUALS, RESIDUALS, true)).unwrap();
+        match only_residuals.audit_end() {
             Err(StreamIoError::OutputContract { detail, .. }) => {
-                assert!(detail.contains("required") && detail.contains("residual"), "{detail}");
-                assert!(!detail.contains("regression"), "the output that did arrive is not named: {detail}");
+                assert!(detail.contains("required") && detail.contains("'fit'") && detail.contains(FIT), "{detail}");
+                assert!(detail.contains("one value"), "{detail}");
+                assert!(!detail.contains("residual"), "the output that did arrive is not named: {detail}");
             }
             other => panic!("expected an output-contract breach, got {other:?}"),
         }
+        let mut only_fit = audit();
+        only_fit.audit_frame(&response_start(&rid, "a", FIT, FIT, false)).unwrap();
+        assert_eq!(only_fit.audit_end().unwrap(), vec![declared(RESIDUALS)], "the residuals are an empty sequence");
         let mut both = audit();
         both.audit_frame(&response_start(&rid, "a", FIT, FIT, false)).unwrap();
         both.audit_frame(&response_start(&rid, "b", RESIDUALS, RESIDUALS, true)).unwrap();
-        both.audit_end().expect("the optional outputs did not fire, and that is no breach");
+        assert!(
+            both.audit_end().expect("the optional outputs did not fire, and that is no breach").is_empty(),
+            "every required output had a stream"
+        );
     }
 
     /// Collect the response `frames` of the regress cap, recording every credit grant.
@@ -3217,6 +3305,104 @@ mod tests {
             output,
             writer: None,
             spool: None,
+        }
+    }
+
+    // TEST8461: the engine holds the label of a stream for an output other
+    // than the main one to that output read complete: an output does not give
+    // what it does not mention. A label naming a tag the output does not say
+    // is a breach naming both; one the output leaves open with `?` holds.
+    #[test]
+    fn test8461_another_outputs_label_is_held_to_the_output_read_complete() {
+        use crate::cap::definition::{ArgSource, CapArg, CapOutput};
+        let rid = MessageId::new_uuid();
+        let audit_with = |data: &str| {
+            let urn = r#"cap:in="media:enc=utf8";summarize;out="media:enc=utf8;summary""#;
+            let mut cap = crate::Cap::new(crate::CapUrn::from_string(urn).unwrap(), "Summarize".to_string(), vec!["summarize".to_string()]);
+            cap.add_arg(CapArg::new("media:enc=utf8", "input", true, vec![ArgSource::Stdin { stdin: "media:enc=utf8".to_string() }]));
+            cap.add_output(CapOutput::new("media:enc=utf8;summary", "summary", "The summary"));
+            cap.add_output(CapOutput::new(data, "data", "What it read"));
+            crate::cap::validation::validate_cap_definition(&cap).expect("the fixture is a valid definition");
+            ResponseAudit::new(urn, ResponseContract::of(&cap).unwrap()).unwrap()
+        };
+        let data_start = |output: &str, media: &str| {
+            Frame::stream_start(rid.clone(), "d".to_string(), media.to_string(), Some(false)).for_output(output)
+        };
+        let json = "media:enc=utf8;fmt=json";
+        let record = "media:enc=utf8;fmt=json;record";
+
+        // Declared `media:enc=utf8;fmt=json`: a record is outside it.
+        match audit_with(json).audit_frame(&data_start(json, record)) {
+            Err(StreamIoError::OutputContract { detail, .. }) => {
+                assert!(detail.contains(record) && detail.contains(json), "{detail}");
+            }
+            other => panic!("expected an output-contract breach, got {:?}", other.map(|o| o.name.clone())),
+        }
+        assert_eq!(audit_with(json).audit_frame(&data_start(json, json)).unwrap().name, "data");
+
+        // Declared `media:enc=utf8;fmt=json;?record`: a record or not.
+        let maybe = "media:enc=utf8;fmt=json;?record";
+        assert_eq!(audit_with(maybe).audit_frame(&data_start(maybe, record)).unwrap().name, "data");
+        assert_eq!(audit_with(maybe).audit_frame(&data_start(maybe, json)).unwrap().name, "data");
+    }
+
+    // TEST8460: a step whose cartridge ends without a stream for a required
+    // sequence output gives an empty sequence there, labelled with the
+    // output's own URN, buffered or streamed to a writer; one that ends
+    // without a stream for a required single value fails with the output
+    // contract's breach, naming the output.
+    #[tokio::test]
+    async fn test8460_a_required_output_with_no_stream_is_an_empty_sequence_or_a_breach() {
+        let rid = MessageId::new_uuid();
+        let fit_only = || {
+            vec![
+                response_start(&rid, "fit", FIT, FIT, false),
+                chunk_of(&rid, "fit", 0, b"FIT"),
+                Frame::stream_end(rid.clone(), "fit".to_string(), 1),
+                Frame::end_ok(rid.clone(), None),
+            ]
+        };
+
+        // Buffered: the residuals fired, as a sequence of no items.
+        let mut sinks = [buffered(declared(RESIDUALS)), buffered(declared(FIT))];
+        let collected = collect_into(fit_only(), &mut sinks).await.expect("the request succeeded");
+        let residuals = &collected[0];
+        assert!(residuals.fired, "a required sequence with no stream is empty, not absent");
+        assert_eq!(residuals.is_sequence, Some(true));
+        assert!(residuals.bytes.is_empty());
+        assert!(decode_terminal_output(&residuals.bytes, residuals.is_sequence).unwrap().is_empty());
+        let label = residuals.label.as_ref().expect("an empty sequence has a label");
+        assert!(label.is_equivalent(&crate::MediaUrn::from_string(RESIDUALS).unwrap()), "{label}");
+        assert!(collected[1].fired);
+
+        // Streamed: the writer is told the stream started, as a sequence of
+        // the output's URN, and ended, with nothing in between.
+        let recording = std::sync::Arc::new(std::sync::Mutex::new(Recording::default()));
+        let mut writer = recording.clone();
+        let mut sinks = [OutputSink { output: declared(RESIDUALS), writer: Some(&mut writer), spool: None }];
+        let collected = collect_into(fit_only(), &mut sinks).await.expect("the request succeeded");
+        assert!(collected[0].fired);
+        let recording = recording.lock().unwrap();
+        assert_eq!(recording.started.len(), 1, "{:?}", recording.started);
+        assert_eq!(recording.started[0].0, Some(true));
+        assert!(crate::MediaUrn::from_string(&recording.started[0].1)
+            .unwrap()
+            .is_equivalent(&crate::MediaUrn::from_string(RESIDUALS).unwrap()));
+        assert!(recording.payloads.is_empty());
+        assert_eq!(recording.ended, 1);
+
+        // The fit, one value, with no stream: the step fails, naming it.
+        let residuals_only = vec![
+            response_start(&rid, "res", RESIDUALS, RESIDUALS, true),
+            Frame::stream_end(rid.clone(), "res".to_string(), 0),
+            Frame::end_ok(rid.clone(), None),
+        ];
+        let mut sinks = [buffered(declared(RESIDUALS)), buffered(declared(FIT))];
+        match collect_into(residuals_only, &mut sinks).await {
+            Err(StreamIoError::OutputContract { detail, .. }) => {
+                assert!(detail.contains("'fit'") && detail.contains(FIT) && detail.contains("one value"), "{detail}");
+            }
+            other => panic!("expected the output contract's breach, got {:?}", other.map(|_| ())),
         }
     }
 

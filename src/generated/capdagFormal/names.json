@@ -708,6 +708,12 @@
     "renamed": false
   },
   {
+    "lean_name": "CapDAG.Exec.withinComplete",
+    "kind": "function",
+    "rust_path": "exec::within_complete",
+    "renamed": true
+  },
+  {
     "lean_name": "CapDAG.Run.Control.admits",
     "kind": "function",
     "rust_path": "run::control::admits",
