@@ -69,7 +69,7 @@ use std::sync::Arc;
 use std::time::Instant;
 use tokio::io::{BufReader, BufWriter};
 use tokio::sync::{mpsc, Mutex, RwLock};
-use tracing::{error, info, warn};
+use tracing::{debug, error, info, warn};
 
 // =============================================================================
 // ERROR TYPES
@@ -612,6 +612,69 @@ struct MasterConnection {
     connected_at: std::sync::Mutex<Instant>,
     /// Last error message (if unhealthy)
     last_error: RwLock<Option<String>>,
+    /// Whether the master's owner has retired this connection. Replaced
+    /// on reattach: a new connection is not retired.
+    retirement: std::sync::Mutex<MasterRetirement>,
+}
+
+/// The mark a master's owner sets before it ends a master's connection on
+/// purpose ([`RelaySwitch::master_retirement`]). The switch then takes the
+/// end of that connection as expected rather than as the master dying: it
+/// still detaches the master and fails what was pending on it, and says so
+/// at debug.
+#[derive(Clone, Debug, Default)]
+pub struct MasterRetirement(Arc<AtomicBool>);
+
+impl MasterRetirement {
+    /// Mark the connection as ended by its owner. Called before ending it.
+    pub fn retire(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    fn is_retired(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+/// Spawn the task that reads a master's frames into the switch's inbound
+/// channel until its connection ends. The end of a retired connection is
+/// expected and said at debug; any other end is the master dying.
+fn spawn_master_reader(
+    master_idx: usize,
+    mut reader: FrameReader<BufReader<OwnedReadHalf>>,
+    tx: mpsc::UnboundedSender<Inbound>,
+    retirement: MasterRetirement,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        loop {
+            match reader.read().await {
+                Ok(Some(frame)) => {
+                    if tx.send(Inbound::Frame(master_idx, Ok(frame))).is_err() {
+                        warn!("[RelaySwitch] master {} reader: frame_tx closed", master_idx);
+                        break;
+                    }
+                }
+                Ok(None) => {
+                    if retirement.is_retired() {
+                        debug!("[RelaySwitch] master {} reader: socket closed (EOF) after retirement", master_idx);
+                    } else {
+                        warn!("[RelaySwitch] master {} reader: socket closed (EOF)", master_idx);
+                    }
+                    let _ = tx.send(Inbound::Frame(master_idx, Err(CborError::UnexpectedEof)));
+                    break;
+                }
+                Err(e) => {
+                    if retirement.is_retired() {
+                        debug!("[RelaySwitch] master {} reader: socket error after retirement: {}", master_idx, e);
+                    } else {
+                        error!("[RelaySwitch] master {} reader: socket error: {}", master_idx, e);
+                    }
+                    let _ = tx.send(Inbound::Frame(master_idx, Err(e)));
+                    break;
+                }
+            }
+        }
+    })
 }
 
 impl std::fmt::Debug for MasterConnection {
@@ -997,45 +1060,19 @@ impl RelaySwitch {
                 reader_handle: Mutex::new(None), // Spawned in phase 2
                 connected_at: std::sync::Mutex::new(Instant::now()),
                 last_error: RwLock::new(None),
+                retirement: std::sync::Mutex::new(MasterRetirement::default()),
             });
         }
 
         // Phase 2: All masters verified — spawn reader tasks
         for (master_idx, socket_reader) in pending_readers {
-            let tx = frame_tx.clone();
-            let reader_handle = tokio::spawn(async move {
-                let mut reader = socket_reader;
-                loop {
-                    match reader.read().await {
-                        Ok(Some(frame)) => {
-                            if tx.send(Inbound::Frame(master_idx, Ok(frame))).is_err() {
-                                tracing::warn!(
-                                    "[RelaySwitch] master {} reader: frame_tx closed",
-                                    master_idx
-                                );
-                                break;
-                            }
-                        }
-                        Ok(None) => {
-                            tracing::warn!(
-                                "[RelaySwitch] master {} reader: socket closed (EOF)",
-                                master_idx
-                            );
-                            let _ = tx.send(Inbound::Frame(master_idx, Err(CborError::UnexpectedEof)));
-                            break;
-                        }
-                        Err(e) => {
-                            tracing::error!(
-                                "[RelaySwitch] master {} reader: socket error: {}",
-                                master_idx,
-                                e
-                            );
-                            let _ = tx.send(Inbound::Frame(master_idx, Err(e)));
-                            break;
-                        }
-                    }
-                }
-            });
+            let retirement = masters[master_idx]
+                .retirement
+                .lock()
+                .expect("retirement mutex poisoned")
+                .clone();
+            let reader_handle =
+                spawn_master_reader(master_idx, socket_reader, frame_tx.clone(), retirement);
             // `reader_handle` is `Mutex<Option<…>>`; lock briefly
             // to install the freshly-spawned task. No `await` is
             // crossed while the inner Mutex is held.
@@ -1523,6 +1560,22 @@ impl RelaySwitch {
     /// Get the total count of masters (healthy and unhealthy).
     pub async fn master_count(&self) -> usize {
         self.masters.read().await.len()
+    }
+
+    /// The retirement mark of master `master_idx`'s current connection: its
+    /// owner retires it before ending the connection on purpose, so the
+    /// switch takes that end as expected rather than as the master dying.
+    pub async fn master_retirement(&self, master_idx: usize) -> Result<MasterRetirement, RelaySwitchError> {
+        let masters = self.masters.read().await;
+        let master = masters.get(master_idx).ok_or_else(|| {
+            RelaySwitchError::Protocol(format!(
+                "master_retirement: no master {} (the switch has {})",
+                master_idx,
+                masters.len()
+            ))
+        })?;
+        let retirement = master.retirement.lock().expect("retirement mutex poisoned").clone();
+        Ok(retirement)
     }
 
     /// Whether `add_master(id, …)` is legitimate RIGHT NOW: no slot
@@ -3010,41 +3063,11 @@ impl RelaySwitch {
             }
         }
 
-        // Spawn reader task
-        let tx = self.frame_tx.clone();
-        let reader_handle = tokio::spawn(async move {
-            let mut reader = socket_reader;
-            loop {
-                match reader.read().await {
-                    Ok(Some(frame)) => {
-                        if tx.send(Inbound::Frame(master_idx, Ok(frame))).is_err() {
-                            tracing::warn!(
-                                "[RelaySwitch] master {} reader: frame_tx closed",
-                                master_idx
-                            );
-                            break;
-                        }
-                    }
-                    Ok(None) => {
-                        tracing::warn!(
-                            "[RelaySwitch] master {} reader: socket closed (EOF)",
-                            master_idx
-                        );
-                        let _ = tx.send(Inbound::Frame(master_idx, Err(CborError::UnexpectedEof)));
-                        break;
-                    }
-                    Err(e) => {
-                        tracing::error!(
-                            "[RelaySwitch] master {} reader: socket error: {}",
-                            master_idx,
-                            e
-                        );
-                        let _ = tx.send(Inbound::Frame(master_idx, Err(e)));
-                        break;
-                    }
-                }
-            }
-        });
+        // Spawn reader task, on this connection's own retirement mark: a
+        // reattached slot starts a connection that is not retired.
+        let retirement = MasterRetirement::default();
+        let reader_handle =
+            spawn_master_reader(master_idx, socket_reader, self.frame_tx.clone(), retirement.clone());
 
         let cap_count = caps.len();
         let healthy_at_register = identity_failure.is_none();
@@ -3096,6 +3119,7 @@ impl RelaySwitch {
                     reader_handle: Mutex::new(Some(reader_handle)),
                     connected_at: std::sync::Mutex::new(Instant::now()),
                     last_error: RwLock::new(identity_failure.clone()),
+                    retirement: std::sync::Mutex::new(retirement),
                 });
             }
             Some(slot_idx) => {
@@ -3127,6 +3151,7 @@ impl RelaySwitch {
                 *slot.host_protocol_stats.write().await = payload.host_protocol_stats;
                 slot.healthy.store(healthy_at_register, Ordering::SeqCst);
                 *slot.last_error.write().await = identity_failure.clone();
+                *slot.retirement.lock().expect("retirement mutex poisoned") = retirement;
                 {
                     let mut handle_slot = slot.reader_handle.lock().await;
                     if let Some(prev) = handle_slot.take() {
@@ -4278,7 +4303,7 @@ impl RelaySwitch {
         let reason_owned = reason.to_string();
 
         // Get master info before marking unhealthy
-        let (was_healthy, cap_count, connected_seconds) = {
+        let (was_healthy, cap_count, connected_seconds, retired) = {
             let masters = self.masters.read().await;
             if master_idx >= masters.len() {
                 let total = masters.len();
@@ -4298,7 +4323,14 @@ impl RelaySwitch {
                 .expect("connected_at mutex poisoned")
                 .elapsed()
                 .as_secs();
-            (was_healthy, cap_count, connected_seconds)
+            // A connection its owner retired ended on purpose: the same
+            // clean-up follows, said at debug, since nothing went wrong.
+            let retired = master
+                .retirement
+                .lock()
+                .expect("retirement mutex poisoned")
+                .is_retired();
+            (was_healthy, cap_count, connected_seconds, retired)
         };
 
         // The slot is DETACHED from here on, whatever the health flag
@@ -4326,7 +4358,9 @@ impl RelaySwitch {
                 .lock()
                 .expect("peer holds mutex poisoned")
                 .forget_source(master_idx);
-            if forgotten > 0 {
+            if forgotten > 0 && retired {
+                debug!(master_idx, forgotten, "[RelaySwitch] held peer requests of a retired master dropped");
+            } else if forgotten > 0 {
                 warn!(master_idx, forgotten, "[RelaySwitch] held peer requests of a dead master dropped");
             }
         }
@@ -4343,13 +4377,22 @@ impl RelaySwitch {
         }
         self.admission.disable_master(master_idx);
 
-        error!(
-            master_idx = master_idx,
-            cap_count = cap_count,
-            connected_seconds = connected_seconds,
-            reason = %reason_owned,
-            "[RelaySwitch] Master died - marking unhealthy and cleaning up"
-        );
+        if retired {
+            debug!(
+                master_idx = master_idx,
+                cap_count = cap_count,
+                connected_seconds = connected_seconds,
+                "[RelaySwitch] Master retired by its owner - marking unhealthy and cleaning up"
+            );
+        } else {
+            error!(
+                master_idx = master_idx,
+                cap_count = cap_count,
+                connected_seconds = connected_seconds,
+                reason = %reason_owned,
+                "[RelaySwitch] Master died - marking unhealthy and cleaning up"
+            );
+        }
 
         // Find all pending requests routed to this master
         let dead_keys = {
@@ -4357,7 +4400,13 @@ impl RelaySwitch {
             requests.keys_where(|s| s.routing.destination_master_idx == master_idx)
         };
 
-        if !dead_keys.is_empty() {
+        if !dead_keys.is_empty() && retired {
+            debug!(
+                master_idx = master_idx,
+                pending_requests = dead_keys.len(),
+                "[RelaySwitch] Failing pending requests of a retired master"
+            );
+        } else if !dead_keys.is_empty() {
             warn!(
                 master_idx = master_idx,
                 pending_requests = dead_keys.len(),
@@ -4429,11 +4478,19 @@ impl RelaySwitch {
             let total = masters.len();
             (healthy, total)
         };
-        info!(
-            healthy_masters = healthy_count,
-            total_masters = total_count,
-            "[RelaySwitch] Master health updated after death"
-        );
+        if retired {
+            debug!(
+                healthy_masters = healthy_count,
+                total_masters = total_count,
+                "[RelaySwitch] Master health updated after retirement"
+            );
+        } else {
+            info!(
+                healthy_masters = healthy_count,
+                total_masters = total_count,
+                "[RelaySwitch] Master health updated after death"
+            );
+        }
 
         Ok(())
     }
@@ -9562,6 +9619,116 @@ mod tests {
         );
         let summary = stats.requests.recent_terminated.last().unwrap();
         assert_eq!(summary.rid, key.1.to_string());
+    }
+
+    /// A one-master switch whose master's connection ends, retired by its
+    /// owner first or not, with a request pending on it: what was logged at
+    /// warn and above meanwhile, and the code of the ERR the request got.
+    async fn end_of_a_master(retire: bool) -> (Vec<(tracing::Level, String)>, Option<String>) {
+        use tracing_subscriber::layer::{Context, SubscriberExt};
+        use tracing_subscriber::Layer;
+
+        struct Collect(Arc<std::sync::Mutex<Vec<(tracing::Level, String)>>>);
+        impl<S: tracing::Subscriber> Layer<S> for Collect {
+            fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+                struct Message(String);
+                impl tracing::field::Visit for Message {
+                    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                        if field.name() == "message" {
+                            self.0 = format!("{value:?}");
+                        }
+                    }
+                }
+                let level = *event.metadata().level();
+                if level <= tracing::Level::WARN {
+                    let mut message = Message(String::new());
+                    event.record(&mut message);
+                    self.0.lock().unwrap().push((level, message.0));
+                }
+            }
+        }
+        let logged = Arc::new(std::sync::Mutex::new(Vec::new()));
+        // This test's runtime runs every task on this thread, the switch's
+        // reader included, so the thread's subscriber sees all they log.
+        let _collecting =
+            tracing::subscriber::set_default(tracing_subscriber::registry().with(Collect(Arc::clone(&logged))));
+
+        let (engine_socket, slave_socket) = UnixStream::pair().expect("socket pair");
+        let limits = Limits::default();
+        let caps = serde_json::json!([CAP_IDENTITY]);
+        let slave = tokio::spawn(async move { slave_notify_with_identity(slave_socket, &caps, &limits).await });
+        let switch = RelaySwitch::new(
+            wrap_with_test_ids(vec![engine_socket]),
+            test_fabric_registry(),
+            test_policy(),
+        )
+        .await
+        .expect("switch with one master must construct");
+        let halves = slave.await.expect("slave handshake");
+
+        let key = (MessageId::Uint(5), MessageId::new_uuid());
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        switch
+            .requests
+            .write()
+            .await
+            .register(
+                key,
+                RequestState::new(
+                    RoutingEntry {
+                        source_master_idx: None,
+                        destination_master_idx: 0,
+                    },
+                    None,
+                    Some(tx),
+                    false,
+                    crate::bifaci::frame::DEFAULT_INITIAL_CREDIT,
+                ),
+            )
+            .unwrap();
+
+        if retire {
+            switch.master_retirement(0).await.expect("master 0 exists").retire();
+        }
+        drop(halves);
+        let reader = switch.masters.read().await[0]
+            .reader_handle
+            .lock()
+            .await
+            .take()
+            .expect("master 0 has a reader");
+        reader.await.expect("the reader ends at the connection's end");
+        switch
+            .handle_master_death(0)
+            .await
+            .expect("the end of a master is handled");
+
+        let delivered = rx.recv().await.expect("the pending request is answered");
+        let logged = logged.lock().unwrap().clone();
+        (logged, delivered.error_code().map(str::to_string))
+    }
+
+    // TEST8077: the end of a master's connection that its owner retired
+    // first (a run's host shut down at the run's end) is no death: nothing
+    // is logged at warn or above, while the switch still detaches it and
+    // fails what was pending on it. The same end unretired is a death, said
+    // at warn and error.
+    #[tokio::test]
+    async fn test8077_a_retired_master_ends_without_warning() {
+        let (retired, retired_err) = end_of_a_master(true).await;
+        assert!(retired.is_empty(), "a retired master's end is logged below warn: {retired:?}");
+        assert_eq!(retired_err.as_deref(), Some("MASTER_DIED"), "what was pending on it is failed");
+
+        let (died, died_err) = end_of_a_master(false).await;
+        assert_eq!(died_err.as_deref(), Some("MASTER_DIED"));
+        assert!(
+            died.iter().any(|(level, message)| *level == tracing::Level::WARN && message.contains("socket closed (EOF)")),
+            "an unretired end is warned of: {died:?}"
+        );
+        assert!(
+            died.iter().any(|(level, message)| *level == tracing::Level::ERROR && message.contains("Master died")),
+            "an unretired end is a death: {died:?}"
+        );
     }
 
     // TEST1532: the cold-start canary — a NOT-RUNNING record's `all` pool is
