@@ -1418,11 +1418,13 @@ async fn test12782_retry_attempts_a_retryable_failure_again() {
                         class: AttributionClass::Resource,
                         code: Some("E_FLAKY".to_string()),
                         message: "failed attempt 1".to_string(),
+                        arg_urn: None,
                     },
                     StepFailure {
                         class: AttributionClass::Resource,
                         code: Some("E_FLAKY".to_string()),
                         message: "failed attempt 2".to_string(),
+                        arg_urn: None,
                     },
                 ]
             );

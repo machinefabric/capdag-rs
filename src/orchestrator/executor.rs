@@ -4026,17 +4026,6 @@ async fn forward_frames(
                                 prev_cap_urn,
                                 frame.exit_code()
                             );
-                            if let Some(lfn) = &log_fn {
-                                let mut record = PipelineLogRecord::attributed(
-                                    prev_step_token_id,
-                                    prev_cap_urn,
-                                    "error",
-                                    crate::failure::AttributionClass::Internal,
-                                    &details,
-                                );
-                                record.body_index = body_index;
-                                lfn(record);
-                            }
                             return Err(ExecutionError::CartridgeExecutionFailed {
                                 cap_urn: prev_cap_urn.to_string(),
                                 code: None,
@@ -4168,18 +4157,6 @@ async fn forward_frames(
                                 ))
                             })?
                             .map(str::to_string);
-                        if let Some(lfn) = &log_fn {
-                            let mut record = PipelineLogRecord::attributed(
-                                prev_step_token_id,
-                                prev_cap_urn,
-                                "error",
-                                class,
-                                &msg,
-                            );
-                            record.body_index = body_index;
-                            record.arg_urn = arg_urn.clone();
-                            lfn(record);
-                        }
                         return Err(ExecutionError::CartridgeExecutionFailed {
                             cap_urn: prev_cap_urn.to_string(),
                             code: Some(code.to_string()),
@@ -4193,17 +4170,6 @@ async fn forward_frames(
             }
             Ok(None) => {
                 let msg = format!("Cap '{}' response channel closed without END", prev_cap_urn);
-                if let Some(lfn) = &log_fn {
-                    let mut record = PipelineLogRecord::attributed(
-                        prev_step_token_id,
-                        prev_cap_urn,
-                        "error",
-                        crate::failure::AttributionClass::Internal,
-                        &msg,
-                    );
-                    record.body_index = body_index;
-                    lfn(record);
-                }
                 return Err(ExecutionError::HostError(msg));
             }
             Err(_timeout) => {

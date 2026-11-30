@@ -126,7 +126,7 @@ pub struct Failure {
 
 impl Failure {
     fn step_failure(&self) -> StepFailure {
-        StepFailure { class: self.class, code: self.code.clone(), message: self.message.clone() }
+        StepFailure { class: self.class, code: self.code.clone(), message: self.message.clone(), arg_urn: None }
     }
 }
 
