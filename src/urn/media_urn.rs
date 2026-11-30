@@ -17,7 +17,7 @@
 
 use std::fmt;
 use std::str::FromStr;
-use tagged_urn::{Constraint, TaggedUrn, TaggedUrnCoordinateDelta, TaggedUrnError};
+use tagged_urn::{Constraint, TaggedUrn, TaggedUrnError};
 
 // =============================================================================
 // STANDARD MEDIA URN CONSTANTS
@@ -542,16 +542,6 @@ impl MediaUrn {
         MediaUrn(base)
     }
 
-    /// Compute the coordinate-space delta from `base` to `self`.
-    pub fn delta_from(&self, base: &MediaUrn) -> Result<TaggedUrnCoordinateDelta, TaggedUrnError> {
-        self.0.delta_from(&base.0)
-    }
-
-    /// Apply a coordinate delta while preserving unrelated refinements.
-    pub fn apply_delta(&self, delta: &TaggedUrnCoordinateDelta) -> Result<Self, MediaUrnError> {
-        Self::new(self.0.apply_delta(delta)?)
-    }
-
     /// The most specific media type every one of `urns` conforms to: their
     /// common denominator, as a gather's element type or the meeting point
     /// where branches of different media converge.
@@ -651,6 +641,17 @@ impl MediaUrn {
         self.0
             .satisfies(&pattern.0)
             .expect("every MediaUrn has the media prefix")
+    }
+
+    /// Whether this media URN, read complete, lies inside `output` read
+    /// complete: both sides say everything they hold, so a tag `output` does
+    /// not mention is one it does not give. A label stated for an output other
+    /// than a cap's main one is held to this: `media:enc=utf8;fmt=json;record`
+    /// is not inside `media:enc=utf8;fmt=json`, and is inside
+    /// `media:enc=utf8;fmt=json;?record`. Decided by the proved model
+    /// (`CapDAG.Exec.withinComplete`).
+    pub fn within_complete(&self, output: &MediaUrn) -> bool {
+        crate::formal::exec::within_complete(self.0.formal().clone(), output.0.formal().clone())
     }
 
     /// Whether a value whose media this is COULD satisfy `pattern`.

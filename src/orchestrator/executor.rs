@@ -4064,13 +4064,51 @@ async fn forward_frames(
                             });
                         }
                         // A request that succeeded owes a stream for every
-                        // required output.
-                        effect_audit.audit_end().map_err(|e| match e {
+                        // required single value; a required sequence without
+                        // one is empty. When that is the main output, the hop
+                        // carries an empty sequence: the next step is sent a
+                        // stream of no items, labelled as the downstream arg.
+                        let empty = effect_audit.audit_end().map_err(|e| match e {
                             super::stream_io::StreamIoError::OutputContract { cap_urn, detail } => {
                                 ExecutionError::OutputContractViolation { cap_urn, detail }
                             }
                             other => ExecutionError::HostError(format!("pipelined forward: {}", other)),
                         })?;
+                        if let Some(&main) = empty
+                            .iter()
+                            .find(|&&index| effect_audit.contract().outputs()[index].main)
+                        {
+                            let fed = prev_input.resolve().await.map_err(|e| {
+                                ExecutionError::HostError(format!("pipelined forward: {}", e))
+                            })?;
+                            let label = effect_audit.empty_sequence_label(main, &fed).map_err(|e| {
+                                ExecutionError::HostError(format!("pipelined forward: {}", e))
+                            })?;
+                            if !label.satisfies(&target_arg_urn) {
+                                return Err(ExecutionError::HostError(format!(
+                                    "pipelined forward: cap '{}' gives '{}', which does not \
+                                     conform to the downstream declared arg URN '{}'",
+                                    prev_cap_urn, label, next_in_media
+                                )));
+                            }
+                            if let Some(said) = forwarded_label.take() {
+                                let _ = said.send(label);
+                            }
+                            let new_sid = uuid::Uuid::new_v4().to_string();
+                            for frame in [
+                                Frame::stream_start(
+                                    next_rid.clone(),
+                                    new_sid.clone(),
+                                    next_in_media.to_string(),
+                                    Some(true),
+                                ),
+                                Frame::stream_end(next_rid.clone(), new_sid.clone(), 0),
+                            ] {
+                                switch.send_to_master(frame, None).await.map_err(|e| {
+                                    ExecutionError::HostError(format!("forward empty sequence: {}", e))
+                                })?;
+                            }
+                        }
                         let final_progress = frame.final_progress().unwrap_or(1.0) as f32;
                         if let Some(pfn) = &progress_fn {
                             pfn(
