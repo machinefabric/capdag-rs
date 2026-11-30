@@ -413,28 +413,41 @@ type FetchFailures = Arc<Mutex<HashMap<FetchKey, FabricRegistryError>>>;
 /// manifest, so the registry's word that it does not hold a definition there
 /// stands: the definition is not fetched again, in the foreground or in the
 /// background, until the cache is cleared. Any other failure says nothing
-/// about whether the registry holds it, and the next lookup asks again.
-fn held_absence(failures: &FetchFailures, key: &FetchKey) -> Option<FabricRegistryError> {
-    let failures = failures.lock().ok()?;
-    match failures.get(key) {
+/// about whether the registry holds it, and the next lookup asks again. A
+/// poisoned lock is the error naming the fetch failures: what the registry
+/// answered is not known, so it is neither assumed absent nor asked again.
+fn held_absence(failures: &FetchFailures, key: &FetchKey) -> Result<Option<FabricRegistryError>, FabricRegistryError> {
+    let failures = lock_cache(failures, "fetch failures")?;
+    Ok(match failures.get(key) {
         Some(absent @ FabricRegistryError::NotFound(_)) => Some(absent.clone()),
         _ => None,
-    }
+    })
+}
+
+/// What the last failed fetch of `key` came to, if it failed. A poisoned lock
+/// is the error naming the fetch failures.
+fn last_failure(failures: &FetchFailures, key: &FetchKey) -> Result<Option<FabricRegistryError>, FabricRegistryError> {
+    Ok(lock_cache(failures, "fetch failures")?.get(key).cloned())
 }
 
 /// Keep what a fetch of `key` came to: a failure is remembered, and a success
-/// forgets the failure before it.
-fn note_fetch<T>(failures: &FetchFailures, key: FetchKey, result: &Result<T, FabricRegistryError>) {
-    if let Ok(mut failures) = failures.lock() {
-        match result {
-            Ok(_) => {
-                failures.remove(&key);
-            }
-            Err(e) => {
-                failures.insert(key, e.clone());
-            }
+/// forgets the failure before it. A poisoned lock is the error naming the
+/// fetch failures.
+fn note_fetch<T>(
+    failures: &FetchFailures,
+    key: FetchKey,
+    result: &Result<T, FabricRegistryError>,
+) -> Result<(), FabricRegistryError> {
+    let mut failures = lock_cache(failures, "fetch failures")?;
+    match result {
+        Ok(_) => {
+            failures.remove(&key);
+        }
+        Err(e) => {
+            failures.insert(key, e.clone());
         }
     }
+    Ok(())
 }
 
 
@@ -1017,11 +1030,7 @@ impl FabricRegistry {
             name: normalized.clone(),
             defver,
         };
-        let last_failure = self
-            .fetch_failures
-            .lock()
-            .ok()
-            .and_then(|failures| failures.get(&key).cloned());
+        let last_failure = last_failure(&self.fetch_failures, &key)?;
         let (url, _) = alias_url_and_cache_path(&self.cache_dir, &self.locations, &normalized, defver);
         Err(last_failure.unwrap_or_else(|| {
             FabricRegistryError::Pending(format!(
@@ -1093,17 +1102,19 @@ impl FabricRegistry {
     /// Request that the background fetcher hydrate an alias into the cache.
     /// Non-blocking; the alias becomes available to `resolve_alias_cached`
     /// once the fetch completes. A malformed name or an unknown alias is a
-    /// no-op (nothing is enqueued).
-    pub fn request_alias_cache_hydration(&self, name: &str) {
+    /// no-op (nothing is enqueued). A poisoned lock of the fetch failures or
+    /// of the fetch queue is the error naming it.
+    pub fn request_alias_cache_hydration(&self, name: &str) -> Result<(), FabricRegistryError> {
         let Ok(normalized) = normalize_alias_name(name) else {
-            return;
+            return Ok(());
         };
         if let Ok(defver) = self.alias_defver(&normalized) {
             self.enqueue_for_background_fetch(FetchKey::Alias {
                 name: normalized,
                 defver,
-            });
+            })?;
         }
+        Ok(())
     }
 
     /// Look up an alias name's pinned defver under this registry's manifest
@@ -1777,12 +1788,8 @@ impl FabricRegistry {
             .ok()
             .filter(|r| matches!(r.runtime_flavor(), tokio::runtime::RuntimeFlavor::MultiThread));
         let Some(runtime) = runtime else {
-            self.enqueue_for_background_fetch(key.clone());
-            let last_failure = self
-                .fetch_failures
-                .lock()
-                .ok()
-                .and_then(|failures| failures.get(&key).cloned());
+            self.enqueue_for_background_fetch(key.clone())?;
+            let last_failure = last_failure(&self.fetch_failures, &key)?;
             return Err(last_failure.unwrap_or_else(|| {
                 FabricRegistryError::Pending(format!(
                     "{what} is named by manifest v{} and is being fetched from {url} in the background",
@@ -1795,18 +1802,21 @@ impl FabricRegistry {
         });
         // The fetcher keeps what a fetch it finished came to; a fetch cut
         // off by the deadline did not finish, so its failure is kept here.
-        let result = attempt.unwrap_or_else(|_elapsed| {
-            let elapsed = Err(FabricRegistryError::FetchFailed(FetchFailure {
-                what,
-                url,
-                manifest_version: self.manifest_version,
-                cause: FetchCause::DeadlineElapsed(SYNC_FETCH_DEADLINE),
-            }));
-            note_fetch(&self.fetch_failures, key.clone(), &elapsed);
-            elapsed
-        });
+        let result = match attempt {
+            Ok(result) => result,
+            Err(_elapsed) => {
+                let elapsed = Err(FabricRegistryError::FetchFailed(FetchFailure {
+                    what,
+                    url,
+                    manifest_version: self.manifest_version,
+                    cause: FetchCause::DeadlineElapsed(SYNC_FETCH_DEADLINE),
+                }));
+                note_fetch(&self.fetch_failures, key.clone(), &elapsed)?;
+                elapsed
+            }
+        };
         if result.is_err() {
-            self.enqueue_for_background_fetch(key);
+            self.enqueue_for_background_fetch(key)?;
         }
         result
     }
@@ -1840,7 +1850,9 @@ impl FabricRegistry {
     }
 
     /// Request asynchronous hydration of a cap definition without waiting.
-    pub fn request_cap_cache_hydration(&self, urn: &str) {
+    /// A poisoned lock of the fetch failures or of the fetch queue is the
+    /// error naming it.
+    pub fn request_cap_cache_hydration(&self, urn: &str) -> Result<(), FabricRegistryError> {
         // A malformed URN cannot be hydrated — there is nothing to enqueue, so
         // this is a graceful no-op (with a warning). Never panic: hydration is
         // a best-effort background request and a bad URN must not crash the app.
@@ -1852,15 +1864,16 @@ impl FabricRegistry {
                     urn = %urn, error = %e,
                     "request_cap_cache_hydration received a malformed URN; nothing to hydrate"
                 );
-                return;
+                return Ok(());
             }
         };
         if let Ok(defver) = self.cap_defver(&normalized_urn) {
             self.enqueue_for_background_fetch(FetchKey::Cap {
                 urn: normalized_urn,
                 defver,
-            });
+            })?;
         }
+        Ok(())
     }
 
     /// Validate a local cap against its canonical definition.
@@ -2399,26 +2412,21 @@ impl FabricRegistry {
     /// re-fetches the manifest and all bodies from the network, so this is
     /// the way to force a full renewal against a mutated channel. The folders
     /// of the layout before per-version folders are removed with it
-    /// ([`clear_cache_folder`]).
+    /// ([`clear_cache_folder`]). A poisoned lock of any of them is the error
+    /// naming it, and nothing is cleared, in memory or on disk.
     pub fn clear_cache(&self) -> Result<(), FabricRegistryError> {
-        if let Ok(mut g) = self.fetch_failures.lock() {
-            g.clear();
-        }
-        if let Ok(mut g) = self.cached_caps.lock() {
-            g.clear();
-        }
-        if let Ok(mut g) = self.cached_media_defs.lock() {
-            g.clear();
-        }
-        if let Ok(mut g) = self.cached_aliases.lock() {
-            g.clear();
-        }
-        if let Ok(mut g) = self.cached_dims.lock() {
-            g.clear();
-        }
-        if let Ok(mut g) = self.file_media.lock() {
-            *g = None;
-        }
+        let mut fetch_failures = lock_cache(&self.fetch_failures, "fetch failures")?;
+        let mut cached_caps = lock_cache(&self.cached_caps, "cap cache")?;
+        let mut cached_media_defs = lock_cache(&self.cached_media_defs, "media cache")?;
+        let mut cached_aliases = lock_cache(&self.cached_aliases, "alias cache")?;
+        let mut cached_dims = lock_cache(&self.cached_dims, "dim cache")?;
+        let mut file_media = lock_cache(&self.file_media, "file media index")?;
+        fetch_failures.clear();
+        cached_caps.clear();
+        cached_media_defs.clear();
+        cached_aliases.clear();
+        cached_dims.clear();
+        *file_media = None;
         clear_cache_folder(&self.cache_dir)
     }
 
@@ -2487,20 +2495,19 @@ impl FabricRegistry {
     }
 
     /// Hand `key` to the background fetcher, unless it is queued already or
-    /// the registry has said it does not hold it ([`held_absence`]).
-    fn enqueue_for_background_fetch(&self, key: FetchKey) {
+    /// the registry has said it does not hold it ([`held_absence`]). A
+    /// poisoned lock of the fetch failures or of the fetch queue is the error
+    /// naming it, and nothing is queued.
+    fn enqueue_for_background_fetch(&self, key: FetchKey) -> Result<(), FabricRegistryError> {
         let Some(tx) = self.fetch_queue_tx.as_ref() else {
-            return;
+            return Ok(());
         };
-        if held_absence(&self.fetch_failures, &key).is_some() {
-            return;
+        if held_absence(&self.fetch_failures, &key)?.is_some() {
+            return Ok(());
         }
-        let mut in_queue = match self.fetch_in_queue.lock() {
-            Ok(g) => g,
-            Err(_) => return,
-        };
+        let mut in_queue = lock_cache(&self.fetch_in_queue, "fetch queue")?;
         if !in_queue.insert(key.clone()) {
-            return;
+            return Ok(());
         }
         if let Err(e) = tx.send(key.clone()) {
             in_queue.remove(&key);
@@ -2510,6 +2517,7 @@ impl FabricRegistry {
                 "Background fetch queue send failed (consumer task is gone); dropping URN."
             );
         }
+        Ok(())
     }
 
 
@@ -2911,7 +2919,7 @@ async fn fetch_one_alias(
     defver: u32,
 ) -> Result<StoredAlias, FabricRegistryError> {
     let key = FetchKey::Alias { name: normalized_name.to_string(), defver };
-    if let Some(absent) = held_absence(fetch_failures, &key) {
+    if let Some(absent) = held_absence(fetch_failures, &key)? {
         return Err(absent);
     }
     let result = fetch_alias_from_registry(
@@ -2926,7 +2934,7 @@ async fn fetch_one_alias(
         defver,
     )
     .await;
-    note_fetch(fetch_failures, key, &result);
+    note_fetch(fetch_failures, key, &result)?;
     result
 }
 
@@ -3010,11 +3018,11 @@ fn cache_alias_entry(
     cached_aliases: &Arc<Mutex<HashMap<String, StoredAlias>>>,
     cache_revision_tx: &watch::Sender<u64>,
 ) -> Result<(), FabricRegistryError> {
+    let mut cached_aliases = lock_cache(cached_aliases, "alias cache")?;
     let entry = AliasCacheEntry { alias: alias.clone() };
     cache::store_entry(cache_path, &entry, "alias")?;
-    if let Ok(mut guard) = cached_aliases.lock() {
-        guard.insert(alias.name.clone(), alias.clone());
-    }
+    cached_aliases.insert(alias.name.clone(), alias.clone());
+    drop(cached_aliases);
     publish_cache_revision(cache_revision_tx);
     Ok(())
 }
@@ -3051,7 +3059,7 @@ async fn fetch_one_dim(
     defver: u32,
 ) -> Result<StoredDim, FabricRegistryError> {
     let key = FetchKey::Dim { name: name.to_string(), defver };
-    if let Some(absent) = held_absence(fetch_failures, &key) {
+    if let Some(absent) = held_absence(fetch_failures, &key)? {
         return Err(absent);
     }
     let result = fetch_dim_from_registry(
@@ -3066,7 +3074,7 @@ async fn fetch_one_dim(
         defver,
     )
     .await;
-    note_fetch(fetch_failures, key, &result);
+    note_fetch(fetch_failures, key, &result)?;
     result
 }
 
@@ -3108,11 +3116,11 @@ async fn fetch_dim_from_registry(
     )
     .await?;
     let dim = checked_dim(&body, name, defver)?;
+    let mut cached_dims = lock_cache(cached_dims, "dim cache")?;
     let entry = DimCacheEntry { dim: dim.clone() };
     cache::store_entry(&cache_path, &entry, "dim")?;
-    if let Ok(mut guard) = cached_dims.lock() {
-        guard.insert(dim.name.clone(), dim.clone());
-    }
+    cached_dims.insert(dim.name.clone(), dim.clone());
+    drop(cached_dims);
     publish_cache_revision(cache_revision_tx);
     Ok(dim)
 }
@@ -3303,7 +3311,7 @@ async fn fetch_one_cap_atomic(
     defver: u32,
 ) -> Result<Cap, FabricRegistryError> {
     let key = FetchKey::Cap { urn: normalized_urn.to_string(), defver };
-    if let Some(absent) = held_absence(fetch_failures, &key) {
+    if let Some(absent) = held_absence(fetch_failures, &key)? {
         return Err(absent);
     }
     let result = fetch_cap_from_registry(
@@ -3322,7 +3330,7 @@ async fn fetch_one_cap_atomic(
         defver,
     )
     .await;
-    note_fetch(fetch_failures, key, &result);
+    note_fetch(fetch_failures, key, &result)?;
     result
 }
 
@@ -3435,12 +3443,11 @@ async fn fetch_cap_from_registry(
     .await?;
 
     // All referenced media defs and dims in cache. Write the cap.
+    let mut cached_caps = lock_cache(cached_caps, "cap cache")?;
     let cache_entry = CapCacheEntry { definition: cap.clone() };
     cache::store_entry(&cache_file, &cache_entry, "cap")?;
-
-    if let Ok(mut cached) = cached_caps.lock() {
-        cached.insert(normalized_urn.to_string(), cap.clone());
-    }
+    cached_caps.insert(normalized_urn.to_string(), cap.clone());
+    drop(cached_caps);
     publish_cache_revision(cache_revision_tx);
 
     Ok(cap)
@@ -3468,7 +3475,7 @@ async fn fetch_one_media_def(
     defver: u32,
 ) -> Result<StoredMediaDef, FabricRegistryError> {
     let key = FetchKey::Media { urn: normalized_urn.to_string(), defver };
-    if let Some(absent) = held_absence(fetch_failures, &key) {
+    if let Some(absent) = held_absence(fetch_failures, &key)? {
         return Err(absent);
     }
     let result = fetch_media_def_from_registry(
@@ -3485,7 +3492,7 @@ async fn fetch_one_media_def(
         defver,
     )
     .await;
-    note_fetch(fetch_failures, key, &result);
+    note_fetch(fetch_failures, key, &result)?;
     result
 }
 
@@ -3535,12 +3542,11 @@ async fn fetch_media_def_from_registry(
     )
     .await?;
 
+    let mut cached_media_defs = lock_cache(cached_media_defs, "media cache")?;
     let cache_entry = MediaCacheEntry { spec: spec.clone() };
     cache::store_entry(&cache_file, &cache_entry, "media def")?;
-
-    if let Ok(mut cached) = cached_media_defs.lock() {
-        cached.insert(normalized_urn.to_string(), spec.clone());
-    }
+    cached_media_defs.insert(normalized_urn.to_string(), spec.clone());
+    drop(cached_media_defs);
     publish_cache_revision(cache_revision_tx);
     Ok(spec)
 }
@@ -6280,7 +6286,9 @@ mod cached_aliases_tests {
 mod cache_seeding_tests {
     use super::*;
     use crate::fabric::dim::{DimTag, StoredDimValue};
+    use crate::fabric::stub_registry::{Answer, StubRegistry};
     use crate::CapUrn;
+    use std::sync::OnceLock;
 
     fn alias(name: &str) -> StoredAlias {
         StoredAlias { name: name.to_string(), target: "media:enc=utf8;ext=txt".to_string(), version: 3 }
@@ -6416,6 +6424,190 @@ mod cache_seeding_tests {
         registry.insert_cached_dim_for_test(dim("language")).unwrap();
         assert_eq!(registry.get_cached_dim("language").unwrap().version, 2);
         assert_eq!(registry.dim_defver_for("language").unwrap(), 2);
+    }
+
+    /// A registry against a stub that serves one cap, one media definition,
+    /// one alias and one dim at the versions its manifest pins, with a cache
+    /// folder of its own (`cache`) and nothing in memory. The stub calls
+    /// `on_request` before it answers.
+    async fn registry_serving(
+        cache: &Path,
+        on_request: impl Fn() + Send + Sync + 'static,
+    ) -> (FabricRegistry, StubRegistry) {
+        let media = normalize_media_urn(SERVED_MEDIA).unwrap();
+        let cap_urn = CapUrn::from_string(SERVED_CAP).unwrap();
+        let cap_key = normalize_cap_urn(SERVED_CAP).unwrap();
+        let mut cap = Cap::new(cap_urn, "Probe".to_string(), vec!["poison-probe".to_string()]);
+        cap.version = 1;
+        cap.args = vec![crate::cap::definition::CapArg::new(
+            SERVED_MEDIA.to_string(),
+            "input",
+            true,
+            vec![crate::cap::definition::ArgSource::Stdin { stdin: SERVED_MEDIA.to_string() }],
+        )];
+        cap.add_output(crate::cap::definition::CapOutput::new(SERVED_MEDIA, "output", "The output"));
+        let mut media_body = media_def(&media);
+        media_body.version = 1;
+        let paths = layout_locations("http://stub");
+        let path = |kind: &str, key: &str, defver: u32| {
+            paths.definition(kind, &cache::key_hash(key), defver).strip_prefix("http://stub").unwrap().to_string()
+        };
+        let served: HashMap<String, Vec<u8>> = [
+            (path("caps", &cap_key, 1), serde_json::to_vec(&cap).unwrap()),
+            (path("media", &media, 1), serde_json::to_vec(&media_body).unwrap()),
+            (path("aliases", "shout", 3), serde_json::to_vec(&alias("shout")).unwrap()),
+            (path("dims", "language", 2), serde_json::to_vec(&dim("language")).unwrap()),
+        ]
+        .into_iter()
+        .collect();
+        let stub = StubRegistry::start(move |path| {
+            on_request();
+            match served.get(path) {
+                Some(body) => Answer::Body(body.clone()),
+                None => Answer::Status(404),
+            }
+        })
+        .await;
+        let mut registry = FabricRegistry::new_for_test_with_config_and_version(
+            RegistryConfig::new().with_anchor(stub.anchor.clone()),
+            10,
+        );
+        registry.cache_dir = cache.to_path_buf();
+        for kind in cache::KIND_FOLDERS {
+            fs::create_dir_all(registry.cache_dir.join(kind)).unwrap();
+        }
+        {
+            let mut manifest = registry.manifest.lock().unwrap();
+            manifest.caps.insert(cap_key, 1);
+            manifest.media.insert(media, 1);
+            manifest.aliases.insert("shout".to_string(), 3);
+            manifest.dims.insert("language".to_string(), 2);
+        }
+        (registry, stub)
+    }
+
+    const SERVED_MEDIA: &str = "media:poison-probe;enc=utf8";
+    const SERVED_CAP: &str = r#"cap:in="media:poison-probe;enc=utf8";poison-probe;out="media:poison-probe;enc=utf8""#;
+
+    /// The files of `kind` in the cache folder `cache`.
+    fn entries(cache: &Path, kind: &str) -> usize {
+        fs::read_dir(cache.join(kind)).unwrap().count()
+    }
+
+    // TEST8440: clearing the cache with a poisoned lock is refused, naming
+    // the first lock it cannot take, and clears nothing: neither what memory
+    // holds nor the cache folder.
+    #[tokio::test]
+    async fn test8440_clearing_the_cache_behind_a_poisoned_lock_clears_nothing() {
+        let locks: [(&str, fn(&FabricRegistry)); 6] = [
+            ("fetch failures", |r| poison(&*r.fetch_failures)),
+            ("cap cache", |r| poison(&*r.cached_caps)),
+            ("media cache", |r| poison(&*r.cached_media_defs)),
+            ("alias cache", |r| poison(&*r.cached_aliases)),
+            ("dim cache", |r| poison(&*r.cached_dims)),
+            ("file media index", |r| poison(&*r.file_media)),
+        ];
+        for (what, poison_it) in locks {
+            let cache = tempfile::tempdir().unwrap();
+            let mut registry = FabricRegistry::new_for_test();
+            registry.cache_dir = cache.path().join("v1");
+            fs::create_dir_all(&registry.cache_dir).unwrap();
+            registry.add_aliases_to_cache(vec![alias("kept")]).unwrap();
+            poison_it(&registry);
+            assert_names(registry.clear_cache().unwrap_err(), what);
+            assert!(registry.cache_dir.is_dir(), "{what}: the cache folder is not removed");
+            if what != "alias cache" {
+                assert_eq!(held_alias_names(&registry), ["kept"], "{what}: nothing in memory is cleared");
+            }
+        }
+    }
+
+    // TEST8441: a definition fetched for a cache whose lock is poisoned is
+    // refused, naming the cache, before it is written to disk: an alias, a
+    // dim, a cap and a media definition.
+    #[tokio::test]
+    async fn test8441_a_fetched_definition_behind_a_poisoned_cache_is_not_written() {
+        let cache = tempfile::tempdir().unwrap();
+        let (registry, _stub) = registry_serving(cache.path(), || {}).await;
+        poison(&*registry.cached_aliases);
+        assert_names(registry.get_alias("shout").await.unwrap_err(), "alias cache");
+        assert_eq!(entries(cache.path(), "aliases"), 0, "the alias is not written to disk");
+        poison(&*registry.cached_dims);
+        assert_names(registry.get_dim("language").await.unwrap_err(), "dim cache");
+        assert_eq!(entries(cache.path(), "dims"), 0, "the dim is not written to disk");
+
+        let cache = tempfile::tempdir().unwrap();
+        let (registry, _stub) = registry_serving(cache.path(), || {}).await;
+        poison(&*registry.cached_caps);
+        assert_names(registry.get_cap(SERVED_CAP).await.unwrap_err(), "cap cache");
+        assert_eq!(entries(cache.path(), "caps"), 0, "the cap is not written to disk");
+
+        let cache = tempfile::tempdir().unwrap();
+        let (registry, _stub) = registry_serving(cache.path(), || {}).await;
+        poison(&*registry.cached_media_defs);
+        assert_names(registry.get_media_def(SERVED_MEDIA).await.unwrap_err(), "media cache");
+        assert_eq!(entries(cache.path(), "media"), 0, "the media definition is not written to disk");
+    }
+
+    // TEST8442: a lookup that cannot read what fetches came to, its lock
+    // poisoned, is refused naming it, rather than taken to have no failure
+    // behind it: nothing is asked of the registry, and a lookup that cannot
+    // wait on the network (a current-thread runtime) says so rather than
+    // that the definition is pending.
+    #[tokio::test]
+    async fn test8442_a_lookup_behind_poisoned_fetch_failures_is_refused() {
+        let cache = tempfile::tempdir().unwrap();
+        let (registry, stub) = registry_serving(cache.path(), || {}).await;
+        poison(&*registry.fetch_failures);
+        assert_names(registry.get_media_def(SERVED_MEDIA).await.unwrap_err(), "fetch failures");
+        assert_names(registry.get_alias("shout").await.unwrap_err(), "fetch failures");
+        assert_names(registry.get_dim("language").await.unwrap_err(), "fetch failures");
+        assert_names(registry.get_cap(SERVED_CAP).await.unwrap_err(), "fetch failures");
+        assert_eq!(stub.total_requests(), 0, "nothing is asked of the registry");
+        assert_names(registry.get_cached_media_def(SERVED_MEDIA).unwrap_err(), "fetch failures");
+        assert_names(registry.get_cached_cap(SERVED_CAP).unwrap_err(), "fetch failures");
+        assert_names(registry.resolve_alias_cached("shout").unwrap_err(), "fetch failures");
+        assert!(registry.fetch_in_queue.lock().unwrap().is_empty(), "nothing is queued");
+    }
+
+    // TEST8443: what a fetch came to cannot be kept, the failures' lock
+    // poisoned while the registry answers: the lookup is refused naming it
+    // rather than forgetting it.
+    #[tokio::test]
+    async fn test8443_a_fetch_whose_outcome_cannot_be_kept_is_refused() {
+        let cache = tempfile::tempdir().unwrap();
+        let failures: Arc<OnceLock<FetchFailures>> = Arc::new(OnceLock::new());
+        let poisoning = Arc::clone(&failures);
+        let (registry, stub) = registry_serving(cache.path(), move || {
+            let failures = poisoning.get().expect("the registry is made before it is asked");
+            if !failures.is_poisoned() {
+                poison(&**failures);
+            }
+        })
+        .await;
+        failures.set(Arc::clone(&registry.fetch_failures)).unwrap();
+        assert_names(registry.get_media_def(SERVED_MEDIA).await.unwrap_err(), "fetch failures");
+        assert_eq!(stub.total_requests(), 1, "the registry was asked");
+    }
+
+    // TEST8444: asking for a definition to be fetched in the background, with
+    // the fetch failures' or the fetch queue's lock poisoned, is refused
+    // naming the lock, and nothing is queued.
+    #[tokio::test]
+    async fn test8444_a_background_fetch_behind_a_poisoned_lock_is_refused() {
+        let cache = tempfile::tempdir().unwrap();
+        let (registry, _stub) = registry_serving(cache.path(), || {}).await;
+        poison(&*registry.fetch_failures);
+        assert_names(registry.request_cap_cache_hydration(SERVED_CAP).unwrap_err(), "fetch failures");
+        assert_names(registry.request_alias_cache_hydration("shout").unwrap_err(), "fetch failures");
+        assert!(registry.fetch_in_queue.lock().unwrap().is_empty(), "nothing is queued");
+
+        let cache = tempfile::tempdir().unwrap();
+        let (registry, _stub) = registry_serving(cache.path(), || {}).await;
+        poison(&*registry.fetch_in_queue);
+        assert_names(registry.request_cap_cache_hydration(SERVED_CAP).unwrap_err(), "fetch queue");
+        assert_names(registry.request_alias_cache_hydration("shout").unwrap_err(), "fetch queue");
+        assert_names(registry.get_cached_media_def(SERVED_MEDIA).unwrap_err(), "fetch queue");
     }
 
     // TEST8436: every seeder of the registry's caches refuses a poisoned lock,
