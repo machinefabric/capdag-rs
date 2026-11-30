@@ -686,11 +686,16 @@ pub struct RelaySwitch {
     xid_counter: AtomicU64,
     /// Precomputed capability graph for path finding and reachability queries
     live_cap_fab: RwLock<LiveCapFab>,
-    /// Unified registry. Used for cap-definition lookups while building
-    /// the LiveCapFab and read at every sync to compute the
-    /// bookend-eligible URN set (URNs whose stored spec has at least one
-    /// file extension). The bookend set is cached inside LiveCapFab and
-    /// no traversal hits the registry.
+    /// Held for the whole of a rebuild of `live_cap_fab`, from reading the
+    /// advertised caps to putting the new graph in place, so rebuilds follow
+    /// one another and the last caps advertised are the graph's; searches
+    /// read the graph in place meanwhile.
+    live_cap_fab_rebuild: Mutex<()>,
+    /// Unified registry. Read at every rebuild of the LiveCapFab for the
+    /// caps' definitions, the fabric's file types and the media definitions
+    /// of the graph's nodes that list file extensions (its bookends), and
+    /// the live feeds' content. They are kept inside the LiveCapFab, and no
+    /// traversal hits the registry.
     fabric_registry: Arc<FabricRegistry>,
     /// Number of masters this engine intends to register at startup.
     /// `all_masters_ready` only returns true once `masters.len() >=
@@ -815,7 +820,8 @@ impl RelaySwitch {
     /// Performs handshake with all masters and builds initial capability table.
     ///
     /// The fabric registry is used to look up Cap definitions for building
-    /// the LiveCapFab and to compute the bookend-eligible media URN set.
+    /// the LiveCapFab and to read its bookends, the media definitions that
+    /// list file extensions.
     /// Construct a RelaySwitch from a list of `(id, socket)` pairs,
     /// one per cardinality slot the engine wires up at startup.
     ///
@@ -1061,6 +1067,7 @@ impl RelaySwitch {
             frame_tx,
             xid_counter,
             live_cap_fab: RwLock::new(LiveCapFab::new()),
+            live_cap_fab_rebuild: Mutex::new(()),
             fabric_registry,
             // Default 0 — readiness predicate returns false until
             // the engine calls `set_expected_master_count` after
@@ -4565,34 +4572,32 @@ impl RelaySwitch {
     }
 
     async fn rebuild_live_cap_fab_from_current_capabilities(&self, reason: &'static str) {
+        let _rebuilding = self.live_cap_fab_rebuild.lock().await;
         let all_caps: Vec<String> = {
             let aggregate = self.aggregate_capabilities.read().await;
             serde_json::from_slice(&aggregate)
                 .expect("aggregate_capabilities must be a JSON array of cap URNs")
         };
 
-        // The bookend URN set is the registry's own predicate: every
-        // URN whose stored spec carries at least one file extension.
-        // A media-def cache revision can therefore change both which
-        // caps are admissible and which graph nodes are file bookends.
-        let bookend_urns = self
-            .fabric_registry
-            .bookend_urns()
-            .expect("the media def cache holds definitions by their normalized URN");
-
-        // The content each live feed of the fabric delivers, which a plan
-        // may begin on as a sequence. Read before the graph is locked: it may
-        // fetch the live media definitions, which no cap names. A registry
-        // that cannot give them is kept as such, and a plan from content is
-        // refused with its account, never from a graph taken to know no feed.
-        let live_contents = LiveCapFab::live_contents_of(&self.fabric_registry).await;
-
-        let mut graph = self.live_cap_fab.write().await;
-        let outcome = graph
-            .sync_from_cap_urns(&all_caps, &self.fabric_registry, &bookend_urns)
-            .await;
-        match live_contents {
-            Ok(contents) => graph.set_live_contents(&contents),
+        // The graph is built apart and put in place whole: its caps and
+        // bookends are read from the registry, which may fetch definitions
+        // the cache does not hold (a file type no cap has named yet, the
+        // live media definitions, which no cap names), and no search waits
+        // on that. A registry that cannot give the file types or the live
+        // feeds is kept as such, and a plan is refused with its account,
+        // never from a graph taken to know no file type or no feed.
+        let mut fresh = LiveCapFab::new();
+        let outcome = fresh.sync_from_cap_urns(&all_caps, &self.fabric_registry).await;
+        if let Some(error) = &outcome.file_types_unavailable {
+            tracing::error!(
+                target: "relay_switch",
+                reason = reason,
+                error = %error,
+                "[RelaySwitch] the fabric's file types could not be read; every plan is refused until they can"
+            );
+        }
+        match LiveCapFab::live_contents_of(&self.fabric_registry).await {
+            Ok(contents) => fresh.set_live_contents(&contents),
             Err(error) => {
                 tracing::error!(
                     target: "relay_switch",
@@ -4600,9 +4605,10 @@ impl RelaySwitch {
                     error = %error,
                     "[RelaySwitch] the fabric's live feeds could not be read; a plan from content is refused until they can"
                 );
-                graph.set_live_contents_unavailable(error.to_string());
+                fresh.set_live_contents_unavailable(error.to_string());
             }
         }
+        *self.live_cap_fab.write().await = fresh;
         // Said at info, with what it kept: the graph every path search walks
         // is replaced here, and a rebuild that kept less than the one before
         // it is the difference between a wizard offering thirty paths and one.
@@ -4910,6 +4916,108 @@ mod tests {
             .expect("a file is planned whatever the feeds");
     }
 
+    // TEST8063: the switch's graph takes its bookends from the registry, not
+    // from what the media cache happens to hold. A file type the manifest
+    // publishes and no one has fetched yet is admitted as a source, its
+    // definition fetched from the registry, and the cap from it reaches the
+    // file type it gives. When the registry cannot give the fabric's file
+    // types, every source is refused with its account, a cached file type too.
+    #[tokio::test]
+    async fn test8063_the_switch_plans_from_a_file_type_the_cache_does_not_hold() {
+        use crate::fabric::stub_registry::{Answer, StubRegistry};
+        const NOTES: &str = "media:enc=utf8;ext=tnote;test-notes";
+        const OUTPUT: &str = "media:enc=utf8;ext=txt;plain-text;test-output";
+        let cap_urn = format!("cap:render-notes;in=\"{NOTES}\";out=\"{OUTPUT}\"");
+        let notes = MediaUrn::from_string(NOTES).unwrap();
+        let output = MediaUrn::from_string(OUTPUT).unwrap();
+        let notes_path = {
+            let url = crate::fabric::registry::layout_locations("http://stub").definition(
+                "media",
+                &crate::fabric::cache::key_hash(&notes.to_string()),
+                1,
+            );
+            url.strip_prefix("http://stub").unwrap().to_string()
+        };
+        let notes_def = serde_json::to_vec(&crate::fabric::registry::StoredMediaDef {
+            version: 1,
+            ..test_media_def(&notes.to_string(), "Test Notes", &["tnote"])
+        })
+        .unwrap();
+
+        // A registry whose manifest names the notes and whose cache holds the
+        // cap and the output, never the notes; the stub serves the notes when
+        // `served`, and answers 404 otherwise.
+        let switch_on = |served: bool| {
+            let cap_urn = cap_urn.clone();
+            let notes_path = notes_path.clone();
+            let notes_def = notes_def.clone();
+            async move {
+                let stub = StubRegistry::start(move |path| match served && path == notes_path {
+                    true => Answer::Body(notes_def.clone()),
+                    false => Answer::Status(404),
+                })
+                .await;
+                let registry = Arc::new(FabricRegistry::new_for_test_with_config(
+                    crate::fabric::registry::RegistryConfig::new().with_anchor(stub.anchor.clone()),
+                ));
+                registry.list_media_in_manifest_for_test(NOTES, 1);
+                registry.insert_cached_media_def_for_test(test_media_def(OUTPUT, "Test Output", &["txt"]));
+                let mut cap = crate::cap::definition::Cap::with_description(
+                    crate::urn::cap_urn::CapUrn::from_string(&cap_urn).unwrap(),
+                    "Render Notes".to_string(),
+                    vec!["render-notes".to_string()],
+                    "Renders test notes as text.".to_string(),
+                );
+                cap.args.push(crate::cap::definition::CapArg::new(
+                    NOTES.to_string(),
+                    "input",
+                    true,
+                    vec![crate::cap::definition::ArgSource::Stdin { stdin: NOTES.to_string() }],
+                ));
+                registry.add_caps_to_cache(vec![cap]);
+                let switch = RelaySwitch::new(wrap_with_test_ids(vec![]), registry, test_policy())
+                    .await
+                    .expect("empty relay switch must construct");
+                *switch.aggregate_capabilities.write().await =
+                    serde_json::to_vec(&vec![CAP_IDENTITY.to_string(), cap_urn]).unwrap();
+                switch.rebuild_live_cap_fab_from_current_capabilities("test: the cap is advertised").await;
+                (switch, stub)
+            }
+        };
+
+        let (switch, _stub) = switch_on(true).await;
+        let targets = switch
+            .get_reachable_targets(&notes, false, 4)
+            .await
+            .expect("a file type the registry publishes is a file type, cached or not");
+        assert!(
+            targets.iter().any(|t| t.media_def == output),
+            "{:?}",
+            targets.iter().map(|t| t.media_def.to_string()).collect::<Vec<_>>()
+        );
+        let paths = switch
+            .find_paths_to_exact_target(&notes, &output, false, 2, 8)
+            .await
+            .expect("a file type the registry publishes is a file type, cached or not");
+        assert_eq!(paths.len(), 1, "the notes are rendered as text");
+
+        let (switch, _stub) = switch_on(false).await;
+        for source in [&notes, &output] {
+            match switch.get_reachable_targets(source, false, 4).await {
+                Err(error @ PlanError::FileTypesUnavailable { .. }) => {
+                    let said = error.to_string();
+                    let opening = format!(
+                        "the fabric's file types could not be had from the registry, so whether \
+                         '{source}' is a file type is not known: "
+                    );
+                    assert!(said.starts_with(&opening), "{said}");
+                    assert!(said.contains(NOTES), "the registry's account names the notes: {said}");
+                }
+                other => panic!("expected {source} to be refused for want of the file types, got {other:?}"),
+            }
+        }
+    }
+
     // TEST0130: A cartridge can advertise a cap before the registry cache
     // has finished hydrating that cap's canonical definition. LiveCapFab
     // must retry the already-advertised aggregate capability set when the
@@ -4919,7 +5027,7 @@ mod tests {
     async fn test0130_registry_cache_revision_rebuilds_live_cap_fab_without_capability_change() {
         let registry = test_fabric_registry();
         registry.insert_cached_media_def_for_test(test_media_def(
-            "media:enc=utf8;test-source",
+            "media:enc=utf8;ext=tsrc;test-source",
             "Test Source",
             &["tsrc"],
         ));
@@ -4935,12 +5043,12 @@ mod tests {
                 .expect("empty relay switch must construct"),
         );
 
-        let cap_urn = "cap:test-transform;in=\"media:enc=utf8;test-source\";out=\"media:enc=utf8;ext=txt;plain-text;test-output\"";
+        let cap_urn = "cap:test-transform;in=\"media:enc=utf8;ext=tsrc;test-source\";out=\"media:enc=utf8;ext=txt;plain-text;test-output\"";
         *switch.aggregate_capabilities.write().await =
             serde_json::to_vec(&vec![CAP_IDENTITY.to_string(), cap_urn.to_string()])
                 .expect("aggregate cap URNs must serialize");
 
-        let source = MediaUrn::from_string("media:enc=utf8;test-source")
+        let source = MediaUrn::from_string("media:enc=utf8;ext=tsrc;test-source")
             .expect("test source media URN must parse");
         let target = MediaUrn::from_string("media:enc=utf8;ext=txt;plain-text;test-output")
             .expect("test target media URN must parse");
@@ -4967,10 +5075,10 @@ mod tests {
         // A cached cap the planner will traverse must declare its main input —
         // `sequence_shape()` reads that arg to decide cardinality.
         cap.args.push(crate::cap::definition::CapArg::new(
-            "media:enc=utf8;test-source".to_string(), "input",
+            "media:enc=utf8;ext=tsrc;test-source".to_string(), "input",
             true,
             vec![crate::cap::definition::ArgSource::Stdin {
-                stdin: "media:enc=utf8;test-source".to_string(),
+                stdin: "media:enc=utf8;ext=tsrc;test-source".to_string(),
             }],
         ));
         registry.add_caps_to_cache(vec![cap]);

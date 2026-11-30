@@ -2611,13 +2611,13 @@ mod tests {
         );
     }
 
-    // TEST7282: a plan request whose sources include content that is no file
+    // TEST8043: a plan request whose sources include content that is no file
     // type and no live feed's content is refused before anything is planned,
     // naming each such source; so is a discovery of what such sources can
     // become. A live feed's content asked as one value is planned as a
     // sequence. The file sources of the same request plan as before.
     #[test]
-    fn test7282_a_plan_request_from_no_file_type_is_refused() {
+    fn test8043_a_plan_request_from_no_file_type_is_refused() {
         let (mut fab, registry) = fabric();
         let page = media("media:enc=utf8;page");
         let models = media("media:enc=utf8;fmt=json;model-list;record");

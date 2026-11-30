@@ -168,18 +168,19 @@ pub struct LiveCapFab {
     /// on that file type; a node any of whose shapes is no file type ends
     /// on none and is not listed.
     ///
-    /// Computed at sync time from the registry snapshot supplied to
-    /// `sync_from_caps` / `sync_from_cap_urns`. The graph is rebuilt on
-    /// every cap-set change, so the bookend set tracks the live registry
-    /// state exactly: new media defs with extensions added between
-    /// syncs become bookends after the next sync; specs whose extensions
-    /// are removed stop being bookends after the next sync.
+    /// Computed at sync time from the bookends the graph is given
+    /// (`sync_from_caps`) or reads from its registry (`sync_from_cap_urns`,
+    /// `from_fabric`). The graph is rebuilt on every cap-set change, so a
+    /// media definition that comes to list extensions is a bookend after
+    /// the next sync, and one whose extensions are removed stops being one.
     bookend_nodes: HashMap<MediaUrn, Vec<MediaUrn>>,
     /// The bookends this graph knows, in structural order: every media
-    /// definition of the snapshot it was built from that lists a file
+    /// definition it was given, or read from the registry, that lists a file
     /// extension. A plan's source is held to them
     /// ([`admits_source`](Self::admits_source)), whether or not it is a node.
-    bookends: Vec<MediaUrn>,
+    /// The registry's account of why they could not be had, when they could
+    /// not.
+    bookends: Result<Vec<MediaUrn>, String>,
     /// The content each live feed of the fabric delivers (a live media
     /// definition's `metadata.content`), in structural order: a plan may
     /// begin on one as a sequence ([`admits_source`](Self::admits_source)).
@@ -577,7 +578,7 @@ impl Strand {
 /// The counts were kept in three locals and thrown away, so nothing could say,
 /// afterwards, whether a search that found one path had walked a graph of
 /// eighty caps or of three.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SyncOutcome {
     /// How many cap URNs the cartridges advertised.
     pub advertised: usize,
@@ -587,6 +588,10 @@ pub struct SyncOutcome {
     pub identity: usize,
     /// How many were left out: unparseable, or with no definition cached yet.
     pub dropped: usize,
+    /// The registry's account of why the fabric's file types could not be
+    /// had, when they could not: the graph then refuses every source with it
+    /// ([`LiveCapFab::set_bookends_unavailable`]).
+    pub file_types_unavailable: Option<String>,
 }
 
 impl LiveCapFab {
@@ -599,7 +604,7 @@ impl LiveCapFab {
             nodes: HashSet::new(),
             cap_to_edges: HashMap::new(),
             bookend_nodes: HashMap::new(),
-            bookends: Vec::new(),
+            bookends: Ok(Vec::new()),
             live_contents: Ok(Vec::new()),
         }
     }
@@ -612,7 +617,7 @@ impl LiveCapFab {
         self.nodes.clear();
         self.cap_to_edges.clear();
         self.bookend_nodes.clear();
-        self.bookends.clear();
+        self.bookends = Ok(Vec::new());
         self.live_contents = Ok(Vec::new());
     }
 
@@ -653,9 +658,9 @@ impl LiveCapFab {
     /// (ForEach/Collect) are synthesized dynamically by
     /// `get_outgoing_edges()` based on source cardinality.
     ///
-    /// `bookend_urns` is the live snapshot of media-registry URNs whose
-    /// stored spec has at least one file extension. Each node in the graph
-    /// is marked with the bookends among them it ends on. This is computed
+    /// `bookend_urns` are the bookends: media definitions that list file
+    /// extensions. Each node in the graph is marked with the bookends among
+    /// them it ends on. This is computed
     /// once per sync; lookups during traversal are O(1) map hits with no
     /// registry calls.
     pub fn sync_from_caps(&mut self, caps: &[Cap], bookend_urns: &HashSet<MediaUrn>) {
@@ -668,21 +673,21 @@ impl LiveCapFab {
         self.refresh_bookends(bookend_urns);
     }
 
-    /// Recompute which nodes end on bookends, and on which, from the
-    /// supplied registry snapshot. Public so callers that build the
+    /// Recompute which nodes end on bookends, and on which, from
+    /// `bookend_urns`. Public so callers that build the
     /// graph incrementally via `add_cap` (e.g. tests) can refresh the
     /// bookend set independently of a full sync.
     pub fn set_bookends(&mut self, bookend_urns: &HashSet<MediaUrn>) {
         self.refresh_bookends(bookend_urns);
     }
 
-    /// Recompute which nodes end on bookends, and on which, from the
-    /// supplied registry snapshot.
+    /// Recompute which nodes end on bookends, and on which, from
+    /// `bookend_urns`.
     fn refresh_bookends(&mut self, bookend_urns: &HashSet<MediaUrn>) {
         let mut bookends: Vec<MediaUrn> = bookend_urns.iter().cloned().collect();
         bookends.sort();
         self.bookend_nodes = Self::nodes_ending_on(&self.nodes, &bookends);
-        self.bookends = bookends;
+        self.bookends = Ok(bookends);
     }
 
     /// The content each live feed of the fabric delivers: a live media
@@ -704,6 +709,15 @@ impl LiveCapFab {
         self.live_contents = Err(error);
     }
 
+    /// The fabric's file types could not be had from the registry, which
+    /// said `error`: every source is then refused with it
+    /// ([`PlanError::FileTypesUnavailable`]), since which of them is a file
+    /// type is not known, and no node ends on a bookend.
+    pub fn set_bookends_unavailable(&mut self, error: String) {
+        self.bookend_nodes.clear();
+        self.bookends = Err(error);
+    }
+
     /// Whether a plan may begin on `source`, and how: the `is_sequence` to
     /// plan it with, given the one the caller asked for. This is the one
     /// place a source is admitted: every public search and every plan
@@ -721,12 +735,20 @@ impl LiveCapFab {
     ///   save cap. It is refused, naming it
     ///   ([`PlanError::SourceNotAFileType`]).
     ///
-    /// A plan ends only on a bookend, whatever it begins on.
+    /// When the fabric's file types could not be had
+    /// ([`set_bookends_unavailable`](Self::set_bookends_unavailable)), every
+    /// source is refused with the registry's account
+    /// ([`PlanError::FileTypesUnavailable`]). A plan ends only on a bookend,
+    /// whatever it begins on.
     pub fn admits_source(&self, source: &MediaUrn, is_sequence: bool) -> Result<bool, PlanError> {
-        if source.ends_on(&self.bookends).is_some() {
+        let sources = vec![source.to_string()];
+        let bookends = match &self.bookends {
+            Ok(bookends) => bookends,
+            Err(error) => return Err(PlanError::FileTypesUnavailable { sources, error: error.clone() }),
+        };
+        if source.ends_on(bookends).is_some() {
             return Ok(is_sequence);
         }
-        let sources = vec![source.to_string()];
         let live_contents = match &self.live_contents {
             Ok(contents) => contents,
             Err(error) => return Err(PlanError::LiveFeedsUnavailable { sources, error: error.clone() }),
@@ -765,11 +787,17 @@ impl LiveCapFab {
     /// must have an exact semantic match in the registry. Unmatched caps are rejected
     /// with an error and excluded from the graph — a cartridge advertising an unregistered
     /// capability is a configuration bug that must be fixed.
+    ///
+    /// Its bookends are read from the registry as the whole fabric's graph
+    /// reads them ([`bookends_in`](Self::bookends_in)), whatever the cache
+    /// holds. When they cannot be had, the graph keeps its caps and refuses
+    /// every source with the registry's account
+    /// ([`set_bookends_unavailable`](Self::set_bookends_unavailable)), which
+    /// the outcome says.
     pub async fn sync_from_cap_urns(
         &mut self,
         cap_urns: &[String],
         registry: &Arc<FabricRegistry>,
-        bookend_urns: &HashSet<MediaUrn>,
     ) -> SyncOutcome {
         self.clear();
 
@@ -856,42 +884,41 @@ impl LiveCapFab {
             }
         }
 
-        self.refresh_bookends(bookend_urns);
+        let file_types_unavailable = match self.bookends_in(registry).await {
+            Ok(bookends) => {
+                self.refresh_bookends(&bookends);
+                None
+            }
+            Err(error) => {
+                let error = error.to_string();
+                self.set_bookends_unavailable(error.clone());
+                Some(error)
+            }
+        };
 
         SyncOutcome {
             advertised: cap_urns.len(),
             in_the_graph: matched_count,
             identity: identity_count,
             dropped: rejected_count,
+            file_types_unavailable,
         }
     }
 
-    /// The graph of the whole fabric: every cap the registry's pinned
-    /// manifest names ([`FabricRegistry::manifest_caps`]), each node marked
-    /// with the bookends it ends on: for each shape it may have, the bookend
-    /// that shape is, read complete.
+    /// The bookends of this graph in `registry`'s fabric: the media
+    /// definitions the manifest publishes that list file extensions
+    /// ([`StoredMediaDef::is_bookend`]), whatever their URNs' tags. Each of
+    /// the fabric's file types ([`FabricRegistry::file_type_bookends`]), so a
+    /// plan may begin on any type a file is detected as, and each one a shape
+    /// of a node is, so a plan may begin or end on any file type a cap takes
+    /// or gives.
     ///
-    /// Its bookends are the media definitions the manifest publishes that
-    /// list file extensions ([`StoredMediaDef::is_bookend`]), whatever their
-    /// URNs' tags: each one a shape of a node is, and each of the fabric's
-    /// file types ([`FabricRegistry::file_type_bookends`]), so a plan may
-    /// begin on any type a file is detected as, and on any file type a cap
-    /// takes or gives. It knows the content each of the fabric's live feeds
-    /// delivers ([`FabricRegistry::live_source_defs`]), which a plan may
-    /// begin on as a sequence.
-    ///
-    /// Nothing comes from what the cache happens to hold: the caps and the
-    /// media definitions not cached are fetched. A cap or a definition that
-    /// cannot be had is an error naming it, never a graph with a part of the
-    /// fabric missing.
+    /// Nothing comes from what the cache happens to hold: the definitions
+    /// not cached are fetched. One that cannot be had is an error naming it,
+    /// never a set with a part of the fabric's file types missing.
     ///
     /// [`StoredMediaDef::is_bookend`]: crate::fabric::registry::StoredMediaDef::is_bookend
-    pub async fn from_fabric(registry: &FabricRegistry) -> Result<Self, FabricRegistryError> {
-        let caps = registry.manifest_caps().await?;
-        let mut fab = Self::new();
-        for cap in &caps {
-            fab.add_cap(cap);
-        }
+    pub async fn bookends_in(&self, registry: &FabricRegistry) -> Result<HashSet<MediaUrn>, FabricRegistryError> {
         // `media:` takes anything and names no definition: nothing is a file
         // of it.
         let mut published: Vec<MediaUrn> = registry
@@ -901,7 +928,7 @@ impl LiveCapFab {
             .collect();
         published.sort();
         let mut shapes: Vec<MediaUrn> =
-            Self::nodes_ending_on(&fab.nodes, &published).into_values().flatten().collect();
+            Self::nodes_ending_on(&self.nodes, &published).into_values().flatten().collect();
         shapes.sort();
         shapes.dedup();
         let mut bookends: HashSet<MediaUrn> = registry.file_type_bookends().await?.into_iter().collect();
@@ -910,6 +937,30 @@ impl LiveCapFab {
                 bookends.insert(shape);
             }
         }
+        Ok(bookends)
+    }
+
+    /// The graph of the whole fabric: every cap the registry's pinned
+    /// manifest names ([`FabricRegistry::manifest_caps`]), each node marked
+    /// with the bookends it ends on: for each shape it may have, the bookend
+    /// that shape is, read complete.
+    ///
+    /// Its bookends are read from the registry
+    /// ([`bookends_in`](Self::bookends_in)). It knows the content each of the
+    /// fabric's live feeds delivers ([`FabricRegistry::live_source_defs`]),
+    /// which a plan may begin on as a sequence.
+    ///
+    /// Nothing comes from what the cache happens to hold: the caps and the
+    /// media definitions not cached are fetched. A cap or a definition that
+    /// cannot be had is an error naming it, never a graph with a part of the
+    /// fabric missing.
+    pub async fn from_fabric(registry: &FabricRegistry) -> Result<Self, FabricRegistryError> {
+        let caps = registry.manifest_caps().await?;
+        let mut fab = Self::new();
+        for cap in &caps {
+            fab.add_cap(cap);
+        }
+        let bookends = fab.bookends_in(registry).await?;
         fab.refresh_bookends(&bookends);
         fab.set_live_contents(&Self::live_contents_of(registry).await?);
         Ok(fab)
@@ -2763,13 +2814,9 @@ mod tests {
         // Create cap URN strings as cartridges would report them
         let cap_urns: Vec<String> = vec![disbind.urn.to_string(), choose.urn.to_string()];
 
-        // Sync from URNs. The bookend set treats every URN appearing in
-        // either cap as eligible — this is a registry-graph sync test,
-        // not a bookend-filter test.
-        let bookends = all_bookends(&[disbind.clone(), choose.clone()]);
         let mut graph = LiveCapFab::new();
         graph
-            .sync_from_cap_urns(&cap_urns, &Arc::new(registry), &bookends)
+            .sync_from_cap_urns(&cap_urns, &Arc::new(registry))
             .await;
 
         // Should have exactly 2 Cap edges (no pre-computed cardinality edges)
@@ -2801,13 +2848,12 @@ mod tests {
             choose.urn.to_string(),
             "not a cap urn at all".to_string(),
         ];
-        let bookends = all_bookends(&[disbind.clone(), choose.clone()]);
         let mut graph = LiveCapFab::new();
-        let outcome = graph.sync_from_cap_urns(&advertised, &Arc::new(registry), &bookends).await;
+        let outcome = graph.sync_from_cap_urns(&advertised, &Arc::new(registry)).await;
 
         assert_eq!(
             outcome,
-            SyncOutcome { advertised: 5, in_the_graph: 2, identity: 1, dropped: 2 },
+            SyncOutcome { advertised: 5, in_the_graph: 2, identity: 1, dropped: 2, file_types_unavailable: None },
             "two edges, the identity cap, and two left out: one with no definition, one that is not a URN"
         );
         assert_eq!(graph.edges.len(), outcome.in_the_graph, "what it says is in the graph is what is in it");
@@ -4231,8 +4277,9 @@ mod tests {
     // extension `words` and carries no `ext` tag is a file type: a text file
     // reaches it, and a plan may begin on it. A log whose URN carries
     // `ext=log` and whose definition lists no extensions is no file type and
-    // no feed's content: no plan reaches it or begins on it. A market quote,
-    // the content of the live market quotes, is planned as a sequence.
+    // no feed's content: no plan reaches it or begins on it. Nor does one
+    // begin on a model list, content no feed delivers. A market quote, the
+    // content of the live market quotes, is planned as a sequence.
     #[tokio::test]
     async fn test7283_the_fabrics_file_types_are_the_definitions_that_list_extensions() {
         let definition = |urn: &str, extensions: &[&str]| crate::StoredMediaDef {
@@ -4283,6 +4330,7 @@ mod tests {
         let word_list = MediaUrn::from_string("media:enc=utf8;word-list").unwrap();
         let log = MediaUrn::from_string("media:enc=utf8;ext=log").unwrap();
         let quote = MediaUrn::from_string("media:enc=utf8;fmt=json;market-quote;record").unwrap();
+        let models = MediaUrn::from_string("media:enc=utf8;fmt=json;model-list;record").unwrap();
         let reached: Vec<String> = fab
             .get_reachable_targets(&text_file, false, 4)
             .expect("a text file is a file type")
@@ -4295,10 +4343,12 @@ mod tests {
             false,
             "a file is planned as asked"
         );
-        for is_sequence in [false, true] {
-            match fab.admits_source(&log, is_sequence) {
-                Err(PlanError::SourceNotAFileType { sources }) => assert_eq!(sources, vec![log.to_string()]),
-                other => panic!("{log} lists no extensions and no feed delivers it, and was not refused: {other:?}"),
+        for content in [&log, &models] {
+            for is_sequence in [false, true] {
+                match fab.admits_source(content, is_sequence) {
+                    Err(PlanError::SourceNotAFileType { sources }) => assert_eq!(sources, vec![content.to_string()]),
+                    other => panic!("{content} is no file type and no feed delivers it, and was not refused: {other:?}"),
+                }
             }
         }
         assert_eq!(
@@ -4306,6 +4356,72 @@ mod tests {
             true,
             "a live feed's content is planned as a sequence"
         );
+    }
+
+    // TEST7286: a graph synced from the caps cartridges advertise takes its
+    // bookends from the registry, not from what the media cache holds. A
+    // file type the manifest publishes and nothing has fetched yet is
+    // admitted as a source, its definition fetched, and the cap from it
+    // reaches the file type it gives.
+    #[tokio::test]
+    async fn test7286_a_synced_graph_plans_from_a_file_type_the_cache_does_not_hold() {
+        use crate::fabric::stub_registry::{Answer, StubRegistry};
+        const DRAFT: &str = "media:enc=utf8;ext=tdraft;test-draft";
+        const OUTPUT: &str = "media:enc=utf8;ext=txt;plain-text;test-output";
+        let draft = MediaUrn::from_string(DRAFT).unwrap();
+        let output = MediaUrn::from_string(OUTPUT).unwrap();
+        let draft_path = {
+            let url = crate::fabric::registry::layout_locations("http://stub").definition(
+                "media",
+                &crate::fabric::cache::key_hash(&draft.to_string()),
+                1,
+            );
+            url.strip_prefix("http://stub").unwrap().to_string()
+        };
+        let draft_def = serde_json::to_vec(&crate::StoredMediaDef {
+            version: 1,
+            urn: draft.to_string(),
+            media_type: "text/plain".to_string(),
+            title: "Test Draft".to_string(),
+            extensions: vec!["tdraft".to_string()],
+            ..crate::StoredMediaDef::default()
+        })
+        .unwrap();
+        let stub = StubRegistry::start(move |path| match path == draft_path {
+            true => Answer::Body(draft_def.clone()),
+            false => Answer::Status(404),
+        })
+        .await;
+        let registry = FabricRegistry::new_for_test_with_config(
+            crate::fabric::registry::RegistryConfig::new().with_anchor(stub.anchor.clone()),
+        );
+        registry.list_media_in_manifest_for_test(DRAFT, 1);
+        registry.insert_cached_media_def_for_test(crate::StoredMediaDef {
+            version: 1,
+            urn: OUTPUT.to_string(),
+            media_type: "text/plain".to_string(),
+            title: "Test Output".to_string(),
+            extensions: vec!["txt".to_string()],
+            ..crate::StoredMediaDef::default()
+        });
+        let render = make_test_cap(DRAFT, OUTPUT, "render-draft", "Render Draft");
+        registry.add_caps_to_cache(vec![render.clone()]);
+
+        let mut graph = LiveCapFab::new();
+        let outcome = graph.sync_from_cap_urns(&[render.urn.to_string()], &Arc::new(registry)).await;
+        assert_eq!(outcome.file_types_unavailable, None, "the registry gives the fabric's file types");
+        assert_eq!(
+            graph.admits_source(&draft, false).expect("a file type the registry publishes, cached or not"),
+            false,
+            "a file is planned as asked"
+        );
+        let reached: Vec<String> = graph
+            .get_reachable_targets(&draft, false, 4)
+            .expect("a file type the registry publishes, cached or not")
+            .into_iter()
+            .map(|target| target.media_def.to_string())
+            .collect();
+        assert_eq!(reached, vec![output.to_string()], "a draft is rendered as text");
     }
 
     // TEST1293: IDDFS round-trip does not produce paths with 0 cap steps.

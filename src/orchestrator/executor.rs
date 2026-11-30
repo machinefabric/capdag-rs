@@ -1733,7 +1733,8 @@ impl ExecutionContext {
     ///
     /// Requires a `FabricRegistry` for the RelaySwitch to use when building
     /// the LiveCapFab for path finding queries. The registry is read at
-    /// every LiveCapFab sync to compute the bookend-eligible URN set.
+    /// every LiveCapFab sync for the graph's bookends, the media definitions
+    /// that list file extensions.
     ///
     /// `policy` is what the cartridges it runs may do (12.2 §Policy); the
     /// switch gives it to every host added to it.
