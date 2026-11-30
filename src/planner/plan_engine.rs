@@ -2573,13 +2573,13 @@ mod tests {
         );
     }
 
-    // TEST7280: a plan's machines hold each of its sources as it is labelled,
+    // TEST8041: a plan's machines hold each of its sources as it is labelled,
     // a complete thing: from a JSON record file, which names no `list`, the
     // route through the collection of JSON objects (whose input refuses lists)
     // and the save of a JSON list of records is a candidate, and so is the
     // fan-out from it to that file and to a YAML list of records.
     #[test]
-    fn test7280_a_plan_holds_its_source_as_it_is_labelled() {
+    fn test8041_a_plan_holds_its_source_as_it_is_labelled() {
         let mut collect = build_cap(
             r#"cap:collect-json-objects;in="media:enc=utf8;fmt=json;!list;record";out="media:enc=utf8;fmt=json;list;record""#,
             "collect",
@@ -3259,7 +3259,7 @@ mod tests {
     /// refusal of it written as a machine whose input is the JSON record
     /// written as a type, which may be a list. A route the planner finds from
     /// a JSON record holds what that record is labelled and is not refused
-    /// (TEST7280); a machine's own text types its inputs.
+    /// (TEST8041); a machine's own text types its inputs.
     fn record_to_yaml(
         beside: Vec<crate::Cap>,
         titled: &[&str],
