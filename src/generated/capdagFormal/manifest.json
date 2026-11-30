@@ -690,7 +690,7 @@
     "Lean.Elab.Structure",
     "Lungo.Attr.Names"
   ],
-  "declarations": 2416,
+  "declarations": 2418,
   "exports": [
     {
       "lean_name": "CapDAG.Bifaci.Credit.Gate.acquire",
@@ -1033,7 +1033,7 @@
       "module": "CapDAG.Exec",
       "rust_path": "exec::accepts",
       "lean_type": "CapDAG.Exec.WfCap → CapDAG.Exec.WfCap → Bool",
-      "source": "CapDAG/Exec.lean:455:1"
+      "source": "CapDAG/Exec.lean:468:1"
     },
     {
       "lean_name": "CapDAG.Exec.audit",
@@ -1068,14 +1068,14 @@
       "module": "CapDAG.Exec",
       "rust_path": "exec::comparable",
       "lean_type": "CapDAG.Exec.WfCap → CapDAG.Exec.WfCap → Bool",
-      "source": "CapDAG/Exec.lean:502:1"
+      "source": "CapDAG/Exec.lean:515:1"
     },
     {
       "lean_name": "CapDAG.Exec.dispatch",
       "module": "CapDAG.Exec",
       "rust_path": "exec::dispatch",
       "lean_type": "CapDAG.Exec.WfCap → CapDAG.Exec.WfCap → Bool",
-      "source": "CapDAG/Exec.lean:435:1"
+      "source": "CapDAG/Exec.lean:448:1"
     },
     {
       "lean_name": "CapDAG.Exec.effectOk",
@@ -1089,126 +1089,133 @@
       "module": "CapDAG.Exec",
       "rust_path": "exec::ends_on",
       "lean_type": "List TaggedUrn.Exec.Wf → TaggedUrn.Exec.Wf → Option (List TaggedUrn.Exec.Wf)",
-      "source": "CapDAG/Exec.lean:581:1"
+      "source": "CapDAG/Exec.lean:594:1"
     },
     {
       "lean_name": "CapDAG.Exec.equivalent",
       "module": "CapDAG.Exec",
       "rust_path": "exec::equivalent",
       "lean_type": "CapDAG.Exec.WfCap → CapDAG.Exec.WfCap → Bool",
-      "source": "CapDAG/Exec.lean:501:1"
+      "source": "CapDAG/Exec.lean:514:1"
     },
     {
       "lean_name": "CapDAG.Exec.flows",
       "module": "CapDAG.Exec",
       "rust_path": "exec::flows",
       "lean_type": "CapDAG.Exec.WfCap → CapDAG.Exec.WfCap → Bool",
-      "source": "CapDAG/Exec.lean:538:1"
+      "source": "CapDAG/Exec.lean:551:1"
     },
     {
       "lean_name": "CapDAG.Exec.mayDispatch",
       "module": "CapDAG.Exec",
       "rust_path": "exec::may_dispatch",
       "lean_type": "CapDAG.Exec.WfCap → CapDAG.Exec.WfCap → Bool",
-      "source": "CapDAG/Exec.lean:445:1"
+      "source": "CapDAG/Exec.lean:458:1"
     },
     {
       "lean_name": "CapDAG.Exec.mayFlow",
       "module": "CapDAG.Exec",
       "rust_path": "exec::may_flow",
       "lean_type": "CapDAG.Exec.WfCap → CapDAG.Exec.WfCap → Bool",
-      "source": "CapDAG/Exec.lean:545:1"
+      "source": "CapDAG/Exec.lean:558:1"
     },
     {
       "lean_name": "CapDAG.Exec.queryAdmits",
       "module": "CapDAG.Exec",
       "rust_path": "exec::query_admits",
       "lean_type": "CapDAG.Exec.WfQuery → CapDAG.Exec.WfCap → Bool",
-      "source": "CapDAG/Exec.lean:376:1"
+      "source": "CapDAG/Exec.lean:389:1"
     },
     {
       "lean_name": "CapDAG.Exec.queryBetween",
       "module": "CapDAG.Exec",
       "rust_path": "exec::query_between",
       "lean_type": "TaggedUrn.Exec.Wf → TaggedUrn.Exec.Wf → TaggedUrn.Exec.Wf → CapDAG.Exec.WfQuery",
-      "source": "CapDAG/Exec.lean:258:1"
+      "source": "CapDAG/Exec.lean:271:1"
     },
     {
       "lean_name": "CapDAG.Exec.queryConsuming",
       "module": "CapDAG.Exec",
       "rust_path": "exec::query_consuming",
       "lean_type": "TaggedUrn.Exec.Wf → TaggedUrn.Exec.Wf → CapDAG.Exec.WfQuery",
-      "source": "CapDAG/Exec.lean:254:1"
+      "source": "CapDAG/Exec.lean:267:1"
     },
     {
       "lean_name": "CapDAG.Exec.queryGrade",
       "module": "CapDAG.Exec",
       "rust_path": "exec::query_grade",
       "lean_type": "CapDAG.Exec.WfQuery → CapDAG.Exec.WfCap → CapDAG.Grade",
-      "source": "CapDAG/Exec.lean:414:1"
+      "source": "CapDAG/Exec.lean:427:1"
     },
     {
       "lean_name": "CapDAG.Exec.queryMayAdmit",
       "module": "CapDAG.Exec",
       "rust_path": "exec::query_may_admit",
       "lean_type": "CapDAG.Exec.WfQuery → CapDAG.Exec.WfCap → Bool",
-      "source": "CapDAG/Exec.lean:389:1"
+      "source": "CapDAG/Exec.lean:402:1"
     },
     {
       "lean_name": "CapDAG.Exec.queryOfCall",
       "module": "CapDAG.Exec",
       "rust_path": "exec::query_of_call",
       "lean_type": "CapDAG.Exec.WfCap → CapDAG.Exec.WfQuery",
-      "source": "CapDAG/Exec.lean:236:1"
+      "source": "CapDAG/Exec.lean:249:1"
     },
     {
       "lean_name": "CapDAG.Exec.queryOfPattern",
       "module": "CapDAG.Exec",
       "rust_path": "exec::query_of_pattern",
       "lean_type": "CapDAG.Exec.WfCap → CapDAG.Exec.WfQuery",
-      "source": "CapDAG/Exec.lean:241:1"
+      "source": "CapDAG/Exec.lean:254:1"
     },
     {
       "lean_name": "CapDAG.Exec.queryProducing",
       "module": "CapDAG.Exec",
       "rust_path": "exec::query_producing",
       "lean_type": "TaggedUrn.Exec.Wf → TaggedUrn.Exec.Wf → CapDAG.Exec.WfQuery",
-      "source": "CapDAG/Exec.lean:249:1"
+      "source": "CapDAG/Exec.lean:262:1"
     },
     {
       "lean_name": "CapDAG.Exec.rankingKey",
       "module": "CapDAG.Exec",
       "rust_path": "exec::ranking_key",
       "lean_type": "CapDAG.Exec.WfCap → CapDAG.Exec.WfCap → Nat × Nat",
-      "source": "CapDAG/Exec.lean:612:1"
+      "source": "CapDAG/Exec.lean:625:1"
     },
     {
       "lean_name": "CapDAG.Exec.routesInOrder",
       "module": "CapDAG.Exec",
       "rust_path": "exec::routes_in_order",
       "lean_type": "TaggedUrn.Exec.Wf → List (List CapDAG.Exec.WfCap × TaggedUrn.Exec.Wf) → List Nat",
-      "source": "CapDAG/Exec.lean:682:1"
+      "source": "CapDAG/Exec.lean:695:1"
     },
     {
       "lean_name": "CapDAG.Exec.select",
       "module": "CapDAG.Exec",
       "rust_path": "exec::select",
       "lean_type": "List CapDAG.Exec.WfCap → CapDAG.Exec.WfCap → Option CapDAG.Exec.WfCap",
-      "source": "CapDAG/Exec.lean:620:1"
+      "source": "CapDAG/Exec.lean:633:1"
     },
     {
       "lean_name": "CapDAG.Exec.specificity",
       "module": "CapDAG.Exec",
       "rust_path": "exec::specificity",
       "lean_type": "CapDAG.Exec.WfCap → Nat",
-      "source": "CapDAG/Exec.lean:607:1"
+      "source": "CapDAG/Exec.lean:620:1"
     },
     {
       "lean_name": "CapDAG.Exec.splits",
       "module": "CapDAG.Exec",
       "rust_path": "exec::splits",
       "lean_type": "TaggedUrn.Exec.Wf → List TaggedUrn.Exec.Wf",
-      "source": "CapDAG/Exec.lean:554:1"
+      "source": "CapDAG/Exec.lean:567:1"
+    },
+    {
+      "lean_name": "CapDAG.Exec.withinComplete",
+      "module": "CapDAG.Exec",
+      "rust_path": "exec::within_complete",
+      "lean_type": "TaggedUrn.Exec.Wf → TaggedUrn.Exec.Wf → Bool",
+      "source": "CapDAG/Exec.lean:209:1"
     },
     {
       "lean_name": "CapDAG.Run.Control.admits",
