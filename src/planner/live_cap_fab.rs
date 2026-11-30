@@ -4046,7 +4046,7 @@ mod tests {
         let source = media("media:enc=utf8;ext=yaml;fmt=yaml;record");
         let target = media("media:enc=utf8;ext=json;fmt=json;record");
 
-        let strands = fab.find_paths_to_exact_target(&source, &target, false, 4, 50);
+        let strands = fab.find_paths_to_exact_target(&source, &target, false, 4, 50).expect("the source is a file type");
         let strand = strands
             .iter()
             .find(|strand| strand.cap_step_count == 2 && last_title(strand) == "Save as JSON Record")
