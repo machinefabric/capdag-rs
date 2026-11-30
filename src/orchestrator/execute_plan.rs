@@ -57,7 +57,7 @@ use crate::orchestrator::executor::{
 use crate::orchestrator::plan_converter::steps_to_resolved_graph;
 use crate::orchestrator::run_arguments::RunArgumentLedger;
 use crate::orchestrator::run_control::RunControl;
-use crate::orchestrator::stream_io::{PipelineLogRecord, PipelineProgressTracker};
+use crate::orchestrator::stream_io::{PipelineProgressTracker, RunNote, RunNoteFn};
 use crate::orchestrator::types::{ResolvedGraph, ResolvedStep, StepSource};
 use crate::planner::plan::MapRun;
 use crate::planner::plan_analysis::{derive_node_media_urn, derive_output_media_urn};
@@ -345,7 +345,10 @@ pub struct RunCallbacks {
     /// A single step's own progress, under its step token; a map's aggregate
     /// over its runs, under the map's token.
     pub step_progress: Option<CapStepProgressFn>,
+    /// What a step's cartridge logged: its LOG frames, and nothing else.
     pub log: Option<PipelineLogFn>,
+    /// What the run itself observes (13.4): a live feed's gap, a stall.
+    pub note: Option<RunNoteFn>,
     pub body_outcome: Option<BodyOutcomeFn>,
     pub foreach_items: Option<ForEachItemsFn>,
     pub step_report: Option<StepReportFn>,
@@ -504,6 +507,7 @@ pub trait EngineRuntime: Send + Sync {
         progress_fn: Option<&CapProgressFn>,
         step_progress_fn: Option<&CapStepProgressFn>,
         log_fn: Option<&PipelineLogFn>,
+        note_fn: Option<&RunNoteFn>,
         body_coordinate: Option<ForEachBodyCoordinate>,
         stall_tracker: Option<Arc<PipelineProgressTracker>>,
         persist_sinks: &HashSet<String>,
@@ -616,6 +620,7 @@ pub trait EngineRuntime: Send + Sync {
             progress_fn,
             step_progress_fn,
             log_fn,
+            note_fn,
             stall_tracker,
             writer.as_deref(),
             body_coordinate,
@@ -1428,9 +1433,23 @@ impl Run {
         self.reports.lock().expect("step reports").push(report);
     }
 
-    fn log(&self, record: PipelineLogRecord) {
-        if let Some(log) = &self.callbacks.log {
-            log(record);
+    /// Say what the run itself observes, once, in its own form (13.4).
+    fn note(&self, note: RunNote) {
+        if let Some(callback) = &self.callbacks.note {
+            callback(note);
+        }
+    }
+
+    /// Say each gap a live feed of `map` opened at its capture edge since it
+    /// was last asked: the items it dropped before item `item`.
+    fn note_feed_gaps(&self, map: &StepToken, zip: &mut ZippedSources, item: usize) {
+        for (input, lost) in zip.feed_gaps() {
+            self.note(RunNote::FeedGap {
+                step_token_id: map.clone(),
+                input,
+                item,
+                lost,
+            });
         }
     }
 
@@ -1770,6 +1789,7 @@ impl Run {
                     segment_progress.as_ref(),
                     step_progress,
                     self.callbacks.log.as_ref(),
+                    self.callbacks.note.as_ref(),
                     coordinate.clone(),
                     body.as_ref().map(|body| body.stall_tracker.clone()),
                     &persist,
@@ -2293,29 +2313,17 @@ impl Run {
                             drop(permit);
                             source_done = true;
                             // Overruns at a host-held capture edge are counted
-                            // loss (12.5 §Overrun) — surface them, never silently.
-                            let overruns = zip.overruns();
-                            if overruns > 0 {
-                                self.log(PipelineLogRecord {
-                                    step_token_id: Some(token_id.clone()),
-                                    cap_urn: None,
-                                    level: "warn".to_string(),
-                                    attribution_class: AttributionClass::Resource,
-                                    message: format!(
-                                        "live feed dropped {overruns} item(s) at the capture \
-                                         edge (drop-oldest overrun policy) — bodies ran on \
-                                         the delivered items only"
-                                    ),
-                                    meta: None,
-                                    body_index: None,
-                                    arg_urn: None,
-                                });
-                            }
+                            // loss (12.5 §Overrun): what was dropped after the
+                            // last item it delivered is said as the feed ends.
+                            self.note_feed_gaps(&token_id, &mut zip, dispatched);
                             continue;
                         }
                         Ok(Some(items)) => items,
                     };
                     let index = dispatched;
+                    // What a live feed dropped at its capture edge before this
+                    // item is said before the item runs (12.5 §Overrun).
+                    self.note_feed_gaps(&token_id, &mut zip, index);
                     item_facts.push((items[0].preview.clone(), items[0].byte_count));
                     run_values.push(None);
                     run_slots.lock().expect("progress slots").push(0.0);
@@ -2411,19 +2419,11 @@ impl Run {
                 }
                 _ = tokio::time::sleep(Duration::from_secs(5)) => {
                     if stall_tracker.is_stalled() && !stall_warning_logged {
-                        self.log(PipelineLogRecord {
-                            step_token_id: Some(token_id.clone()),
+                        self.note(RunNote::Stalled {
+                            step_token_id: token_id.clone(),
                             cap_urn: None,
-                            level: "warn".to_string(),
-                            attribution_class: AttributionClass::Internal,
-                            message: format!(
-                                "This ForEach step has had no progress for \
-                                 {PIPELINE_STALL_TIMEOUT_SECS}s; continuing to wait. \
-                                 Use Cancel to abort."
-                            ),
-                            meta: None,
                             body_index: None,
-                            arg_urn: None,
+                            seconds: PIPELINE_STALL_TIMEOUT_SECS,
                         });
                         stall_warning_logged = true;
                     }
@@ -2517,6 +2517,23 @@ impl Run {
 // A map's items
 // =============================================================================
 
+/// The gaps the live feeds of `nodes` opened since `said`: for each source
+/// whose overrun total (`overruns`, `None` for a source that is no live feed)
+/// grew, its node and how many more items it dropped; `said` is brought up to
+/// date.
+fn feed_gaps_since(nodes: &[String], said: &mut [u64], overruns: &[Option<u64>]) -> Vec<(String, u64)> {
+    let mut gaps = Vec::new();
+    for (index, total) in overruns.iter().enumerate() {
+        let Some(total) = *total else { continue };
+        let lost = total.saturating_sub(said[index]);
+        if lost > 0 {
+            said[index] = total;
+            gaps.push((nodes[index].clone(), lost));
+        }
+    }
+    gaps
+}
+
 /// The sequences a map zips, read together: run `i` is given item `i` of
 /// each. Reading is cancel-safe — an item taken from one source while another
 /// is awaited is held, not lost.
@@ -2530,6 +2547,8 @@ struct ZippedSources {
     ended: Vec<bool>,
     /// How many items each source has given.
     given: Vec<usize>,
+    /// How many overruns of each source's live feed have been said.
+    said_overruns: Vec<u64>,
 }
 
 impl ZippedSources {
@@ -2557,6 +2576,7 @@ impl ZippedSources {
             pending: (0..count).map(|_| None).collect(),
             ended: vec![false; count],
             given: vec![0; count],
+            said_overruns: vec![0; count],
         })
     }
 
@@ -2569,13 +2589,16 @@ impl ZippedSources {
             .and_then(|lengths| lengths.first().copied())
     }
 
-    /// Items a host-held capture dropped at its edge, over every source.
-    fn overruns(&self) -> u64 {
-        self.sources
+    /// The items each host-held capture dropped at its edge since this was
+    /// last asked, by the node the map reads it from: one entry for each
+    /// source that dropped any.
+    fn feed_gaps(&mut self) -> Vec<(String, u64)> {
+        let overruns: Vec<Option<u64>> = self
+            .sources
             .iter()
-            .filter_map(|source| source.feed_handle.as_ref())
-            .map(|handle| handle.overruns())
-            .sum()
+            .map(|source| source.feed_handle.as_ref().map(|handle| handle.overruns()))
+            .collect();
+        feed_gaps_since(&self.nodes, &mut self.said_overruns, &overruns)
     }
 
     /// The next item of every source, or `None` when all have ended together.

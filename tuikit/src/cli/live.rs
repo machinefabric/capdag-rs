@@ -30,7 +30,7 @@ use super::error::{CliError, CliResult};
 use super::inline::{Stream, Surface};
 use super::log::frame_line;
 use super::term::{emit_record, Style, Term};
-use super::watch::{Changed, MapItems, RunWatch, StepState, Watch};
+use super::watch::{Changed, MapItems, NoteLine, RunWatch, StepState, Watch};
 use capdag::orchestrator::observe::RunKey;
 use capdag::orchestrator::run_control::{RunOutcome, RunPhase};
 
@@ -111,8 +111,14 @@ impl Shower {
     pub fn changed(&mut self, watch: &Watch, key: RunKey, changed: Changed) {
         let Some(run) = watch.runs.get(&key) else { return };
         let log = changed.log.map(|index| &run.logs[index]);
+        let note = changed.note.map(|index| &run.notes[index]);
         let said = |style: &Style| {
-            log.map(|log| frame_line(&log.level, log.step.as_deref().unwrap_or("machine"), &log.message, style))
+            let log = log.map(|log| frame_line(&log.level, log.step.as_deref().unwrap_or("machine"), &log.message, style));
+            let note = note.map(note_line);
+            match (log, note) {
+                (Some(log), Some(note)) => Some(format!("{log}{note}")),
+                (log, note) => log.or(note),
+            }
         };
         match self {
             Shower::Silent => {}
@@ -142,6 +148,9 @@ impl Shower {
                         "run": key.run, "strand": key.strand,
                         "step": log.step, "level": log.level, "message": log.message,
                     }));
+                }
+                if let Some(note) = note {
+                    emit_record(&note_record(key, note));
                 }
             }
         }
@@ -319,6 +328,31 @@ pub fn summary(run: &RunWatch, outputs: &[String], style: &Style) -> Vec<String>
         lines.push(format!("  {} {}", style.glyph("→", "->"), style.dim(output)));
     }
     lines
+}
+
+/// What the run itself observed, as a person reads it (13.4): its own line,
+/// never a log line.
+pub fn note_line(note: &NoteLine) -> String {
+    match note {
+        NoteLine::FeedGap { input, item, lost } => {
+            format!("{input}: the live feed dropped {lost} item(s) before item {}\n", item + 1)
+        }
+        NoteLine::Stalled { step, seconds, .. } => format!("{step}: no activity for {seconds}s; still waiting\n"),
+    }
+}
+
+/// What the run itself observed, as its `--json` record.
+pub fn note_record(key: RunKey, note: &NoteLine) -> serde_json::Value {
+    match note {
+        NoteLine::FeedGap { input, item, lost } => serde_json::json!({
+            "type": "feed_gap", "run": key.run, "strand": key.strand,
+            "input": input, "item": item, "lost": lost,
+        }),
+        NoteLine::Stalled { step, token, seconds } => serde_json::json!({
+            "type": "stalled", "run": key.run, "strand": key.strand,
+            "step": step, "token": token, "seconds": seconds,
+        }),
+    }
 }
 
 /// One line per change on stderr: a step starting, ending, failing, and its

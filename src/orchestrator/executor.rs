@@ -18,7 +18,7 @@
 //!                                                             ←→ Cartridge C
 //! ```
 
-use super::stream_io::{PipelineLogFn, PipelineLogRecord, PipelineProgressTracker, TerminalMeta};
+use super::stream_io::{PipelineLogFn, PipelineLogRecord, PipelineProgressTracker, RunNote, RunNoteFn, TerminalMeta};
 use super::types::{ResolvedGraph, ResolvedStep, StepSource};
 use crate::{
     handshake, CapManifest, CapUrn, CartridgeHostRuntime, CartridgeRepo, FabricRegistry,
@@ -2224,6 +2224,7 @@ pub async fn run_dag_on_context(
     progress_fn: Option<&CapProgressFn>,
     step_progress_fn: Option<&CapStepProgressFn>,
     log_fn: Option<&PipelineLogFn>,
+    note_fn: Option<&RunNoteFn>,
     stall_tracker: Option<Arc<PipelineProgressTracker>>,
     writer_factory: Option<&super::stream_io::SegmentWriterFactory>,
     body_coordinate: Option<super::execute_plan::ForEachBodyCoordinate>,
@@ -2463,6 +2464,7 @@ pub async fn run_dag_on_context(
             progress_span,
             step_progress_fn,
             log_fn,
+            note_fn,
             body_index,
             stall_tracker.clone(),
             &mut slots,
@@ -2895,6 +2897,7 @@ async fn run_step_chain(
     progress_span: f32,
     step_progress_fn: Option<&CapStepProgressFn>,
     log_fn: Option<&PipelineLogFn>,
+    note_fn: Option<&RunNoteFn>,
     body_index: Option<usize>,
     stall_tracker: Option<Arc<PipelineProgressTracker>>,
     slots: &mut [SinkSlot],
@@ -3135,6 +3138,7 @@ async fn run_step_chain(
         });
         let fwd_max_chunk = max_chunk;
         let fwd_log_fn = log_fn.cloned();
+        let fwd_note_fn = note_fn.cloned();
         let fwd_body_index = body_index;
         let fwd_stall_tracker = stall_tracker.clone();
         let prev_rid = invocations[i].0.clone();
@@ -3162,6 +3166,7 @@ async fn run_step_chain(
                 prev_input,
                 forwarded_label,
                 fwd_log_fn.as_ref(),
+                fwd_note_fn.as_ref(),
                 fwd_body_index,
                 fwd_stall_tracker,
                 activity_timeout_secs,
@@ -3267,6 +3272,7 @@ async fn run_step_chain(
         &contracts[last_idx],
         &last_step_token_id,
         log_fn,
+        note_fn,
         body_index,
         stall_tracker.as_ref(),
         &mut sinks,
@@ -3697,6 +3703,7 @@ async fn forward_frames(
     mut prev_input: super::stream_io::InputLabel,
     forwarded_label: tokio::sync::oneshot::Sender<crate::MediaUrn>,
     log_fn: Option<&PipelineLogFn>,
+    note_fn: Option<&RunNoteFn>,
     body_index: Option<usize>,
     stall_tracker: Option<Arc<PipelineProgressTracker>>,
     activity_timeout_secs: u64,
@@ -4208,25 +4215,18 @@ async fn forward_frames(
                             )
                         })
                         .collect();
-                    let msg = format!(
-                        "Cap '{}' has had no activity for {}s — continuing to wait. Use Cancel to abort. \
-                         Forwarding credit state: [{}]",
-                        prev_cap_urn,
-                        activity_timeout_secs,
-                        credit_state.join("; "),
-                    );
-                    if let Some(lfn) = &log_fn {
-                        let mut record = PipelineLogRecord::attributed(
-                            prev_step_token_id,
-                            prev_cap_urn,
-                            "warn",
-                            crate::failure::AttributionClass::Internal,
-                            &msg,
-                        );
-                        record.body_index = body_index;
-                        lfn(record);
+                    // A stall is the run's own observation, said once in its
+                    // own form, never as a diagnostic (13.4); the credit
+                    // state that locates a starved edge is the debug detail.
+                    if let Some(note_fn) = note_fn {
+                        note_fn(RunNote::Stalled {
+                            step_token_id: prev_step_token_id.clone(),
+                            cap_urn: Some(prev_cap_urn.to_string()),
+                            body_index,
+                            seconds: activity_timeout_secs,
+                        });
                     }
-                    tracing::warn!(
+                    tracing::debug!(
                         cap_urn = %prev_cap_urn,
                         credit_state = ?credit_state,
                         "[cap] No activity for {}s; continuing to wait for completion or cancel",
