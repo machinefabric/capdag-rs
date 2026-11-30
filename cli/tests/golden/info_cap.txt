@@ -10,6 +10,8 @@ Input:
 Options, written in the machine: [(in, <name>=<value>) -> shout -> out]
   fail-on=<value>  (dag-fail-on;enc=utf8) — A text to refuse [optional]
   delay-ms=<value>  (dag-delay-ms;numeric) — How long to take, in milliseconds [optional]
+  warn=<value>  (dag-warn;enc=utf8) — A warning to log [optional]
+  note=<value>  (dag-note;enc=utf8) — A note to log at info [optional]
 
 Output: dag-shout;enc=utf8
 

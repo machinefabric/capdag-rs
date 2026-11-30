@@ -143,7 +143,7 @@ pub struct Style {
 
 impl Style {
     /// No colour, Unicode marks.
-    pub fn plain() -> Self {
+    pub const fn plain() -> Self {
         Self { colour: false, unicode: true }
     }
 

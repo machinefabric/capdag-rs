@@ -26,6 +26,7 @@ pub mod inline;
 pub mod inputs;
 pub mod inspect;
 pub mod line;
+pub mod log;
 pub mod live;
 pub mod model;
 pub mod names;
@@ -86,10 +87,10 @@ pub struct Global {
     /// When to colour the output
     #[arg(long, global = true, value_enum, default_value_t = ColorChoice::Auto, value_name = "WHEN")]
     pub color: ColorChoice,
-    /// Say more: -v adds the cartridges' info logs and URNs, -vv their debug logs
+    /// Say more: -v adds info logs and URNs, -vv debug logs
     #[arg(short, long, global = true, action = clap::ArgAction::Count)]
     pub verbose: u8,
-    /// Say only what failed
+    /// Say only what failed: errors, and no warnings
     #[arg(short, long, global = true, conflicts_with = "verbose")]
     pub quiet: bool,
 }
@@ -234,6 +235,13 @@ pub async fn run_command_line(argv: Vec<String>, host: std::sync::Arc<dyn Host>)
     );
     let style = term.style;
     let json = term.json;
+    if let Err(error) = log::install(&term) {
+        if json {
+            term::emit_record(&error.record());
+        }
+        eprint!("{}", error.render(&style));
+        return error.exit.code();
+    }
     let outcome = match ctx::bind_fabric(host.as_ref(), cli.global.fabric.first().map(String::as_str)) {
         Ok(()) => {
             let ctx = Ctx::new(term, cli.global.offline, host, cli.global.fabric.clone());

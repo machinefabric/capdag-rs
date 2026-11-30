@@ -4,7 +4,7 @@ description = "The capdag command's terminal interface: its surfaces, flags and 
 edition = "2021"
 license = "MIT"
 name = "capdag-tuikit"
-version = "1.1117.260"
+version = "1.1118.310"
 
 [dependencies]
 # The library the commands work with: its own types, notation, planning and
@@ -26,6 +26,10 @@ strsim = "0.11"
 tempfile = "3.20"
 thiserror = "1.0"
 tokio = { version = "1.0", features = ["full"] }
+# What the command, the library and the cartridges log, shown on stderr
+# (cli::log).
+tracing = "0.1"
+tracing-subscriber = "0.3"
 unicode-segmentation = "1"
 unicode-width = "0.2"
 

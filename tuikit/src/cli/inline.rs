@@ -50,6 +50,9 @@ impl Surface {
         install_panic_hook();
         crossterm::terminal::enable_raw_mode()?;
         HELD.store(true, Ordering::SeqCst);
+        // What is logged while the block is up is printed above it as it
+        // draws (`cli::log`), never into it.
+        super::log::hold();
         match Self::block(height) {
             Ok(terminal) => Ok(Self { terminal, height, closed: false }),
             Err(e) => {
@@ -82,8 +85,11 @@ impl Surface {
         Ok(self.terminal.size()?.width)
     }
 
-    /// Draw one frame.
+    /// Draw one frame, under the lines logged since the last.
     pub fn draw(&mut self, render: impl FnOnce(&mut Frame)) -> io::Result<()> {
+        for line in super::log::take_kept() {
+            self.print_above(Stream::Stderr, line.as_bytes())?;
+        }
         self.terminal.draw(render).map(|_| ())
     }
 
@@ -189,6 +195,7 @@ pub fn give_back() {
     if HELD.swap(false, Ordering::SeqCst) {
         let _ = crossterm::execute!(io::stderr(), crossterm::cursor::Show);
         let _ = crossterm::terminal::disable_raw_mode();
+        super::log::release();
     }
 }
 
