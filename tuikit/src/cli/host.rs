@@ -78,6 +78,8 @@ pub struct RunSetup {
     pub trace: Option<Arc<capdag::ProtocolTraceSink>>,
     /// Where the run's results are written.
     pub persist_dir: PathBuf,
+    /// `--map-policy`: what a run of a map's body that fails does to the run.
+    pub map_policy: capdag::MapFailurePolicy,
 }
 
 /// The engine the capdag command runs on.

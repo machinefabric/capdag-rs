@@ -197,7 +197,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "c9bc8954505086c301d19d99a2547d7036a500a5eb3c5ddb8b5517b494d522a7",
+      "fingerprint": "75859fbda684dd96d9be04c32c0534c66488af3ff403363b011731baa3012fab",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -2803,11 +2803,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Line.lean",
         "start": {
-          "line": 412,
+          "line": 414,
           "column": 1
         },
         "end": {
-          "line": 435,
+          "line": 437,
           "column": 97
         }
       }
@@ -2833,11 +2833,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Line.lean",
         "start": {
-          "line": 828,
+          "line": 830,
           "column": 1
         },
         "end": {
-          "line": 834,
+          "line": 836,
           "column": 28
         }
       }
@@ -2894,11 +2894,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Line.lean",
         "start": {
-          "line": 758,
+          "line": 760,
           "column": 1
         },
         "end": {
-          "line": 780,
+          "line": 782,
           "column": 19
         }
       }
@@ -3066,11 +3066,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Line.lean",
         "start": {
-          "line": 650,
+          "line": 652,
           "column": 1
         },
         "end": {
-          "line": 656,
+          "line": 658,
           "column": 38
         }
       }
@@ -3105,11 +3105,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Line.lean",
         "start": {
-          "line": 820,
+          "line": 822,
           "column": 1
         },
         "end": {
-          "line": 826,
+          "line": 828,
           "column": 98
         }
       }
@@ -3143,11 +3143,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Line.lean",
         "start": {
-          "line": 850,
+          "line": 852,
           "column": 1
         },
         "end": {
-          "line": 872,
+          "line": 874,
           "column": 59
         }
       }
@@ -3306,11 +3306,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Line.lean",
         "start": {
-          "line": 550,
+          "line": 552,
           "column": 1
         },
         "end": {
-          "line": 554,
+          "line": 556,
           "column": 59
         }
       }
@@ -3339,11 +3339,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Line.lean",
         "start": {
-          "line": 890,
+          "line": 892,
           "column": 1
         },
         "end": {
-          "line": 893,
+          "line": 895,
           "column": 85
         }
       }
@@ -3443,11 +3443,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Line.lean",
         "start": {
-          "line": 503,
+          "line": 505,
           "column": 1
         },
         "end": {
-          "line": 504,
+          "line": 506,
           "column": 65
         }
       }
@@ -3483,11 +3483,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Line.lean",
         "start": {
-          "line": 487,
+          "line": 489,
           "column": 1
         },
         "end": {
-          "line": 501,
+          "line": 503,
           "column": 75
         }
       }
@@ -3518,11 +3518,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Line.lean",
         "start": {
-          "line": 879,
+          "line": 881,
           "column": 1
         },
         "end": {
-          "line": 888,
+          "line": 890,
           "column": 69
         }
       }
@@ -3563,11 +3563,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Line.lean",
         "start": {
-          "line": 735,
+          "line": 737,
           "column": 1
         },
         "end": {
-          "line": 736,
+          "line": 738,
           "column": 98
         }
       }
@@ -3667,11 +3667,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Line.lean",
         "start": {
-          "line": 560,
+          "line": 562,
           "column": 1
         },
         "end": {
-          "line": 563,
+          "line": 565,
           "column": 85
         }
       }

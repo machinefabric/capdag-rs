@@ -89,6 +89,15 @@ Options:
       --dev-bin <PATH>
           Use this cartridge binary, or every binary in this directory (repeatable)
 
+      --map-policy <POLICY>
+          What an item of a map that fails does: fails the run, or is dropped
+
+          Possible values:
+          - fail: The item fails the map, and the run
+          - drop: The item is dropped, the other items are kept, and the run exits 3
+
+          [default: fail]
+
       --dry-run
           Decide everything the run would, asking what it would ask, and run nothing: print the
           machine it would run (stdout) and the line that runs it, or what is still open

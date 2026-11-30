@@ -95,15 +95,36 @@ pub struct Args {
     /// Use this cartridge binary, or every binary in this directory (repeatable)
     #[arg(long = "dev-bin", value_name = "PATH")]
     pub dev_bins: Vec<PathBuf>,
+    /// What an item of a map that fails does: fails the run, or is dropped
+    #[arg(long = "map-policy", value_enum, default_value_t = MapPolicy::Fail, value_name = "POLICY")]
+    pub map_policy: MapPolicy,
     /// Decide everything the run would, asking what it would ask, and run nothing: print the
     /// machine it would run (stdout) and the line that runs it, or what is still open
     #[arg(long, conflicts_with = "explain")]
     pub dry_run: bool,
     /// Show the machine: its inputs, steps, outputs and the options it leaves to the run
-    #[arg(long, conflicts_with_all = ["output", "force", "trace"])]
+    #[arg(long, conflicts_with_all = ["output", "force", "trace", "map_policy"])]
     pub explain: bool,
     #[command(flatten)]
     pub planning: PlanningFlags,
+}
+
+/// `--map-policy`: what a run of a map's body that fails does to the run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum MapPolicy {
+    /// The item fails the map, and the run
+    Fail,
+    /// The item is dropped, the other items are kept, and the run exits 3
+    Drop,
+}
+
+impl MapPolicy {
+    fn policy(self) -> capdag::MapFailurePolicy {
+        match self {
+            MapPolicy::Fail => capdag::MapFailurePolicy::Fail,
+            MapPolicy::Drop => capdag::MapFailurePolicy::DropItem,
+        }
+    }
 }
 
 impl Args {
@@ -391,15 +412,11 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
             let typed = loop {
                 match ask::value(ctx, &ask::ValueQuestion::stdin_type()).await? {
                     Answered::Declined => return Err(ask::declined()),
-                    Answered::Given(text) => match line::media_type(&world.registry, &text).await? {
-                        Some(media) if world.begins_on(&media).await? => break text,
-                        Some(media) => ask::say_retry(
+                    Answered::Given(text) => match line::from_type(&world.registry, &text).await? {
+                        Some(from) if world.begins_on(&from.media).await? => break text,
+                        Some(from) => ask::say_retry(
                             ctx,
-                            &format!(
-                                "'{text}' is {media}, which is {}: {}",
-                                f::refusal::says(f::Refusal::FromNoSource),
-                                line::NO_SOURCE_HINT
-                            ),
+                            &format!("{}: {}", line::from_no_source(&text, &from), line::NO_SOURCE_HINT),
                         ),
                         None => ask::say_retry(ctx, &format!("'{text}' names no media type: see capdag caps")),
                     },
@@ -726,6 +743,10 @@ pub fn rerun_words(ctx: &Ctx, world: &World<'_>, rerun: &RunState, args: &Args) 
         words.push("--dev-bin".into());
         words.push(dev.display().to_string());
     }
+    if args.map_policy == MapPolicy::Drop {
+        words.push("--map-policy".into());
+        words.push("drop".into());
+    }
     if !after.is_empty() {
         words.push("--".into());
         words.extend(after);
@@ -898,13 +919,20 @@ async fn runtime(ctx: &Ctx, registry: &Arc<FabricRegistry>, args: &Args, dev_bin
         })?),
         None => None,
     };
-    new_runtime(ctx, registry, dev_binaries, trace, args.output.clone().unwrap_or_else(|| PathBuf::from(".")))
+    new_runtime(
+        ctx,
+        registry,
+        dev_binaries,
+        trace,
+        args.output.clone().unwrap_or_else(|| PathBuf::from(".")),
+        args.map_policy.policy(),
+    )
 }
 
 /// A runtime that only inspects files: it runs nothing, so it has no dev
 /// binaries, no trace and nowhere to write.
 pub fn inspection_runtime(ctx: &Ctx, registry: &Arc<FabricRegistry>) -> CliResult<Arc<dyn RunHost>> {
-    new_runtime(ctx, registry, Vec::new(), None, PathBuf::from("."))
+    new_runtime(ctx, registry, Vec::new(), None, PathBuf::from("."), capdag::MapFailurePolicy::Fail)
 }
 
 fn new_runtime(
@@ -913,9 +941,10 @@ fn new_runtime(
     dev_binaries: Vec<PathBuf>,
     trace: Option<Arc<capdag::ProtocolTraceSink>>,
     persist_dir: PathBuf,
+    map_policy: capdag::MapFailurePolicy,
 ) -> CliResult<Arc<dyn RunHost>> {
     ctx.host
-        .runtime(RunSetup { registry: registry.clone(), offline: ctx.offline, dev_binaries, trace, persist_dir })
+        .runtime(RunSetup { registry: registry.clone(), offline: ctx.offline, dev_binaries, trace, persist_dir, map_policy })
         .map_err(|e| ctx::host_failure("the cartridges could not be hosted", e))
 }
 
@@ -971,7 +1000,7 @@ pub async fn cap_value(
         slots: vec![slots],
         machine_name: inputs::file_safe(alias),
     };
-    let runtime = new_runtime(ctx, &registry, Vec::new(), None, PathBuf::from("."))?;
+    let runtime = new_runtime(ctx, &registry, Vec::new(), None, PathBuf::from("."), capdag::MapFailurePolicy::Fail)?;
     let settings = RunSettings { output: None, force: false };
     let mut value: Vec<u8> = Vec::new();
     match execute(ctx, &registry, &settings, progress, runtime, vec![run], true, Results::Into(&mut value)).await? {

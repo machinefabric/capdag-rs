@@ -95,6 +95,9 @@ pub struct CliRuntime {
     /// Where a scoped run captures its intermediate values, when it does
     /// ([`CliRuntime::with_transient_root`]).
     transient_root: Option<PathBuf>,
+    /// What a run of a map's body that fails does to the run: `Fail` unless
+    /// the command says otherwise ([`CliRuntime::with_map_failure_policy`]).
+    map_failure_policy: MapFailurePolicy,
 }
 
 /// Where a [`CliRuntime`]'s cartridges come from: dev binaries, its registry
@@ -185,7 +188,16 @@ impl CliRuntime {
             _unscoped_flow: unscoped_flow,
             unscoped_recorder,
             transient_root: None,
+            map_failure_policy: MapFailurePolicy::Fail,
         }
+    }
+
+    /// Run maps under `policy`: with `DropItem`, an item whose run fails is
+    /// dropped, the others are kept, and the run ends completed with tolerated
+    /// failures. Without it, an item that fails fails the map and the run.
+    pub fn with_map_failure_policy(mut self, policy: MapFailurePolicy) -> Self {
+        self.map_failure_policy = policy;
+        self
     }
 
     /// Capture every intermediate value of a scoped run under `root` — one
@@ -706,11 +718,7 @@ impl EngineRuntime for CliRuntime {
     }
 
     async fn map_failure_policy(&self) -> Result<MapFailurePolicy, ExecutionError> {
-        // As the app's default: an item of a map that fails is dropped, the
-        // rest are collected and written, and the run ends completed with
-        // tolerated failures (exit 3), saying which item was dropped and why.
-        // Every item failing still fails the run.
-        Ok(MapFailurePolicy::DropItem)
+        Ok(self.map_failure_policy)
     }
 }
 

@@ -1,10 +1,9 @@
 $ capdag run refuses.machine in.txt --progress none --dev-bin <cartridge>
-exit: 3
+exit: 1
 --- stdout ---
-<work>/in · 1.loud.txt
-<work>/in · 2.loud.txt
 --- stderr ---
-dropped: item 2 — shout failed: 'brave' is not shouted; the other items were kept
-✓ in.txt  2 steps · 2 items · <time> · tolerated
-  → <work>/in · 1.loud.txt
-  → <work>/in · 2.loud.txt
+✗ in.txt  2 steps · 2 items · <time> · failed
+  shout cancelled (3/3 w, 1 failed)
+error: shout refused its input
+  'brave' is not shouted
+hint: see what shout takes: capdag info shout

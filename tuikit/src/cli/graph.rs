@@ -309,6 +309,7 @@ async fn run_from_view(ctx: &Ctx, machine: &str, inputs: Vec<String>, output: Op
             progress: super::live::ProgressChoice::Auto,
             trace: None,
             dev_bins: Vec::new(),
+            map_policy: super::run::MapPolicy::Fail,
             planning: super::line::PlanningFlags::default(),
             dry_run: false,
             explain: false,

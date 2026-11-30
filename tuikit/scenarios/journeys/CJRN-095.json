@@ -1,0 +1,26 @@
+{
+  "title": "--from an extension two unlike file types list names no source: a .ts file is TypeScript or a transport stream, and not knowing which is no file type",
+  "world": "ordinary",
+  "args": ["run", "-", "--from", "ts", "--to", "txt"],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 2,
+        "shown": [
+          "--from ts names no source: a .ts file is one of media:code;enc=utf8;ext=typescript;typescript, media:ext=ts;video, and not knowing which is no file type"
+        ],
+        "absent": ["no machine could be planned", "is media:ext=ts"]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 2,
+        "stdout": [
+          "\"problem\":\"--from ts names no source: a .ts file is one of media:code;enc=utf8;ext=typescript;typescript, media:ext=ts;video, and not knowing which is no file type\"",
+          "\"exit\":2"
+        ],
+        "absent": ["no machine could be planned"]
+      }
+    }
+  }
+}

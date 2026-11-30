@@ -1,0 +1,21 @@
+{
+  "title": "--from an extension is what a file known only by it is: --from yml plans from a YAML file of any shape, every shape of which is a file type",
+  "world": "ordinary",
+  "args": ["run", "-", "--from", "yml", "--to", "media:enc=utf8;ext=json;fmt=json", "--dry-run"],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "stdout": ["of 1 YAML, YAML, UTF-8:", "yaml2json"],
+        "absent": ["neither a file type nor a live source's content", "media:ext=yml"]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 0,
+        "stdout": ["\"type\":\"machine\"", "yaml-to-json"],
+        "absent": ["neither a file type nor a live source's content", "media:ext=yml"]
+      }
+    }
+  }
+}

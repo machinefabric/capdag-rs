@@ -661,7 +661,7 @@
     "CapdagCli.Line",
     "CapdagCli.Cli"
   ],
-  "declarations": 1787,
+  "declarations": 1789,
   "exports": [
     {
       "lean_name": "CapdagCli.Choices.ofCandidates",
@@ -710,14 +710,14 @@
       "module": "CapdagCli.Line",
       "rust_path": "refusal::says",
       "lean_type": "CapdagCli.Refusal → String",
-      "source": "CapdagCli/Line.lean:412:1"
+      "source": "CapdagCli/Line.lean:414:1"
     },
     {
       "lean_name": "CapdagCli.RunLine.written",
       "module": "CapdagCli.Line",
       "rust_path": "run_line::written",
       "lean_type": "CapdagCli.World → CapdagCli.RunLine → CapdagCli.RunLine",
-      "source": "CapdagCli/Line.lean:828:1"
+      "source": "CapdagCli/Line.lean:830:1"
     },
     {
       "lean_name": "CapdagCli.Terminal.canAsk",
@@ -731,7 +731,7 @@
       "module": "CapdagCli.Line",
       "rust_path": "verdict::exit",
       "lean_type": "CapdagCli.Verdict → Option Nat",
-      "source": "CapdagCli/Line.lean:758:1"
+      "source": "CapdagCli/Line.lean:760:1"
     },
     {
       "lean_name": "CapdagCli.cli",
@@ -766,21 +766,21 @@
       "module": "CapdagCli.Line",
       "rust_path": "first_stop",
       "lean_type": "Bool → List CapdagCli.Entry → Option CapdagCli.Verdict",
-      "source": "CapdagCli/Line.lean:650:1"
+      "source": "CapdagCli/Line.lean:652:1"
     },
     {
       "lean_name": "CapdagCli.freeze",
       "module": "CapdagCli.Line",
       "rust_path": "freeze",
       "lean_type": "CapdagCli.World → CapdagCli.RunLine → CapdagCli.RunLine",
-      "source": "CapdagCli/Line.lean:820:1"
+      "source": "CapdagCli/Line.lean:822:1"
     },
     {
       "lean_name": "CapdagCli.give",
       "module": "CapdagCli.Line",
       "rust_path": "give",
       "lean_type": "CapdagCli.World → CapdagCli.RunLine → CapdagCli.Stage → CapdagCli.Answer → CapdagCli.RunLine",
-      "source": "CapdagCli/Line.lean:850:1"
+      "source": "CapdagCli/Line.lean:852:1"
     },
     {
       "lean_name": "CapdagCli.globalFlags",
@@ -815,14 +815,14 @@
       "module": "CapdagCli.Line",
       "rust_path": "path_candidates",
       "lean_type": "CapdagCli.World → CapdagCli.Written → CapdagCli.RunLine → Nat → List Nat",
-      "source": "CapdagCli/Line.lean:550:1"
+      "source": "CapdagCli/Line.lean:552:1"
     },
     {
       "lean_name": "CapdagCli.printsRerun",
       "module": "CapdagCli.Line",
       "rust_path": "prints_rerun",
       "lean_type": "CapdagCli.World → CapdagCli.RunLine → CapdagCli.RunLine → Bool",
-      "source": "CapdagCli/Line.lean:890:1"
+      "source": "CapdagCli/Line.lean:892:1"
     },
     {
       "lean_name": "CapdagCli.reachableFor",
@@ -843,28 +843,28 @@
       "module": "CapdagCli.Line",
       "rust_path": "refusal",
       "lean_type": "CapdagCli.RunLine → Option CapdagCli.Refusal",
-      "source": "CapdagCli/Line.lean:503:1"
+      "source": "CapdagCli/Line.lean:505:1"
     },
     {
       "lean_name": "CapdagCli.refusals",
       "module": "CapdagCli.Line",
       "rust_path": "refusals",
       "lean_type": "CapdagCli.RunLine → List CapdagCli.Refusal",
-      "source": "CapdagCli/Line.lean:487:1"
+      "source": "CapdagCli/Line.lean:489:1"
     },
     {
       "lean_name": "CapdagCli.rerun",
       "module": "CapdagCli.Line",
       "rust_path": "rerun",
       "lean_type": "CapdagCli.World → CapdagCli.RunLine → CapdagCli.RunLine",
-      "source": "CapdagCli/Line.lean:879:1"
+      "source": "CapdagCli/Line.lean:881:1"
     },
     {
       "lean_name": "CapdagCli.resolve",
       "module": "CapdagCli.Line",
       "rust_path": "resolve",
       "lean_type": "CapdagCli.World → Bool → CapdagCli.RunLine → CapdagCli.Verdict",
-      "source": "CapdagCli/Line.lean:735:1"
+      "source": "CapdagCli/Line.lean:737:1"
     },
     {
       "lean_name": "CapdagCli.settle",
@@ -885,7 +885,7 @@
       "module": "CapdagCli.Line",
       "rust_path": "stdin_candidates",
       "lean_type": "CapdagCli.World → CapdagCli.Written → CapdagCli.RunLine → List Nat",
-      "source": "CapdagCli/Line.lean:560:1"
+      "source": "CapdagCli/Line.lean:562:1"
     }
   ]
 }
