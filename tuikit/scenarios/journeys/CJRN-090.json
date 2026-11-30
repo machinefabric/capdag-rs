@@ -1,0 +1,60 @@
+{
+  "title": "A step's required option the line does not give is said to be given nothing, with the --arg that gives it, and is asked at a terminal",
+  "world": "ordinary",
+  "args": [
+    "run",
+    "[doc -> disbind-pdf -> pages][pages -> summarize-en -> summary]",
+    "report.pdf",
+    "-o",
+    "out"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 2,
+        "shown": [
+          "the option for of step summary is given nothing, and nobody to ask",
+          "hint: give it: --arg for=<value>, where the value is Criterion (UTF-8), or @<file> to read one"
+        ],
+        "absent": [
+          "does not have",
+          "names no step option",
+          "disbind-pdf  done"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 2,
+        "stdout": [
+          "{\"flag\":\"--arg for=\",\"forms\":\"Criterion (UTF-8), or @<file> to read one\",\"of\":\"the option for of step summary\",\"type\":\"choice\",\"value\":null}",
+          "\"problem\":\"the option for of step summary is given nothing, and nobody to ask\"",
+          "\"hint\":\"give it: --arg for=<value>, where the value is Criterion (UTF-8), or @<file> to read one\""
+        ]
+      }
+    },
+    "inline": {
+      "keys": [
+        {
+          "wait": "the option for of step summary"
+        },
+        {
+          "type": "a reader in a hurry"
+        },
+        {
+          "press": "Enter"
+        }
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "report · 1.summary.txt"
+        ],
+        "shown": [
+          "Run it again with: capdag run '[doc -> disbind-pdf -> pages][pages -> summarize-en -> summary]' --input doc=@report.pdf --arg 'for=a reader in a hurry' -o out",
+          "✓ report.pdf  2 steps"
+        ]
+      }
+    }
+  }
+}

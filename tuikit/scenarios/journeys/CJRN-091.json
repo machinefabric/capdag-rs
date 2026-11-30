@@ -1,0 +1,38 @@
+{
+  "title": "An --arg naming no option of the machine keeps its own refusal beside a required option left open, listing what the machine leaves to the run",
+  "world": "ordinary",
+  "args": [
+    "run",
+    "[doc -> disbind-pdf -> pages][pages -> summarize-en -> summary]",
+    "report.pdf",
+    "--arg",
+    "fro=a reader in a hurry"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 2,
+        "shown": [
+          "'fro': --arg names no step option the machine leaves to the run: see capdag run <machine> --explain",
+          "what it leaves to the run: --arg for=<Criterion (UTF-8)>"
+        ],
+        "absent": [
+          "is given nothing",
+          "disbind-pdf  done"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 2,
+        "stdout": [
+          "\"problem\":\"'fro': --arg names no step option the machine leaves to the run: see capdag run <machine> --explain\"",
+          "what it leaves to the run: --arg for=<Criterion (UTF-8)>"
+        ],
+        "absent": [
+          "is given nothing"
+        ]
+      }
+    }
+  }
+}
