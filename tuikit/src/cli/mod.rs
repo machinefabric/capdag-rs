@@ -90,7 +90,7 @@ pub struct Global {
     /// Say more: -v adds info logs and URNs, -vv debug logs
     #[arg(short, long, global = true, action = clap::ArgAction::Count)]
     pub verbose: u8,
-    /// Say only what failed: errors, and no warnings
+    /// Say only what failed: errors, no cartridge logs
     #[arg(short, long, global = true, conflicts_with = "verbose")]
     pub quiet: bool,
 }

@@ -8000,4 +8000,76 @@ mod tests {
             2
         );
     }
+
+    // TEST8079: what a cartridge writes on stderr is logged at debug as it
+    // comes, and a handshake that fails quotes it: here a cartridge that
+    // says why on stderr and exits before its HELLO.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test8079_a_failed_handshake_quotes_the_cartridges_stderr() {
+        use std::os::unix::fs::PermissionsExt;
+        use tracing_subscriber::layer::{Context, SubscriberExt};
+        use tracing_subscriber::Layer;
+
+        struct Collect(Arc<std::sync::Mutex<Vec<(tracing::Level, String)>>>);
+        impl<S: tracing::Subscriber> Layer<S> for Collect {
+            fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+                struct Message(String);
+                impl tracing::field::Visit for Message {
+                    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                        if field.name() == "message" {
+                            self.0 = format!("{value:?}");
+                        }
+                    }
+                }
+                let mut message = Message(String::new());
+                event.record(&mut message);
+                self.0.lock().unwrap().push((*event.metadata().level(), message.0));
+            }
+        }
+        let logged = Arc::new(std::sync::Mutex::new(Vec::new()));
+        // Every task of this test runs on this thread, the stderr drain
+        // included, so the thread's subscriber sees what it logs.
+        let _collecting =
+            tracing::subscriber::set_default(tracing_subscriber::registry().with(Collect(Arc::clone(&logged))));
+
+        let dir = tempfile::tempdir().unwrap();
+        let entry = dir.path().join("brokencartridge");
+        std::fs::write(&entry, b"#!/bin/sh\necho 'the model file is missing' >&2\nexit 3\n").unwrap();
+        std::fs::set_permissions(&entry, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut runtime = policed_host();
+        runtime.register_cartridge(
+            &entry,
+            "brokencartridge",
+            "0.0.0",
+            crate::bifaci::cartridge_repo::CartridgeChannel::Release,
+            None,
+            &cap_groups_from_urns(&[CAP_IDENTITY]),
+        );
+
+        let failed = runtime
+            .spawn_cartridge(0, &Vec::new)
+            .await
+            .expect_err("a cartridge that exits before its HELLO fails its handshake");
+        let AsyncHostError::Handshake(message) = failed else {
+            panic!("a failed handshake, not {failed:?}");
+        };
+        assert!(message.contains("HELLO failed"), "{message}");
+        assert!(
+            message.contains("stderr:\nthe model file is missing"),
+            "the failure quotes what the cartridge wrote: {message}"
+        );
+        let logged = logged.lock().unwrap();
+        assert!(
+            logged.iter().any(|(level, message)| *level == tracing::Level::DEBUG
+                && message.contains("[cartridge stderr] the model file is missing")),
+            "each line is logged at debug as it comes: {logged:?}"
+        );
+        assert!(
+            !logged.iter().any(|(level, message)| *level < tracing::Level::DEBUG
+                && message.contains("the model file is missing")
+                && !message.contains("HELLO failed")),
+            "no line of it is logged above debug but in the failure: {logged:?}"
+        );
+    }
 }
