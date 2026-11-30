@@ -67,7 +67,7 @@ Options:
           Write results into this directory (default: the working directory)
 
   -q, --quiet
-          Say only what failed: errors, and no warnings
+          Say only what failed: errors, no cartridge logs
 
       --force
           Overwrite result files that exist

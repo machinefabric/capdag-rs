@@ -32,7 +32,7 @@ Options:
       --color <WHEN>  When to colour the output [default: auto] [possible values: auto, always,
                       never]
   -v, --verbose...    Say more: -v adds info logs and URNs, -vv debug logs
-  -q, --quiet         Say only what failed: errors, and no warnings
+  -q, --quiet         Say only what failed: errors, no cartridge logs
   -h, --help          Print help (see more with '--help')
   -V, --version       Print version
 

@@ -2476,18 +2476,13 @@ pub(crate) struct ChannelFrameSender {
 
 impl FrameSender for ChannelFrameSender {
     fn send(&self, frame: &Frame) -> Result<(), RuntimeError> {
-        // UnboundedSender::send is sync-compatible (no .await needed)
+        // UnboundedSender::send is sync-compatible (no .await needed). A
+        // closed channel is counted and the error returned to the caller,
+        // never logged: inside a request a log is a LOG frame sent through
+        // this sender, and a failure to send a frame never makes one.
         self.tx.send(frame.clone()).map_err(|_| {
-            let total = self
-                .drops
+            self.drops
                 .record(crate::bifaci::frame::DropReason::ChannelClosed, frame.frame_type);
-            tracing::warn!(
-                target: "cartridge_runtime",
-                rid = ?frame.id,
-                ftype = ?frame.frame_type,
-                channel_closed_total = total,
-                "[CartridgeRuntime] frame dropped: output channel closed"
-            );
             RuntimeError::Handler("Output channel closed".to_string())
         })
     }

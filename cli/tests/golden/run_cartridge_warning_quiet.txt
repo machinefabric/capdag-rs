@@ -1,4 +1,4 @@
-$ capdag -q run warns.machine in.txt --dev-bin <cartridge>
+$ capdag -q run faults.machine in.txt --dev-bin <cartridge>
 exit: 0
 --- stdout ---
 HELLO BRAVE WORLD
