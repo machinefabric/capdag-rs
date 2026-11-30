@@ -2204,17 +2204,6 @@ pub async fn collect_response(
                                 None => "exit_code absent (cartridge likely crashed)".to_string(),
                             };
                             let details = format!("END without success: {}", detail);
-                            emit_pipeline_log(
-                                log_fn,
-                                step_token_id,
-                                cap_urn,
-                                "error",
-                                crate::failure::AttributionClass::Internal,
-                                &details,
-                                None,
-                                body_index,
-                                None,
-                            );
                             // Non-success END with no ERR frame — no source
                             // declared an identity: Internal, no code.
                             return Err(StreamIoError::Terminal {
@@ -2332,17 +2321,6 @@ pub async fn collect_response(
                             .attribution_arg_urn()
                             .map_err(StreamIoError::Protocol)?
                             .map(str::to_string);
-                        emit_pipeline_log(
-                            log_fn,
-                            step_token_id,
-                            cap_urn,
-                            "error",
-                            class,
-                            &msg,
-                            None,
-                            body_index,
-                            arg_urn.clone(),
-                        );
                         // The ERR frame carries the failure identity DECLARED
                         // at its emit source — read it structurally.
                         return Err(StreamIoError::Terminal {
@@ -2473,17 +2451,6 @@ pub async fn collect_response(
             }
             Ok(None) => {
                 let details = "response channel closed without END".to_string();
-                emit_pipeline_log(
-                    log_fn,
-                    step_token_id,
-                    cap_urn,
-                    "error",
-                    crate::failure::AttributionClass::Internal,
-                    &details,
-                    None,
-                    body_index,
-                    None,
-                );
                 // Engine-detected protocol violation — ours: Internal, no code.
                 return Err(StreamIoError::Terminal {
                     cap_urn: cap_urn.to_string(),
@@ -3077,6 +3044,64 @@ mod tests {
             Err(StreamIoError::Terminal { code, .. }) => assert_eq!(code.as_deref(), Some("NO_FIT")),
             other => panic!("expected the cap's own failure, got {:?}", other.map(|r| r.0)),
         }
+    }
+
+    // TEST8087: a step's diagnostics are its cartridge's LOG frames and
+    // nothing else: an ERR is the step's failure, returned once with its
+    // code, class, message and argument, and never also made a log record.
+    #[tokio::test]
+    async fn test8087_an_err_is_the_failure_and_never_a_log_record() {
+        let rid = MessageId::new_uuid();
+        let (tx, rx) = mpsc::unbounded_channel();
+        let mut log = Frame::log(
+            rid.clone(),
+            "warn",
+            crate::failure::AttributionClass::Internal,
+            "the points are sparse",
+            None,
+        );
+        log.routing_id = None;
+        tx.send(log).unwrap();
+        tx.send(Frame::err(
+            rid.clone(),
+            "NO_FIT",
+            crate::failure::AttributionClass::Input,
+            "too few points",
+            Some("media:enc=utf8"),
+        ))
+        .unwrap();
+        drop(tx);
+        let logged: Arc<std::sync::Mutex<Vec<PipelineLogRecord>>> = Arc::default();
+        let into = Arc::clone(&logged);
+        let log_fn: PipelineLogFn = Arc::new(move |record| into.lock().unwrap().push(record));
+        let result = collect_terminal_output(
+            rx,
+            None,
+            &regress_urn(),
+            &ResponseContract::of(&regress_cap()).unwrap(),
+            &"step_test".parse().unwrap(),
+            Some(&log_fn),
+            None,
+            None,
+            None,
+            None,
+            5,
+            None,
+            &declared_in(&regress_urn()),
+        )
+        .await;
+        match result {
+            Err(StreamIoError::Terminal { code, class, details, arg_urn, .. }) => {
+                assert_eq!(code.as_deref(), Some("NO_FIT"));
+                assert_eq!(class, crate::failure::AttributionClass::Input);
+                assert_eq!(details, "too few points");
+                assert_eq!(arg_urn.as_deref(), Some("media:enc=utf8"));
+            }
+            other => panic!("expected the cap's own failure, got {:?}", other.map(|_| ())),
+        }
+        let logged = logged.lock().unwrap();
+        let said: Vec<(&str, &str)> = logged.iter().map(|r| (r.level.as_str(), r.message.as_str())).collect();
+        assert_eq!(said, vec![("warn", "the points are sparse")], "the LOG frame alone is a log record");
     }
 
     /// A writer that keeps what it is given in memory, for inspection.

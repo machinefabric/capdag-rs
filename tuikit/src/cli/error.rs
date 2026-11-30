@@ -63,6 +63,10 @@ pub struct CliError {
     pub hint: Option<String>,
     /// How the process exits.
     pub exit: Exit,
+    /// When the command failed because a run's step failed: that failure as
+    /// its source declared it (step, code, class, message, argument), which
+    /// the `--json` record carries.
+    pub failure: Option<serde_json::Value>,
 }
 
 impl CliError {
@@ -73,6 +77,7 @@ impl CliError {
             context: Vec::new(),
             hint: None,
             exit: Exit::Failed,
+            failure: None,
         }
     }
 
@@ -117,13 +122,17 @@ impl CliError {
 
     /// The error as one JSON record, for `--json`.
     pub fn record(&self) -> serde_json::Value {
-        serde_json::json!({
+        let mut record = serde_json::json!({
             "type": "error",
             "problem": self.problem,
             "context": self.context,
             "hint": self.hint,
             "exit": self.exit.code(),
-        })
+        });
+        if let Some(failure) = &self.failure {
+            record["failure"] = failure.clone();
+        }
+        record
     }
 }
 
