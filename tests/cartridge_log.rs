@@ -5,10 +5,10 @@ mod support;
 
 use capdag::bifaci::cartridge_log::LOG_LEVEL_ENV;
 
-// TEST7284: a cartridge started with a level the variable does not name
+// TEST7290: a cartridge started with a level the variable does not name
 // stops before its handshake: it exits failing and sends no frame.
 #[test]
-fn test7284_an_unknown_level_stops_the_cartridge_before_its_handshake() {
+fn test7290_an_unknown_level_stops_the_cartridge_before_its_handshake() {
     let cartridge = support::testcartridge_bin("cartridge-log");
     let refused = std::process::Command::new(&cartridge)
         .env(LOG_LEVEL_ENV, "loud")
