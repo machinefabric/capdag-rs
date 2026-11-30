@@ -523,10 +523,34 @@ impl LiveCapFab {
     // The unified entry (tasks #28–#30)
     // =========================================================================
 
+    /// Every source of a plan, each with the cardinality it is planned with
+    /// ([`LiveCapFab::admits_source`]: a live feed's content as a sequence),
+    /// or a refusal naming each source a plan may not begin on, before
+    /// anything is searched.
+    fn admits_sources(&self, sources: &[SourceSpec]) -> Result<Vec<SourceSpec>, PlanError> {
+        let mut admitted: Vec<SourceSpec> = Vec::with_capacity(sources.len());
+        let mut refused: Vec<String> = Vec::new();
+        for source in sources {
+            match self.admits_source(&source.media_urn, source.cardinality.is_sequence()) {
+                Ok(true) => admitted.push(SourceSpec::sequence(source.media_urn.clone())),
+                Ok(false) => admitted.push(SourceSpec::single(source.media_urn.clone())),
+                Err(PlanError::SourceNotAFileType { sources }) => refused.extend(sources),
+                Err(other) => return Err(other),
+            }
+        }
+        if refused.is_empty() {
+            Ok(admitted)
+        } else {
+            Err(PlanError::SourceNotAFileType { sources: refused })
+        }
+    }
+
     /// Plan candidate machines for `request`. See `PlanRequest` for the knobs.
     /// `TargetSpec::Discover` requests are answered by
     /// [`discover_convergent_targets`](Self::discover_convergent_targets) — a
-    /// `plan` call with `Discover` is a caller error, surfaced hard.
+    /// `plan` call with `Discover` is a caller error, surfaced hard. A source
+    /// that is no file type is refused, naming it, before anything is
+    /// searched.
     pub fn plan(
         &self,
         request: &PlanRequest,
@@ -552,6 +576,7 @@ impl LiveCapFab {
         if request.sources.is_empty() {
             return Err(PlanError::NoSources);
         }
+        let request = &PlanRequest { sources: self.admits_sources(&request.sources)?, ..request.clone() };
         let targets = match &request.targets {
             TargetSpec::Exact(t) if t.is_empty() => {
                 return Err(PlanError::Unsatisfiable("target list is empty".to_string()))
@@ -728,12 +753,13 @@ impl LiveCapFab {
             // THE degenerate region: byte-identical to the historical
             // single-source enumeration — same search, same order, notation
             // from the same knit path.
-            let strands = self.find_paths_to_exact_target(
+            let strands = self.paths_to_target(
                 &source.media_urn,
                 &targets[0],
                 is_seq,
                 request.max_depth,
                 request.max_paths,
+                None,
             );
             for strand in &strands {
                 let notation = match strand.to_machine_notation(registry) {
@@ -776,12 +802,13 @@ impl LiveCapFab {
         // divergence location knob.
         let mut per_target: Vec<Strand> = Vec::with_capacity(targets.len());
         for target in targets {
-            let mut strands = self.find_paths_to_exact_target(
+            let mut strands = self.paths_to_target(
                 &source.media_urn,
                 target,
                 is_seq,
                 request.max_depth,
                 request.max_paths,
+                None,
             );
             if strands.is_empty() {
                 if request.mode == PlanMode::Configured {
@@ -1210,12 +1237,13 @@ impl LiveCapFab {
             || request.sources.iter().any(|s| s.cardinality.is_sequence());
         for target in targets {
             let strands: Vec<Strand> = self
-                .find_paths_to_exact_target(
+                .paths_to_target(
                     &apex.media,
                     target,
                     entry_seq,
                     request.max_depth,
                     request.max_paths,
+                    None,
                 )
                 .into_iter()
                 // SOUNDNESS: a wildcard join (`media:ext`) *conforms to* a
@@ -1311,12 +1339,13 @@ impl LiveCapFab {
                 legs.push(None); // already inside the apex — a zero-cap leg
                 continue;
             }
-            let mut paths = self.find_paths_to_exact_target(
+            let mut paths = self.paths_to_target(
                 &s.media_urn,
                 &apex.media,
                 s.cardinality.is_sequence(),
                 request.max_depth,
                 request.max_paths,
+                None,
             );
             if paths.is_empty() {
                 return Ok(()); // reach map admitted it, but no concrete leg — skip apex
@@ -1328,12 +1357,13 @@ impl LiveCapFab {
         // sequence (a genuine fold; a ForEach start is a map, not a converge).
         for target in targets {
             let tails: Vec<Strand> = self
-                .find_paths_to_exact_target(
+                .paths_to_target(
                     &apex.media,
                     target,
                     true,
                     request.max_depth,
                     request.max_paths,
+                    None,
                 )
                 .into_iter()
                 .filter(|t| {
@@ -1494,12 +1524,13 @@ impl LiveCapFab {
                     leg_exits.push(entry);
                     continue;
                 }
-                let mut paths = self.find_paths_to_exact_target(
+                let mut paths = self.paths_to_target(
                     &s.media_urn,
                     media,
                     s.cardinality.is_sequence(),
                     request.max_depth,
                     request.max_paths,
+                    None,
                 );
                 if paths.is_empty() {
                     ok = false;
@@ -1528,12 +1559,13 @@ impl LiveCapFab {
                     reached.push(target.clone());
                     continue;
                 }
-                let mut tails = self.find_paths_to_exact_target(
+                let mut tails = self.paths_to_target(
                     &merge_out,
                     target,
                     false,
                     request.max_depth,
                     request.max_paths,
+                    None,
                 );
                 if tails.is_empty() {
                     break;
@@ -1600,12 +1632,13 @@ impl LiveCapFab {
         let mut cap_steps = 0usize;
         for s in &request.sources {
             for target in targets {
-                let mut paths = self.find_paths_to_exact_target(
+                let mut paths = self.paths_to_target(
                     &s.media_urn,
                     target,
                     s.cardinality.is_sequence(),
                     request.max_depth,
                     request.max_paths,
+                    None,
                 );
                 if paths.is_empty() {
                     return Ok(()); // not all pairs reachable — no map candidate
@@ -1697,12 +1730,13 @@ impl LiveCapFab {
 
             // The dropped source runs independent to the first target.
             let dropped = &request.sources[drop_idx];
-            let mut paths = self.find_paths_to_exact_target(
+            let mut paths = self.paths_to_target(
                 &dropped.media_urn,
                 &targets[0],
                 dropped.cardinality.is_sequence(),
                 request.max_depth,
                 request.max_paths,
+                None,
             );
             if paths.is_empty() {
                 continue;
@@ -1770,11 +1804,12 @@ impl LiveCapFab {
         if sources.is_empty() {
             return Err(PlanError::NoSources);
         }
+        let sources = &self.admits_sources(sources)?[..];
         let mut routable: Vec<SourceSpec> = Vec::new();
         let mut dead_end_sources: Vec<MediaUrn> = Vec::new();
         for s in sources {
             let reaches_anything = !self
-                .get_reachable_targets(&s.media_urn, s.cardinality.is_sequence(), max_depth)
+                .reachable_targets(&s.media_urn, s.cardinality.is_sequence(), max_depth)
                 .is_empty();
             if reaches_anything {
                 routable.push(s.clone());
@@ -1842,7 +1877,7 @@ impl LiveCapFab {
                     continue;
                 }
                 let mut cone: Vec<(MediaUrn, i32)> = self
-                    .get_reachable_targets(
+                    .reachable_targets(
                         &edge.to_spec,
                         out_seq,
                         max_depth.saturating_sub(apex.depth + 1),
@@ -1886,7 +1921,7 @@ impl LiveCapFab {
         let per_source: Vec<HashMap<MediaUrn, i32>> = sources
             .iter()
             .map(|s| {
-                self.get_reachable_targets(&s.media_urn, s.cardinality.is_sequence(), max_depth)
+                self.reachable_targets(&s.media_urn, s.cardinality.is_sequence(), max_depth)
                     .into_iter()
                     .map(|t| (t.media_def, t.min_path_length))
                     .collect()
@@ -2077,7 +2112,8 @@ mod tests {
     ///   md  ──md2text ──▶ page ─┤ concat(seq page-ish) ──▶ txt
     ///   ext ──any2text──▶ page ─┘        (the fold)
     ///
-    /// Bookends: pdf, md, txt (page is an internal type, never a bookend).
+    /// Bookends: pdf, md, txt (page is an internal type, never a bookend), and
+    /// audio and video, file types no cap reads: dead ends.
     fn fabric() -> (LiveCapFab, crate::cap::registry::FabricRegistry) {
         let (caps, bookends) = fabric_caps();
         let registry = registry_with(caps.clone());
@@ -2121,6 +2157,8 @@ mod tests {
             media("media:document;ext=pdf"),
             media("media:ext=md;plain-text"),
             media("media:enc=utf8;ext=txt;plain-text"),
+            media("media:audio"),
+            media("media:video"),
         ]
         .into_iter()
         .collect();
@@ -2153,7 +2191,7 @@ mod tests {
             false,
             PlanRequest::DEFAULT_MAX_DEPTH,
             PlanRequest::DEFAULT_MAX_PATHS,
-        );
+        ).expect("the source is a file type");
         assert!(
             !historical.is_empty(),
             "the fixture must offer pdf → txt paths"
@@ -2571,6 +2609,54 @@ mod tests {
             "the product wires a fan-in into the multi-input cap: {}",
             top.notation
         );
+    }
+
+    // TEST7282: a plan request whose sources include content that is no file
+    // type and no live feed's content is refused before anything is planned,
+    // naming each such source; so is a discovery of what such sources can
+    // become. A live feed's content asked as one value is planned as a
+    // sequence. The file sources of the same request plan as before.
+    #[test]
+    fn test7282_a_plan_request_from_no_file_type_is_refused() {
+        let (mut fab, registry) = fabric();
+        let page = media("media:enc=utf8;page");
+        let models = media("media:enc=utf8;fmt=json;model-list;record");
+        let quote = media("media:enc=utf8;fmt=json;market-quote;record");
+        let pdf = media("media:document;ext=pdf");
+        fab.set_live_contents(&[quote.clone()]);
+        let request = PlanRequest::auto(
+            vec![
+                SourceSpec::single(pdf.clone()),
+                SourceSpec::single(page),
+                SourceSpec::single(quote.clone()),
+                SourceSpec::single(models),
+            ],
+            TargetSpec::Exact(vec![txt()]),
+        );
+        let said = "'media:enc=utf8;page', 'media:enc=utf8;fmt=json;model-list;record' are neither file \
+                    types nor a live feed's content: a plan begins on a media type that lists file \
+                    extensions, or on what a live feed delivers";
+        match fab.plan(&request, &registry) {
+            Err(error @ PlanError::SourceNotAFileType { .. }) => assert_eq!(error.to_string(), said),
+            other => panic!("expected the content sources to be refused, got {:?}", other.map(|o| o.candidates.len())),
+        }
+        match fab.discover_convergent_targets(&request.sources, PlanRequest::DEFAULT_MAX_DEPTH) {
+            Err(error @ PlanError::SourceNotAFileType { .. }) => assert_eq!(error.to_string(), said),
+            other => panic!("expected the content sources to be refused, got {:?}", other.map(|t| t.targets.len())),
+        }
+
+        let one_quote = fab
+            .discover_convergent_targets(&[SourceSpec::single(quote.clone())], PlanRequest::DEFAULT_MAX_DEPTH)
+            .expect("a live feed's content");
+        let quotes = fab
+            .discover_convergent_targets(&[SourceSpec::sequence(quote)], PlanRequest::DEFAULT_MAX_DEPTH)
+            .expect("a live feed's content");
+        assert_eq!(format!("{one_quote:?}"), format!("{quotes:?}"), "one quote is planned as a sequence");
+
+        let outcome = fab
+            .plan(&PlanRequest::auto(vec![SourceSpec::single(pdf)], TargetSpec::Exact(vec![txt()])), &registry)
+            .expect("a pdf plans to text");
+        assert!(!outcome.candidates.is_empty());
     }
 
     // TEST7280: a plan's machines hold each of its sources as it is labelled,

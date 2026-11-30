@@ -605,6 +605,16 @@ pub enum PlanError {
     },
     /// No plan connects the sources to the target(s) under the policy.
     NoPlan { detail: String },
+    /// A plan begins on a file type, a media definition that lists file
+    /// extensions, or on a live feed's content, what a live media definition
+    /// pairs with its feed (`metadata.content`); these sources are neither:
+    /// content no live feed delivers, which a plan reaches on the way and
+    /// never begins on. Nothing was searched.
+    SourceNotAFileType { sources: Vec<String> },
+    /// The fabric's live feeds could not be had from the registry, so whether
+    /// these sources, which are no file types, are the content of one is not
+    /// known. `error` is the registry's account of it. Nothing was searched.
+    LiveFeedsUnavailable { sources: Vec<String>, error: String },
     /// The definition of a cap in the graph is in the registry and could not
     /// be had from it: its fetch was refused or got no answer, or it is not
     /// fetched yet. `error` is the registry's account of it — the URL, the
@@ -612,6 +622,11 @@ pub enum PlanError {
     DefinitionUnavailable { cap_urn: String, error: String },
     /// An internal invariant was violated (a bug, surfaced not swallowed).
     Internal(String),
+}
+
+/// Each of `sources` in quotes, separated by commas.
+fn quoted(sources: &[String]) -> String {
+    sources.iter().map(|s| format!("'{s}'")).collect::<Vec<_>>().join(", ")
 }
 
 impl std::fmt::Display for PlanError {
@@ -631,6 +646,25 @@ impl std::fmt::Display for PlanError {
             PlanError::NoPlan { detail } => {
                 write!(f, "no plan connects the sources to the target(s): {detail}")
             }
+            PlanError::SourceNotAFileType { sources } => {
+                let verb = if sources.len() == 1 {
+                    "is neither a file type nor a live feed's content"
+                } else {
+                    "are neither file types nor a live feed's content"
+                };
+                write!(
+                    f,
+                    "{} {verb}: a plan begins on a media type that lists file extensions, \
+                     or on what a live feed delivers",
+                    quoted(sources)
+                )
+            }
+            PlanError::LiveFeedsUnavailable { sources, error } => write!(
+                f,
+                "the fabric's live feeds could not be had from the registry, so whether {} \
+                 what one delivers is not known: {error}",
+                if sources.len() == 1 { format!("{} is", quoted(sources)) } else { format!("{} are", quoted(sources)) }
+            ),
             PlanError::DefinitionUnavailable { cap_urn, error } => write!(
                 f,
                 "the definition of cap '{cap_urn}' could not be had from the registry: {error}"
