@@ -28,6 +28,7 @@ use ratatui::widgets::Paragraph;
 
 use super::error::{CliError, CliResult};
 use super::inline::{Stream, Surface};
+use super::log::frame_line;
 use super::term::{emit_record, Style, Term};
 use super::watch::{Changed, MapItems, RunWatch, StepState, Watch};
 use capdag::orchestrator::observe::RunKey;
@@ -58,7 +59,8 @@ pub enum Shower {
     Live(LiveView),
     Plain(PlainLines),
     Json,
-    Quiet,
+    /// No progress: the summary, and what the run's steps log.
+    Quiet(Style),
     /// A lookup's run (a model search, the models listed): nothing of it is
     /// shown, not even its summary; what it found is the command's output.
     Silent,
@@ -73,11 +75,11 @@ impl Shower {
             return Ok(Shower::Json);
         }
         Ok(match choice {
-            ProgressChoice::None => Shower::Quiet,
+            ProgressChoice::None => Shower::Quiet(term.style),
             ProgressChoice::Plain => Shower::Plain(PlainLines::new(term.style)),
             ProgressChoice::Auto if !(term.interactive && term.stderr_is_terminal) => {
                 if term.verbosity < 0 {
-                    Shower::Quiet
+                    Shower::Quiet(term.style)
                 } else {
                     Shower::Plain(PlainLines::new(term.style))
                 }
@@ -102,12 +104,34 @@ impl Shower {
         matches!(self, Shower::Live(_))
     }
 
-    /// A signal changed a run: a row, and the log line it added.
+    /// A signal changed a run: a row, and the log line it added. A log line
+    /// (one the watch keeps at the verbosity asked) is said on stderr as
+    /// `warning: <step>: <message>`, above the live block, and as a record
+    /// alone under `--json`.
     pub fn changed(&mut self, watch: &Watch, key: RunKey, changed: Changed) {
         let Some(run) = watch.runs.get(&key) else { return };
+        let log = changed.log.map(|index| &run.logs[index]);
+        let said = |style: &Style| {
+            log.map(|log| frame_line(&log.level, log.step.as_deref().unwrap_or("machine"), &log.message, style))
+        };
         match self {
-            Shower::Live(_) | Shower::Quiet | Shower::Silent => {}
-            Shower::Plain(lines) => lines.changed(watch, run, changed),
+            Shower::Silent => {}
+            Shower::Live(view) => {
+                if let Some(text) = said(&view.style) {
+                    view.said.push((Stream::Stderr, text.into_bytes()));
+                }
+            }
+            Shower::Quiet(style) => {
+                if let Some(text) = said(style) {
+                    eprint!("{text}");
+                }
+            }
+            Shower::Plain(lines) => {
+                if let Some(text) = said(&lines.style) {
+                    eprint!("{text}");
+                }
+                lines.changed(watch, run, changed);
+            }
             Shower::Json => {
                 if let Some(index) = changed.row {
                     emit_record(&row_record(run, index));
@@ -127,7 +151,7 @@ impl Shower {
     pub fn say(&mut self, line: &str, record: serde_json::Value) {
         match self {
             Shower::Live(view) => view.say(line),
-            Shower::Plain(_) | Shower::Quiet | Shower::Silent => eprintln!("{line}"),
+            Shower::Plain(_) | Shower::Quiet(_) | Shower::Silent => eprintln!("{line}"),
             Shower::Json => emit_record(&record),
         }
     }
@@ -188,8 +212,8 @@ impl Shower {
                     eprintln!("{line}");
                 }
             }
-            Shower::Quiet => {
-                for line in summary(run, named, &Style::plain()) {
+            Shower::Quiet(style) => {
+                for line in summary(run, named, style) {
                     eprintln!("{line}");
                 }
             }
@@ -312,16 +336,9 @@ impl PlainLines {
         }
     }
 
-    /// A line for a row whose state changed, or that has gone on a second;
-    /// a line for each log line of no row (the machine's, a map body's step's)
-    /// as it comes — a row's own is shown on its row.
+    /// A line for a row whose state changed, or that has gone on a second.
     fn changed(&mut self, _watch: &Watch, run: &RunWatch, changed: Changed) {
-        let Some(index) = changed.row else {
-            if let Some(log) = changed.log.map(|index| &run.logs[index]) {
-                eprintln!("  {}: {}", log.level, log.message);
-            }
-            return;
-        };
+        let Some(index) = changed.row else { return };
         let r = &run.rows[index];
         let state = state_word(&r.state).to_string();
         let now = Instant::now();

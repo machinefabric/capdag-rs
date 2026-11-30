@@ -3219,9 +3219,10 @@ impl CartridgeHostRuntime {
         let stderr = child.stderr.take();
 
         // Drain the cartridge's stderr for the process's whole life, line by
-        // line (docs 14.1): each log record is logged at its own level as
-        // this cartridge's, each raw line (a native library's print, a crash
-        // message) at debug, and the end of it is kept for a death report.
+        // line (docs 14.1). A cartridge logs through LOG frames and writes
+        // nothing here itself, so what comes is a native library's print or
+        // a crash message: each line is logged at debug, and the end of it
+        // is kept for a death or handshake report.
         let stderr_tail: Arc<std::sync::Mutex<String>> = Arc::default();
         let stderr_drain = stderr.map(|cartridge_stderr| {
             let name = cartridge
@@ -3244,8 +3245,8 @@ impl CartridgeHostRuntime {
                             if text.is_empty() {
                                 continue;
                             }
-                            let quoted = crate::bifaci::cartridge_log::forward_line(&name, text);
-                            keep_stderr_tail(&tail, &quoted);
+                            tracing::debug!(target: "host_runtime", cartridge = %name, "[cartridge stderr] {text}");
+                            keep_stderr_tail(&tail, text);
                         }
                     }
                 }

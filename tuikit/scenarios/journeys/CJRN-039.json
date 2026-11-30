@@ -31,7 +31,7 @@
           "report · 2.summary.txt"
         ],
         "shown": [
-          "warn: page 2: the model ran out of memory",
+          "warning: machine: page 2: the model ran out of memory",
           "failed, and tolerated: summarize-en (item 2) [resource] — the model ran out of memory on page 2",
           "· tolerated"
         ],

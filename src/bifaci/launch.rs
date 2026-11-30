@@ -95,7 +95,7 @@ fn on_path(program: &str) -> bool {
 }
 
 /// A command that runs a cartridge entry, telling it the level this process
-/// listens at: the level it writes its log records at
+/// listens at: the level it sends its log at
 /// ([`crate::bifaci::cartridge_log`]).
 pub fn command(entry: &Path) -> std::process::Command {
     let (program, leading) = launcher(entry);
@@ -157,28 +157,18 @@ pub fn drain_stderr_tail(
 }
 
 /// `message`, followed by what the cartridge wrote on stderr when it wrote
-/// anything: each log record as `<level> <target>: <message>`, each other
-/// line as it is. Waits for the drain to end — call it once the process has
-/// been stopped, or it waits for the process to end.
+/// anything. Waits for the drain to end — call it once the process has been
+/// stopped, or it waits for the process to end.
 pub async fn with_stderr(
     message: String,
     tail: tokio::task::JoinHandle<Vec<u8>>,
 ) -> String {
     match tail.await {
         Ok(bytes) if bytes.iter().any(|byte| !byte.is_ascii_whitespace()) => {
-            let text = String::from_utf8_lossy(&bytes);
-            let lines: Vec<String> = text
-                .trim_end()
-                .lines()
-                .map(|line| match crate::bifaci::cartridge_log::read_line(line) {
-                    crate::bifaci::cartridge_log::StderrLine::Record(record) => record.quoted(),
-                    _ => line.to_string(),
-                })
-                .collect();
             format!(
                 "{message}\n--- cartridge stderr (last {} bytes) ---\n{}",
                 bytes.len(),
-                lines.join("\n")
+                String::from_utf8_lossy(&bytes).trim_end()
             )
         }
         Ok(_) => message,
