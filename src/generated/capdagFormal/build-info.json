@@ -1,12 +1,12 @@
 {
-  "build_key": "38bd53e572224513265f4a065774f2658dbad17815db832219bd7e23f3c99038",
+  "build_key": "b07aee9327c3403db8db3bb14218cef8d800bacfbdab2f175a012a6344112428",
   "lean_version": "4.34.1",
   "lean_githash": "5045d0056413266e57c625dcd7c365b10e377c52",
   "bir_version": 3,
   "adapter_version": 4,
   "lungo_version": "1.131.83",
   "runtime_abi": 3,
-  "worker_identity": "a561ef74b285bd1c35aebae9b10d738e750893558d6a1ec0003dedec8dc31010",
+  "worker_identity": "24c7a1b6fe252fe8cb4c09f86af169d4d784700ecebadef1b55b676bcc409771",
   "input_digests": {
     "<package:lungo>/Lungo.lean": "907fc01dbbb840d774f0f22e2bf9af390d4ac57af2eca14b664034e2d13aba06",
     "<package:lungo>/Lungo/Async.lean": "5b5187ca9099ae0182b68f25078f48b8ae001497000392d662643e236c71642a",
@@ -44,7 +44,7 @@
     "CapDAG/Bifaci/Request.lean": "604c9ab7c41ee1d61431c2a4bcaafd172b8dc8db5d31bda2f47feb226024b674",
     "CapDAG/Cap.lean": "868f89bcb97726027af28ac18bae3409a8ea0244bf32e5133d8ab0b21de63dd6",
     "CapDAG/Detect.lean": "7b5905cb1e1a02b1c950532e57d69fc8bf4ba6ff48adfa8d2f5c01c752b52f23",
-    "CapDAG/Exec.lean": "9a1f6614fd34b839b96caa29335b6284838224045a0900435980dac6411ac4ae",
+    "CapDAG/Exec.lean": "1f13e6a1b2511bb7416b7e15ecdd5d7988ed0dc83ede618140129000192d5bb0",
     "CapDAG/Meet.lean": "a1cd6dd8972e48579260f68eb7fdc9e5e45fa0c1c72729faa44919b754d8126d",
     "CapDAG/Query.lean": "3663b4e5643fbad67ed5ba881b61c2d27ae4c359005777e45bcb13792d8d7f99",
     "CapDAG/Ranking.lean": "bc91e49b36aa687a2eaa72164ed4c9040e759b3a31f3a705b57932a584f8abf5",
@@ -61,10 +61,10 @@
   "project": ".",
   "link_directives": [],
   "output_digests": {
-    "assurance.json": "cae09b82f6ef14af81f1e797b12d661f32bda50436b1cf98990ab73e3c3c4d57",
-    "capdagFormal.rs": "3b4add88a48b00f2e43547aeb83496ba8abdfa2f4a4f93c6506c15c0a8228e8d",
+    "assurance.json": "e7d356cf8443f3cdb88237d00f21ccb7ba212ece94104f540267efeedbc806b6",
+    "capdagFormal.rs": "5afbb4bc00e69ec4cb059bfb6eaaf04553d858fab592d1579f7ba28f53471bb7",
     "externs.json": "7dcba72dcae67e1952dbaefd73d6fe778529983d49b58d8affc705c4f5401415",
-    "manifest.json": "229319cbac19e4c186b03fce64588b067c7fa7c4255b16990dcfdaf3d8a1c58f",
+    "manifest.json": "9bbaf97ba435dbf2385fcadd5f223d455ea3cf983cd9f2ca226cd56de80447aa",
     "modules/CapDAG-Bifaci-Credit.rs": "509dd16935fe684396c3804281cc985dc1e466ed0784c3aa0a30bcdf84a59824",
     "modules/CapDAG-Bifaci-Flow.rs": "5c20191f8f8f116824d971b856a391fcfacd6128327408cfa2b542a4bef2c7b8",
     "modules/CapDAG-Bifaci-Hold.rs": "d3b871c7f1ad0f8364f8dcde065558aac6ff96c6c5902cbef8acacaac16e0e19",
@@ -72,7 +72,7 @@
     "modules/CapDAG-Bifaci-Request.rs": "e0b8906920215b6b4137b17e53a10be8206c9f835b9367f786ad99056064e514",
     "modules/CapDAG-Cap.rs": "bc4a1cfc2075b0d1baf8f2c1a8bf9c5ce82f0643937ab2cc5e6aaba35eb70159",
     "modules/CapDAG-Detect.rs": "359551c2b2e49e8e057ad0d3c04ab1610efeb6ad84da8b75954442eb2b4da399",
-    "modules/CapDAG-Exec.rs": "5b457d99c211cf5cd5203dcbb02c80a2763b2e16e633c132ec129d0923497c31",
+    "modules/CapDAG-Exec.rs": "dd7603650073a4de59862242e6298c0016d0f5e4f663375dd0aaff37927282fa",
     "modules/CapDAG-Meet.rs": "676aa893882d4b56c915b90e93a707e2e4e263f6b00bfbe6a673c6d02d2fc457",
     "modules/CapDAG-Query.rs": "016cd65037b6b3e3f9353681ffa517b844d47163ec9b6db465ce44c8c04cd471",
     "modules/CapDAG-Ranking.rs": "6576939a41e7364678ef97aa8b1bec5eab9a6e09d6a552a9b051d3177a31c377",
@@ -120,8 +120,8 @@
     "modules/TaggedUrn-Sorted.rs": "6ca71491718179949e4758f917e3cee5ca5d14bf82aee38d75565c040fdb89fc",
     "modules/TaggedUrn-Split.rs": "2e08d4b7c53e814549b13ce98c91c19d91ce281d38ad7adb7ac0cbb351d039b3",
     "modules/TaggedUrn-Urn.rs": "529a558ce9728ad61ead679e3b473e7316699dabe1f35ac88785755938864355",
-    "names.json": "ac95d0d91648e8b8e3fa8158e6df0aacf36ceeab3084fac76929b1350cceb4a3",
-    "sources.json": "d42b5f6f1de14756ed7c45d9df9c3b21dc4298b38fb4b4dbd2d40bdba8e41ec0"
+    "names.json": "df07e770f38b51f48b8e071ea21501de6a5a8efcb430c361071bb9dc39b06238",
+    "sources.json": "7ff6c79b48a99217331e3fe6129ffa40cd5dadd4121787df18a839055d687a79"
   },
   "platform_products": []
 }
