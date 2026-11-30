@@ -3255,25 +3255,46 @@ mod tests {
 
     /// A JSON record to YAML by a step that takes only a record that is not a
     /// list, beside the caps in `beside`, with the titles of the media in
-    /// `titled` defined. A JSON record given to the machine is a type, which
-    /// may be a list: the strand the search finds by that step is refused at it.
+    /// `titled` defined: the strand through that step, and the resolver's
+    /// refusal of it written as a machine whose input is the JSON record
+    /// written as a type, which may be a list. A route the planner finds from
+    /// a JSON record holds what that record is labelled and is not refused
+    /// (TEST7280); a machine's own text types its inputs.
     fn record_to_yaml(
         beside: Vec<crate::Cap>,
         titled: &[&str],
-    ) -> (LiveCapFab, crate::cap::registry::FabricRegistry, PlanRequest) {
+    ) -> (crate::cap::registry::FabricRegistry, Strand, MachineAbstractionError) {
         let mut caps = vec![build_cap(TO_YAML, "JSON to YAML", &[JSON_RECORD_NOT_LIST], YAML_RECORD)];
         caps.extend(beside);
-        let mut fab = LiveCapFab::new();
-        fab.sync_from_caps(&caps, &[media(JSON_RECORD), media(YAML_RECORD)].into_iter().collect());
         let registry = registry_with(caps);
         seed_media_titles(&registry, titled);
-        let request = PlanRequest::single(
-            SourceSpec::single(media(JSON_RECORD)),
-            media(YAML_RECORD),
-            PlanRequest::DEFAULT_MAX_DEPTH,
-            PlanRequest::DEFAULT_MAX_PATHS,
+        let strand = strand_from_steps(
+            vec![cap_step(TO_YAML, "JSON to YAML", JSON_RECORD, YAML_RECORD)],
+            "a JSON record through YAML",
         );
-        (fab, registry, request)
+        let wiring = PreInternedWiring {
+            token_id: StepToken::mint(),
+            foreach_identity: ForEachIdentity::MintIfRequired,
+            cap_urn: CapUrn::from_string(TO_YAML).unwrap(),
+            named_sources: Vec::new(),
+            source_node_ids: vec![0],
+            targets: vec![(None, 1)],
+            policy: crate::machine::StepPolicy::default(),
+            included_as: Vec::new(),
+        };
+        let refusal = resolve_pre_interned(vec![media(JSON_RECORD), media(YAML_RECORD)], &[], &[wiring], &registry, 0)
+            .expect_err("a JSON record written as a type may be a list");
+        (registry, strand, refusal)
+    }
+
+    /// The excluded candidate `record_to_yaml`'s strand is, for its refusal.
+    fn excluded_record_to_yaml(
+        registry: &crate::cap::registry::FabricRegistry,
+        strand: &Strand,
+        refusal: &MachineAbstractionError,
+    ) -> ExcludedCandidate {
+        excluded_candidate(&media(JSON_RECORD), &media(YAML_RECORD), strand, refusal, registry)
+            .expect("an excluded candidate says what it can of its strand")
     }
 
     fn titled(urn: &str) -> TitledMedia {
@@ -3300,14 +3321,9 @@ mod tests {
     // record that is no list, and is given one that does not say.
     #[test]
     fn test13144_a_strand_refused_at_an_input_says_how_by_the_published_dims() {
-        let (fab, registry, request) = record_to_yaml(Vec::new(), &[JSON_RECORD]);
+        let (registry, strand, refusal) = record_to_yaml(Vec::new(), &[JSON_RECORD]);
         seed_list_marker(&registry);
-        let outcome = fab
-            .plan(&request, &registry)
-            .expect("the strand was found: the outcome names it");
-        assert!(outcome.candidates.is_empty(), "{:?}", outcome.candidates);
-        assert_eq!(outcome.excluded.len(), 1, "{:?}", outcome.excluded);
-        let excluded = &outcome.excluded[0];
+        let excluded = &excluded_record_to_yaml(&registry, &strand, &refusal);
         let to_yaml = crate::CapUrn::from_string(TO_YAML).unwrap().to_string();
         assert_eq!(
             excluded.steps,
@@ -3343,9 +3359,9 @@ mod tests {
     // at it.
     #[test]
     fn test13148_a_difference_no_dim_publishes_is_unworded() {
-        let (fab, registry, request) = record_to_yaml(Vec::new(), &[JSON_RECORD]);
-        let outcome = fab.plan(&request, &registry).expect("the strand was found");
-        let input = outcome.excluded[0].refusal.as_ref().and_then(|r| r.input.as_ref()).expect("refused at its main input");
+        let (registry, strand, refusal) = record_to_yaml(Vec::new(), &[JSON_RECORD]);
+        let excluded = excluded_record_to_yaml(&registry, &strand, &refusal);
+        let input = excluded.refusal.as_ref().and_then(|r| r.input.as_ref()).expect("refused at its main input");
         assert_eq!(
             input.differences,
             DimDifferences::Said { dims: Vec::new(), unworded: vec!["list".to_string()] }
@@ -3353,24 +3369,15 @@ mod tests {
     }
 
     // TEST13149: dims the registry cannot give are the excluded strand's to
-    // say, with the registry's account of it, never the plan's: the plan still
-    // offers its other ways.
+    // say, with the registry's account of it: the strand is still excluded,
+    // and says it, never failing the plan it is excluded from.
     #[test]
     fn test13149_dims_the_registry_cannot_give_stay_with_the_excluded_strand() {
-        let flatten = build_cap(
-            "cap:in=\"media:enc=utf8;fmt=json;record\";flatten;out=\"media:enc=utf8;fmt=yaml;record\"",
-            "Flatten JSON",
-            &[JSON_RECORD],
-            YAML_RECORD,
-        );
-        let (fab, registry, request) = record_to_yaml(vec![flatten], &[JSON_RECORD]);
+        let (registry, strand, refusal) = record_to_yaml(Vec::new(), &[JSON_RECORD]);
         seed_list_marker(&registry);
         registry.pin_dim_for_test("file-type", 1);
-        let outcome = fab
-            .plan(&request, &registry)
-            .expect("dims the registry cannot give do not sink the plan");
-        assert_eq!(outcome.candidates.len(), 1, "{:?}", outcome.candidates);
-        let input = outcome.excluded[0].refusal.as_ref().and_then(|r| r.input.as_ref()).expect("refused at its main input");
+        let excluded = excluded_record_to_yaml(&registry, &strand, &refusal);
+        let input = excluded.refusal.as_ref().and_then(|r| r.input.as_ref()).expect("refused at its main input");
         match &input.differences {
             DimDifferences::Unavailable { error } => assert!(error.contains("file-type"), "{error}"),
             other => panic!("the dims could not be had, and say so: {other:?}"),
@@ -3455,25 +3462,13 @@ mod tests {
 
     // TEST13146: a media type an excluded strand names that the registry does
     // not define is that strand's to say, never the plan's: its refusal names
-    // the media by URN with the registry's account of the missing title, a
-    // title is never made up, and the plan still offers the other ways.
+    // the media by URN with the registry's account of the missing title, and
+    // a title is never made up.
     #[test]
     fn test13146_an_undefined_media_an_excluded_strand_names_stays_with_that_strand() {
-        // A second way, by a step that takes any JSON record, list or not.
-        let flatten = build_cap(
-            "cap:in=\"media:enc=utf8;fmt=json;record\";flatten;out=\"media:enc=utf8;fmt=yaml;record\"",
-            "Flatten JSON",
-            &[JSON_RECORD],
-            YAML_RECORD,
-        );
-        let (fab, registry, request) = record_to_yaml(vec![flatten], &[]);
-        let outcome = fab
-            .plan(&request, &registry)
-            .expect("a title the registry cannot give does not sink the plan");
-        assert_eq!(outcome.candidates.len(), 1, "{:?}", outcome.candidates);
-        assert!(outcome.candidates[0].notation.contains("flatten"), "{}", outcome.candidates[0].notation);
-        assert_eq!(outcome.excluded.len(), 1, "{:?}", outcome.excluded);
-        let refusal = outcome.excluded[0].refusal.as_ref().expect("refused at the step's input");
+        let (registry, strand, refused) = record_to_yaml(Vec::new(), &[]);
+        let excluded = excluded_record_to_yaml(&registry, &strand, &refused);
+        let refusal = excluded.refusal.as_ref().expect("refused at the step's input");
         assert_eq!(refusal.cap_title, "JSON to YAML");
         assert_eq!(refusal.given.urn, media(JSON_RECORD).to_string());
         match &refusal.given.title {
