@@ -193,9 +193,11 @@ fn say_inputs(ctx: &Ctx, world: &World<'_>, inputs: &[f::Positional]) {
     for x in inputs {
         if let f::Positional::Path { p } = x {
             if let Some(media) = world.media_of(index(p)) {
+                // Its alias, or null where it has none: never its title.
+                let urn = media.to_string();
                 emit_record(&serde_json::json!({
                     "type": "input", "file": world.tables.files[index(p)].path.display().to_string(),
-                    "alias": names::media(&world.registry, media), "urn": media.to_string(),
+                    "alias": world.registry.display_alias_for_urn(&urn), "urn": urn,
                 }));
             }
         }
@@ -206,8 +208,9 @@ fn print_targets(ctx: &Ctx, registry: &FabricRegistry, plan: &PlanFacts, inputs:
     let choices: Vec<Choice> = plan.targets.iter().map(|t| target_choice(registry, t)).collect();
     if ctx.term.json {
         for choice in &choices {
+            let alias = choice.urn.as_deref().and_then(|urn| registry.display_alias_for_urn(urn));
             emit_record(&serde_json::json!({
-                "type": "target", "alias": choice.label, "detail": choice.detail, "urn": choice.urn,
+                "type": "target", "alias": alias, "detail": choice.detail, "urn": choice.urn,
             }));
         }
         return;
@@ -250,9 +253,17 @@ fn print_machines(ctx: &Ctx, plan: &PlanFacts, target: &str, inputs: &[String]) 
             outln!("     {}", ctx.term.style.dim(&machine.canonical));
         }
     }
+    // The first machine listed, on one line, as a command that runs as
+    // printed: run on the same inputs, or kept in a file that runs.
+    let first = super::shell_word(&plan.described[0].notation.replace('\n', ""));
     let given: String = inputs.iter().map(|i| format!(" {}", super::shell_word(i))).collect();
-    eprintln!("\nRun one:  capdag run '<machine>'{given}");
-    eprintln!("Keep one: echo '<machine>' > <name>.machine");
+    let file = if !target.is_empty() && target.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) {
+        format!("{target}.machine")
+    } else {
+        "first.machine".to_string()
+    };
+    eprintln!("\nRun the first:  capdag run {first}{given}");
+    eprintln!("Keep the first: echo {first} > {}", super::shell_word(&file));
 }
 
 /// A strand the planner found and no machine could hold: not offered, said
@@ -383,17 +394,17 @@ fn media_named(media: &p::TitledMedia) -> String {
 }
 
 pub fn target_choice(registry: &FabricRegistry, target: &p::ConvergentTargetInfo) -> Choice {
-    let alias = names::media(registry, &target.media_def);
     let title = registry
         .get_cached_media_def(&target.media_def.to_string())
         .map(|d| d.title)
         .unwrap_or_else(|_| target.display_name.clone());
     let how = if target.apex.is_some() { "combine all" } else { "each" };
-    // What --to is given to choose it: its alias, or its URN where it has none.
+    // What --to is given to choose it, and what it is listed by: its alias,
+    // or its URN where it has none. Its title is in the detail.
     let urn = target.media_def.to_string();
     let value = registry.display_alias_for_urn(&urn).unwrap_or_else(|| urn.clone());
     Choice {
-        label: alias,
+        label: value.clone(),
         detail: format!("{title} · {how} · {} step{}", target.min_total_steps, if target.min_total_steps == 1 { "" } else { "s" }),
         urn: Some(urn),
         value,

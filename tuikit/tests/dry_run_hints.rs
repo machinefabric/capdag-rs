@@ -1,0 +1,191 @@
+//! What a dry run offers a person: every line it prints to type next runs as
+//! printed, and the machines it lists come in the order the planner ranks
+//! them, played by the capdag-tuikit binary on the ordinary world.
+#![cfg(unix)]
+
+use capdag_tuikit::scenario::journey::{Journey, Mode};
+use capdag_tuikit::scenario::play::{Played, Player};
+use capdag_tuikit::scenario::world::Scenarios;
+use std::path::Path;
+
+fn player() -> Player {
+    Player { exe: env!("CARGO_BIN_EXE_capdag-tuikit").into(), scenarios: Scenarios::bundled(), speed: 20.0 }
+}
+
+/// The journey of `args` on the ordinary world, played in `mode` with `keys`
+/// at the terminal; what it comes to is held by each test itself.
+fn journey(args: &[&str], mode: Mode, keys: serde_json::Value) -> Journey {
+    let mode = match mode {
+        Mode::Plain => "plain",
+        Mode::Json => "json",
+        Mode::Inline => "inline",
+        Mode::FullScreen => "full_screen",
+    };
+    serde_json::from_value(serde_json::json!({
+        "title": format!("capdag {}", args.join(" ")),
+        "world": "ordinary",
+        "args": args,
+        "modes": { mode: { "keys": keys, "expect": { "exit": 0 } } },
+    }))
+    .expect("a journey")
+}
+
+fn play(args: &[&str], mode: Mode, keys: serde_json::Value, dir: &Path) -> Played {
+    player()
+        .play(&journey(args, mode, keys), mode, dir, None)
+        .unwrap_or_else(|e| panic!("capdag {} could not be played: {e}", args.join(" ")))
+}
+
+/// The words of a line as a POSIX shell reads them: bare words, and words in
+/// single quotes, `'\''` putting a quote inside one, as capdag quotes them.
+fn shell_words(line: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' => {
+                let word = word.get_or_insert_with(String::new);
+                for q in chars.by_ref() {
+                    if q == '\'' {
+                        break;
+                    }
+                    word.push(q);
+                }
+            }
+            '\\' => word.get_or_insert_with(String::new).extend(chars.next()),
+            c if c.is_whitespace() => words.extend(word.take()),
+            c => word.get_or_insert_with(String::new).push(c),
+        }
+    }
+    words.extend(word);
+    words
+}
+
+/// The commands a dry run printed for a person to type next: the text after
+/// a line's label, `<label>:  capdag …` or `<label>: echo …`.
+fn hints(shown: &str) -> Vec<String> {
+    shown
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .map(|(_, rest)| rest.trim().to_string())
+        .filter(|command| command.starts_with("capdag ") || command.starts_with("echo "))
+        .collect()
+}
+
+/// Run `hint`, a capdag command line, as a person types it: on pipes; and
+/// where it stops only because a choice is open and nobody can be asked, at
+/// a terminal, where the first of what it offers is taken.
+fn runs_as_printed(hint: &str, dir: &Path) {
+    let words = shell_words(hint);
+    assert_eq!(words[0], "capdag", "{hint}");
+    let args: Vec<&str> = words[1..].iter().map(String::as_str).collect();
+    let plain = play(&args, Mode::Plain, serde_json::json!([]), dir);
+    if plain.code == Some(0) {
+        return;
+    }
+    assert!(
+        plain.code == Some(2) && plain.shown.contains("nobody to ask"),
+        "the hint `{hint}` runs as printed: it exited {:?}\n--- stdout ---\n{}\n--- stderr ---\n{}",
+        plain.code,
+        plain.stdout,
+        plain.shown
+    );
+    let asked = play(
+        &args,
+        Mode::Inline,
+        serde_json::json!([{ "wait": "Choose" }, { "press": "Enter" }]),
+        dir,
+    );
+    assert_eq!(asked.code, Some(0), "the hint `{hint}` runs at a terminal, the first choice taken\n{}", asked.shown);
+}
+
+// TEST23349: every command a dry run prints for a person to type next runs as
+// printed. What a PDF can become names each target by the alias `--to` takes,
+// and its two lines, listing the machines that make one and making one, run;
+// the machines that make text of it name the first of them, which runs on the
+// same file, and kept in a file by the line that keeps it, runs from there.
+#[test]
+fn test23349_every_hint_a_dry_run_prints_runs_as_printed() {
+    let dir = tempfile::tempdir().expect("a working directory");
+    let targets = play(&["run", "report.pdf", "--dry-run"], Mode::Plain, serde_json::json!([]), dir.path());
+    assert_eq!(targets.code, Some(0), "{}", targets.shown);
+    let printed = hints(&targets.shown);
+    assert_eq!(printed.len(), 2, "two lines to type next\n{}", targets.shown);
+    for hint in &printed {
+        runs_as_printed(hint, dir.path());
+    }
+
+    let machines = play(&["run", "report.pdf", "--to", "txt", "--dry-run"], Mode::Plain, serde_json::json!([]), dir.path());
+    assert_eq!(machines.code, Some(0), "{}", machines.shown);
+    let printed = hints(&machines.shown);
+    assert_eq!(printed.len(), 2, "a line that runs the first machine, and one that keeps it\n{}", machines.shown);
+    runs_as_printed(&printed[0], dir.path());
+    let keep = shell_words(&printed[1]);
+    assert_eq!(keep.len(), 4, "echo <machine> > <file>: {}", printed[1]);
+    assert_eq!((keep[0].as_str(), keep[2].as_str()), ("echo", ">"), "{}", printed[1]);
+    // Kept where nothing has run yet, so its result is the only one written.
+    let fresh = tempfile::tempdir().expect("a working directory");
+    let kept = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(&printed[1])
+        .current_dir(fresh.path())
+        .status()
+        .expect("sh runs the line that keeps the machine");
+    assert!(kept.success(), "{}", printed[1]);
+    let file = &keep[3];
+    let from_file = play(&["run", file, "report.pdf"], Mode::Plain, serde_json::json!([]), fresh.path());
+    assert_eq!(from_file.code, Some(0), "the kept machine runs from {file}\n{}", from_file.shown);
+}
+
+/// The notation of the machine a `--json` dry run lists first.
+fn first_listed(played: &Played) -> String {
+    let records: Vec<serde_json::Value> = played
+        .stdout
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap_or_else(|e| panic!("a JSON line ({e}): {line}")))
+        .collect();
+    let first = records
+        .iter()
+        .find(|r| r["type"] == "machine" && r["index"] == 1)
+        .unwrap_or_else(|| panic!("machines are listed\n{}", played.stdout));
+    first["notation"].as_str().expect("a machine has its notation").to_string()
+}
+
+// TEST23350: the machines that make something of a CSV are offered nearest to
+// what `--to` asks first. `--to json` asks for a JSON value of any shape, which
+// repairing the CSV's text as JSON gives exactly, so that comes first;
+// `--to json-records` asks for a JSON list of records, which a one-step
+// conversion of the CSV gives exactly, so a conversion comes first. The CSV is
+// named by its alias, or by none, never by its title.
+#[test]
+fn test23350_a_csv_to_json_ranks_by_what_to_asks_for() {
+    let dir = tempfile::tempdir().expect("a working directory");
+    let value = play(&["run", "people.csv", "--to", "json", "--dry-run"], Mode::Json, serde_json::json!([]), dir.path());
+    assert_eq!(value.code, Some(0), "{}", value.shown);
+    let first = first_listed(&value);
+    assert!(first.contains("-> repair-json ->"), "--to json offers repairing the text as JSON first: {first}\n{}", value.stdout);
+
+    let records =
+        play(&["run", "people.csv", "--to", "json-records", "--dry-run"], Mode::Json, serde_json::json!([]), dir.path());
+    assert_eq!(records.code, Some(0), "{}", records.shown);
+    let first = first_listed(&records);
+    assert!(
+        first.starts_with("[(input=csv) -> ") && first.ends_with(" -> (output=json-records)]") && !first.contains('\n'),
+        "--to json-records offers a one-step conversion of the CSV first: {first}\n{}",
+        records.stdout
+    );
+    assert!(!first.contains("repair-json"), "{first}");
+    for played in [&value, &records] {
+        let input = played
+            .stdout
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).expect("a JSON line"))
+            .find(|r| r["type"] == "input")
+            .unwrap_or_else(|| panic!("the CSV is an input record\n{}", played.stdout));
+        assert!(
+            input["alias"].is_null() || !input["alias"].as_str().unwrap_or("").contains(", "),
+            "the CSV is named by an alias or by none, not by its title: {input}"
+        );
+    }
+}

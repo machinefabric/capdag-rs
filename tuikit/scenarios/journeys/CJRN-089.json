@@ -1,0 +1,16 @@
+{
+  "title": "Installing a cartridge bundled with capdag, by its id, says it is bundled: nothing to install",
+  "world": "ordinary",
+  "args": ["cartridge", "install", "txtcartridge"],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "stdout": ["txtcartridge"],
+        "shown": ["txtcartridge 1.18.3 is bundled with capdag: nothing to install"],
+        "absent": ["Installing", "nothing of that name"]
+      }
+    },
+    "json": { "expect": { "exit": 0, "stdout": ["\"id\":\"txtcartridge\"", "\"state\":\"bundled\"", "\"version\":\"1.18.3\""] } }
+  }
+}

@@ -173,30 +173,26 @@ async fn list(ctx: &Ctx) -> CliResult<Exit> {
 /// the fabric know it.
 enum Target {
     Cartridge(String),
-    Bundled { alias: String, provider: capdag::orchestrator::executor::BundledProvider },
+    /// A cartridge bundled with capdag, named by its id or by a cap it
+    /// provides (`cap`): there is nothing to install.
+    Bundled { cap: Option<String>, provider: capdag::orchestrator::executor::BundledProvider },
     Capability { alias: String, providers: Vec<String> },
     Unknown,
 }
 
 async fn install(ctx: &Ctx, name: &str) -> CliResult<Exit> {
-    let store = manager(ctx).await?;
-    // A name with ':' is a cap URN; a bare name is a cartridge id when the
-    // registry knows one by it, else a cap alias.
-    let target = if !name.contains(':') && store.has(name).await {
-        Target::Cartridge(name.to_string())
-    } else {
-        let registry = ctx.registry().await?;
-        match registry.get_cap(name).await {
-            Ok(cap) => {
-                let alias = names::cap(&registry, &cap);
-                match bundled_providers(ctx, &cap.urn).await?.into_iter().next() {
-                    Some(provider) => Target::Bundled { alias, provider },
-                    None => Target::Capability { alias, providers: store.providers_of(&cap.urn.to_string()).await },
-                }
-            }
-            Err(e) => {
-                super::ctx::nothing_by_that_name(e)?;
-                Target::Unknown
+    // A name with ':' is a cap URN. A bare name is the id of a cartridge
+    // bundled with capdag, which a run hosts from the bundle; else a cartridge
+    // id the registry knows; else a cap alias.
+    let bundled = if name.contains(':') { None } else { bundled_by_id(ctx, name).await? };
+    let target = match bundled {
+        Some(provider) => Target::Bundled { cap: None, provider },
+        None => {
+            let store = manager(ctx).await?;
+            if !name.contains(':') && store.has(name).await {
+                Target::Cartridge(name.to_string())
+            } else {
+                cap_target(ctx, store.as_ref(), name).await?
             }
         }
     };
@@ -215,14 +211,20 @@ async fn install(ctx: &Ctx, name: &str) -> CliResult<Exit> {
     let verdict = ctx.decide(f::Command::CartridgeInstall { target: modelled }, false);
     let cartridge_id = match (&verdict, &target) {
         (f::CliVerdict::Is { v: f::Verdict::Answers }, Target::Cartridge(id)) => id.clone(),
-        (f::CliVerdict::Is { v: f::Verdict::Answers }, Target::Bundled { alias, provider }) => {
+        (f::CliVerdict::Is { v: f::Verdict::Answers }, Target::Bundled { cap, provider }) => {
             if ctx.term.json {
                 emit_record(&serde_json::json!({
                     "type": "cartridge", "id": provider.id, "version": provider.version, "state": "bundled",
                     "path": provider.entry_point.display().to_string(),
                 }));
             } else {
-                eprintln!("{alias} is provided by {} {}, bundled with capdag: nothing to install", provider.id, provider.version);
+                match cap {
+                    Some(alias) => eprintln!(
+                        "{alias} is provided by {} {}, bundled with capdag: nothing to install",
+                        provider.id, provider.version
+                    ),
+                    None => eprintln!("{} {} is bundled with capdag: nothing to install", provider.id, provider.version),
+                }
                 // The cartridge's path on stdout, as an install prints the one it installed.
                 outln!("{}", provider.entry_point.display());
             }
@@ -262,6 +264,35 @@ async fn install(ctx: &Ctx, name: &str) -> CliResult<Exit> {
         outln!("{}", path.display());
     }
     Ok(Exit::Ok)
+}
+
+/// The bundled cartridge whose id is `id`, as a run would host it.
+async fn bundled_by_id(ctx: &Ctx, id: &str) -> CliResult<Option<capdag::orchestrator::executor::BundledProvider>> {
+    Ok(bundled(ctx).await?.into_iter().find_map(|cartridge| match cartridge.identity {
+        Some((found, version, _)) if found == id => {
+            Some(capdag::orchestrator::executor::BundledProvider { id: found, version, entry_point: cartridge.entry_point })
+        }
+        _ => None,
+    }))
+}
+
+/// What a name that is no cartridge id is: a cap a bundled cartridge
+/// provides, a cap the registry's cartridges provide, or nothing of that name.
+async fn cap_target(ctx: &Ctx, store: &dyn CartridgeStore, name: &str) -> CliResult<Target> {
+    let registry = ctx.registry().await?;
+    match registry.get_cap(name).await {
+        Ok(cap) => {
+            let alias = names::cap(&registry, &cap);
+            Ok(match bundled_providers(ctx, &cap.urn).await?.into_iter().next() {
+                Some(provider) => Target::Bundled { cap: Some(alias), provider },
+                None => Target::Capability { alias, providers: store.providers_of(&cap.urn.to_string()).await },
+            })
+        }
+        Err(e) => {
+            super::ctx::nothing_by_that_name(e)?;
+            Ok(Target::Unknown)
+        }
+    }
 }
 
 fn provider_question(alias: &str) -> Question {

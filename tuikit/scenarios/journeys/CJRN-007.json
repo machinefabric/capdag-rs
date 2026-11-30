@@ -18,8 +18,8 @@
           "[(input=png) -> ocr-gguf -> (output=digitized-text)]"
         ],
         "shown": [
-          "Run one:  capdag run '<machine>' report.pdf",
-          "Keep one: echo '<machine>' > <name>.machine"
+          "Run the first:  capdag run '[(input=pdf) -> disbind-pdf -> (output=page-text)]' report.pdf",
+          "Keep the first: echo '[(input=pdf) -> disbind-pdf -> (output=page-text)]' > txt.machine"
         ]
       }
     },

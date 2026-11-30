@@ -3,7 +3,7 @@
   "fabric": "capdag.json",
   "cartridge_registry": "https://cartridges.capdag.com",
   "bundled": [
-    { "id": "pdfcartridge", "version": "1.42.0", "caps": ["disbind-pdf", "pdf2png"] },
+    { "id": "pdfcartridge", "version": "1.42.0", "caps": ["disbind-pdf", "pdf2png", "bind-pdf"] },
     { "id": "txtcartridge", "version": "1.18.3", "caps": ["save-as-txt"] },
     { "id": "modelcartridge", "version": "3.2.0", "caps": ["list-models", "search-models", "model-download", "model-delete"] }
   ],
@@ -19,6 +19,7 @@
     "report.pdf": "%PDF-1.7 a report of three pages\n",
     "minutes.pdf": "%PDF-1.7 the minutes of a meeting, two pages\n",
     "notes.txt": "Buy milk. Call the bank. Read the report.\n",
+    "people.csv": "name,city\nAda,London\nGrace,New York\n",
     "build/pdfcartridge": "a pdf cartridge built from its project\n",
     "summaries.machine": "[doc -> disbind-pdf -> pages]\n[(pages, for=\"a reader in a hurry\") -> summarize-en -> summary]\n",
     "broken.machine": "[doc -> disbind-pdf -> pages]\n[(pages, for=\"a reader in a hurry\") -> summarize-en -> summary\n",
@@ -27,6 +28,7 @@
   },
   "refused_machines": ["broken.machine"],
   "runs": {
+    "bind-pdf": {"signals": [{"step": {"step": "bind-pdf", "progress": 0.0}}, {"wait": 300}, {"step": {"step": "bind-pdf", "progress": 1.0}}], "end": {"completed": {"outputs": {"pdf": "%PDF-1.7 the report, bound into one document\n"}}}},
     "pdf2png": {
       "signals": [{ "step": { "step": "pdf2png", "progress": 0.0 } }, { "wait": 300 }, { "step": { "step": "pdf2png", "progress": 1.0 } }],
       "end": { "completed": { "outputs": { "png": "\u0089PNG the first page, as an image" } } }
