@@ -342,11 +342,11 @@ mod tests {
         (sent, logs)
     }
 
-    // TEST7286: an event logged while a request is handled is a LOG frame on
+    // TEST7291: an event logged while a request is handled is a LOG frame on
     // that request: its level, its message and other fields, and the
     // internal class; events below the level the host asked for are not sent.
     #[tokio::test]
-    async fn test7286_an_event_in_a_request_is_its_log_frame() {
+    async fn test7291_an_event_in_a_request_is_its_log_frame() {
         let _subscriber = tracing::subscriber::set_default(subscriber(LogLevel::Info));
         let (sent, logs) = request(7);
         in_request(logs, async {
