@@ -1792,19 +1792,8 @@ impl Run {
             );
             if retryable && (failed_attempts.len() as u32) < policy.retry {
                 let wait = backoff.delay_before_retry(failed_attempts.len() as u32);
-                self.log(PipelineLogRecord::attributed(
-                    &head.token_id,
-                    head.cap_urn.clone(),
-                    "warn",
-                    class,
-                    format!(
-                        "attempt {} of {} failed: {} — trying again in {}ms",
-                        failed_attempts.len() + 1,
-                        policy.retry + 1,
-                        error.failure_reason(),
-                        wait.as_millis()
-                    ),
-                ));
+                // The failed attempt is the step's failure, said once: on its
+                // report (`failed_attempts`), never also as a log record.
                 failed_attempts.push(StepFailure::of(&error));
                 tokio::select! {
                     _ = tokio::time::sleep(wait) => {}
@@ -1818,17 +1807,9 @@ impl Run {
                 continue;
             }
             if policy.on_error == OnError::Absent {
+                // The tolerated failure is the step's, said once: on its
+                // report (`FailedTolerated`), never also as a log record.
                 self.tolerated.store(true, Ordering::Relaxed);
-                self.log(PipelineLogRecord::attributed(
-                    &head.token_id,
-                    head.cap_urn.clone(),
-                    "warn",
-                    class,
-                    format!(
-                        "failed and tolerated (on_error=absent): {} — its outputs are absent",
-                        error.failure_reason()
-                    ),
-                ));
                 self.report(StepReport {
                     step_token_id: head.token_id.clone(),
                     cap_urn: head.cap_urn.clone(),
