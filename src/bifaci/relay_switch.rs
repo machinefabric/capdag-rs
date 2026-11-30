@@ -61,6 +61,7 @@ use crate::bifaci::peer_hold::{
 };
 use crate::cap::registry::FabricRegistry;
 use crate::planner::live_cap_fab::{LiveCapFab, ReachableTargetInfo, Strand};
+use crate::planner::plan_space::PlanError;
 use crate::urn::media_urn::MediaUrn;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -1324,13 +1325,14 @@ impl RelaySwitch {
     /// Get all reachable targets from a source media URN.
     ///
     /// Uses the prebuilt LiveCapFab for efficient BFS traversal.
-    /// Results are sorted by (min_path_length, display_name).
+    /// Results are sorted by (min_path_length, display_name). A source that
+    /// is no file type is refused (`LiveCapFab::admits_source`).
     pub async fn get_reachable_targets(
         &self,
         source: &MediaUrn,
         is_sequence: bool,
         max_depth: usize,
-    ) -> Vec<ReachableTargetInfo> {
+    ) -> Result<Vec<ReachableTargetInfo>, PlanError> {
         let graph = self.live_cap_fab.read().await;
         graph.get_reachable_targets(source, is_sequence, max_depth)
     }
@@ -1346,7 +1348,7 @@ impl RelaySwitch {
         is_sequence: bool,
         max_depth: usize,
         max_paths: usize,
-    ) -> Vec<Strand> {
+    ) -> Result<Vec<Strand>, PlanError> {
         self.find_paths_to_exact_target_with_step_title_query(
             source,
             target,
@@ -1366,7 +1368,7 @@ impl RelaySwitch {
         max_depth: usize,
         max_paths: usize,
         step_title_query: Option<&str>,
-    ) -> Vec<Strand> {
+    ) -> Result<Vec<Strand>, PlanError> {
         let graph = self.live_cap_fab.read().await;
         graph.find_paths_to_exact_target_with_step_title_query(
             source,
@@ -1420,7 +1422,8 @@ impl RelaySwitch {
         graph.discover_convergent_targets(sources, max_depth)
     }
 
-    /// Find paths with streaming progress callback.
+    /// Find paths with streaming progress callback. A source that is no file
+    /// type is refused (`LiveCapFab::admits_source`) before any event.
     pub async fn find_paths_streaming<F>(
         &self,
         source: &MediaUrn,
@@ -1430,7 +1433,7 @@ impl RelaySwitch {
         max_paths: usize,
         cancelled: &std::sync::atomic::AtomicBool,
         on_event: F,
-    ) -> Vec<Strand>
+    ) -> Result<Vec<Strand>, PlanError>
     where
         F: FnMut(crate::planner::PathFindingEvent),
     {
@@ -1457,7 +1460,7 @@ impl RelaySwitch {
         step_title_query: Option<&str>,
         cancelled: &std::sync::atomic::AtomicBool,
         on_event: F,
-    ) -> Vec<Strand>
+    ) -> Result<Vec<Strand>, PlanError>
     where
         F: FnMut(crate::planner::PathFindingEvent),
     {
@@ -4835,7 +4838,7 @@ mod tests {
         registry.insert_cached_media_def_for_test(test_media_def(
             "media:enc=utf8;test-source",
             "Test Source",
-            &[],
+            &["tsrc"],
         ));
         registry.insert_cached_media_def_for_test(test_media_def(
             "media:enc=utf8;ext=txt;plain-text;test-output",
@@ -4858,10 +4861,14 @@ mod tests {
             .expect("test source media URN must parse");
         let target = MediaUrn::from_string("media:enc=utf8;ext=txt;plain-text;test-output")
             .expect("test target media URN must parse");
+        switch
+            .rebuild_live_cap_fab_from_current_capabilities("test: the cap is advertised")
+            .await;
         assert!(
             switch
                 .find_paths_to_exact_target(&source, &target, false, 2, 8)
                 .await
+                .expect("the test source is a file type")
                 .is_empty(),
             "cap must not be reachable before its registry definition is cached"
         );
@@ -4889,7 +4896,8 @@ mod tests {
             loop {
                 let paths = switch
                     .find_paths_to_exact_target(&source, &target, false, 2, 8)
-                    .await;
+                    .await
+                    .expect("the test source is a file type");
                 if !paths.is_empty() {
                     return;
                 }

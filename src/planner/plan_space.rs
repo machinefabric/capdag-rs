@@ -605,6 +605,10 @@ pub enum PlanError {
     },
     /// No plan connects the sources to the target(s) under the policy.
     NoPlan { detail: String },
+    /// A plan begins on a file type, a media definition that lists file
+    /// extensions, and these sources are none: content, which a plan
+    /// reaches on the way and never begins on. Nothing was searched.
+    SourceNotAFileType { sources: Vec<String> },
     /// The definition of a cap in the graph is in the registry and could not
     /// be had from it: its fetch was refused or got no answer, or it is not
     /// fetched yet. `error` is the registry's account of it — the URL, the
@@ -630,6 +634,11 @@ impl std::fmt::Display for PlanError {
             ),
             PlanError::NoPlan { detail } => {
                 write!(f, "no plan connects the sources to the target(s): {detail}")
+            }
+            PlanError::SourceNotAFileType { sources } => {
+                let named = sources.iter().map(|s| format!("'{s}'")).collect::<Vec<_>>().join(", ");
+                let verb = if sources.len() == 1 { "is not a file type" } else { "are not file types" };
+                write!(f, "{named} {verb}: a plan begins on a media type that lists file extensions")
             }
             PlanError::DefinitionUnavailable { cap_urn, error } => write!(
                 f,

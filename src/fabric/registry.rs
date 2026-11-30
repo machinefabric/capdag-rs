@@ -2221,6 +2221,30 @@ impl FabricRegistry {
         Ok(index.get(&extension.to_lowercase()).cloned().unwrap_or_default())
     }
 
+    /// Every media definition the pinned manifest publishes that is a
+    /// bookend ([`StoredMediaDef::is_bookend`]): it lists file extensions, so
+    /// a value of it can be read from a file or saved as one. In structural
+    /// order. They are the fabric's file media types, loaded as
+    /// [`file_media_for_extension`](Self::file_media_for_extension) loads
+    /// them, so a definition that cannot be had fails the call, naming each
+    /// one and why.
+    pub async fn manifest_bookends(&self) -> Result<Vec<crate::MediaUrn>, FabricRegistryError> {
+        let index = self.file_media_index().await?;
+        let mut bookends: Vec<crate::MediaUrn> = Vec::new();
+        for def in index.values().flatten() {
+            let urn = crate::MediaUrn::from_string(&def.urn).map_err(|e| {
+                FabricRegistryError::ParseError(format!(
+                    "the media definition '{}' is not a media URN: {}",
+                    def.urn, e
+                ))
+            })?;
+            bookends.push(urn);
+        }
+        bookends.sort();
+        bookends.dedup();
+        Ok(bookends)
+    }
+
     async fn file_media_index(&self) -> Result<Arc<FileMediaIndex>, FabricRegistryError> {
         if let Some(index) = self.loaded_file_media() {
             return Ok(index);
