@@ -694,7 +694,7 @@ mod tests {
             validation: None,
             metadata: None,
             extensions: Vec::new(),
-        });
+        }).expect("the registry cache holds the test media def");
         let resolved = resolve_media_urn("media:enc=utf8", &registry)
             .await
             .unwrap();
@@ -725,7 +725,7 @@ mod tests {
             validation: None,
             metadata: None,
             extensions: Vec::new(),
-        });
+        }).expect("the registry cache holds the test media def");
         let resolved = resolve_media_urn("media:enc=utf8;fmt=json;output-spec;record", &registry)
             .await
             .unwrap();
@@ -990,7 +990,7 @@ mod tests {
                 "ui_type": "SETTING_UI_TYPE_CHECKBOX"
             })),
             extensions: Vec::new(),
-        });
+        }).expect("the registry cache holds the test media def");
 
         let resolved = resolve_media_urn("media:custom-setting", &registry)
             .await
@@ -1028,7 +1028,7 @@ mod tests {
                 "ui_type": "SETTING_UI_TYPE_SLIDER"
             })),
             extensions: Vec::new(),
-        });
+        }).expect("the registry cache holds the test media def");
 
         let resolved = resolve_media_urn("media:bounded-number;numeric", &registry)
             .await
@@ -1067,7 +1067,7 @@ mod tests {
             validation: None,
             metadata: None,
             extensions: vec!["pdf".to_string()],
-        });
+        }).expect("the registry cache holds the test media def");
 
         let resolved = resolve_media_urn("media:custom-pdf", &registry)
             .await
@@ -1125,7 +1125,7 @@ mod tests {
                 "category": "output"
             })),
             extensions: vec!["json".to_string()],
-        });
+        }).expect("the registry cache holds the test media def");
 
         let resolved = resolve_media_urn("media:custom-output;enc=utf8;fmt=json", &registry)
             .await
@@ -1154,7 +1154,7 @@ mod tests {
             validation: None,
             metadata: None,
             extensions: vec!["jpg".to_string(), "jpeg".to_string()],
-        });
+        }).expect("the registry cache holds the test media def");
 
         let resolved = resolve_media_urn("media:ext=jpeg;image", &registry)
             .await
@@ -1189,7 +1189,7 @@ mod tests {
             validation: None,
             metadata: None,
             extensions: Vec::new(),
-        });
+        }).expect("the registry cache holds the test media def");
 
         let resolved = resolve_media_urn("media:doc-test;enc=utf8", &registry)
             .await

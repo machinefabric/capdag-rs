@@ -1294,7 +1294,11 @@ pub async fn resolve_entry(ctx: &Ctx, registry: &Arc<FabricRegistry>, entry: &Ma
                             eprintln!("'{alias}' is not in the fabric: running the dev cartridge at {}", dir.display());
                         }
                         declared.push_str(&format!("[{alias} {}]\n", cap.urn));
-                        registry.add_caps_to_cache(vec![cap]);
+                        let urn = cap.urn.to_string();
+                        registry.add_caps_to_cache(vec![cap]).map_err(|e| {
+                            CliError::failed(format!("the dev cartridge's cap '{alias}' ({urn}) cannot be added to the registry"))
+                                .context(e.to_string())
+                        })?;
                         dev_dirs.push(dir);
                     }
                     Ok(None) => return Ok(MachineFacts::Unresolved(error)),

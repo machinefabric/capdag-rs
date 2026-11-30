@@ -92,9 +92,9 @@ fn registry(anchor: &str, cached: &[&str]) -> FabricRegistry {
     let defs = definitions();
     for (urn, def) in &defs {
         if cached.contains(&urn.as_str()) {
-            registry.insert_cached_media_def_for_test(def.clone());
+            registry.insert_cached_media_def_for_test(def.clone()).expect("the registry cache holds the test media def");
         } else {
-            registry.list_media_in_manifest_for_test(urn, def.version);
+            registry.list_media_in_manifest_for_test(urn, def.version).expect("the test manifest lists the media");
         }
     }
     registry
@@ -434,8 +434,8 @@ async fn test7184_validation_rules_prove_or_disprove_a_refinement() {
     }))
     .unwrap();
     let registry = FabricRegistry::new_for_test();
-    registry.insert_cached_media_def_for_test(base);
-    registry.insert_cached_media_def_for_test(script("media:enc=utf8;ext=txt;plain-text;shebang", "^#!"));
+    registry.insert_cached_media_def_for_test(base).expect("the registry cache holds the test media def");
+    registry.insert_cached_media_def_for_test(script("media:enc=utf8;ext=txt;plain-text;shebang", "^#!")).expect("the registry cache holds the test media def");
     let dir = tempfile::tempdir().unwrap();
     let media = |name: &str, content: &str| {
         let path = write(&dir, name, content);
@@ -453,7 +453,7 @@ async fn test7184_validation_rules_prove_or_disprove_a_refinement() {
     assert_eq!(media("prose.txt", "hello\n").await.unwrap(), vec!["media:enc=utf8;ext=txt;plain-text"]);
 
     let broken = FabricRegistry::new_for_test();
-    broken.insert_cached_media_def_for_test(script("media:broken;enc=utf8;ext=txt;plain-text", "(("));
+    broken.insert_cached_media_def_for_test(script("media:broken;enc=utf8;ext=txt;plain-text", "((")).expect("the registry cache holds the test media def");
     let path = write(&dir, "x.txt", "x");
     let err = detect_file_media(&path, &broken, &NoAdapters, &NoInvoker, &ValueAdapterRegistry::new())
         .await

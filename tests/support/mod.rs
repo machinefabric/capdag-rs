@@ -250,10 +250,10 @@ pub fn testcartridge_registry(tag: &str, extra: Vec<capdag::Cap>) -> std::sync::
                 validation: None,
                 metadata: None,
                 extensions: Vec::new(),
-            });
+            }).expect("the registry cache holds the test media def");
         }
     }
-    registry.add_caps_to_cache(caps);
+    registry.add_caps_to_cache(caps).expect("the registry cache holds the test caps");
     std::sync::Arc::new(registry)
 }
 

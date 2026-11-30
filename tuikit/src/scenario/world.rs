@@ -184,20 +184,30 @@ pub struct FabricSnapshot {
 }
 
 impl FabricSnapshot {
-    /// A registry holding exactly this snapshot, which fetches nothing.
-    pub fn registry(&self) -> Arc<FabricRegistry> {
+    /// A registry holding exactly this snapshot, which fetches nothing. A
+    /// snapshot whose aliases or caps the registry's cache refuses is refused,
+    /// saying why.
+    pub fn registry(&self) -> Result<Arc<FabricRegistry>, String> {
         let registry = FabricRegistry::new_for_test_with_config_and_version(
             RegistryConfig::new().with_anchor(&self.anchor),
             self.manifest_version,
         );
         for media in &self.media {
-            registry.insert_cached_media_def_for_test(media.clone());
-            registry.list_media_in_manifest_for_test(&media.urn, media.version);
+            registry
+                .insert_cached_media_def_for_test(media.clone())
+                .map_err(|e| format!("the fabric snapshot's media '{}' cannot be held: {e}", media.urn))?;
+            registry
+                .list_media_in_manifest_for_test(&media.urn, media.version)
+                .map_err(|e| format!("the fabric snapshot's media '{}' cannot be listed: {e}", media.urn))?;
         }
-        registry.add_aliases_to_cache(self.aliases.clone());
-        registry.add_caps_to_cache(self.caps.clone());
+        registry
+            .add_aliases_to_cache(self.aliases.clone())
+            .map_err(|e| format!("the fabric snapshot's aliases cannot be held: {e}"))?;
+        registry
+            .add_caps_to_cache(self.caps.clone())
+            .map_err(|e| format!("the fabric snapshot's caps cannot be held: {e}"))?;
         registry.set_offline(true);
-        Arc::new(registry)
+        Ok(Arc::new(registry))
     }
 
     /// The cap of alias `alias`.

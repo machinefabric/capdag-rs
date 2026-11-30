@@ -1022,12 +1022,12 @@ mod tests {
             vec!["alpha".to_string()],
         );
         let alpha_urn = alpha.urn.to_string();
-        registry.add_caps_to_cache(vec![alpha.clone()]);
+        registry.add_caps_to_cache(vec![alpha.clone()]).expect("the registry cache holds the test caps");
         registry.add_aliases_to_cache(vec![StoredAlias {
             name: "alpha".to_string(),
             target: alpha_urn.clone(),
             version: 1,
-        }]);
+        }]).expect("the registry cache holds the test aliases");
 
         // A dev cap claiming `alpha` but with a DIFFERENT URN => conflict.
         let clashing = Cap::new(

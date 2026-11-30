@@ -4836,12 +4836,12 @@ mod tests {
             "media:enc=utf8;test-source",
             "Test Source",
             &[],
-        ));
+        )).expect("the registry cache holds the test media def");
         registry.insert_cached_media_def_for_test(test_media_def(
             "media:enc=utf8;ext=txt;plain-text;test-output",
             "Test Output",
             &["txt"],
-        ));
+        )).expect("the registry cache holds the test media def");
 
         let switch = Arc::new(
             RelaySwitch::new(wrap_with_test_ids(vec![]), registry.clone(), test_policy())
@@ -4883,7 +4883,7 @@ mod tests {
                 stdin: "media:enc=utf8;test-source".to_string(),
             }],
         ));
-        registry.add_caps_to_cache(vec![cap]);
+        registry.add_caps_to_cache(vec![cap]).expect("the registry cache holds the test caps");
 
         tokio::time::timeout(std::time::Duration::from_secs(2), async {
             loop {

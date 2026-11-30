@@ -169,12 +169,12 @@ pub(super) fn registry() -> FabricRegistry {
 /// `registry()`, reading the fabric `config` names.
 fn registry_configured(config: crate::fabric::registry::RegistryConfig) -> FabricRegistry {
     let registry = FabricRegistry::new_for_test_with_config(config);
-    registry.add_caps_to_cache(vec![compare_cap(), fetch_cap(), publish_cap(), mean_cap(), score_cap(), tail_cap()]);
+    registry.add_caps_to_cache(vec![compare_cap(), fetch_cap(), publish_cap(), mean_cap(), score_cap(), tail_cap()]).expect("the registry cache holds the test caps");
     registry.insert_cached_media_def_for_test(media_def(
         WINDOW,
         Some(MediaValidation { min: Some(1.0), max: Some(365.0), ..Default::default() }),
         Some(json!({"type": "integer"})),
-    ));
+    )).expect("the registry cache holds the test media def");
     registry.insert_cached_media_def_for_test(media_def(
         LABEL,
         Some(MediaValidation {
@@ -182,13 +182,13 @@ fn registry_configured(config: crate::fabric::registry::RegistryConfig) -> Fabri
             ..Default::default()
         }),
         Some(json!({"type": "string"})),
-    ));
-    registry.insert_cached_media_def_for_test(media_def(TAG, None, Some(json!({"type": "string"}))));
+    )).expect("the registry cache holds the test media def");
+    registry.insert_cached_media_def_for_test(media_def(TAG, None, Some(json!({"type": "string"})))).expect("the registry cache holds the test media def");
     registry.insert_cached_media_def_for_test(media_def(
         REFERENCE,
         Some(MediaValidation { max_length: Some(12), ..Default::default() }),
         None,
-    ));
+    )).expect("the registry cache holds the test media def");
     registry
 }
 
@@ -330,7 +330,7 @@ fn test12737_a_named_member_binds_the_arg_it_names() {
             flag("media:third;fmt=json;list;record;time-series;enc=utf8", "third").accepting(SERIES),
         ],
         vec![CapOutput::new(COMPARISON, "mixed", "The mix")],
-    )]);
+    )]).expect("the registry cache holds the test caps");
     let third = "[(reference=\"c\") -> fetch -> c]";
     match parse_machine(
         &format!("{HEADERS}[mix {mix_urn}]{produced}{third}[(first=c, a, b) -> mix -> result]"),
@@ -450,7 +450,7 @@ fn test12738_a_constant_is_bound_and_validated() {
         BENCHMARK,
         None,
         Some(json!({"type": "object", "required": ["points"], "properties": {"points": {"type": "array"}}})),
-    ));
+    )).expect("the registry cache holds the test media def");
     parse_machine(&format!(r#"{HEADERS}[(path, benchmark={{"points": [1, 2]}}) -> compare -> r]"#), &with_benchmark_schema)
         .unwrap_or_else(|e| panic!("a benchmark that says its points: {e}"));
     match parse_machine(&format!(r#"{HEADERS}[(path, benchmark={{"scale": 2}}) -> compare -> r]"#), &with_benchmark_schema) {
@@ -464,7 +464,7 @@ fn test12738_a_constant_is_bound_and_validated() {
     // feeding one of them beside a constant for the other, have the same nodes
     // and are different machines.
     let with_benchmark_def = registry();
-    with_benchmark_def.insert_cached_media_def_for_test(media_def(BENCHMARK, None, None));
+    with_benchmark_def.insert_cached_media_def_for_test(media_def(BENCHMARK, None, None)).expect("the registry cache holds the test media def");
     let in_registry = |wirings: &str| {
         parse_machine(&format!("{HEADERS}{wirings}"), &with_benchmark_def)
             .unwrap_or_else(|e| panic!("{wirings}: {e}"))
@@ -608,7 +608,7 @@ fn test12739_outputs_sources_and_sinks() {
     let one_value = registry();
     let mut single = compare_cap();
     single.outputs.iter_mut().find(|output| output.name == "residuals").unwrap().is_sequence = false;
-    one_value.add_caps_to_cache(vec![single]);
+    one_value.add_caps_to_cache(vec![single]).expect("the registry cache holds the test caps");
     let unmapped = parse_machine(
         &format!("{HEADERS}[path -> compare -> (residuals=res)][res -> score -> s]"),
         &one_value,
@@ -738,7 +738,7 @@ fn test12741_canonical_notation_round_trips() {
     // order in the canonical text, whichever was written first: the one fed
     // by a node, then the one fed by a constant.
     let with_benchmark_def = registry();
-    with_benchmark_def.insert_cached_media_def_for_test(media_def(BENCHMARK, None, None));
+    with_benchmark_def.insert_cached_media_def_for_test(media_def(BENCHMARK, None, None)).expect("the registry cache holds the test media def");
     let by_node = "[(series=p, benchmark=q) -> compare -> (note=a)]";
     let by_constant = "[(series=p, benchmark=[1, 2]) -> compare -> (note=b)]";
     let text_of = |wirings: String| {
@@ -773,7 +773,7 @@ fn test12743_render_payload_carries_names_constants_and_outputs() {
     let registry = registry();
     for urn in [SERIES, COMPARISON, RESIDUALS] {
         if registry.get_cached_media_def(urn).is_err() {
-            registry.insert_cached_media_def_for_test(media_def(urn, None, None));
+            registry.insert_cached_media_def_for_test(media_def(urn, None, None)).expect("the registry cache holds the test media def");
         }
     }
     let m = parse_machine(
@@ -821,7 +821,7 @@ fn test12833_a_carried_output_holds_the_inputs_type() {
             CapOutput::new(KEPT, "kept", "What was kept").optional(true).carrying_input(),
             CapOutput::new(DROPPED, "dropped", "What was dropped").optional(true).carrying_input(),
         ],
-    )]);
+    )]).expect("the registry cache holds the test caps");
     let headers = format!("{HEADERS}[route {route_urn}]");
     let parse = |wirings: &str| {
         parse_machine_with_node_names(&format!("{headers}{wirings}"), &registry)
@@ -947,7 +947,7 @@ fn test12838_urns_are_ordered_by_their_parts_not_their_text() {
         ),
         definition(&first_urn, "first", vec![stdin(sample, "sample")], vec![output("media:file;a", "made")]),
         definition(&second_urn, "second", vec![stdin(sample, "sample")], vec![output(path, "made")]),
-    ]);
+    ]).expect("the registry cache holds the test caps");
 
     let (machine, names) = parse_machine_with_node_names(
         &format!("[pair {pair_urn}][(path=p, s) -> pair -> (where=w, r)]"),
@@ -983,7 +983,7 @@ fn test12838_urns_are_ordered_by_their_parts_not_their_text() {
 fn test12867_render_payload_marks_the_main_input_and_output() {
     let registry = registry();
     for urn in [SERIES, BENCHMARK, COMPARISON, RESIDUALS] {
-        registry.insert_cached_media_def_for_test(media_def(urn, None, None));
+        registry.insert_cached_media_def_for_test(media_def(urn, None, None)).expect("the registry cache holds the test media def");
     }
     let parsed = parse_machine(
         &format!("{HEADERS}[(path, benchmark=bench) -> compare -> (result, residuals=res)]"),
@@ -1021,7 +1021,7 @@ fn test12867_render_payload_marks_the_main_input_and_output() {
 fn test12868_render_payload_carries_the_texts_node_names() {
     let registry = registry();
     for urn in [SERIES, BENCHMARK, COMPARISON, RESIDUALS, "media:numeric;score"] {
-        registry.insert_cached_media_def_for_test(media_def(urn, None, None));
+        registry.insert_cached_media_def_for_test(media_def(urn, None, None)).expect("the registry cache holds the test media def");
     }
     let text = format!(
         "{HEADERS}[res -> score -> scores][(path, benchmark=bench) -> compare -> (result, residuals=res)]"
@@ -1144,7 +1144,7 @@ fn test7222_a_patch_output_node_holds_what_the_cap_gives() {
             vec![stdin(YAML_RECORDS, "rows")],
             vec![CapOutput::new("media:count;numeric", "count", "How many")],
         ),
-    ]);
+    ]).expect("the registry cache holds the test caps");
     let headers = format!("{HEADERS}[to_yaml {to_yaml_urn}][count {count_urn}]");
     for wirings in [
         r#"[(reference="a") -> fetch -> s][s -> to_yaml -> y][y -> count -> n]"#,

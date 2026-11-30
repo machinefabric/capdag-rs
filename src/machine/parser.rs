@@ -1934,7 +1934,7 @@ mod tests {
             name: "pdf2text".to_string(),
             target: canonical.clone(),
             version: 1,
-        });
+        }).expect("the registry cache holds the test alias");
         (registry, canonical)
     }
 
@@ -1971,7 +1971,7 @@ mod tests {
             "media:enc=utf8;ext=txt;plain-text",
         );
         let other_canonical = other.urn_string();
-        registry.add_caps_to_cache(vec![other]);
+        registry.add_caps_to_cache(vec![other]).expect("the registry cache holds the test caps");
         let notation = format!("[pdf2text {}]\n[doc -> pdf2text -> txt]", other_urn);
         let machine = parse_machine(&notation, &registry).expect("must parse");
         // The header binding (other_urn), not the alias target, must win.
@@ -1998,7 +1998,7 @@ mod tests {
             name: "jsondoc".to_string(),
             target: "media:enc=utf8;fmt=json;record".to_string(),
             version: 1,
-        });
+        }).expect("the registry cache holds the test alias");
         let notation = "[doc -> jsondoc -> out]";
         let err = parse_machine(notation, &registry).unwrap_err();
         assert!(

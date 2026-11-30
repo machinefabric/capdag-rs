@@ -254,6 +254,13 @@ fn select_display_alias<'a>(names: impl Iterator<Item = &'a str>) -> Option<&'a 
     names.min_by(|a, b| a.len().cmp(&b.len()).then_with(|| a.cmp(b)))
 }
 
+/// Lock one of the registry's caches; a poisoned lock is the error naming
+/// the cache (`what`).
+fn lock_cache<'a, T>(lock: &'a Mutex<T>, what: &str) -> Result<std::sync::MutexGuard<'a, T>, FabricRegistryError> {
+    lock.lock()
+        .map_err(|e| FabricRegistryError::CacheError(format!("Failed to lock {}: {}", what, e)))
+}
+
 fn normalize_cap_urn(urn: &str) -> Result<String, FabricRegistryError> {
     crate::CapUrn::from_string(urn)
         .map(|parsed| parsed.to_string())
@@ -1109,18 +1116,19 @@ impl FabricRegistry {
         self.alias_defver(&normalized)
     }
 
-    /// Test-only: insert an alias directly into the in-memory cache and
-    /// register its defver in the manifest, bypassing the network. Mirrors
-    /// `add_caps_to_cache` / `insert_cached_media_def_for_test`.
-    pub fn insert_cached_alias_for_test(&self, alias: StoredAlias) {
-        let name = alias.name.clone();
-        let version = alias.version;
-        if let Ok(mut guard) = self.cached_aliases.lock() {
-            guard.insert(name.clone(), alias);
-        }
-        if let Ok(mut m) = self.manifest.lock() {
-            m.aliases.insert(name, version);
-        }
+    /// Test-only: insert an alias directly into the in-memory cache, held and
+    /// keyed under its normalized name, and register its defver in the manifest,
+    /// bypassing the network. Mirrors [`add_aliases_to_cache`](Self::add_aliases_to_cache):
+    /// an alias whose name is not a valid alias name is refused, naming it,
+    /// and a poisoned manifest or alias cache lock is refused, naming it.
+    pub fn insert_cached_alias_for_test(&self, alias: StoredAlias) -> Result<(), FabricRegistryError> {
+        let name = normalize_alias_name(&alias.name)
+            .map_err(|e| FabricRegistryError::ValidationError(format!("invalid alias name: {}", e)))?;
+        let mut manifest = lock_cache(&self.manifest, "manifest")?;
+        let mut cache = lock_cache(&self.cached_aliases, "alias cache")?;
+        manifest.aliases.insert(name.clone(), alias.version);
+        cache.insert(name.clone(), StoredAlias { name, ..alias });
+        Ok(())
     }
 
     // -------------------------------------------------------------------------
@@ -1277,17 +1285,24 @@ impl FabricRegistry {
 
     /// Test-only: insert a dim directly into the in-memory cache and register
     /// its defver in the manifest, bypassing the network. Mirrors
-    /// `insert_cached_alias_for_test`.
-    pub fn insert_cached_dim_for_test(&self, dim: StoredDim) {
-        let name = dim.name.clone();
-        let version = dim.version;
-        if let Ok(mut guard) = self.cached_dims.lock() {
-            guard.insert(name.clone(), dim);
+    /// `insert_cached_alias_for_test`: a dim whose name is not a dim name is
+    /// refused, naming it, and a poisoned manifest or dim cache lock is
+    /// refused, naming it.
+    pub fn insert_cached_dim_for_test(&self, dim: StoredDim) -> Result<(), FabricRegistryError> {
+        if !is_dim_name(&dim.name) {
+            return Err(FabricRegistryError::ValidationError(format!(
+                "invalid dim name '{}': a dim name is a lowercase letter followed by lowercase letters, digits and '-'",
+                dim.name
+            )));
         }
-        if let Ok(mut m) = self.manifest.lock() {
-            m.dims.insert(name, version);
-        }
+        let mut manifest = lock_cache(&self.manifest, "manifest")?;
+        let mut cache = lock_cache(&self.cached_dims, "dim cache")?;
+        manifest.dims.insert(dim.name.clone(), dim.version);
+        cache.insert(dim.name.clone(), dim);
+        drop(cache);
+        drop(manifest);
         publish_cache_revision(&self.cache_revision_tx);
+        Ok(())
     }
 
     /// Get multiple caps at once - fails if any cap is not available.
@@ -1903,61 +1918,52 @@ impl FabricRegistry {
     /// [`get_alias`](Self::get_alias) / [`resolve_alias`](Self::resolve_alias)
     /// without a network round-trip. The dev-cap conflict guard and tests use
     /// this to stage known `alias → target` mappings.
-    pub fn add_aliases_to_cache(&self, aliases: Vec<StoredAlias>) {
-        if let Ok(mut cache) = self.cached_aliases.lock() {
-            for alias in aliases {
-                let key = crate::fabric::alias::normalize_alias_name(&alias.name)
-                    .unwrap_or_else(|_| alias.name.clone());
-                cache.insert(key, alias);
-            }
-        }
+    ///
+    /// Each alias is held, and keyed, under its normalized name. An alias whose name is not
+    /// a valid alias name is refused, naming it, and nothing of the batch is
+    /// cached; a poisoned cache lock is refused, naming the cache.
+    pub fn add_aliases_to_cache(&self, aliases: Vec<StoredAlias>) -> Result<(), FabricRegistryError> {
+        let keyed = aliases
+            .into_iter()
+            .map(|alias| {
+                normalize_alias_name(&alias.name)
+                    .map(|name| (name.clone(), StoredAlias { name, ..alias }))
+                    .map_err(|e| FabricRegistryError::ValidationError(format!("invalid alias name: {}", e)))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut cache = lock_cache(&self.cached_aliases, "alias cache")?;
+        cache.extend(keyed);
+        Ok(())
     }
 
-    /// Add caps to the in-memory cache, each recorded in the manifest.
+    /// Add caps to the in-memory cache, each keyed by its URN's canonical
+    /// text and recorded in the manifest.
     ///
     /// A cap at version 0 is one no registry has published (a dev
     /// cartridge's, or a test fixture's); it is recorded at the registry's
     /// pinned manifest version, the snapshot it now belongs to. A non-zero
     /// version is honored as-is — test fixtures can simulate cross-snapshot
-    /// scenarios when they need to.
-    pub fn add_caps_to_cache(&self, caps: Vec<Cap>) {
-        let mut changed = false;
+    /// scenarios when they need to. A poisoned manifest or cap cache lock is
+    /// refused, naming it, and nothing of the batch is cached.
+    pub fn add_caps_to_cache(&self, caps: Vec<Cap>) -> Result<(), FabricRegistryError> {
+        if caps.is_empty() {
+            return Ok(());
+        }
         let pin = self.manifest_version;
-        let mut manifest_guard = self.manifest.lock().ok();
-        if let Ok(mut cached_caps) = self.cached_caps.lock() {
-            for mut cap in caps {
-                let urn = cap.urn_string();
-                // `urn` is the serialized form of this `Cap`'s own typed URN, so
-                // it should round-trip. If it doesn't, the `Cap` is structurally
-                // corrupt: skip it (with a warning) rather than cache it under a
-                // raw, unresolvable key — and never panic, so one bad cap in a
-                // batch can't crash the app or drop the rest of the batch.
-                let normalized_urn = match normalize_cap_urn(&urn) {
-                    Ok(n) => n,
-                    Err(e) => {
-                        tracing::warn!(
-                            target: "capdag::fabric::registry",
-                            urn = %urn, error = %e,
-                            "add_caps_to_cache skipping a cap whose URN does not parse"
-                        );
-                        continue;
-                    }
-                };
-                if cap.version == 0 {
-                    cap.version = pin;
-                }
-                let cap_version = cap.version;
-                if let Some(m) = manifest_guard.as_mut() {
-                    m.caps.insert(normalized_urn.clone(), cap_version);
-                }
-                cached_caps.insert(normalized_urn, cap);
-                changed = true;
+        let mut manifest = lock_cache(&self.manifest, "manifest")?;
+        let mut cached_caps = lock_cache(&self.cached_caps, "cap cache")?;
+        for mut cap in caps {
+            let urn = cap.urn.to_string();
+            if cap.version == 0 {
+                cap.version = pin;
             }
+            manifest.caps.insert(urn.clone(), cap.version);
+            cached_caps.insert(urn, cap);
         }
-        drop(manifest_guard);
-        if changed {
-            publish_cache_revision(&self.cache_revision_tx);
-        }
+        drop(cached_caps);
+        drop(manifest);
+        publish_cache_revision(&self.cache_revision_tx);
+        Ok(())
     }
 
     // -------------------------------------------------------------------------
@@ -2327,57 +2333,44 @@ impl FabricRegistry {
 
     /// Name a media definition in the manifest without caching it: a test
     /// registry then fetches it from the registry's location when it is
-    /// first needed. Test helper.
-    pub fn list_media_in_manifest_for_test(&self, urn: &str, defver: u32) {
-        let normalized = normalize_media_urn(urn).expect("a test lists a valid media URN");
-        if let Ok(mut m) = self.manifest.lock() {
-            m.media.insert(normalized, defver);
-        }
+    /// first needed. Test helper. A URN that does not parse is refused, and
+    /// so is a poisoned manifest lock, each naming what is wrong.
+    pub fn list_media_in_manifest_for_test(&self, urn: &str, defver: u32) -> Result<(), FabricRegistryError> {
+        let normalized = normalize_media_urn(urn)?;
+        let mut manifest = lock_cache(&self.manifest, "manifest")?;
+        let mut file = lock_cache(&self.manifest_file, "manifest file")?;
+        manifest.media.insert(normalized, defver);
         // The manifest is no longer the file it was read from.
-        if let Ok(mut file) = self.manifest_file.lock() {
-            *file = None;
-        }
+        *file = None;
+        Ok(())
     }
 
-    /// Insert a media def into the in-memory cache. Test helper.
+    /// Insert a media def into the in-memory cache, keyed by its URN's
+    /// canonical text. Test helper.
     ///
     /// Records the media def in the manifest. If the spec's own
     /// `version` is 0 (a definition no registry has published), it is
     /// recorded at the registry's pinned manifest version, as
-    /// `add_caps_to_cache` records a cap.
-    pub fn insert_cached_media_def_for_test(&self, mut spec: StoredMediaDef) {
-        // `spec.urn` is the canonical URN of the media def being inserted. If it
-        // does not parse, skip the insert (with a warning) rather than cache it
-        // under a raw, unresolvable key — and never panic, so a malformed
-        // fixture surfaces as the test failing on the missing def, and a bad URN
-        // can never crash this `pub` method's (technically production-reachable)
-        // caller.
-        let normalized = match normalize_media_urn(&spec.urn) {
-            Ok(n) => n,
-            Err(e) => {
-                tracing::warn!(
-                    target: "capdag::fabric::registry",
-                    urn = %spec.urn, error = %e,
-                    "insert_cached_media_def_for_test skipping a media def whose URN does not parse"
-                );
-                return;
-            }
-        };
+    /// `add_caps_to_cache` records a cap. A media def whose URN does not
+    /// parse is refused, naming it, and so is a poisoned manifest or media
+    /// cache lock.
+    pub fn insert_cached_media_def_for_test(&self, mut spec: StoredMediaDef) -> Result<(), FabricRegistryError> {
+        let normalized = normalize_media_urn(&spec.urn)?;
         if spec.version == 0 {
             spec.version = self.manifest_version;
         }
-        let spec_version = spec.version;
-        if let Ok(mut cache) = self.cached_media_defs.lock() {
-            cache.insert(normalized.clone(), spec.clone());
-        }
-        if let Ok(mut m) = self.manifest.lock() {
-            m.media.insert(normalized, spec_version);
-        }
+        let mut manifest = lock_cache(&self.manifest, "manifest")?;
+        let mut file = lock_cache(&self.manifest_file, "manifest file")?;
+        let mut cache = lock_cache(&self.cached_media_defs, "media cache")?;
+        manifest.media.insert(normalized.clone(), spec.version);
+        cache.insert(normalized, spec);
         // The manifest is no longer the file it was read from.
-        if let Ok(mut file) = self.manifest_file.lock() {
-            *file = None;
-        }
+        *file = None;
+        drop(cache);
+        drop(file);
+        drop(manifest);
         publish_cache_revision(&self.cache_revision_tx);
+        Ok(())
     }
 
     /// Whether the registry holds the media def (cached or online), as
@@ -4267,7 +4260,7 @@ mod alias_tests {
             name: "jsondoc".to_string(),
             target: "media:enc=utf8;fmt=json;record".to_string(),
             version: 1,
-        });
+        }).expect("the registry cache holds the test alias");
         let target = registry.resolve_alias("jsondoc").await.expect("resolves");
         assert_eq!(target, "media:enc=utf8;fmt=json;record");
         // Case-insensitive: the same alias resolves regardless of input case.
@@ -4287,7 +4280,7 @@ mod alias_tests {
             name: "jsondoc".to_string(),
             target: "media:enc=utf8;fmt=json;record".to_string(),
             version: 1,
-        });
+        }).expect("the registry cache holds the test alias");
         // Correct kind: ok.
         assert!(registry
             .resolve_alias_typed("jsondoc", Some(AliasTargetKind::Media))
@@ -4315,12 +4308,12 @@ mod alias_tests {
         let cap_urn = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8\"";
         let cap = cap_with_urn(cap_urn);
         let canonical = cap.urn_string();
-        registry.add_caps_to_cache(vec![cap]);
+        registry.add_caps_to_cache(vec![cap]).expect("the registry cache holds the test caps");
         registry.insert_cached_alias_for_test(StoredAlias {
             name: "pdf2text".to_string(),
             target: canonical.clone(),
             version: 1,
-        });
+        }).expect("the registry cache holds the test alias");
         // Cap alias → the aliased cap.
         let got = registry
             .get_cap("pdf2text")
@@ -4333,7 +4326,7 @@ mod alias_tests {
             name: "jsondoc".to_string(),
             target: "media:enc=utf8;fmt=json;record".to_string(),
             version: 1,
-        });
+        }).expect("the registry cache holds the test alias");
         let err = registry.get_cap("jsondoc").await.unwrap_err();
         assert!(
             matches!(err, FabricRegistryError::ValidationError(_)),
@@ -4346,12 +4339,12 @@ mod alias_tests {
     #[tokio::test]
     async fn test1891_get_media_def_via_alias_and_type_mismatch() {
         let registry = FabricRegistry::new_for_test();
-        registry.insert_cached_media_def_for_test(media_spec("media:enc=utf8;fmt=json;record"));
+        registry.insert_cached_media_def_for_test(media_spec("media:enc=utf8;fmt=json;record")).expect("the registry cache holds the test media def");
         registry.insert_cached_alias_for_test(StoredAlias {
             name: "jsondoc".to_string(),
             target: "media:enc=utf8;fmt=json;record".to_string(),
             version: 1,
-        });
+        }).expect("the registry cache holds the test alias");
         let spec = registry
             .get_media_def("jsondoc")
             .await
@@ -4362,12 +4355,12 @@ mod alias_tests {
         let cap_urn = "cap:extract;in=\"media:document;ext=pdf\";out=\"media:enc=utf8\"";
         let cap = cap_with_urn(cap_urn);
         let canonical = cap.urn_string();
-        registry.add_caps_to_cache(vec![cap]);
+        registry.add_caps_to_cache(vec![cap]).expect("the registry cache holds the test caps");
         registry.insert_cached_alias_for_test(StoredAlias {
             name: "pdf2text".to_string(),
             target: canonical,
             version: 1,
-        });
+        }).expect("the registry cache holds the test alias");
         let err = registry.get_media_def("pdf2text").await.unwrap_err();
         assert!(
             matches!(err, FabricRegistryError::ValidationError(_)),
@@ -4463,18 +4456,18 @@ mod parity_port_tests {
             name: "int2str".to_string(),
             target: "cap:coerce;in=\"media:integer;numeric\";out=\"media:enc=utf8\"".to_string(),
             version: 1,
-        });
+        }).expect("the registry cache holds the test alias");
         registry.insert_cached_alias_for_test(StoredAlias {
             name: "i2s".to_string(),
             target: "cap:coerce;in=\"media:integer;numeric\";out=\"media:enc=utf8\"".to_string(),
             version: 1,
-        });
+        }).expect("the registry cache holds the test alias");
         // A media alias too.
         registry.insert_cached_alias_for_test(StoredAlias {
             name: "json".to_string(),
             target: "media:enc=utf8;fmt=json;record".to_string(),
             version: 1,
-        });
+        }).expect("the registry cache holds the test alias");
 
         // Canonical query → shortest alias wins.
         assert_eq!(
@@ -4515,12 +4508,12 @@ mod parity_port_tests {
             name: "int2str".to_string(),
             target: "cap:coerce;in=\"media:integer;numeric\";out=\"media:enc=utf8\"".to_string(),
             version: 1,
-        });
+        }).expect("the registry cache holds the test alias");
         registry.insert_cached_alias_for_test(StoredAlias {
             name: "json".to_string(),
             target: "media:enc=utf8;fmt=json;record".to_string(),
             version: 1,
-        });
+        }).expect("the registry cache holds the test alias");
         let cap_aliases = registry.cached_cap_aliases();
         // Only the cap alias is returned; the media alias is filtered out.
         assert_eq!(cap_aliases.len(), 1, "got: {cap_aliases:?}");
@@ -4575,7 +4568,7 @@ mod parity_port_tests {
             "Markdown",
             "text/markdown",
             &["md"],
-        ));
+        )).expect("the registry cache holds the test media def");
         assert_eq!(
             registry.media_defver_for(urn).unwrap(),
             registry.manifest_version(),
@@ -4598,7 +4591,7 @@ mod parity_port_tests {
             "PDF Document",
             "application/pdf",
             &["pdf"],
-        ));
+        )).expect("the registry cache holds the test media def");
         let defs = registry.file_media_for_extension("zzzzunknown").await.unwrap();
         assert!(defs.is_empty(), "no definition declares .zzzzunknown, got {defs:?}");
     }
@@ -4613,7 +4606,7 @@ mod parity_port_tests {
             "PDF Document",
             "application/pdf",
             &["pdf"],
-        ));
+        )).expect("the registry cache holds the test media def");
         let urns = |defs: Vec<StoredMediaDef>| defs.into_iter().map(|d| d.urn).collect::<Vec<_>>();
         let lower = urns(registry.file_media_for_extension("pdf").await.unwrap());
         assert_eq!(lower, vec!["media:document;ext=pdf".to_string()]);
@@ -4632,13 +4625,13 @@ mod parity_port_tests {
             "Model Download Result",
             "application/json",
             &["json"],
-        ));
+        )).expect("the registry cache holds the test media def");
         registry.insert_cached_media_def_for_test(spec_with_ext(
             "media:enc=utf8;ext=json;fmt=json",
             "JSON File",
             "application/json",
             &["json"],
-        ));
+        )).expect("the registry cache holds the test media def");
         let urns: Vec<String> = registry
             .file_media_for_extension("json")
             .await
@@ -4658,7 +4651,7 @@ mod parity_port_tests {
             registry.get_cached_media_def("media:nonexistent;xyzzy"),
             Err(FabricRegistryError::NotFound(_))
         ));
-        registry.insert_cached_media_def_for_test(spec("media:enc=utf8;test;spec", "Test Spec"));
+        registry.insert_cached_media_def_for_test(spec("media:enc=utf8;test;spec", "Test Spec")).expect("the registry cache holds the test media def");
         let got = registry
             .get_cached_media_def("media:enc=utf8;test;spec")
             .unwrap();
@@ -4746,7 +4739,7 @@ mod parity_port_tests {
             registered_by: None,
             supported_model_types: Vec::new(),
         };
-        registry.add_caps_to_cache(vec![cap]);
+        registry.add_caps_to_cache(vec![cap]).expect("the registry cache holds the test caps");
         registry.set_offline(true);
         let got = registry
             .get_cap("cap:in=media:void;test-offline;out=media:void")
@@ -5074,14 +5067,14 @@ mod parity_port_tests {
             title: "Microphone Feed Reference".to_string(),
             metadata: Some(serde_json::json!({ "content": "media:audio;audio-frames;pcm" })),
             ..Default::default()
-        });
+        }).expect("the registry cache holds the test media def");
         registry.insert_cached_media_def_for_test(StoredMediaDef {
             urn: "media:audio;audio-frames;pcm".to_string(),
             version: 1,
             media_type: "audio/x-raw".to_string(),
             title: "PCM Audio Frames".to_string(),
             ..Default::default()
-        });
+        }).expect("the registry cache holds the test media def");
 
         let defs = registry.live_source_defs().await.expect("enumeration succeeds");
         assert_eq!(
@@ -5120,7 +5113,7 @@ mod parity_port_tests {
             title: "Webcam Feed Reference".to_string(),
             metadata: None,
             ..Default::default()
-        });
+        }).expect("the registry cache holds the test media def");
         let err = registry
             .live_source_defs()
             .await
@@ -5574,7 +5567,7 @@ mod dim_tests {
     #[tokio::test]
     async fn test1967_get_dim_resolves_through_the_manifest() {
         let registry = FabricRegistry::new_for_test();
-        registry.insert_cached_dim_for_test(dim("language", 1, &["en", "es"]));
+        registry.insert_cached_dim_for_test(dim("language", 1, &["en", "es"])).expect("the registry cache holds the test dim");
         let got = registry.get_dim("language").await.expect("a held dim resolves");
         assert_eq!(got.value("es").map(|v| v.title.as_str()), Some("ES"));
         assert_eq!(registry.dim_defver_for("language").unwrap(), 1);
@@ -5694,7 +5687,7 @@ mod dim_tests {
     #[tokio::test]
     async fn test1972_a_definition_needs_every_dim_it_names() {
         let registry = FabricRegistry::new_for_test();
-        registry.insert_cached_dim_for_test(dim("language", 1, &["en"]));
+        registry.insert_cached_dim_for_test(dim("language", 1, &["en"])).expect("the registry cache holds the test dim");
         registry.set_offline(true);
         let ensure = |refs: Vec<DimRef>| {
             let r = &registry;
@@ -5738,15 +5731,15 @@ mod dim_tests {
     #[test]
     fn test13147_the_dim_publishing_a_tag_key_is_found_among_the_manifests_dims() {
         let registry = FabricRegistry::new_for_test();
-        registry.insert_cached_dim_for_test(dim("language", 1, &["en", "fr"]));
-        registry.insert_cached_dim_for_test(dim("tone", 1, &["formal"]));
+        registry.insert_cached_dim_for_test(dim("language", 1, &["en", "fr"])).expect("the registry cache holds the test dim");
+        registry.insert_cached_dim_for_test(dim("tone", 1, &["formal"])).expect("the registry cache holds the test dim");
         let found = registry.dim_publishing_tag("language").expect("every dim is at hand");
         assert_eq!(found.map(|d| d.name), Some("language".to_string()));
         assert_eq!(registry.dim_publishing_tag("list").expect("every dim is at hand"), None);
 
         let mut twice = dim("register", 1, &["formal"]);
         twice.values[0].tags[0].key = "tone".to_string();
-        registry.insert_cached_dim_for_test(twice);
+        registry.insert_cached_dim_for_test(twice).expect("the registry cache holds the test dim");
         let err = registry.dim_publishing_tag("tone").unwrap_err();
         assert!(
             matches!(&err, FabricRegistryError::ValidationError(m) if m.contains("'register'") && m.contains("'tone'")),
@@ -6278,10 +6271,197 @@ mod cached_aliases_tests {
     async fn test22284_cached_aliases_are_every_alias_by_name() {
         let registry = FabricRegistry::new_for_test();
         for (name, target) in [("txt", "media:enc=utf8;ext=txt"), ("shout", "cap:in=\"media:enc=utf8\";shout;out=\"media:enc=utf8\"")] {
-            registry.insert_cached_alias_for_test(StoredAlias { name: name.to_string(), target: target.to_string(), version: 1 });
+            registry.insert_cached_alias_for_test(StoredAlias { name: name.to_string(), target: target.to_string(), version: 1 }).expect("the registry cache holds the test alias");
         }
         let names: Vec<String> = registry.cached_aliases().unwrap().into_iter().map(|alias| alias.name).collect();
         assert_eq!(names, ["shout", "txt"]);
         assert_eq!(registry.cached_cap_aliases().len(), 1, "only one of them names a cap");
+    }
+}
+
+#[cfg(test)]
+mod cache_seeding_tests {
+    use super::*;
+    use crate::fabric::dim::{DimTag, StoredDimValue};
+    use crate::CapUrn;
+
+    fn alias(name: &str) -> StoredAlias {
+        StoredAlias { name: name.to_string(), target: "media:enc=utf8;ext=txt".to_string(), version: 3 }
+    }
+
+    fn media_def(urn: &str) -> StoredMediaDef {
+        StoredMediaDef {
+            dims: Vec::new(),
+            version: 0,
+            urn: urn.to_string(),
+            media_type: "text/plain".to_string(),
+            title: "Text".to_string(),
+            profile_uri: None,
+            schema: None,
+            description: None,
+            documentation: None,
+            validation: None,
+            metadata: None,
+            extensions: Vec::new(),
+        }
+    }
+
+    fn dim(name: &str) -> StoredDim {
+        StoredDim {
+            name: name.to_string(),
+            version: 2,
+            title: "Language".to_string(),
+            documentation: "## Language".to_string(),
+            values: vec![StoredDimValue {
+                name: "en".to_string(),
+                title: "EN".to_string(),
+                tags: vec![DimTag { key: "language".to_string(), value: "en".to_string() }],
+                documentation: None,
+                media_type: None,
+                extensions: Vec::new(),
+            }],
+        }
+    }
+
+    fn held_alias_names(registry: &FabricRegistry) -> Vec<String> {
+        registry.cached_aliases().unwrap().into_iter().map(|alias| alias.name).collect()
+    }
+
+    /// Poison `lock` the way a panic while holding it does.
+    fn poison<T>(lock: &Mutex<T>) {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = lock.lock().unwrap();
+            panic!("poisoning the lock");
+        }));
+        assert!(lock.is_poisoned());
+    }
+
+    fn assert_names(err: FabricRegistryError, what: &str) {
+        let text = err.to_string();
+        assert!(text.contains(what), "the error names '{what}': {text}");
+    }
+
+    // TEST7300: a batch of aliases holding one whose name is not an alias name
+    // is refused, naming it, and nothing of the batch is cached; a valid name
+    // is held under its normalized (lower-case) name.
+    #[test]
+    fn test7300_add_aliases_refuses_an_invalid_name_and_caches_nothing() {
+        let registry = FabricRegistry::new_for_test();
+        for bad in ["a:b", "a b"] {
+            let err = registry.add_aliases_to_cache(vec![alias("Pdf2Text"), alias(bad)]).unwrap_err();
+            assert!(matches!(err, FabricRegistryError::ValidationError(_)), "{err:?}");
+            assert_names(err, &format!("'{bad}'"));
+            assert!(held_alias_names(&registry).is_empty(), "nothing of a refused batch is cached");
+        }
+        registry.add_aliases_to_cache(vec![alias("Pdf2Text")]).unwrap();
+        assert_eq!(held_alias_names(&registry), ["pdf2text"], "the alias is held under its normalized name");
+        assert_eq!(registry.resolve_alias_cached("pdf2text").unwrap().as_deref(), Some("media:enc=utf8;ext=txt"));
+        assert_eq!(registry.resolve_alias_cached("PDF2TEXT").unwrap().as_deref(), Some("media:enc=utf8;ext=txt"));
+    }
+
+    // TEST7301: inserting one alias whose name is not an alias name is
+    // refused, naming it, with nothing cached or listed; a valid name is held,
+    // and listed in the manifest at its version, under its normalized name.
+    #[test]
+    fn test7301_insert_alias_refuses_an_invalid_name_and_keys_the_normalized_name() {
+        let registry = FabricRegistry::new_for_test();
+        let err = registry.insert_cached_alias_for_test(alias("a:b")).unwrap_err();
+        assert!(matches!(err, FabricRegistryError::ValidationError(_)), "{err:?}");
+        assert_names(err, "'a:b'");
+        assert!(held_alias_names(&registry).is_empty());
+        assert!(registry.alias_defver_for("a").is_err(), "nothing is listed in the manifest");
+
+        registry.insert_cached_alias_for_test(alias("Shout")).unwrap();
+        assert_eq!(held_alias_names(&registry), ["shout"]);
+        assert_eq!(registry.alias_defver_for("shout").unwrap(), 3);
+    }
+
+    // TEST7302: a cap added to the cache is held, and listed in the manifest
+    // at the pinned version, under its URN's canonical text, however the URN
+    // was written.
+    #[test]
+    fn test7302_a_cap_is_keyed_by_its_urns_canonical_text() {
+        let registry = FabricRegistry::new_for_test();
+        let written = "cap:shout;out=\"media:enc=utf8\";in=\"media:enc=utf8\"";
+        let urn = CapUrn::from_string(written).unwrap();
+        let canonical = urn.to_string();
+        assert_ne!(canonical, written, "the URN is written non-canonically");
+        registry.add_caps_to_cache(vec![Cap::new(urn, "Shout".to_string(), vec![])]).unwrap();
+        let held = registry.get_cached_cap_in_memory(&canonical).expect("the cap is held under its canonical text");
+        assert_eq!(held.version, registry.manifest_version());
+        assert_eq!(registry.cap_defver_for(written).unwrap(), registry.manifest_version());
+    }
+
+    // TEST7303: a media definition whose URN does not parse is refused,
+    // naming it, and nothing is cached.
+    #[test]
+    fn test7303_insert_media_def_refuses_an_unparseable_urn() {
+        let registry = FabricRegistry::new_for_test();
+        let err = registry.insert_cached_media_def_for_test(media_def("not a urn")).unwrap_err();
+        assert!(matches!(err, FabricRegistryError::ParseError(_)), "{err:?}");
+        assert_names(err, "'not a urn'");
+        let urn = "media:enc=utf8;ext=txt;seeded";
+        registry.insert_cached_media_def_for_test(media_def(urn)).unwrap();
+        assert_eq!(registry.get_cached_media_def(urn).unwrap().version, registry.manifest_version());
+    }
+
+    // TEST7304: a dim whose name is not a dim name is refused, naming it, and
+    // nothing is cached or listed.
+    #[test]
+    fn test7304_insert_dim_refuses_an_invalid_name() {
+        let registry = FabricRegistry::new_for_test();
+        for bad in ["Language", "lang uage", "1language"] {
+            let err = registry.insert_cached_dim_for_test(dim(bad)).unwrap_err();
+            assert!(matches!(err, FabricRegistryError::ValidationError(_)), "{err:?}");
+            assert_names(err, &format!("'{bad}'"));
+            assert!(registry.get_cached_dim(bad).is_none());
+        }
+        registry.insert_cached_dim_for_test(dim("language")).unwrap();
+        assert_eq!(registry.get_cached_dim("language").unwrap().version, 2);
+        assert_eq!(registry.dim_defver_for("language").unwrap(), 2);
+    }
+
+    // TEST8436: every seeder of the registry's caches refuses a poisoned lock,
+    // naming the cache, rather than doing nothing.
+    #[test]
+    fn test8436_seeding_a_cache_behind_a_poisoned_lock_is_refused() {
+        let cap = || Cap::new(CapUrn::from_string("cap:in=\"media:enc=utf8\";shout;out=\"media:enc=utf8\"").unwrap(), "Shout".to_string(), vec![]);
+
+        let registry = FabricRegistry::new_for_test();
+        poison(&*registry.cached_aliases);
+        assert_names(registry.add_aliases_to_cache(vec![alias("shout")]).unwrap_err(), "alias cache");
+        assert_names(registry.insert_cached_alias_for_test(alias("shout")).unwrap_err(), "alias cache");
+
+        let registry = FabricRegistry::new_for_test();
+        poison(&*registry.cached_caps);
+        assert_names(registry.add_caps_to_cache(vec![cap()]).unwrap_err(), "cap cache");
+
+        let registry = FabricRegistry::new_for_test();
+        poison(&*registry.cached_dims);
+        assert_names(registry.insert_cached_dim_for_test(dim("language")).unwrap_err(), "dim cache");
+
+        let registry = FabricRegistry::new_for_test();
+        poison(&*registry.cached_media_defs);
+        assert_names(
+            registry.insert_cached_media_def_for_test(media_def("media:enc=utf8;ext=txt;seeded")).unwrap_err(),
+            "media cache",
+        );
+
+        let registry = FabricRegistry::new_for_test();
+        poison(&registry.manifest_file);
+        assert_names(
+            registry.list_media_in_manifest_for_test("media:enc=utf8;ext=txt;seeded", 1).unwrap_err(),
+            "manifest file",
+        );
+
+        let registry = FabricRegistry::new_for_test();
+        poison(&*registry.manifest);
+        assert_names(registry.add_caps_to_cache(vec![cap()]).unwrap_err(), "manifest");
+        assert_names(registry.insert_cached_alias_for_test(alias("shout")).unwrap_err(), "manifest");
+        assert_names(registry.insert_cached_dim_for_test(dim("language")).unwrap_err(), "manifest");
+        assert_names(
+            registry.insert_cached_media_def_for_test(media_def("media:enc=utf8;ext=txt;seeded")).unwrap_err(),
+            "manifest",
+        );
     }
 }

@@ -134,10 +134,13 @@ async fn check_world(scenarios: &Scenarios, name: &str) -> Result<(), Vec<String
                     .find(|own| own.aliases.iter().any(|alias| alias == key))
                 {
                     Some(own) => match own.cap() {
-                        Ok(cap) => {
-                            registry.add_caps_to_cache(vec![cap.clone()]);
-                            Some(cap)
-                        }
+                        Ok(cap) => match registry.add_caps_to_cache(vec![cap.clone()]) {
+                            Ok(()) => Some(cap),
+                            Err(e) => {
+                                wrong.push(format!("world {name}: the run '{key}' is of the dev cap '{}', which the registry cannot hold: {e}", cap.urn));
+                                continue;
+                            }
+                        },
                         Err(e) => {
                             wrong.push(format!("world {name}: the run '{key}' is of the dev cap {e}"));
                             continue;
