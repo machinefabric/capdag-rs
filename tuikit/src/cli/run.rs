@@ -1343,6 +1343,7 @@ fn say_notes(ctx: &Ctx, registry: &FabricRegistry, shower: &mut Shower, report: 
                 serde_json::json!({
                     "type": "retried", "step": names::cap_urn(registry, cap_urn), "urn": cap_urn, "item": at,
                     "attempt": attempt, "class": failure.class.to_string(), "code": failure.code, "message": failure.message,
+                    "arg_urn": failure.arg_urn,
                 }),
             ),
             StrandNote::Tolerated { cap_urn, item: at, failure, earlier_attempts } => (
@@ -1357,6 +1358,7 @@ fn say_notes(ctx: &Ctx, registry: &FabricRegistry, shower: &mut Shower, report: 
                 serde_json::json!({
                     "type": "tolerated", "step": names::cap_urn(registry, cap_urn), "urn": cap_urn, "item": at,
                     "class": failure.class.to_string(), "code": failure.code, "message": failure.message,
+                    "arg_urn": failure.arg_urn,
                 }),
             ),
             StrandNote::Dropped { cap_urn, item: at, message } => (
@@ -1529,6 +1531,16 @@ pub fn explain(registry: &FabricRegistry, strand: &StrandPlan, error: &Execution
         (None, _) => "the run failed".to_string(),
     };
     let mut cli = CliError::failed(problem).context(reason);
+    // Under --json the record carries the failure as its source declared it:
+    // the run's one record of it.
+    cli.failure = Some(serde_json::json!({
+        "step": name,
+        "urn": step,
+        "class": class.to_string(),
+        "code": error.failure_code(),
+        "message": error.failure_reason(),
+        "arg_urn": error.failure_arg_urn(),
+    }));
     if let Some(arg) = error.failure_arg_urn() {
         cli = cli.context(format!("about its argument {}", names::media_urn(registry, arg)));
         if verbose {

@@ -120,6 +120,9 @@ pub struct StepFailure {
     /// The machine-readable code, when the source declared one.
     pub code: Option<String>,
     pub message: String,
+    /// The media URN of the argument the source said the failure is about,
+    /// when it said one.
+    pub arg_urn: Option<String>,
 }
 
 impl StepFailure {
@@ -128,6 +131,7 @@ impl StepFailure {
             class: error.attribution_class(),
             code: error.failure_code().map(str::to_string),
             message: error.failure_reason(),
+            arg_urn: error.failure_arg_urn().map(str::to_string),
         }
     }
 }
