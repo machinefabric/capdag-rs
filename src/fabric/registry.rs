@@ -2221,14 +2221,15 @@ impl FabricRegistry {
         Ok(index.get(&extension.to_lowercase()).cloned().unwrap_or_default())
     }
 
-    /// Every media definition the pinned manifest publishes that is a
-    /// bookend ([`StoredMediaDef::is_bookend`]): it lists file extensions, so
-    /// a value of it can be read from a file or saved as one. In structural
-    /// order. They are the fabric's file media types, loaded as
+    /// The fabric's file types that are bookends: every media definition the
+    /// pinned manifest publishes with an `ext` tag that lists file extensions
+    /// ([`StoredMediaDef::is_bookend`]), the types a file is detected as. In
+    /// structural order. They are loaded as
     /// [`file_media_for_extension`](Self::file_media_for_extension) loads
     /// them, so a definition that cannot be had fails the call, naming each
-    /// one and why.
-    pub async fn manifest_bookends(&self) -> Result<Vec<crate::MediaUrn>, FabricRegistryError> {
+    /// one and why. A definition that lists extensions and carries no `ext`
+    /// tag is a bookend too, and is not among them.
+    pub async fn file_type_bookends(&self) -> Result<Vec<crate::MediaUrn>, FabricRegistryError> {
         let index = self.file_media_index().await?;
         let mut bookends: Vec<crate::MediaUrn> = Vec::new();
         for def in index.values().flatten() {

@@ -825,23 +825,47 @@ impl LiveCapFab {
     }
 
     /// The graph of the whole fabric: every cap the registry's pinned
-    /// manifest names ([`FabricRegistry::manifest_caps`]), and every media
-    /// definition the manifest publishes that is a bookend
-    /// ([`FabricRegistry::manifest_bookends`]), each node marked with the
-    /// bookends it ends on: for each shape it may have, the bookend that
-    /// shape is, read complete.
+    /// manifest names ([`FabricRegistry::manifest_caps`]), each node marked
+    /// with the bookends it ends on: for each shape it may have, the bookend
+    /// that shape is, read complete.
+    ///
+    /// Its bookends are the media definitions the manifest publishes that
+    /// list file extensions ([`StoredMediaDef::is_bookend`]), whatever their
+    /// URNs' tags: each one a shape of a node is, and each of the fabric's
+    /// file types ([`FabricRegistry::file_type_bookends`]), so a plan may
+    /// begin on any type a file is detected as, and on any file type a cap
+    /// takes or gives.
     ///
     /// Nothing comes from what the cache happens to hold: the caps and the
     /// media definitions not cached are fetched. A cap or a definition that
     /// cannot be had is an error naming it, never a graph with a part of the
     /// fabric missing.
+    ///
+    /// [`StoredMediaDef::is_bookend`]: crate::fabric::registry::StoredMediaDef::is_bookend
     pub async fn from_fabric(registry: &FabricRegistry) -> Result<Self, FabricRegistryError> {
         let caps = registry.manifest_caps().await?;
         let mut fab = Self::new();
         for cap in &caps {
             fab.add_cap(cap);
         }
-        let bookends: HashSet<MediaUrn> = registry.manifest_bookends().await?.into_iter().collect();
+        // `media:` takes anything and names no definition: nothing is a file
+        // of it.
+        let mut published: Vec<MediaUrn> = registry
+            .manifest_media_urns()?
+            .into_iter()
+            .filter(|urn| !urn.is_top())
+            .collect();
+        published.sort();
+        let mut shapes: Vec<MediaUrn> =
+            Self::nodes_ending_on(&fab.nodes, &published).into_values().flatten().collect();
+        shapes.sort();
+        shapes.dedup();
+        let mut bookends: HashSet<MediaUrn> = registry.file_type_bookends().await?.into_iter().collect();
+        for shape in shapes {
+            if !bookends.contains(&shape) && registry.get_media_def(&shape.to_string()).await?.is_bookend() {
+                bookends.insert(shape);
+            }
+        }
         fab.refresh_bookends(&bookends);
         Ok(fab)
     }
@@ -4007,6 +4031,73 @@ mod tests {
         assert_eq!(routes.len(), 1, "read, then saved: {routes:?}");
         fab.get_reachable_targets(&record_file, false, 4)
             .expect("a JSON record file is a file type");
+    }
+
+    // TEST7283: the graph of the whole fabric takes a file type to be what
+    // its media definition says, never what its URN's tags say. A word list
+    // that lists the extension `words` and carries no `ext` tag is a file
+    // type: a text file reaches it, and a plan may begin on it. A log whose
+    // URN carries `ext=log` and whose definition lists no extensions is no
+    // file type: no plan reaches it or begins on it, and neither does one on
+    // a market quote.
+    #[tokio::test]
+    async fn test7283_the_fabrics_file_types_are_the_definitions_that_list_extensions() {
+        let definition = |urn: &str, extensions: &[&str]| crate::StoredMediaDef {
+            version: 1,
+            urn: urn.to_string(),
+            media_type: "text/plain".to_string(),
+            title: urn.to_string(),
+            profile_uri: None,
+            schema: None,
+            description: None,
+            documentation: None,
+            dims: Vec::new(),
+            validation: None,
+            metadata: None,
+            extensions: extensions.iter().map(|e| e.to_string()).collect(),
+        };
+        let registry = FabricRegistry::new_for_test();
+        for (urn, extensions) in [
+            ("media:enc=utf8;ext=txt", &["txt"][..]),
+            ("media:enc=utf8", &[][..]),
+            ("media:enc=utf8;word-list", &["words"][..]),
+            ("media:enc=utf8;ext=log", &[][..]),
+            ("media:enc=utf8;fmt=json;market-quote;record", &[][..]),
+        ] {
+            registry.insert_cached_media_def_for_test(definition(urn, extensions));
+            registry.list_media_in_manifest_for_test(urn, 1);
+        }
+        registry.add_caps_to_cache(vec![
+            make_test_cap("media:enc=utf8", "media:enc=utf8;word-list", "split-words", "Split Words"),
+            make_test_cap("media:enc=utf8", "media:enc=utf8;ext=log", "log-text", "Log Text"),
+            make_test_cap(
+                "media:enc=utf8;fmt=json;market-quote;record",
+                "media:enc=utf8;word-list",
+                "quote-words",
+                "Quote Words",
+            ),
+        ]);
+
+        let fab = LiveCapFab::from_fabric(&registry).await.expect("the fabric is read");
+
+        let text_file = MediaUrn::from_string("media:enc=utf8;ext=txt").unwrap();
+        let word_list = MediaUrn::from_string("media:enc=utf8;word-list").unwrap();
+        let log = MediaUrn::from_string("media:enc=utf8;ext=log").unwrap();
+        let quote = MediaUrn::from_string("media:enc=utf8;fmt=json;market-quote;record").unwrap();
+        let reached: Vec<String> = fab
+            .get_reachable_targets(&text_file, false, 4)
+            .expect("a text file is a file type")
+            .into_iter()
+            .map(|target| target.media_def.to_string())
+            .collect();
+        assert_eq!(reached, vec![word_list.to_string()], "a text file becomes a word list, and no log");
+        fab.admits_source(&word_list).expect("a word list lists the extension `words`");
+        for refused in [&log, &quote] {
+            match fab.admits_source(refused) {
+                Err(PlanError::SourceNotAFileType { sources }) => assert_eq!(sources, vec![refused.to_string()]),
+                other => panic!("{refused} lists no extensions, and was not refused: {other:?}"),
+            }
+        }
     }
 
     // TEST1293: IDDFS round-trip does not produce paths with 0 cap steps.
