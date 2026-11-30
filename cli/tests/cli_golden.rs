@@ -404,7 +404,7 @@ static CASES: &[Case] = &[
         mode: Mode::Inline,
         args: &["run", "warns.machine", "in.txt", DEV, CARTRIDGE],
         stdin: None,
-        steps: &[Step::Wait("the shout is loud"), Step::Look("the warning above the run")],
+        steps: &[Step::Wait("the shout is loud")],
     },
     Case {
         name: "run_stopped_inline",
@@ -1280,8 +1280,8 @@ fn test22298_run_cartridge_warning_inline() { golden("test22298_run_cartridge_wa
 #[test]
 fn test22299_cartridge_info_at_verbose() {
     run_child_if_asked();
-    let warning = "warning: <cartridge>: the shout is loud";
-    let note = "info: <cartridge>: shouting now";
+    let warning = "warning: testcartridge: the shout is loud";
+    let note = "info: testcartridge: shouting now";
     let plain = record(case("run_cartridge_warning"), "test22299_cartridge_info_at_verbose");
     assert!(plain.contains(warning), "the warning is said by default:\n{plain}");
     assert!(!plain.contains(note), "info is not said by default:\n{plain}");

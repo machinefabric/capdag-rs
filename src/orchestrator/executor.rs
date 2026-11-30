@@ -1676,6 +1676,9 @@ impl CartridgeManager {
 
 /// Handle for cleanup of a master's associated resources.
 struct MasterCleanupHandle {
+    /// The master's retirement mark, set before its tasks are aborted so the
+    /// switch takes the end of its connection as expected.
+    retirement: crate::bifaci::relay_switch::MasterRetirement,
     /// Task handles to abort after shutdown.
     task_handles: Vec<tokio::task::JoinHandle<()>>,
 }
@@ -2028,7 +2031,13 @@ impl ExecutionContext {
             .map_err(|e| ExecutionError::HostError(format!("add_master: {}", e)))?;
 
         // Store cleanup handles
+        let retirement = self
+            .switch
+            .master_retirement(master_idx)
+            .await
+            .map_err(|e| ExecutionError::HostError(format!("master_retirement: {}", e)))?;
         self.cleanup_handles.push(MasterCleanupHandle {
+            retirement,
             task_handles: vec![host_handle, slave_handle],
         });
 
@@ -2150,8 +2159,10 @@ impl ExecutionContext {
 
     /// Consume and return the node_data map.
     pub fn into_node_data(self) -> HashMap<String, Vec<u8>> {
-        // Abort all managed tasks
+        // Retire each master this context added, then abort its tasks: the
+        // switch takes the end of its connection as this context's doing.
         for handle in self.cleanup_handles {
+            handle.retirement.retire();
             for task in handle.task_handles {
                 task.abort();
             }
@@ -2163,7 +2174,8 @@ impl ExecutionContext {
     ///
     /// This:
     /// 1. Drops the switch reference (may or may not release the switch)
-    /// 2. Aborts all managed tasks
+    /// 2. Retires each master it added and aborts its tasks, so the switch
+    ///    takes the end of those connections as expected, not as deaths
     ///
     /// For masters added via `add_master()`, the caller is responsible for
     /// shutting down their endpoints.
