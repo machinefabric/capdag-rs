@@ -5,4 +5,4 @@ exit: 0
 {"label":"in.txt","outcome":"completed","outputs":["<work>/in.loud.txt"],"run":0,"seconds":"<time>","strand":0,"type":"run_finished"}
 {"exit":0,"outcome":"completed","type":"finished"}
 --- stderr ---
-warning: <cartridge>: the shout is loud
+warning: testcartridge: the shout is loud
