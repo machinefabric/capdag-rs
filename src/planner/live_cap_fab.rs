@@ -3871,6 +3871,53 @@ mod tests {
         }
     }
 
+    // TEST7285: what a patch step gives a source is a complete thing when the
+    // source is: from a YAML record file, the route through YAML to JSON (a
+    // patch, keeping the record) to the save of a JSON record, whose input
+    // refuses lists, is written as notation, reads back and writes the same
+    // text again, where the converted record, read as a type, may have been
+    // a list.
+    #[test]
+    fn test7285_a_patch_step_gives_a_complete_thing_from_a_planned_source() {
+        use crate::machine::test_fixtures::{json_saves, media, registry_with};
+        let (caps, bookends) = json_saves();
+        let mut fab = LiveCapFab::new();
+        fab.sync_from_caps(&caps, &bookends);
+        let registry = registry_with(caps);
+        let source = media("media:enc=utf8;ext=yaml;fmt=yaml;record");
+        let target = media("media:enc=utf8;ext=json;fmt=json;record");
+
+        let strands = fab.find_paths_to_exact_target(&source, &target, false, 4, 50);
+        let strand = strands
+            .iter()
+            .find(|strand| strand.cap_step_count == 2 && last_title(strand) == "Save as JSON Record")
+            .unwrap_or_else(|| panic!("YAML to JSON, then the record save, is a route: {strands:?}"));
+        let converted = &strand.steps[0].to_spec;
+        assert!(
+            !converted.conforms_to(&media("media:enc=utf8;fmt=json;!list;record;!ext")),
+            "read as a type, {converted} may be a list"
+        );
+        let notation = strand
+            .to_machine_notation(&registry)
+            .unwrap_or_else(|e| panic!("the strand from {source} is written as a machine: {e}"));
+        let machine = crate::machine::parse_machine(&notation, &registry)
+            .unwrap_or_else(|e| panic!("{notation} must read back: {e}"));
+        assert_eq!(
+            machine.to_machine_notation().expect("the machine read back is written"),
+            notation,
+            "the text read back writes the same text"
+        );
+        let inputs = machine.strands()[0].input_anchors();
+        assert_eq!(inputs.len(), 1, "{notation}");
+        assert!(
+            inputs[0].is_equivalent(&media("media:enc=utf8;fmt=yaml;!list;record")),
+            "{notation}: the input is {}",
+            inputs[0]
+        );
+        crate::machine::assign_sources_to_anchors(std::slice::from_ref(&source), &inputs, 0)
+            .unwrap_or_else(|e| panic!("a run binds {source} to {}: {e}", inputs[0]));
+    }
+
     // TEST1293: IDDFS round-trip does not produce paths with 0 cap steps.
     // Identity-only round trips (no real transformation) must be excluded.
     #[test]

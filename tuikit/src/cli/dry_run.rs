@@ -416,41 +416,26 @@ mod tests {
     use super::*;
     use crate::cli::line::PlanningFlags;
 
-    // TEST8211: plan --to lists the machines of every route whose result is
-    // inside the --to, nearest to it first and then with fewer steps: a YAML
-    // record --to media:ext=json, which several JSON file types fit, is
-    // searched as it is given; the two-step machine giving exactly
-    // media:ext=json comes before the one-step machines giving JSON of any
-    // shape and then a JSON record
+    // TEST8211: a dry run --to lists the machines of every route whose result
+    // is inside the --to, nearest to it first, on the fabric's own caps: a
+    // YAML record --to media:ext=json, which several JSON file types fit, is
+    // searched as it is given, and every route found is offered. The two
+    // routes through the generic save, which gives JSON of any shape, come
+    // first; then YAML to JSON (a patch, keeping the record) through the
+    // record save, and the merge into a JSON array through the save of a JSON
+    // list of records
     #[tokio::test]
     async fn test8211_a_to_lists_every_route_inside_it_nearest_first() {
-        use capdag::machine::test_fixtures::{build_cap, cap, media, registry_with};
+        use capdag::machine::test_fixtures::{cap, json_saves, media, registry_with};
 
-        const TO_ANY_JSON: &str =
-            r#"cap:in="media:enc=utf8;fmt=yaml;record";out="media:enc=utf8;ext=json;fmt=json;?list;?record";to-json"#;
-        const TO_JSON_RECORD: &str =
-            r#"cap:in="media:enc=utf8;fmt=yaml;record";out="media:enc=utf8;ext=json;fmt=json;record";to-json"#;
-        const READ: &str = r#"cap:in="media:enc=utf8;fmt=yaml;record";out="media:enc=utf8;fmt=json;record";read-yaml"#;
-        const WRITE: &str = r#"cap:in="media:enc=utf8;fmt=json;record";out="media:ext=json";write-json"#;
-        let caps: Vec<_> = [TO_ANY_JSON, TO_JSON_RECORD, READ, WRITE]
-            .into_iter()
-            .map(|text| {
-                let parsed = cap(text);
-                build_cap(text, text, &[parsed.in_spec()], parsed.out_spec())
-            })
-            .collect();
-        let source = media("media:enc=utf8;ext=yaml;fmt=yaml;record");
-        let bookends = [
-            source.clone(),
-            media("media:enc=utf8;ext=json;fmt=json;?list;?record"),
-            media("media:enc=utf8;ext=json;fmt=json;record"),
-            media("media:ext=json"),
-        ]
-        .into_iter()
-        .collect();
+        const YAML_TO_JSON: &str =
+            r#"cap:convert-format;effect=patch;in="media:enc=utf8;fmt=yaml";out="media:enc=utf8;fmt=json;!ext";yaml-to-json"#;
+        const MERGE: &str = r#"cap:collect-yaml-mappings-to-json-array;in="media:enc=utf8;fmt=yaml;!list;record";out="media:enc=utf8;fmt=json;list;record""#;
+        let (caps, bookends) = json_saves();
         let mut fab = p::LiveCapFab::new();
         fab.sync_from_caps(&caps, &bookends);
         let registry = registry_with(caps);
+        let source = media("media:enc=utf8;ext=yaml;fmt=yaml;record");
         let target = line::media_type(&registry, "media:ext=json").await.unwrap().expect("a URN names a type");
         assert!(target.is_equivalent(&media("media:ext=json")), "the --to is the media it gives");
 
@@ -458,17 +443,29 @@ mod tests {
             .plan(&PlanningFlags::default().request(vec![p::SourceSpec::single(source)], vec![target]).unwrap(), &registry)
             .unwrap();
         assert!(outcome.excluded.is_empty(), "every route found is offered: {:?}", outcome.excluded);
-        let last_caps: Vec<&str> = outcome
+        let routes: Vec<(&str, String)> = outcome
             .candidates
             .iter()
             .map(|candidate| {
-                *[TO_ANY_JSON, TO_JSON_RECORD, WRITE]
+                let first = *[YAML_TO_JSON, MERGE]
                     .iter()
-                    .find(|last| candidate.notation.contains(&cap(last).to_string()))
-                    .unwrap_or_else(|| panic!("each machine ends on a JSON file: {}", candidate.notation))
+                    .find(|first| candidate.notation.contains(&cap(first).to_string()))
+                    .unwrap_or_else(|| panic!("each machine begins on the YAML record: {}", candidate.notation));
+                let machine = capdag::machine::parse_machine(&candidate.notation, &registry)
+                    .unwrap_or_else(|e| panic!("{} reads back: {e}", candidate.notation));
+                let outputs = machine.strands()[0].output_anchors();
+                assert_eq!(outputs.len(), 1, "{}", candidate.notation);
+                (first, outputs[0].to_string())
             })
             .collect();
-        assert_eq!(last_caps, [WRITE, TO_ANY_JSON, TO_JSON_RECORD], "the nearest first, then fewer steps");
+        let generic = media("media:enc=utf8;ext=json;fmt=json;?list;?record").to_string();
+        let record = media("media:enc=utf8;ext=json;fmt=json;record").to_string();
+        let list_of_records = media("media:enc=utf8;ext=json;fmt=json;list;record").to_string();
+        assert_eq!(
+            routes,
+            [(YAML_TO_JSON, generic.clone()), (MERGE, generic), (YAML_TO_JSON, record), (MERGE, list_of_records)],
+            "the generic saves, nearest to the --to, then the record save and the list-of-records save"
+        );
     }
 
     fn titled(urn: &str, title: &str) -> p::TitledMedia {
