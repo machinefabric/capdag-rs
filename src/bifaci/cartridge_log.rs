@@ -1,53 +1,56 @@
-//! A cartridge's own log: what its code and the runtime under it log, carried
-//! to the host on the cartridge's stderr.
+//! A cartridge's own log: what its code, and the crates it uses, log with
+//! `tracing` while it handles a request, carried to the host as that
+//! request's LOG frames.
 //!
-//! LOG frames ([`crate::bifaci::frame::Frame::log`]) belong to a request. What
-//! a cartridge logs outside one — at start, in a background task, in library
-//! code that knows no request, a panic — goes to its stderr, which every host
-//! drains for the process's whole life. On that stream one line is either a
-//! **log record** or a **raw line**:
-//!
-//! - A log record is one JSON object on one line whose `capdag_log` key holds
-//!   its level (`error`, `warn`, `info`, `debug` or `trace`), with `target`
-//!   (where in the cartridge it was logged) and `message`, both text:
-//!   `{"capdag_log":"warn","target":"modelcartridge::index","message":"…"}`.
-//! - Anything else is a raw line: what a native library or a stray print
-//!   wrote.
+//! A cartridge writes nothing on stderr and installs no subscriber of its
+//! own: what anyone sees of a cartridge is the frames it sends
+//! ([docs 13.4](../../../docs/13.4-progress-and-logging.md)). The runtime
+//! runs each handler inside a request span, and the subscriber it installs
+//! turns every event under that span, the tasks the handler starts with the
+//! span included, into a LOG frame on that request: the event's level as
+//! the frame's level, its message (then its other fields as ` key=value`)
+//! as the frame's message, and `internal` as its attribution class, since an
+//! event is the cartridge reporting on its own working. A handler that
+//! means another class, or one argument, says so through
+//! [`OutputStream::log`](super::cartridge_runtime::OutputStream::log) and
+//! [`OutputStream::log_for_argument`](super::cartridge_runtime::OutputStream::log_for_argument),
+//! which take the class typed. An event under no request span goes nowhere.
 //!
 //! The host passes the level it listens at in [`LOG_LEVEL_ENV`] when it
 //! starts the cartridge (`off`, `error`, `warn`, `info`, `debug` or
-//! `trace`), and the cartridge writes records at that level and above;
-//! without it, `warn`. The host logs each record at the record's level as the
-//! cartridge's, and each raw line at debug. A line that names `capdag_log`
-//! but is not a well-formed record is the cartridge breaking this contract,
-//! and the host says so at warn, quoting the line.
-//!
-//! In the Rust runtime the record writer is a `tracing` subscriber that
-//! [`install_cartridge_logging`] installs when the cartridge starts, so every
-//! `tracing` event a cartridge (or a crate it uses) emits reaches its host.
-//! The Go and Python runtimes write the same records from their own loggers.
+//! `trace`); events at that level and above are sent, and without the
+//! variable, those at `warn` and above. A value that names no level stops
+//! the cartridge before its handshake.
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::io::Write as _;
+use std::future::Future;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{LazyLock, Mutex};
 
 use tracing::field::{Field, Visit};
-use tracing::{Event, Level, Subscriber};
+use tracing::instrument::Instrument;
+use tracing::span::{Attributes, Id};
+use tracing::{Event, Level, Metadata, Subscriber};
 use tracing_subscriber::filter::LevelFilter;
-use tracing_subscriber::layer::{Context, SubscriberExt};
+use tracing_subscriber::layer::{Context, Filter, Layer, SubscriberExt};
+use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::util::SubscriberInitExt;
-use tracing_subscriber::Layer;
+
+use super::cartridge_runtime::ProgressSender;
+use crate::failure::AttributionClass;
 
 /// The environment variable a host starts a cartridge with: the level the
-/// host listens at, and so the level the cartridge writes its records at.
+/// host listens at, and so the level the cartridge sends its events at.
 pub const LOG_LEVEL_ENV: &str = "CAPDAG_CARTRIDGE_LOG";
 
-/// The key of a log record that names its level, and marks the line a record.
-pub const RECORD_KEY: &str = "capdag_log";
-
-/// The level a cartridge writes at when its host names none.
+/// The level a cartridge sends at when its host names none.
 pub const DEFAULT_LEVEL: LogLevel = LogLevel::Warn;
 
-/// The levels of [`LOG_LEVEL_ENV`]: the record levels, and `off`.
+/// The target of the span a handler runs in.
+const REQUEST_SPAN_TARGET: &str = "capdag::request";
+
+/// The levels of [`LOG_LEVEL_ENV`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LogLevel {
     Off,
@@ -83,7 +86,9 @@ impl LogLevel {
     }
 
     /// The level this process's `tracing` listens at: what a host passes the
-    /// cartridges it starts, so they write what it would show and no more.
+    /// cartridges it starts, so they send what it would show and no more.
+    /// Always one of the variable's words, so a host never starts a
+    /// cartridge with a level it would refuse.
     pub fn of_this_process() -> Self {
         Self::from_filter(LevelFilter::current())
     }
@@ -91,17 +96,11 @@ impl LogLevel {
     pub fn from_filter(filter: LevelFilter) -> Self {
         match filter.into_level() {
             None => LogLevel::Off,
-            Some(level) => Self::from_level(level),
-        }
-    }
-
-    fn from_level(level: Level) -> Self {
-        match level {
-            Level::ERROR => LogLevel::Error,
-            Level::WARN => LogLevel::Warn,
-            Level::INFO => LogLevel::Info,
-            Level::DEBUG => LogLevel::Debug,
-            Level::TRACE => LogLevel::Trace,
+            Some(Level::ERROR) => LogLevel::Error,
+            Some(Level::WARN) => LogLevel::Warn,
+            Some(Level::INFO) => LogLevel::Info,
+            Some(Level::DEBUG) => LogLevel::Debug,
+            Some(Level::TRACE) => LogLevel::Trace,
         }
     }
 
@@ -131,199 +130,139 @@ impl LogLevel {
     }
 }
 
-/// One log record of a cartridge.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LogRecord {
-    /// Never [`LogLevel::Off`].
-    pub level: LogLevel,
-    pub target: String,
-    pub message: String,
-}
-
-impl LogRecord {
-    /// The record as its one line, without the line's end.
-    pub fn to_line(&self) -> String {
-        assert_ne!(self.level, LogLevel::Off, "a log record has a level");
-        serde_json::json!({
-            RECORD_KEY: self.level.as_str(),
-            "target": self.target,
-            "message": self.message,
-        })
-        .to_string()
-    }
-
-    /// The record as a failure that quotes a cartridge's stderr shows it:
-    /// `<level> <target>: <message>`.
-    pub fn quoted(&self) -> String {
-        format!("{} {}: {}", self.level.as_str(), self.target, self.message)
+/// The level word a LOG frame of an event at `level` carries.
+fn frame_level(level: Level) -> &'static str {
+    match level {
+        Level::ERROR => "error",
+        Level::WARN => "warn",
+        Level::INFO => "info",
+        Level::DEBUG => "debug",
+        Level::TRACE => "trace",
     }
 }
 
-/// What a line of a cartridge's stderr is.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum StderrLine {
-    Record(LogRecord),
-    /// A line that names [`RECORD_KEY`] but is no record: what is wrong.
-    Malformed(String),
-    Raw,
+/// Where the events of each request being handled go, by the key its span
+/// carries.
+static REQUESTS: LazyLock<Mutex<HashMap<u64, ProgressSender>>> = LazyLock::new(Default::default);
+static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
+
+fn requests() -> std::sync::MutexGuard<'static, HashMap<u64, ProgressSender>> {
+    REQUESTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Read one line of a cartridge's stderr (without its end).
-pub fn read_line(line: &str) -> StderrLine {
-    let Ok(serde_json::Value::Object(object)) = serde_json::from_str::<serde_json::Value>(line) else {
-        return StderrLine::Raw;
-    };
-    let Some(level) = object.get(RECORD_KEY) else {
-        return StderrLine::Raw;
-    };
-    let level = match level.as_str().and_then(LogLevel::parse) {
-        Some(LogLevel::Off) | None => {
-            return StderrLine::Malformed(format!(
-                "its {RECORD_KEY} is {level}, not one of error, warn, info, debug, trace"
-            ))
-        }
-        Some(level) => level,
-    };
-    let text = |key: &str| match object.get(key) {
-        Some(serde_json::Value::String(text)) => Ok(text.clone()),
-        Some(other) => Err(format!("its {key} is {other}, not text")),
-        None => Err(format!("it has no {key}")),
-    };
-    let target = match text("target") {
-        Ok(target) => target,
-        Err(what) => return StderrLine::Malformed(what),
-    };
-    let message = match text("message") {
-        Ok(message) => message,
-        Err(what) => return StderrLine::Malformed(what),
-    };
-    if let Some(extra) = object.keys().find(|key| !matches!(key.as_str(), RECORD_KEY | "target" | "message")) {
-        return StderrLine::Malformed(format!("it has a key {extra:?} a record does not have"));
-    }
-    StderrLine::Record(LogRecord { level, target, message })
-}
+/// A request's key in [`REQUESTS`], taken out when the request's work ends.
+struct Handling(u64);
 
-/// Log a record a cartridge wrote, at its level, as the cartridge's: the
-/// event's target is `cartridge`, its `cartridge` field names which, and its
-/// `origin` field is where in the cartridge it was logged.
-pub fn emit_record(cartridge: &str, record: &LogRecord) {
-    let origin = record.target.as_str();
-    let message = record.message.as_str();
-    match record.level {
-        LogLevel::Error => tracing::error!(target: "cartridge", cartridge, origin, "{message}"),
-        LogLevel::Warn => tracing::warn!(target: "cartridge", cartridge, origin, "{message}"),
-        LogLevel::Info => tracing::info!(target: "cartridge", cartridge, origin, "{message}"),
-        LogLevel::Debug => tracing::debug!(target: "cartridge", cartridge, origin, "{message}"),
-        LogLevel::Trace => tracing::trace!(target: "cartridge", cartridge, origin, "{message}"),
-        LogLevel::Off => unreachable!("a log record has a level"),
+impl Drop for Handling {
+    fn drop(&mut self) {
+        requests().remove(&self.0);
     }
 }
 
-/// Log one line of a cartridge's stderr as the host does, and return the
-/// line as the cartridge's death report quotes it: a record as
-/// `<level> <target>: <message>`, anything else as it is.
-pub fn forward_line(cartridge: &str, line: &str) -> String {
-    match read_line(line) {
-        StderrLine::Record(record) => {
-            emit_record(cartridge, &record);
-            record.quoted()
-        }
-        StderrLine::Malformed(what) => {
-            tracing::warn!(
-                target: "cartridge",
-                cartridge,
-                "the cartridge wrote a log record that is not well formed ({what}): {line}"
-            );
-            line.to_string()
-        }
-        StderrLine::Raw => {
-            tracing::debug!(target: "cartridge", cartridge, "[cartridge stderr] {line}");
-            line.to_string()
-        }
-    }
+/// Run `work` as the handling of the request `logs` sends LOG frames on:
+/// every event under it becomes one of that request's LOG frames.
+pub(crate) async fn in_request<F: Future>(logs: ProgressSender, work: F) -> F::Output {
+    let key = NEXT_REQUEST.fetch_add(1, Ordering::Relaxed);
+    requests().insert(key, logs);
+    let _handling = Handling(key);
+    work.instrument(tracing::span!(target: REQUEST_SPAN_TARGET, Level::ERROR, "request", capdag_request = key))
+        .await
 }
 
-/// How a cartridge's events are written.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LogMode {
-    /// Under a host: one record per line on stderr.
-    Records,
-    /// Run from a command line: one line a person reads, `[warn] message`.
-    Lines,
-}
-
-/// Install the `tracing` subscriber that writes this cartridge's events to
-/// stderr at `level`, and a panic hook that logs a panic as an error event,
-/// with its backtrace when one is captured. Once per process: a process that
-/// already has a global subscriber (one the cartridge installed itself)
-/// is refused, saying so, since its events would not reach the host.
-pub fn install_cartridge_logging(mode: LogMode, level: LogLevel) -> Result<(), String> {
+/// Install the subscriber that sends this cartridge's events, at `level` and
+/// above, as the LOG frames of the requests they are under. Once per
+/// process: a process that already has a global subscriber (one the
+/// cartridge installed itself) is refused, saying so, since its events would
+/// reach no one.
+pub fn install_cartridge_logging(level: LogLevel) -> Result<(), String> {
     tracing_subscriber::registry()
-        .with(RecordWriter { mode, sink: Box::new(Stderr) }.with_filter(level.filter()))
+        .with(LogFrames.with_filter(SentAt(level.filter())))
         .try_init()
         .map_err(|error| {
             format!(
                 "the cartridge's log could not be installed: {error}. The cartridge runtime installs the \
                  process's tracing subscriber itself; a cartridge does not install its own"
             )
-        })?;
-    std::panic::set_hook(Box::new(|info| {
-        let backtrace = std::backtrace::Backtrace::capture();
-        let thread = std::thread::current();
-        let thread = thread.name().unwrap_or("<unnamed>");
-        match backtrace.status() {
-            std::backtrace::BacktraceStatus::Captured => {
-                tracing::error!(target: "panic", "thread '{thread}' {info}\n{backtrace}")
-            }
-            _ => tracing::error!(target: "panic", "thread '{thread}' {info}"),
+        })
+}
+
+/// What the cartridge's subscriber sees: events at the level sent, and the
+/// spans they may be under.
+struct SentAt(LevelFilter);
+
+impl<S> Filter<S> for SentAt {
+    fn enabled(&self, meta: &Metadata<'_>, _: &Context<'_, S>) -> bool {
+        if meta.is_span() {
+            meta.target() == REQUEST_SPAN_TARGET || *meta.level() <= self.0
+        } else {
+            *meta.level() <= self.0
         }
-    }));
-    Ok(())
-}
+    }
 
-/// Where a cartridge's lines are written: stderr, or a test's own.
-trait RecordSink: Send + Sync + 'static {
-    fn write_line(&self, line: &str);
-}
-
-struct Stderr;
-
-impl RecordSink for Stderr {
-    fn write_line(&self, line: &str) {
-        // One write of the whole line, so lines from threads never interleave.
-        let _ = std::io::stderr().lock().write_all(format!("{line}\n").as_bytes());
+    fn max_level_hint(&self) -> Option<LevelFilter> {
+        // The request span is at error, so it is seen at every level but off.
+        Some(self.0)
     }
 }
 
-/// The layer that writes each event, as a record or a line.
-struct RecordWriter {
-    mode: LogMode,
-    sink: Box<dyn RecordSink>,
-}
+/// The key of the request a span is the handling of.
+struct RequestKey(u64);
 
-impl<S: Subscriber> Layer<S> for RecordWriter {
-    fn on_event(&self, event: &Event<'_>, _ctx: Context<'_, S>) {
-        let mut fields = EventText::default();
-        event.record(&mut fields);
-        let level = LogLevel::from_level(*event.metadata().level());
-        let target = fields.log_target.take().unwrap_or_else(|| event.metadata().target().to_string());
-        let message = fields.text();
-        let line = match self.mode {
-            LogMode::Records => LogRecord { level, target, message }.to_line(),
-            LogMode::Lines => format!("[{}] {message}", level.as_str()),
+/// The layer that sends each event under a request span as its LOG frame.
+struct LogFrames;
+
+impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for LogFrames {
+    fn on_new_span(&self, attrs: &Attributes<'_>, id: &Id, ctx: Context<'_, S>) {
+        if attrs.metadata().target() != REQUEST_SPAN_TARGET {
+            return;
+        }
+        let mut key = KeyField(None);
+        attrs.record(&mut key);
+        if let (Some(key), Some(span)) = (key.0, ctx.span(id)) {
+            span.extensions_mut().insert(RequestKey(key));
+        }
+    }
+
+    fn on_event(&self, event: &Event<'_>, ctx: Context<'_, S>) {
+        let Some(key) = ctx
+            .event_scope(event)
+            .and_then(|mut scope| scope.find_map(|span| span.extensions().get::<RequestKey>().map(|key| key.0)))
+        else {
+            return; // Under no request: it goes nowhere.
         };
-        self.sink.write_line(&line);
+        let Some(logs) = requests().get(&key).cloned() else {
+            return; // Its request's handling has ended.
+        };
+        let mut text = EventText::default();
+        event.record(&mut text);
+        let message = text.text();
+        if message.trim().is_empty() {
+            return; // A LOG frame says something.
+        }
+        logs.log(frame_level(*event.metadata().level()), AttributionClass::Internal, &message);
     }
+}
+
+/// The request key a request span is created with.
+struct KeyField(Option<u64>);
+
+impl Visit for KeyField {
+    fn record_u64(&mut self, field: &Field, value: u64) {
+        if field.name() == "capdag_request" {
+            self.0 = Some(value);
+        }
+    }
+
+    fn record_debug(&mut self, _: &Field, _: &dyn std::fmt::Debug) {}
 }
 
 /// An event's message, then its other fields as ` key=value`. An event that
-/// came from the `log` crate names its own target in `log.target`; its other
-/// `log.` fields are where it was logged and are left out.
+/// came from the `log` crate carries where it was logged in `log.` fields,
+/// which are left out.
 #[derive(Default)]
 struct EventText {
     message: String,
     rest: String,
-    log_target: Option<String>,
 }
 
 impl EventText {
@@ -336,7 +275,6 @@ impl Visit for EventText {
     fn record_str(&mut self, field: &Field, value: &str) {
         match field.name() {
             "message" => self.message.push_str(value),
-            "log.target" => self.log_target = Some(value.to_string()),
             name if name.starts_with("log.") => {}
             name => {
                 let _ = write!(self.rest, " {name}={value}");
@@ -349,7 +287,6 @@ impl Visit for EventText {
             "message" => {
                 let _ = write!(self.message, "{value:?}");
             }
-            "log.target" => self.log_target = Some(format!("{value:?}")),
             name if name.starts_with("log.") => {}
             name => {
                 let _ = write!(self.rest, " {name}={value:?}");
@@ -361,150 +298,117 @@ impl Visit for EventText {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bifaci::cartridge_runtime::FrameSender;
+    use crate::bifaci::frame::{Frame, FrameType, MessageId};
+    use std::sync::Arc;
 
-    // TEST7280: a record is one line whose capdag_log key is its level, and
-    // reads back as the same record.
-    #[test]
-    fn test7280_record_round_trips_through_its_line() {
-        let record = LogRecord {
-            level: LogLevel::Warn,
-            target: "modelcartridge::index".into(),
-            message: "the local copy of \"a\" is removed: its hash does not match\nsecond line".into(),
-        };
-        let line = record.to_line();
-        assert!(!line.contains('\n'), "a record is one line: {line}");
+    /// A request's LOG frames, as sent.
+    #[derive(Default)]
+    struct Sent(Mutex<Vec<Frame>>);
+
+    impl FrameSender for Sent {
+        fn send(&self, frame: &Frame) -> Result<(), crate::bifaci::cartridge_runtime::RuntimeError> {
+            self.0.lock().unwrap().push(frame.clone());
+            Ok(())
+        }
+    }
+
+    impl Sent {
+        fn logs(&self) -> Vec<(String, String, String)> {
+            self.0
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|frame| frame.frame_type == FrameType::Log)
+                .map(|frame| {
+                    (
+                        frame.log_level().unwrap().to_string(),
+                        frame.attribution_class().unwrap().as_str().to_string(),
+                        frame.log_message().unwrap().to_string(),
+                    )
+                })
+                .collect()
+        }
+    }
+
+    /// The cartridge's subscriber at `level`, for this thread only.
+    fn subscriber(level: LogLevel) -> impl Subscriber + Send + Sync {
+        tracing_subscriber::registry().with(LogFrames.with_filter(SentAt(level.filter())))
+    }
+
+    fn request(id: u64) -> (Arc<Sent>, ProgressSender) {
+        let sent = Arc::new(Sent::default());
+        let logs = ProgressSender::for_request(sent.clone(), MessageId::Uint(id), None);
+        (sent, logs)
+    }
+
+    // TEST7280: an event logged while a request is handled is a LOG frame on
+    // that request: its level, its message and other fields, and the
+    // internal class; events below the level the host asked for are not sent.
+    #[tokio::test]
+    async fn test7280_an_event_in_a_request_is_its_log_frame() {
+        let _subscriber = tracing::subscriber::set_default(subscriber(LogLevel::Info));
+        let (sent, logs) = request(7);
+        in_request(logs, async {
+            tracing::warn!(path = "/m", "the copy is removed");
+            tracing::info!("fetched");
+            tracing::debug!("not sent");
+        })
+        .await;
         assert_eq!(
-            serde_json::from_str::<serde_json::Value>(&line).unwrap()[RECORD_KEY],
-            "warn"
-        );
-        assert_eq!(read_line(&line), StderrLine::Record(record));
-    }
-
-    // TEST7281: what is not a record is a raw line, and a line that names
-    // capdag_log but breaks the record's shape is malformed, saying how.
-    #[test]
-    fn test7281_raw_and_malformed_lines() {
-        assert_eq!(read_line("thread 'main' panicked at src/main.rs:3:5"), StderrLine::Raw);
-        assert_eq!(read_line("{\"level\":\"warn\",\"message\":\"x\"}"), StderrLine::Raw);
-        assert_eq!(read_line("[1, 2]"), StderrLine::Raw);
-        let malformed = |line: &str| match read_line(line) {
-            StderrLine::Malformed(what) => what,
-            other => panic!("{line} read as {other:?}"),
-        };
-        assert!(malformed(r#"{"capdag_log":"loud","target":"t","message":"m"}"#).contains("loud"));
-        assert!(malformed(r#"{"capdag_log":"off","target":"t","message":"m"}"#).contains("off"));
-        assert!(malformed(r#"{"capdag_log":"warn","message":"m"}"#).contains("target"));
-        assert!(malformed(r#"{"capdag_log":"warn","target":"t","message":3}"#).contains("message"));
-        assert!(malformed(r#"{"capdag_log":"warn","target":"t","message":"m","at":1}"#).contains("\"at\""));
-    }
-
-    /// Every event logged while `body` runs, as (level, target, cartridge
-    /// field, message).
-    fn logged(body: impl FnOnce()) -> Vec<(Level, String, Option<String>, String)> {
-        #[derive(Default)]
-        struct Fields {
-            cartridge: Option<String>,
-            message: String,
-        }
-        impl Visit for Fields {
-            fn record_str(&mut self, field: &Field, value: &str) {
-                match field.name() {
-                    "cartridge" => self.cartridge = Some(value.to_string()),
-                    "message" => self.message = value.to_string(),
-                    _ => {}
-                }
-            }
-            fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
-                if field.name() == "message" {
-                    self.message = format!("{value:?}");
-                }
-            }
-        }
-        struct Collect(std::sync::Arc<std::sync::Mutex<Vec<(Level, String, Option<String>, String)>>>);
-        impl<S: Subscriber> Layer<S> for Collect {
-            fn on_event(&self, event: &Event<'_>, _: Context<'_, S>) {
-                let mut fields = Fields::default();
-                event.record(&mut fields);
-                self.0.lock().unwrap().push((
-                    *event.metadata().level(),
-                    event.metadata().target().to_string(),
-                    fields.cartridge,
-                    fields.message,
-                ));
-            }
-        }
-        let events = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let subscriber = tracing_subscriber::registry().with(Collect(events.clone()));
-        tracing::subscriber::with_default(subscriber, body);
-        let events = events.lock().unwrap().clone();
-        events
-    }
-
-    // TEST7283: a host logs each record a cartridge writes at the record's
-    // level as that cartridge's, a raw line at debug, and a malformed record
-    // at warn quoting it; what it keeps for a death report is the record
-    // rendered and the other lines as they are.
-    #[test]
-    fn test7283_host_forwards_each_line_at_its_level() {
-        let record = LogRecord { level: LogLevel::Warn, target: "fixture::index".into(), message: "the copy is removed".into() }.to_line();
-        let mut quoted = Vec::new();
-        let events = logged(|| {
-            quoted.push(forward_line("fixture", &record));
-            quoted.push(forward_line("fixture", "thread 'main' panicked"));
-            quoted.push(forward_line("fixture", r#"{"capdag_log":"loud","target":"t","message":"m"}"#));
-        });
-        assert_eq!(
-            quoted,
+            sent.logs(),
             vec![
-                "warn fixture::index: the copy is removed".to_string(),
-                "thread 'main' panicked".to_string(),
-                r#"{"capdag_log":"loud","target":"t","message":"m"}"#.to_string(),
+                ("warn".into(), "internal".into(), "the copy is removed path=/m".into()),
+                ("info".into(), "internal".into(), "fetched".into()),
             ]
         );
-        assert_eq!(events.len(), 3, "{events:?}");
-        assert_eq!(events[0], (Level::WARN, "cartridge".into(), Some("fixture".into()), "the copy is removed".into()));
-        assert_eq!((events[1].0, events[1].2.as_deref()), (Level::DEBUG, Some("fixture")));
-        assert!(events[1].3.contains("thread 'main' panicked"), "{events:?}");
-        assert_eq!((events[2].0, events[2].2.as_deref()), (Level::WARN, Some("fixture")));
-        assert!(events[2].3.contains("not well formed") && events[2].3.contains("loud"), "{events:?}");
+        let frames = sent.0.lock().unwrap();
+        assert!(frames.iter().all(|frame| frame.id == MessageId::Uint(7)), "each is the request's own");
     }
 
-    // TEST7284: a cartridge's events are written as records at the level it
-    // was started with, and nothing below it.
-    #[test]
-    fn test7284_records_are_written_at_the_level_given() {
-        let lines = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
-        struct Sink(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
-        impl RecordSink for Sink {
-            fn write_line(&self, line: &str) {
-                self.0.lock().unwrap().push(line.to_string());
-            }
-        }
-        let layer = RecordWriter { mode: LogMode::Records, sink: Box::new(Sink(lines.clone())) }.with_filter(LogLevel::Info.filter());
-        tracing::subscriber::with_default(tracing_subscriber::registry().with(layer), || {
-            tracing::warn!(target: "fixture::index", path = "/m", "the copy is removed");
-            tracing::info!(target: "fixture", "fetched");
-            tracing::debug!(target: "fixture", "not written");
-        });
-        let read: Vec<StderrLine> = lines.lock().unwrap().iter().map(|line| read_line(line)).collect();
-        assert_eq!(
-            read,
-            vec![
-                StderrLine::Record(LogRecord { level: LogLevel::Warn, target: "fixture::index".into(), message: "the copy is removed path=/m".into() }),
-                StderrLine::Record(LogRecord { level: LogLevel::Info, target: "fixture".into(), message: "fetched".into() }),
-            ]
-        );
+    // TEST7281: an event under no request goes nowhere, and each request's
+    // events go to that request alone.
+    #[tokio::test]
+    async fn test7281_an_event_outside_a_request_goes_nowhere() {
+        let _subscriber = tracing::subscriber::set_default(subscriber(LogLevel::Warn));
+        let (first, first_logs) = request(1);
+        let (second, second_logs) = request(2);
+        tracing::warn!("before any request");
+        in_request(first_logs, async { tracing::warn!("first") }).await;
+        in_request(second_logs, async { tracing::warn!("second") }).await;
+        tracing::warn!("after them");
+        assert_eq!(first.logs(), vec![("warn".into(), "internal".into(), "first".into())]);
+        assert_eq!(second.logs(), vec![("warn".into(), "internal".into(), "second".into())]);
     }
 
-    // TEST7282: the level variable takes the six level words and nothing else.
+    // TEST7282: the level variable takes the six level words and nothing
+    // else, and a host names its own level as one of them.
     #[test]
     fn test7282_level_words() {
-        for level in [LogLevel::Off, LogLevel::Error, LogLevel::Warn, LogLevel::Info, LogLevel::Debug, LogLevel::Trace] {
-            assert_eq!(LogLevel::parse(level.as_str()), Some(level));
+        for word in ["off", "error", "warn", "info", "debug", "trace"] {
+            assert_eq!(LogLevel::parse(word).map(LogLevel::as_str), Some(word));
         }
-        assert_eq!(LogLevel::parse("WARN"), None);
-        assert_eq!(LogLevel::parse("warning"), None);
-        assert_eq!(LogLevel::from_filter(LevelFilter::OFF), LogLevel::Off);
-        assert_eq!(LogLevel::from_filter(LevelFilter::INFO), LogLevel::Info);
+        for wrong in ["WARN", "warning", ""] {
+            assert_eq!(LogLevel::parse(wrong), None, "{wrong:?} is refused");
+        }
+        for filter in [LevelFilter::OFF, LevelFilter::ERROR, LevelFilter::WARN, LevelFilter::INFO, LevelFilter::DEBUG, LevelFilter::TRACE] {
+            let named = LogLevel::from_filter(filter);
+            assert_eq!(LogLevel::parse(named.as_str()), Some(named));
+        }
+    }
+
+    // TEST7283: a task the handler starts carrying its request's span logs
+    // to that request.
+    #[tokio::test]
+    async fn test7283_a_task_carrying_the_span_logs_to_its_request() {
+        let _subscriber = tracing::subscriber::set_default(subscriber(LogLevel::Warn));
+        let (sent, logs) = request(3);
+        in_request(logs, async {
+            tokio::spawn(async { tracing::warn!("from the task") }.in_current_span())
+                .await
+                .unwrap();
+        })
+        .await;
+        assert_eq!(sent.logs(), vec![("warn".into(), "internal".into(), "from the task".into())]);
     }
 }

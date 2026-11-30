@@ -104,7 +104,8 @@ pub enum RuntimeError {
     CapUrn(String),
 
     /// The cartridge's log could not be set up: the level its host named is
-    /// no level, or the process already had a tracing subscriber.
+    /// no level, or the process already had a tracing subscriber. The
+    /// cartridge stops before its handshake.
     #[error("{0}")]
     Logging(String),
 
@@ -1144,6 +1145,17 @@ pub struct ProgressSender {
 }
 
 impl ProgressSender {
+    /// The sender of LOG frames on the request `request_id` (routed by
+    /// `routing_id`) through `sender`.
+    #[cfg(test)]
+    pub(crate) fn for_request(
+        sender: Arc<dyn FrameSender>,
+        request_id: MessageId,
+        routing_id: Option<MessageId>,
+    ) -> Self {
+        Self { sender, request_id, routing_id }
+    }
+
     /// Emit a progress update (0.0–1.0) with a human-readable status message.
     pub fn progress(&self, progress: f32, message: &str) {
         let mut frame = Frame::progress(self.request_id.clone(), progress, message);
@@ -5272,7 +5284,11 @@ async fn dispatch_op(
     let mut wet = WetContext::new();
     wet.insert_arc(WET_KEY_REQUEST, req.clone());
 
-    let result = op.perform(&mut dry, &mut wet).await.map_err(|e| {
+    // What the handler logs, and the tasks it starts carrying its span, is
+    // this request's LOG frames (`bifaci::cartridge_log`).
+    let logs = req.output().progress_sender();
+    let performed = crate::bifaci::cartridge_log::in_request(logs, op.perform(&mut dry, &mut wet)).await;
+    let result = performed.map_err(|e| {
         // Classified failures keep their declared identity across the
         // Op→Runtime boundary (docs/failure-taxonomy.md); everything else
         // is the handler's own problem — Internal via Handler.
@@ -5884,23 +5900,14 @@ impl CartridgeRuntime {
     /// routed to the appropriate pending request by MessageId.
     pub async fn run(&self) -> Result<(), RuntimeError> {
         let args: Vec<String> = std::env::args().collect();
-        // What the cartridge and every crate it uses log goes to stderr: as
-        // records its host logs at their level under a host, as lines a
-        // person reads on a command line (`bifaci::cartridge_log`).
-        let mode = if args.len() == 1 {
-            crate::bifaci::cartridge_log::LogMode::Records
-        } else {
-            crate::bifaci::cartridge_log::LogMode::Lines
-        };
-        // A log that cannot be set up is said as a plain line, there being
-        // no log to say it in: the host quotes it where the cartridge's
-        // start fails.
-        let installed = crate::bifaci::cartridge_log::LogLevel::from_env()
-            .and_then(|level| crate::bifaci::cartridge_log::install_cartridge_logging(mode, level));
-        if let Err(problem) = installed {
-            eprintln!("{problem}");
-            return Err(RuntimeError::Logging(problem));
-        }
+        // What the cartridge and every crate it uses log while it handles a
+        // request becomes that request's LOG frames, at the level the host
+        // named (`bifaci::cartridge_log`). A level that names nothing, or a
+        // subscriber the cartridge installed itself, stops it here, before
+        // its handshake; nothing is written on stderr.
+        crate::bifaci::cartridge_log::LogLevel::from_env()
+            .and_then(crate::bifaci::cartridge_log::install_cartridge_logging)
+            .map_err(RuntimeError::Logging)?;
 
         // No CLI arguments at all → Cartridge CBOR mode
         if args.len() == 1 {

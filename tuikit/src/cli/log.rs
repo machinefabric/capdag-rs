@@ -2,16 +2,17 @@
 //! person: lines on stderr.
 //!
 //! The command installs the process's `tracing` subscriber. It shows warnings
-//! and errors; `-v` adds info and `-vv` debug; `-q` shows errors only. A
-//! cartridge's own log reaches it through the host, which logs each record a
-//! cartridge writes at the record's level as that cartridge's
-//! (`capdag::bifaci::cartridge_log`), and the host starts each cartridge at
-//! the level shown here, so a cartridge writes what is shown and no more.
+//! and errors; `-v` adds info and `-vv` debug; `-q` shows errors only. The
+//! host starts each cartridge at the level shown here
+//! (`capdag::bifaci::cartridge_log`), so a cartridge sends what is shown and
+//! no more.
 //!
-//! A line reads `warning: <who>: <message>`: who is the cartridge for a
-//! cartridge's line, and the crate that logged it for the command's own. It
-//! goes to stderr whatever the mode, so stdout stays what the command writes
-//! for a program, `--json` records included. While an inline surface or the
+//! A line reads `warning: <who>: <message>`, who being the crate that logged
+//! it, and goes to stderr whatever the mode, so stdout stays what the command
+//! writes for a program, `--json` records included. What a run's cartridges
+//! log reaches the command as the LOG frames of their requests, which the
+//! run's view shows the same way, who being the step ([`frame_line`]).
+//! While an inline surface or the
 //! full screen holds the terminal ([`hold`]), lines are kept, and printed
 //! above the surface as it draws, or once the terminal is given back
 //! ([`release`]).
@@ -137,17 +138,14 @@ impl<S: Subscriber> Layer<S> for Lines {
         let mut fields = Fields::default();
         event.record(&mut fields);
         let meta = event.metadata();
-        let who = match fields.cartridge.take() {
-            Some(cartridge) => cartridge,
-            None => fields
-                .log_target
-                .take()
-                .unwrap_or_else(|| meta.target().to_string())
-                .split("::")
-                .next()
-                .unwrap_or_default()
-                .to_string(),
-        };
+        let who = fields
+            .log_target
+            .take()
+            .unwrap_or_else(|| meta.target().to_string())
+            .split("::")
+            .next()
+            .unwrap_or_default()
+            .to_string();
         let mut shown = shown();
         let text = line(*meta.level(), &who, &fields.text(), &shown.style);
         if shown.holders > 0 {
@@ -170,6 +168,21 @@ pub fn line(level: Level, who: &str, message: &str, style: &Style) -> String {
         Level::DEBUG => style.dim("debug:"),
         Level::TRACE => style.dim("trace:"),
     };
+    labelled(&label, who, message)
+}
+
+/// The line of a LOG frame a run's step sent, by the level word it carries:
+/// `warning: <step>: <message>`, the same shape as the command's own.
+pub fn frame_line(level: &str, who: &str, message: &str, style: &Style) -> String {
+    let label = match level {
+        "error" => style.error("error:"),
+        "warn" | "warning" => style.warning("warning:"),
+        other => style.dim(&format!("{other}:")),
+    };
+    labelled(&label, who, message)
+}
+
+fn labelled(label: &str, who: &str, message: &str) -> String {
     let mut lines = message.lines();
     let mut out = format!("{label} {who}: {}\n", lines.next().unwrap_or_default());
     for more in lines {
@@ -180,14 +193,13 @@ pub fn line(level: Level, who: &str, message: &str, style: &Style) -> String {
     out
 }
 
-/// An event's message, then its other fields as ` key=value`; the cartridge
-/// a host logged a record for, and where in it the record was logged, are
-/// who said it and are left out of the text.
+/// An event's message, then its other fields as ` key=value`. An event that
+/// came from the `log` crate names its own target in `log.target`; its other
+/// `log.` fields are where it was logged and are left out.
 #[derive(Default)]
 struct Fields {
     message: String,
     rest: String,
-    cartridge: Option<String>,
     log_target: Option<String>,
 }
 
@@ -201,8 +213,6 @@ impl Visit for Fields {
     fn record_str(&mut self, field: &Field, value: &str) {
         match field.name() {
             "message" => self.message.push_str(value),
-            "cartridge" => self.cartridge = Some(value.to_string()),
-            "origin" => {}
             "log.target" => self.log_target = Some(value.to_string()),
             name if name.starts_with("log.") => {}
             name => self.rest.push_str(&format!(" {name}={value}")),
@@ -212,8 +222,6 @@ impl Visit for Fields {
     fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
         match field.name() {
             "message" => self.message.push_str(&format!("{value:?}")),
-            "cartridge" => self.cartridge = Some(format!("{value:?}")),
-            "origin" => {}
             "log.target" => self.log_target = Some(format!("{value:?}")),
             name if name.starts_with("log.") => {}
             name => self.rest.push_str(&format!(" {name}={value:?}")),
@@ -236,17 +244,24 @@ mod tests {
     }
 
     // TEST8075: a line names its level and who said it, and a message of
-    // several lines goes on indented under it.
+    // several lines goes on indented under it; a run's LOG frame is shown in
+    // the same shape by the level word it carries.
     #[test]
     fn test8075_line_shape() {
         let style = Style::plain();
         assert_eq!(
-            line(Level::WARN, "modelcartridge", "the local copy is removed", &style),
-            "warning: modelcartridge: the local copy is removed\n"
+            line(Level::WARN, "capdag", "the fabric is read from its cache", &style),
+            "warning: capdag: the fabric is read from its cache\n"
         );
         assert_eq!(
-            line(Level::ERROR, "testcartridge", "thread 'main' panicked\nat src/main.rs:1:1", &style),
-            "error: testcartridge: thread 'main' panicked\n  at src/main.rs:1:1\n"
+            line(Level::ERROR, "capdag", "the run could not be recorded\nthe disk is full", &style),
+            "error: capdag: the run could not be recorded\n  the disk is full\n"
         );
+        assert_eq!(
+            frame_line("warn", "shout", "the shout is loud", &style),
+            "warning: shout: the shout is loud\n"
+        );
+        assert_eq!(frame_line("error", "shout", "a line", &style), "error: shout: a line\n");
+        assert_eq!(frame_line("status", "fetch", "model.gguf", &style), "status: fetch: model.gguf\n");
     }
 }

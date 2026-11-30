@@ -1219,8 +1219,9 @@ fn test22293_dry_run_inline() { golden("test22293_dry_run_inline", "dry_run_inli
 #[test]
 fn test22283_run_machine_map_tolerated() { golden("test22283_run_machine_map_tolerated", "run_machine_map_tolerated") }
 
-// TEST22294: a warning the cartridge logs itself, outside any LOG frame, is
-// said on the command's stderr, named by the cartridge.
+// TEST22294: a warning the cartridge's handler logs with tracing reaches the
+// command as a LOG frame of its request, and is said on stderr, named by the
+// step.
 #[test]
 fn test22294_run_cartridge_warning() { golden("test22294_run_cartridge_warning", "run_cartridge_warning") }
 
@@ -1228,8 +1229,8 @@ fn test22294_run_cartridge_warning() { golden("test22294_run_cartridge_warning",
 #[test]
 fn test22295_run_cartridge_warning_plain() { golden("test22295_run_cartridge_warning_plain", "run_cartridge_warning_plain") }
 
-// TEST22296: under --json a cartridge's warning goes to stderr, and stdout
-// holds the run's records alone.
+// TEST22296: under --json a cartridge's warning is the run's log record on
+// stdout, and nothing is said on stderr.
 #[test]
 fn test22296_run_cartridge_warning_json() { golden("test22296_run_cartridge_warning_json", "run_cartridge_warning_json") }
 
@@ -1247,8 +1248,8 @@ fn test22298_run_cartridge_warning_inline() { golden("test22298_run_cartridge_wa
 #[test]
 fn test22299_cartridge_info_at_verbose() {
     run_child_if_asked();
-    let warning = "warning: testcartridge: the shout is loud";
-    let note = "info: testcartridge: shouting now";
+    let warning = "warning: shout: the shout is loud";
+    let note = "info: shout: shouting now";
     let plain = record(case("run_cartridge_warning"), "test22299_cartridge_info_at_verbose");
     assert!(plain.contains(warning), "the warning is said by default:\n{plain}");
     assert!(!plain.contains(note), "info is not said by default:\n{plain}");

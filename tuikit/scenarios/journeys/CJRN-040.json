@@ -22,7 +22,7 @@
       "expect": {
         "exit": 1,
         "shown": [
-          "error: page 2: the model ran out of memory",
+          "error: machine: page 2: the model ran out of memory",
           "✗ report.pdf  2 steps · 1 item",
           "summarize-en cancelled (2/3 pages, 1 failed)",
           "error: summarize-en failed"
