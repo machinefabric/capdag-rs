@@ -4043,7 +4043,7 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dcommand(x_1: Obj, x_2: Obj, x_3: Ob
                                                             _ => {
                                                                 let x_122: Obj = rt::lean_ctor_get(x_121, 0);
                                                                 rt::lean_inc(x_122);
-                                                                let x_123: Obj = rt::lean_box(19);
+                                                                let x_123: Obj = rt::lean_box(20);
                                                                 let x_124: u8 = l_CapdagCli_dinstDecidableEqRefusal_ddecEq(x_122, x_123);
                                                                 rt::lean_dec(x_122);
                                                                 match x_124 {
@@ -12502,7 +12502,7 @@ pub(crate) unsafe fn l_CapdagCli_dshowing_d__closed__0() -> Obj {
 // Source: CapdagCli/Cli.lean:319:1
 static C_l_CapdagCli_dshowing_d__closed__1: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dshowing_d__closed__1__init() -> Obj {
-    let x_1: Obj = rt::lean_box(19);
+    let x_1: Obj = rt::lean_box(20);
     let x_2: Obj = rt::lean_alloc_ctor(27, 1, 0);
     rt::lean_ctor_set(x_2, 0, x_1);
     return x_2;

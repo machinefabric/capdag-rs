@@ -391,12 +391,18 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
             let typed = loop {
                 match ask::value(ctx, &ask::ValueQuestion::stdin_type()).await? {
                     Answered::Declined => return Err(ask::declined()),
-                    Answered::Given(text) => {
-                        if line::media_type(&world.registry, &text).await?.is_some() {
-                            break text;
-                        }
-                        ask::say_retry(ctx, &format!("'{text}' names no media type: see capdag caps"));
-                    }
+                    Answered::Given(text) => match line::media_type(&world.registry, &text).await? {
+                        Some(media) if world.begins_on(&media).await? => break text,
+                        Some(media) => ask::say_retry(
+                            ctx,
+                            &format!(
+                                "'{text}' is {media}, which is {}: {}",
+                                f::refusal::says(f::Refusal::FromNoSource),
+                                line::NO_SOURCE_HINT
+                            ),
+                        ),
+                        None => ask::say_retry(ctx, &format!("'{text}' names no media type: see capdag caps")),
+                    },
                 }
             };
             world.extras.from = Some(typed);

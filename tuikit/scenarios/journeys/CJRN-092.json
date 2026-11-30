@@ -1,0 +1,40 @@
+{
+  "title": "A --from naming JSON content, which no plan begins on, is refused before anything is planned, naming what it names",
+  "world": "ordinary",
+  "args": [
+    "run",
+    "-",
+    "--from",
+    "json"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 2,
+        "shown": [
+          "--from json is media:enc=utf8;fmt=json, which is neither a file type nor a live source's content",
+          "a plan begins on a media type that lists file extensions, or on what a live source delivers: see capdag caps"
+        ],
+        "absent": [
+          "no machine could be planned",
+          "can become could not be worked out"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 2,
+        "stdout": [
+          "\"type\":\"error\"",
+          "\"problem\":\"--from json is media:enc=utf8;fmt=json, which is neither a file type nor a live source's content\"",
+          "\"hint\":\"a plan begins on a media type that lists file extensions, or on what a live source delivers: see capdag caps\"",
+          "\"exit\":2"
+        ],
+        "absent": [
+          "no machine could be planned",
+          "can become could not be worked out"
+        ]
+      }
+    }
+  }
+}

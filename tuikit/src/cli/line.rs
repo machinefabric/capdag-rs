@@ -424,6 +424,19 @@ pub async fn media_type(registry: &FabricRegistry, token: &str) -> CliResult<Opt
     Ok(MediaUrn::from_string(&format!("media:ext={token}")).ok())
 }
 
+/// What a line is told when a source it names is no source a plan begins on.
+pub const NO_SOURCE_HINT: &str =
+    "a plan begins on a media type that lists file extensions, or on what a live source delivers: see capdag caps";
+
+/// The planner's refusal of sources no plan begins on, said as the model
+/// says a `--from` that names one: each is neither a file type nor a live
+/// source's content.
+fn no_source(sources: &[String]) -> CliError {
+    let named = sources.iter().map(|s| format!("'{s}'")).collect::<Vec<_>>().join(", ");
+    let verb = if sources.len() == 1 { "is" } else { "are each" };
+    CliError::usage(format!("{named} {verb} {}", f::refusal::says(f::Refusal::FromNoSource))).hint(NO_SOURCE_HINT)
+}
+
 /// The inputs a value fits most closely, by the signed specificity distance
 /// between what it is and what each takes. A value — a detected file, a live
 /// source's content — is a complete thing: what it does not mention it does
@@ -465,6 +478,8 @@ enum Want {
     Live(usize),
     /// What running machine `m` needs.
     Needs(usize),
+    /// Whether a plan begins on what `--from` names.
+    FromSource,
     /// Plan the line's inputs.
     Plan,
 }
@@ -538,6 +553,11 @@ pub struct World<'a> {
     dev_caps: Option<Vec<CapUrn>>,
     /// What `--from` names.
     from_media: Option<MediaUrn>,
+    /// Whether a plan begins on what `--from` names, once it was asked.
+    from_source: Option<bool>,
+    /// The graph of the whole fabric, once it was read: what the planner
+    /// plans on, and admits a source by.
+    fabric_graph: Option<Arc<p::LiveCapFab>>,
     known: Known,
 }
 
@@ -563,6 +583,8 @@ impl<'a> World<'a> {
             dev_bins: Vec::new(),
             dev_caps: None,
             from_media: None,
+            from_source: None,
+            fabric_graph: None,
             known: Known::default(),
         }
     }
@@ -605,11 +627,63 @@ impl<'a> World<'a> {
             known &= media_type(&self.registry, token).await?.is_some();
         }
         if let Some(from) = &self.extras.from {
-            self.from_media = media_type(&self.registry, from).await?;
+            let from_media = media_type(&self.registry, from).await?;
+            if from_media != self.from_media {
+                self.from_source = None;
+            }
+            self.from_media = from_media;
             known &= self.from_media.is_some();
         }
         self.types_known = known;
         Ok(())
+    }
+
+    /// What `--from` names, when it names a type.
+    pub fn from_media(&self) -> Option<&MediaUrn> {
+        self.from_media.as_ref()
+    }
+
+    /// The graph of the whole fabric, read once for the command.
+    async fn fabric_graph(&mut self) -> CliResult<Arc<p::LiveCapFab>> {
+        if let Some(fab) = &self.fabric_graph {
+            return Ok(fab.clone());
+        }
+        let fab = Arc::new(p::LiveCapFab::from_fabric(&self.registry).await.map_err(|e| self.ctx.caps_unreadable(e))?);
+        self.fabric_graph = Some(fab.clone());
+        Ok(fab)
+    }
+
+    /// Whether a plan begins on `media`: a file type, or what a live source
+    /// delivers. The planner's own admission of a source, on the graph it
+    /// plans on, decides it.
+    pub async fn begins_on(&mut self, media: &MediaUrn) -> CliResult<bool> {
+        let fab = self.fabric_graph().await?;
+        match fab.admits_source(media, false) {
+            Ok(_) => Ok(true),
+            Err(p::PlanError::SourceNotAFileType { .. }) => Ok(false),
+            Err(e @ (p::PlanError::FileTypesUnavailable { .. } | p::PlanError::LiveFeedsUnavailable { .. })) => {
+                Err(CliError::failed(e.to_string()).hint(if self.ctx.offline {
+                    "they are not all cached: run the command without --offline once"
+                } else {
+                    "check the connection, then run the command again; if it keeps failing, report it"
+                }))
+            }
+            Err(e) => Err(CliError::failed(format!("whether a plan begins on '{media}' could not be known"))
+                .context(e.to_string())
+                .hint("report it: the planner admits a source or refuses it")),
+        }
+    }
+
+    /// The values the model is given for whether a plan begins on what
+    /// `--from` names: what it is, once known; both, while it is not. It is
+    /// read only of a `--from` that names a type, so with none there is
+    /// nothing to ask, and the model is given one value it does not read.
+    fn from_source_values(&self) -> Vec<bool> {
+        match (self.from_source, &self.from_media) {
+            (Some(known), _) => vec![known],
+            (None, Some(_)) => vec![true, false],
+            (None, None) => vec![true],
+        }
     }
 
     /// Which live sources, added since the last time, the fabric defines.
@@ -706,25 +780,47 @@ impl<'a> World<'a> {
     /// functions it calls, so asking for them cannot be recorded. Until the
     /// line is planned, the model is asked with every value they can take:
     /// an answer that is the same for all of them does not depend on what
-    /// planning would find, and the line is not planned.
+    /// planning would find, and the line is not planned. Whether a plan
+    /// begins on what `--from` names is a field too, asked the same way
+    /// until it is known; while an answer depends on it, it is the one fact
+    /// found, so a line the model refuses for it is never planned.
     pub async fn settle<T: PartialEq>(&mut self, inputs: &[f::Positional], ask: impl Fn(f::World) -> T) -> CliResult<T> {
         loop {
             let round: Arc<Mutex<Round>> = Arc::new(Mutex::new(Round::default()));
-            let answer = if self.plan(inputs).is_some() {
-                ask(self.model_world(inputs, &round, None))
+            let stand_ins: Vec<Option<(f::Choices, f::Choices)>> = if self.plan(inputs).is_some() {
+                vec![None]
             } else {
-                let mut answers: Vec<T> = Vec::new();
-                for targets in [f::Choices::None, f::Choices::Many] {
-                    for machines in [f::Choices::None, f::Choices::One, f::Choices::Many] {
-                        answers.push(ask(self.model_world(inputs, &round, Some((targets.clone(), machines)))));
-                    }
-                }
-                let first = answers.swap_remove(0);
-                if answers.iter().any(|other| other != &first) {
-                    round.lock().expect("the round is not poisoned").wants.push(Want::Plan);
-                }
-                first
+                [f::Choices::None, f::Choices::Many]
+                    .into_iter()
+                    .flat_map(|targets| {
+                        [f::Choices::None, f::Choices::One, f::Choices::Many]
+                            .into_iter()
+                            .map(move |machines| Some((targets.clone(), machines)))
+                    })
+                    .collect()
             };
+            let mut answers: Vec<Vec<T>> = self
+                .from_source_values()
+                .into_iter()
+                .map(|from_source| {
+                    stand_ins
+                        .iter()
+                        .map(|stand_in| ask(self.model_world(inputs, &round, stand_in.clone(), from_source)))
+                        .collect()
+                })
+                .collect();
+            let by_source = answers.iter().any(|other| other != &answers[0]);
+            let mut answers = answers.swap_remove(0);
+            let by_plan = answers.iter().any(|other| other != &answers[0]);
+            if by_source {
+                // What the model asked of the world while `--from` was taken
+                // to name a source may be asked only of such a line (planning
+                // it, among them): whether it does is found first, alone.
+                round.lock().expect("the round is not poisoned").wants = vec![Want::FromSource];
+            } else if by_plan {
+                round.lock().expect("the round is not poisoned").wants.push(Want::Plan);
+            }
+            let answer = answers.swap_remove(0);
             let Round { mut wants, faults } = std::mem::take(&mut *round.lock().expect("the round is not poisoned"));
             if let Some(fault) = faults.into_iter().next() {
                 return Err(fault);
@@ -768,6 +864,14 @@ impl<'a> World<'a> {
             Want::Needs(m) => {
                 let needs = self.find_needs(m).await?;
                 self.known.needs.insert(m, needs);
+                Ok(())
+            }
+            Want::FromSource => {
+                let media = self
+                    .from_media
+                    .clone()
+                    .expect("whether a plan begins on what --from names is asked only of a --from that names a type");
+                self.from_source = Some(self.begins_on(&media).await?);
                 Ok(())
             }
             Want::Plan => {
@@ -880,11 +984,12 @@ impl<'a> World<'a> {
 
     async fn find_plan(&mut self, inputs: &[f::Positional]) -> CliResult<PlanFacts> {
         let (sources, what) = self.sources(inputs).await?;
-        let fab = p::LiveCapFab::from_fabric(&self.registry).await.map_err(|e| self.ctx.caps_unreadable(e))?;
+        let fab = self.fabric_graph().await?;
         if self.extras.to.is_empty() {
             let max_depth = self.planning.depth.unwrap_or(p::PlanRequest::DEFAULT_MAX_DEPTH);
-            let discovered = fab.discover_convergent_targets(&sources, max_depth).map_err(|e| {
-                CliError::failed(format!("what {what} can become could not be worked out")).context(e.to_string())
+            let discovered = fab.discover_convergent_targets(&sources, max_depth).map_err(|e| match e {
+                p::PlanError::SourceNotAFileType { sources } => no_source(&sources),
+                e => CliError::failed(format!("what {what} can become could not be worked out")).context(e.to_string()),
             })?;
             return Ok(PlanFacts {
                 targets: discovered.targets,
@@ -907,6 +1012,7 @@ impl<'a> World<'a> {
             Err(p::PlanError::NoPlan { .. }) => {
                 return Ok(PlanFacts { targets: Vec::new(), machines: Vec::new(), described: Vec::new(), excluded: Vec::new(), what })
             }
+            Err(p::PlanError::SourceNotAFileType { sources }) => return Err(no_source(&sources)),
             Err(e) => return Err(CliError::failed("no machine could be planned").context(e.to_string())),
         };
         let bundled = super::cartridge::bundled_caps(self.ctx).await?;
@@ -924,12 +1030,14 @@ impl<'a> World<'a> {
     /// The model's world, as it is known: what is not known yet is recorded
     /// in `round` and answered with a stand-in, and the round's answer is not
     /// used. `stand_in` is what planning's two fields are taken to be while
-    /// the line is not planned.
+    /// the line is not planned; `from_source`, whether a plan begins on what
+    /// `--from` names, as it is taken to be.
     fn model_world(
         &self,
         inputs: &[f::Positional],
         round: &Arc<Mutex<Round>>,
         stand_in: Option<(f::Choices, f::Choices)>,
+        from_source: bool,
     ) -> f::World {
         let plan = self.plan(inputs).cloned();
         let (targets, machines) = match (&plan, stand_in) {
@@ -1024,6 +1132,7 @@ impl<'a> World<'a> {
             machine_file,
             live_there,
             types_known: self.types_known,
+            from_source,
             output: self.output.clone(),
             resolves,
             targets,

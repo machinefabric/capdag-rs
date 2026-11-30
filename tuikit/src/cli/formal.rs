@@ -57,6 +57,7 @@ pub fn no_world(terminal: Terminal) -> World {
         machine_file: lungo::LeanClosure::from_fn(|_: lungo::Nat| false),
         live_there: lungo::LeanClosure::from_fn(|_: lungo::Nat| false),
         types_known: true,
+        from_source: true,
         output: OutputDir::Ok,
         resolves: lungo::LeanClosure::from_fn(|_: lungo::Nat| false),
         targets: Choices::None,

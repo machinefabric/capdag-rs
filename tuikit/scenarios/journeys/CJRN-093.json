@@ -1,0 +1,38 @@
+{
+  "title": "A --from naming a model list, content no live source delivers, is refused before anything is planned, naming what it names",
+  "world": "ordinary",
+  "args": [
+    "run",
+    "-",
+    "--from",
+    "model-list",
+    "--to",
+    "txt"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 2,
+        "shown": [
+          "--from model-list is media:enc=utf8;fmt=json;model-list;record, which is neither a file type nor a live source's content",
+          "a plan begins on a media type that lists file extensions, or on what a live source delivers: see capdag caps"
+        ],
+        "absent": [
+          "no machine could be planned"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 2,
+        "stdout": [
+          "\"problem\":\"--from model-list is media:enc=utf8;fmt=json;model-list;record, which is neither a file type nor a live source's content\"",
+          "\"exit\":2"
+        ],
+        "absent": [
+          "no machine could be planned"
+        ]
+      }
+    }
+  }
+}

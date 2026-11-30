@@ -1272,6 +1272,12 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.Refusal.fromNoSource",
+    "kind": "constructor",
+    "rust_path": "Refusal::FromNoSource",
+    "renamed": true
+  },
+  {
     "lean_name": "CapdagCli.Refusal.outputIsFile",
     "kind": "constructor",
     "rust_path": "Refusal::OutputIsFile",
@@ -1833,6 +1839,12 @@
     "lean_name": "CapdagCli.World.typesKnown",
     "kind": "field",
     "rust_path": "World.types_known",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.World.fromSource",
+    "kind": "field",
+    "rust_path": "World.from_source",
     "renamed": true
   },
   {
