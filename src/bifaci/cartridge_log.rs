@@ -25,8 +25,7 @@
 //! In the Rust runtime the record writer is a `tracing` subscriber that
 //! [`install_cartridge_logging`] installs when the cartridge starts, so every
 //! `tracing` event a cartridge (or a crate it uses) emits reaches its host.
-//! The Go, Python and JavaScript runtimes write the same records from their
-//! own loggers.
+//! The Go and Python runtimes write the same records from their own loggers.
 
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -152,6 +151,12 @@ impl LogRecord {
         })
         .to_string()
     }
+
+    /// The record as a failure that quotes a cartridge's stderr shows it:
+    /// `<level> <target>: <message>`.
+    pub fn quoted(&self) -> String {
+        format!("{} {}: {}", self.level.as_str(), self.target, self.message)
+    }
 }
 
 /// What a line of a cartridge's stderr is.
@@ -221,7 +226,7 @@ pub fn forward_line(cartridge: &str, line: &str) -> String {
     match read_line(line) {
         StderrLine::Record(record) => {
             emit_record(cartridge, &record);
-            format!("{} {}: {}", record.level.as_str(), record.target, record.message)
+            record.quoted()
         }
         StderrLine::Malformed(what) => {
             tracing::warn!(
