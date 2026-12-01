@@ -3,6 +3,7 @@
 //! own tools, hidden from the help.
 
 use std::path::PathBuf;
+use capdag::FabricRegistry;
 
 use super::ctx::{self, Ctx};
 use super::error::{CliError, CliResult, Exit};
@@ -156,7 +157,8 @@ async fn install(ctx: &Ctx, dir: &std::path::Path) -> CliResult<Exit> {
         .dev_entry_manifest(&entry)
         .map_err(|e| CliError::failed("the cartridge's manifest could not be read").context(e.to_string()))?;
     // A dev cartridge may declare caps the fabric does not know, but none of
-    // its aliases may mean another cap upstream.
+    // its aliases may mean another cap upstream, and the types its caps name
+    // are the fabric's: each must be published there before it is installed.
     let registry = ctx.registry().await?;
     for group in &manifest.cap_groups {
         for cap in &group.caps {
@@ -165,6 +167,7 @@ async fn install(ctx: &Ctx, dir: &std::path::Path) -> CliResult<Exit> {
                 .map_err(|e| CliError::failed("the cartridge's caps conflict with the fabric").context(e.to_string()))?;
         }
     }
+    check_dev_media_published(&registry, manifest.cap_groups.iter().flat_map(|group| group.caps.iter()))?;
     let version_dir = ctx
         .host
         .install_dev_cartridge(dir, &manifest)
@@ -190,6 +193,28 @@ async fn install(ctx: &Ctx, dir: &std::path::Path) -> CliResult<Exit> {
     }
     outln!("{}", version_dir.display());
     Ok(Exit::Ok)
+}
+
+/// Refuse dev caps that name media the host's fabric publishes no
+/// definition of, one line for each such shape of every cap, before anything
+/// is installed or planned.
+pub(crate) fn check_dev_media_published<'a>(
+    registry: &FabricRegistry,
+    caps: impl IntoIterator<Item = &'a capdag::Cap>,
+) -> CliResult<()> {
+    let mut lines = Vec::new();
+    for cap in caps {
+        match capdag::dev::check_media_published(registry, cap) {
+            Ok(()) => {}
+            Err(capdag::dev::DevError::UnpublishedMedia { lines: shapes }) => lines.extend(shapes),
+            Err(e) => return Err(CliError::failed(e.to_string())),
+        }
+    }
+    if lines.is_empty() {
+        return Ok(());
+    }
+    Err(CliError::failed(lines.join("\n"))
+        .hint("a type a cartridge names is published in the fabric first; name a published type"))
 }
 
 /// Record what a build ships: every cartridge staged under `root`, with the

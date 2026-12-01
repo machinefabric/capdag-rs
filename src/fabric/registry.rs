@@ -2034,6 +2034,31 @@ impl FabricRegistry {
             .collect()
     }
 
+    /// Why `cap` cannot be held under the pinned manifest: one line for each
+    /// shape of a media URN it names that the manifest holds no definition
+    /// of, "cap '<c>' references media URN '<m>', whose shape '<s>' is not in
+    /// manifest v<N>", as fetching the cap from the registry refuses it. Empty
+    /// when every shape is published. A cap a cartridge declares itself (a
+    /// development cartridge's) names the fabric's types, so it is held to
+    /// this before it is used.
+    pub fn unpublished_shapes(&self, cap: &Cap) -> Result<Vec<String>, FabricRegistryError> {
+        let cap_urn = cap.urn.to_string();
+        let mut lines = Vec::new();
+        for ReferencedShape { reference, shape } in referenced_media_urns(cap)? {
+            if lock_cache(&self.cached_media_defs, "media cache")?.contains_key(&shape) {
+                continue;
+            }
+            if lock_cache(&self.manifest, "manifest")?.media.contains_key(&shape) {
+                continue;
+            }
+            lines.push(format!(
+                "cap '{}' references media URN '{}', whose shape '{}' is not in manifest v{}",
+                cap_urn, reference, shape, self.manifest_version
+            ));
+        }
+        Ok(lines)
+    }
+
     /// Synchronous media-def lookup that warms its own cache: the media
     /// def, or why it is not at hand, as `get_cached_cap` says.
     pub fn get_cached_media_def(&self, urn: &str) -> Result<StoredMediaDef, FabricRegistryError> {

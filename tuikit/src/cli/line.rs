@@ -667,10 +667,14 @@ impl<'a> World<'a> {
         };
         self.learn_lives().await?;
         self.dev_bins.extend(inputs::dev_binaries(dev_bins)?);
+        self.dev_caps()?;
         Ok(())
     }
 
     /// What the `--dev-bin` binaries provide: each is started once and asked.
+    /// The types their caps name are the fabric's: a binary whose cap names
+    /// a media type the fabric does not publish is refused, naming each shape,
+    /// before anything is planned.
     fn dev_caps(&mut self) -> CliResult<Vec<CapUrn>> {
         if let Some(caps) = &self.dev_caps {
             return Ok(caps.clone());
@@ -681,6 +685,10 @@ impl<'a> World<'a> {
                 CliError::failed(format!("--dev-bin {}: what it provides could not be read", binary.display()))
                     .context(e.to_string())
             })?;
+            super::dev::check_dev_media_published(
+                &self.registry,
+                manifest.cap_groups.iter().flat_map(|group| group.caps.iter()),
+            )?;
             caps.extend(manifest.cap_groups.iter().flat_map(|g| g.caps.iter().map(|c| c.urn.clone())));
         }
         self.dev_caps = Some(caps.clone());
@@ -1470,6 +1478,7 @@ pub async fn resolve_entry(ctx: &Ctx, registry: &Arc<FabricRegistry>, entry: &Ma
                         capdag::dev::check_no_fabric_conflict(registry, &cap)
                             .await
                             .map_err(|e| CliError::failed(e.to_string()))?;
+                        super::dev::check_dev_media_published(registry, [&cap])?;
                         if ctx.term.verbosity >= 0 && !ctx.term.json {
                             eprintln!("'{alias}' is not in the fabric: running the dev cartridge at {}", dir.display());
                         }

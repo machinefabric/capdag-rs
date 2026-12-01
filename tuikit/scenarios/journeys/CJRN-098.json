@@ -1,0 +1,34 @@
+{
+  "title": "A project whose cap names a media type the fabric does not publish is not installed",
+  "world": "builder",
+  "args": [
+    "dev",
+    "install",
+    "nowhere"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 1,
+        "shown": [
+          "cap 'cap:in=\"media:enc=utf8;nowhere-kind\";nowhere-words;out=\"media:enc=utf8;text=prose\"' references media URN 'media:enc=utf8;nowhere-kind', whose shape 'media:enc=utf8;nowhere-kind' is not in manifest v18"
+        ],
+        "absent": [
+          "Installed the dev cartridge",
+          "dev/nowhere/0.1.0"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 1,
+        "stdout": [
+          "references media URN 'media:enc=utf8;nowhere-kind', whose shape 'media:enc=utf8;nowhere-kind' is not in manifest v18"
+        ],
+        "absent": [
+          "\"state\":\"dev\""
+        ]
+      }
+    }
+  }
+}

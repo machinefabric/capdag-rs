@@ -14,6 +14,7 @@
     }
   ],
   "files": {
+    "nowhere/cartridge": "the nowhere project's binary\n",
     "staged/dev/v15/nightly/pdfcartridge/1.42.0/cartridge.json": "{\"name\":\"pdfcartridge\",\"version\":\"1.42.0\",\"channel\":\"nightly\",\"registry_url\":null,\"entry\":\"cartridge\",\"installed_at\":\"2026-11-16T00:00:00Z\",\"installed_from\":\"bundle\",\"fabric_manifest_version\":15}\n",
     "staged/dev/v15/nightly/pdfcartridge/1.42.0/cartridge": "the pdf cartridge's binary\n",
     "staged/dev/v15/nightly/txtcartridge/1.18.3/cartridge.json": "{\"name\":\"txtcartridge\",\"version\":\"1.18.3\",\"channel\":\"nightly\",\"registry_url\":null,\"entry\":\"cartridge\",\"installed_at\":\"2026-11-16T00:00:00Z\",\"installed_from\":\"bundle\",\"fabric_manifest_version\":15}\n",
@@ -53,6 +54,19 @@
         ]
       }
     },
-    "unbuilt": { "unbuilt": "unbuilt/target/release has no cartridge: build it first" }
+    "unbuilt": { "unbuilt": "unbuilt/target/release has no cartridge: build it first" },
+    "nowhere": {
+      "built": {
+        "name": "nowhere",
+        "version": "0.1.0",
+        "own_caps": [
+          {
+            "urn": "cap:in=\"media:enc=utf8;nowhere-kind\";nowhere-words;out=\"media:enc=utf8;text=prose\"",
+            "title": "Words of a kind no fabric publishes",
+            "aliases": ["nowhere-words"]
+          }
+        ]
+      }
+    }
   }
 }
