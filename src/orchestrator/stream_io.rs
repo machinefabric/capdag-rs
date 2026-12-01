@@ -3089,7 +3089,8 @@ mod tests {
     // chunks of another output, interleaved with it, are not part of it — they
     // used to be appended to the same buffer — and their producer is still
     // credited for them, so it cannot stall on a stream nobody reads. A
-    // response that breaks its declared outputs fails the collection.
+    // required sequence never written is empty; a response that ends without
+    // a required single value fails the collection.
     #[tokio::test]
     async fn test12725_the_collector_collects_the_main_output_only() {
         let rid = MessageId::new_uuid();
@@ -3118,7 +3119,8 @@ mod tests {
         assert!(granted("res") >= 2, "the consumed output's producer is credited: {grants:?}");
         assert!(granted("fit") >= 1, "{grants:?}");
 
-        // The request ends without the required residuals.
+        // The request ends without the required residuals, a sequence: they
+        // are an empty sequence, and the collection is the fit.
         let (result, _) = collect_regress(vec![
             response_start(&rid, "fit", FIT, FIT, false),
             chunk_of(&rid, "fit", 0, b"FIT"),
@@ -3126,8 +3128,20 @@ mod tests {
             Frame::end_ok(rid.clone(), None),
         ])
         .await;
+        assert_eq!(result.expect("residuals never written are an empty sequence").0, b"FIT");
+
+        // The request ends without the fit, one value: that is a breach naming it.
+        let (result, _) = collect_regress(vec![
+            response_start(&rid, "res", RESIDUALS, RESIDUALS, true),
+            chunk_of(&rid, "res", 0, b"R1"),
+            Frame::stream_end(rid.clone(), "res".to_string(), 1),
+            Frame::end_ok(rid.clone(), None),
+        ])
+        .await;
         match result {
-            Err(StreamIoError::OutputContract { detail, .. }) => assert!(detail.contains("required"), "{detail}"),
+            Err(StreamIoError::OutputContract { detail, .. }) => {
+                assert!(detail.contains("required output 'fit'"), "{detail}")
+            }
             other => panic!("expected an output-contract breach, got {:?}", other.map(|r| r.0)),
         }
 
@@ -3661,8 +3675,8 @@ mod tests {
     }
 
     // TEST12726: the incremental reader yields the items of the main output and
-    // none of another output's, and reports a response that ends without a
-    // required output.
+    // none of another output's, takes a required sequence never written as
+    // empty, and reports a response that ends without a required single value.
     #[tokio::test]
     async fn test12726_the_incremental_reader_yields_the_main_output_only() {
         let rid = MessageId::new_uuid();
@@ -3710,12 +3724,25 @@ mod tests {
             Frame::stream_end(rid.clone(), "fit".to_string(), 1),
             Frame::end_ok(rid.clone(), None),
         ]);
+        // Residuals never written are an empty sequence: the reader yields the
+        // fit and ends.
         assert_eq!(short.next_item().await.unwrap().unwrap().payload, b"FIT");
-        match short.next_item().await {
-            Some(Err(StreamIoError::OutputContract { detail, .. })) => assert!(detail.contains("required"), "{detail}"),
+        assert!(short.next_item().await.is_none(), "the reader has ended");
+
+        // A response without the fit, one value, is a breach naming it.
+        let mut no_fit = reader(vec![
+            response_start(&rid, "res", RESIDUALS, RESIDUALS, true),
+            chunk_of(&rid, "res", 0, b"R1"),
+            Frame::stream_end(rid.clone(), "res".to_string(), 1),
+            Frame::end_ok(rid.clone(), None),
+        ]);
+        match no_fit.next_item().await {
+            Some(Err(StreamIoError::OutputContract { detail, .. })) => {
+                assert!(detail.contains("required output 'fit'"), "{detail}")
+            }
             other => panic!("expected an output-contract breach, got {:?}", other.map(|r| r.map(|i| i.payload))),
         }
-        assert!(short.next_item().await.is_none(), "the reader has ended");
+        assert!(no_fit.next_item().await.is_none(), "the reader has ended");
     }
 
     // TEST8124: the effect audit fires at output STREAM_START receipt — an
