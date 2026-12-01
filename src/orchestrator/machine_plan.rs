@@ -748,6 +748,42 @@ pub(crate) mod tests {
         Arc::new(r)
     }
 
+    /// Hold in `reg`, as a registry holds a cap, the definition of each shape
+    /// of every media URN its caps name, where it holds none.
+    pub(crate) async fn hold_definitions(reg: &FabricRegistry) {
+        for cap in reg.get_cached_caps().await.expect("the registry cache holds the test caps") {
+            let mut named = vec![cap.urn.in_spec().to_string(), cap.urn.out_spec().to_string()];
+            for arg in &cap.args {
+                named.push(arg.media_urn.clone());
+                named.push(arg.accepted_urn().to_string());
+            }
+            named.extend(cap.outputs.iter().map(|output| output.media_urn.clone()));
+            for urn in named {
+                for shape in crate::MediaUrn::from_string(&urn).unwrap().reference_base().splits() {
+                    let shape = shape.to_string();
+                    if reg.get_cached_media_def(&shape).is_ok() {
+                        continue;
+                    }
+                    reg.insert_cached_media_def_for_test(crate::fabric::registry::StoredMediaDef {
+                        dims: Vec::new(),
+                        version: 1,
+                        urn: shape.clone(),
+                        media_type: "application/octet-stream".to_string(),
+                        title: shape,
+                        profile_uri: None,
+                        schema: None,
+                        description: None,
+                        documentation: None,
+                        validation: None,
+                        metadata: None,
+                        extensions: Vec::new(),
+                    })
+                    .expect("the registry cache holds the test media def");
+                }
+            }
+        }
+    }
+
     /// The header that gives `alias` to `urn`.
     pub(crate) fn header(alias: &str, urn: &str) -> String {
         format!("[{alias} {urn}]")
@@ -1593,6 +1629,7 @@ pub(crate) mod tests {
         reg: Arc<FabricRegistry>,
     ) -> (MachinePlan, crate::planner::PlanArgumentRequirements) {
         let plan = one_plan(notation, reg.clone()).await;
+        hold_definitions(&reg).await;
         let requirements = MachinePlanBuilder::new(reg)
             .analyze_plan_arguments(&plan)
             .await
@@ -1666,6 +1703,32 @@ pub(crate) mod tests {
         assert_eq!(budget.default_value, Some(serde_json::json!(400)));
         assert_eq!(slot_names(&req), vec!["budget"]);
         assert!(req.can_execute_without_input);
+    }
+
+    // TEST8488: what a run is asked for carries each arg's rules, which are
+    // its media definitions': an arg whose type has a shape the registry
+    // holds no definition of is an error naming the arg, never an arg with
+    // no rules.
+    #[tokio::test]
+    async fn test8488_an_arg_without_its_definition_is_refused_not_unrestricted() {
+        // The registry holds the definitions of the cap's sides and not the
+        // budget's.
+        let reg = registry(vec![cap(SUMMARIZE, false)]);
+        hold_definitions(&reg).await;
+        reg.add_caps_to_cache(vec![with_arg(cap(SUMMARIZE, false), "budget", "media:budget;numeric", None)])
+            .expect("the registry cache holds the test caps");
+        let notation = format!("{}[text -> summarize -> summary]", header("summarize", SUMMARIZE));
+        let plan = one_plan(&notation, reg.clone()).await;
+        let refused = MachinePlanBuilder::new(reg.clone())
+            .analyze_plan_arguments(&plan)
+            .await
+            .expect_err("an arg whose definition is not held has no known rules")
+            .to_string();
+        assert!(refused.contains("'budget'") && refused.contains("media:budget;numeric"), "{refused}");
+
+        hold_definitions(&reg).await;
+        let held = MachinePlanBuilder::new(reg).analyze_plan_arguments(&plan).await.unwrap();
+        assert!(arg_of(&held, SUMMARIZE, "budget").validations.is_empty(), "a definition with no rules restricts nothing");
     }
 
     // TEST1012: an unbound required arg with no default must be given by
@@ -1852,6 +1915,7 @@ pub(crate) mod tests {
             .expect("plans")
             .plan;
         assert_eq!(maps(&plan).len(), 1, "a sequence into a scalar arg opens a map");
+        hold_definitions(&reg).await;
         let req = MachinePlanBuilder::new(reg).analyze_plan_arguments(&plan).await.unwrap();
         assert_eq!(
             arg_of(&req, TO_JPEG, "input").resolution,

@@ -22,7 +22,8 @@ use super::plan::{
     EdgeType, ExecutionNodeType, ForEachSource, MachineNode, MachinePlan, MachinePlanEdge,
 };
 use super::PlannerError;
-use crate::{Cap, FabricRegistry, MediaUrn, MediaValidation};
+use crate::media::spec::ResolvedMediaDef;
+use crate::{Cap, FabricRegistry, MediaUrn};
 
 type PlannerResult<T> = Result<T, PlannerError>;
 
@@ -753,8 +754,25 @@ pub struct ArgumentInfo {
     /// `CapArg::is_main_input`). UIs present this arg as "how the cap is fed"
     /// rather than as an option.
     pub is_main_input: bool,
-    /// Validation rules if any
+    /// The rules a value of the argument meets, one entry per shape of its
+    /// media URN: a value is the argument's when it meets some one entry's.
+    /// An argument of one kind has one entry. Empty when the definition of
+    /// some shape declares neither rules nor a schema: that shape takes every
+    /// value, so the argument is unrestricted.
+    pub validations: Vec<ShapeValidation>,
+}
+
+/// The rules of one shape of an argument's type: its definition's URN, its
+/// validation keys and its JSON schema, each when it declares them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ShapeValidation {
+    /// The URN of the shape's media definition
+    pub media_urn: String,
+    /// The definition's validation keys (`min`, `max`, `min_length`,
+    /// `max_length`, `pattern`, `allowed_values`), when it declares any
     pub validation: Option<serde_json::Value>,
+    /// The definition's JSON schema, when it declares one
+    pub schema: Option<serde_json::Value>,
 }
 
 /// Argument requirements for a single step of a plan
@@ -905,12 +923,17 @@ impl MachinePlanBuilder {
                     }
                 };
 
-                // Validation comes from the media definition via the registry.
-                let resolved_spec =
+                // A value's rules are its type's: the definition of each shape
+                // of the arg's media URN, from the registry.
+                let definitions =
                     crate::media::spec::resolve_media_urn(&arg.media_urn, &self.fabric_registry)
                         .await
-                        .ok();
-                let validation = resolved_spec.and_then(|spec| spec.validation);
+                        .map_err(|e| {
+                            PlannerError::FabricRegistryError(format!(
+                                "the media definitions of arg '{}' of cap '{}' could not be had: {}",
+                                arg.name, cap_urn_str, e
+                            ))
+                        })?;
 
                 let arg_info = ArgumentInfo {
                     name: arg.name.clone(),
@@ -921,7 +944,7 @@ impl MachinePlanBuilder {
                     is_required: arg.required,
                     is_sequence: arg.is_sequence,
                     is_main_input,
-                    validation: Self::validation_to_json(validation.as_ref()),
+                    validations: Self::shape_validations(&definitions)?,
                 };
                 if !resolution.is_bound() {
                     slots.push(arg_info.clone());
@@ -979,15 +1002,31 @@ impl MachinePlanBuilder {
         }
     }
 
-    /// Convert MediaValidation to JSON if it has any constraints
-    fn validation_to_json(validation: Option<&MediaValidation>) -> Option<serde_json::Value> {
-        let validation = validation?;
-
-        if !validation.is_empty() {
-            serde_json::to_value(validation).ok()
-        } else {
-            None
+    /// The rules of each of `definitions`, the shapes of one argument's
+    /// type: none when one of them declares neither rules nor a schema, since
+    /// that shape takes every value.
+    fn shape_validations(definitions: &[ResolvedMediaDef]) -> PlannerResult<Vec<ShapeValidation>> {
+        let mut validations = Vec::new();
+        for definition in definitions {
+            let validation = match &definition.validation {
+                Some(rules) if !rules.is_empty() => Some(serde_json::to_value(rules).map_err(|e| {
+                    PlannerError::Internal(format!(
+                        "the rules of media def '{}' do not serialize: {}",
+                        definition.media_urn, e
+                    ))
+                })?),
+                _ => None,
+            };
+            if validation.is_none() && definition.schema.is_none() {
+                return Ok(Vec::new());
+            }
+            validations.push(ShapeValidation {
+                media_urn: definition.media_urn.clone(),
+                validation,
+                schema: definition.schema.clone(),
+            });
         }
+        Ok(validations)
     }
 }
 
@@ -995,6 +1034,7 @@ impl MachinePlanBuilder {
 mod tests {
     use super::*;
     use crate::CapUrn;
+    use crate::MediaValidation;
     use std::collections::{BTreeMap, HashSet};
 
     /// Helper to create a test cap with given in/out specs (full media URNs)
@@ -1184,27 +1224,45 @@ mod tests {
     // orchestrator/machine_plan.rs)
     // ==========================================================================
 
-    // TEST1019: Tests validation_to_json() returns None for None input
-    // Verifies that missing validation metadata is converted to JSON None
-    #[test]
-    fn test1019_validation_to_json_none() {
-        let json = MachinePlanBuilder::validation_to_json(None);
-        assert!(json.is_none(), "None validation should return None");
+    /// A resolved definition of `urn` with the given rules and schema.
+    fn shape(urn: &str, validation: Option<MediaValidation>, schema: Option<serde_json::Value>) -> ResolvedMediaDef {
+        ResolvedMediaDef {
+            media_urn: urn.to_string(),
+            media_type: "text/plain".to_string(),
+            profile_uri: None,
+            schema,
+            title: None,
+            description: None,
+            documentation: None,
+            dims: Vec::new(),
+            validation,
+            metadata: None,
+            extensions: Vec::new(),
+        }
     }
 
-    // TEST765: Tests validation_to_json() returns None for empty validation constraints
-    // Verifies that default MediaValidation with no constraints produces JSON None
+    // TEST1019: an argument whose one definition declares neither rules nor a
+    // schema is unrestricted: it carries no validations
     #[test]
-    fn test765_validation_to_json_empty() {
-        let validation = MediaValidation::default();
-        let json = MachinePlanBuilder::validation_to_json(Some(&validation));
-        assert!(json.is_none(), "Empty validation should return None");
+    fn test1019_shape_validations_none() {
+        let validations = MachinePlanBuilder::shape_validations(&[shape("media:integer", None, None)]).unwrap();
+        assert!(validations.is_empty(), "a definition with no rules restricts nothing");
     }
 
-    // TEST766: Tests validation_to_json() converts MediaValidation with constraints to JSON
-    // Verifies that min/max validation rules are correctly serialized as JSON fields
+    // TEST765: rules with no constraint are no rules: a definition declaring
+    // empty validation and no schema leaves the argument unrestricted
     #[test]
-    fn test766_validation_to_json_with_constraints() {
+    fn test765_shape_validations_empty() {
+        let validations =
+            MachinePlanBuilder::shape_validations(&[shape("media:integer", Some(MediaValidation::default()), None)])
+                .unwrap();
+        assert!(validations.is_empty(), "empty rules restrict nothing");
+    }
+
+    // TEST766: a definition's rules are the argument's one entry, named by
+    // the definition, its keys serialized as JSON fields
+    #[test]
+    fn test766_shape_validations_with_constraints() {
         let validation = MediaValidation {
             min: Some(50.0),
             max: Some(2000.0),
@@ -1214,14 +1272,36 @@ mod tests {
             allowed_values: None,
             signature: None,
         };
-        let json = MachinePlanBuilder::validation_to_json(Some(&validation));
-        assert!(
-            json.is_some(),
-            "Validation with constraints should return Some"
+        let validations =
+            MachinePlanBuilder::shape_validations(&[shape("media:integer", Some(validation), None)]).unwrap();
+        assert_eq!(validations.len(), 1);
+        assert_eq!(validations[0].media_urn, "media:integer");
+        let rules = validations[0].validation.as_ref().expect("the rules are carried");
+        assert_eq!(rules["min"], 50.0);
+        assert_eq!(rules["max"], 2000.0);
+        assert!(validations[0].schema.is_none());
+    }
+
+    // TEST8487: an argument whose type names a set of values carries the
+    // rules of each shape, each named by its definition, the schema among
+    // them; when one shape's definition declares no rules, that shape takes
+    // every value and the argument carries none
+    #[test]
+    fn test8487_shape_validations_of_a_set_of_values() {
+        let small = shape(
+            "media:enc=utf8;size=small",
+            Some(MediaValidation { max_length: Some(3), ..Default::default() }),
+            None,
         );
-        let json = json.unwrap();
-        assert_eq!(json["min"], 50.0);
-        assert_eq!(json["max"], 2000.0);
+        let large = shape("media:enc=utf8;size=large", None, Some(serde_json::json!({"type": "string", "minLength": 10})));
+        let validations = MachinePlanBuilder::shape_validations(&[large.clone(), small.clone()]).unwrap();
+        let named: Vec<&str> = validations.iter().map(|v| v.media_urn.as_str()).collect();
+        assert_eq!(named, ["media:enc=utf8;size=large", "media:enc=utf8;size=small"]);
+        assert_eq!(validations[0].schema, large.schema);
+        assert!(validations[0].validation.is_none());
+        assert_eq!(validations[1].validation.as_ref().unwrap()["max_length"], 3);
+        let any = shape("media:enc=utf8;size=any", None, None);
+        assert!(MachinePlanBuilder::shape_validations(&[small, any]).unwrap().is_empty());
     }
 
     // TEST767: Tests ArgumentInfo struct serialization to JSON
@@ -1237,13 +1317,22 @@ mod tests {
             is_required: false,
             is_sequence: false,
             is_main_input: false,
-            validation: Some(serde_json::json!({"min": 50, "max": 2000})),
+            validations: vec![ShapeValidation {
+                media_urn: "media:integer".to_string(),
+                validation: Some(serde_json::json!({"min": 50, "max": 2000})),
+                schema: None,
+            }],
         };
 
         let json = serde_json::to_string(&arg_info).expect("Should serialize");
         assert!(json.contains("\"name\":\"width\""));
         assert!(json.contains("\"resolution\":\"has_default\""));
         assert!(json.contains("\"default_value\":200"));
+        let parsed: serde_json::Value = serde_json::from_str(&json).expect("Should parse");
+        assert_eq!(
+            parsed["validations"],
+            serde_json::json!([{"media_urn": "media:integer", "validation": {"min": 50, "max": 2000}, "schema": null}])
+        );
     }
 
     // ==========================================================================
