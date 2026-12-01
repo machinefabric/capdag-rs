@@ -136,8 +136,10 @@ pub enum Command {
         capdag run pages.machine --explain\n\n\
         What a line leaves open is asked at a terminal, and named with the flag that gives it\n\
         in a script. A run that settled anything prints the line to run it again, asking nothing.\n\n\
-        A single result goes to stdout; several results are written as files, whose\n\
-        paths are listed on stdout. Progress, logs and errors go to stderr.\n\n\
+        A single result goes to stdout; several results are written as files in the\n\
+        working directory, whose paths are listed on stdout. With -o <dir>, every result,\n\
+        a single one too, is written as a file in <dir>. Progress, logs and errors go to\n\
+        stderr.\n\n\
         Ctrl-C stops the run: nothing new starts, what started finishes and is written.\n\
         Ctrl-C again aborts it.\n\n\
         --dry-run decides what the run would, asking what it would ask, and runs and installs\n\

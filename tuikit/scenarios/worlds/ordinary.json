@@ -28,6 +28,7 @@
   },
   "refused_machines": ["broken.machine"],
   "runs": {
+    "summarize-en": {"signals": [{"step": {"step": "summarize-en", "progress": 0.0}}, {"wait": 400}, {"step": {"step": "summarize-en", "progress": 0.5}}, {"wait": 400}, {"step": {"step": "summarize-en", "progress": 1.0}}], "end": {"completed": {"outputs": {"txt": "Three errands:\nbuy milk,\ncall the bank,\nread the report.\n"}}}},
     "bind-pdf": {"signals": [{"step": {"step": "bind-pdf", "progress": 0.0}}, {"wait": 300}, {"step": {"step": "bind-pdf", "progress": 1.0}}], "end": {"completed": {"outputs": {"pdf": "%PDF-1.7 the report, bound into one document\n"}}}},
     "pdf2png": {
       "signals": [{ "step": { "step": "pdf2png", "progress": 0.0 } }, { "wait": 300 }, { "step": { "step": "pdf2png", "progress": 1.0 } }],

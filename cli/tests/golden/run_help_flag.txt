@@ -64,7 +64,8 @@ Options:
           Say more: -v adds info logs and URNs, -vv debug logs
 
   -o, --output <DIR>
-          Write results into this directory (default: the working directory)
+          Write every result as a file in this directory. Without it, a single result goes to stdout
+          and several are written in the working directory
 
   -q, --quiet
           Say only what failed: errors, no cartridge logs
@@ -158,8 +159,10 @@ Examples:
 What a line leaves open is asked at a terminal, and named with the flag that gives it
 in a script. A run that settled anything prints the line to run it again, asking nothing.
 
-A single result goes to stdout; several results are written as files, whose
-paths are listed on stdout. Progress, logs and errors go to stderr.
+A single result goes to stdout; several results are written as files in the
+working directory, whose paths are listed on stdout. With -o <dir>, every result,
+a single one too, is written as a file in <dir>. Progress, logs and errors go to
+stderr.
 
 Ctrl-C stops the run: nothing new starts, what started finishes and is written.
 Ctrl-C again aborts it.

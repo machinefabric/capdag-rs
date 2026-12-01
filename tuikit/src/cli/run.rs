@@ -80,7 +80,7 @@ pub struct Args {
     /// What a live source captures, as JSON ('{"duration_ms":5000}')
     #[arg(long, value_name = "JSON")]
     pub selector: Option<String>,
-    /// Write results into this directory (default: the working directory)
+    /// Write every result as a file in this directory. Without it, a single result goes to stdout and several are written in the working directory
     #[arg(short, long, value_name = "DIR")]
     pub output: Option<PathBuf>,
     /// Overwrite result files that exist

@@ -1,0 +1,46 @@
+{
+  "title": "A run's single result printed on the terminal stays there once the live view ends",
+  "world": "ordinary",
+  "args": [
+    "run",
+    "[(doc, for=\"a reader in a hurry\") -> summarize-en -> summary]",
+    "notes.txt"
+  ],
+  "modes": {
+    "full_screen": {
+      "expect": {
+        "exit": 0,
+        "screen": [
+          "Three errands:",
+          "buy milk,",
+          "call the bank,",
+          "read the report.",
+          "✓ notes.txt  1 step · {*} s"
+        ]
+      }
+    },
+    "inline": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "Three errands:\nbuy milk,\ncall the bank,\nread the report.\n"
+        ],
+        "screen": [
+          "✓ notes.txt  1 step · {*} s"
+        ]
+      }
+    },
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "Three errands:\nbuy milk,\ncall the bank,\nread the report.\n"
+        ],
+        "shown": [
+          "[1/1] summarize-en  done",
+          "✓ notes.txt  1 step"
+        ]
+      }
+    }
+  }
+}
