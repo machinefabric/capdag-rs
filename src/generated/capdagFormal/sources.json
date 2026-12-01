@@ -165,11 +165,11 @@
     "lean_name": "CapDAG.Ask.exactly",
     "file": "CapDAG/Query.lean",
     "start": [
-      685,
+      700,
       1
     ],
     "end": [
-      688,
+      703,
       43
     ]
   },
@@ -3855,11 +3855,11 @@
     "lean_name": "CapDAG.Exec.accepts",
     "file": "CapDAG/Exec.lean",
     "start": [
-      455,
+      471,
       1
     ],
     "end": [
-      457,
+      473,
       43
     ]
   },
@@ -3915,11 +3915,11 @@
     "lean_name": "CapDAG.Exec.comparable",
     "file": "CapDAG/Exec.lean",
     "start": [
-      502,
+      518,
       1
     ],
     "end": [
-      502,
+      518,
       70
     ]
   },
@@ -3951,11 +3951,11 @@
     "lean_name": "CapDAG.Exec.endsOn",
     "file": "CapDAG/Exec.lean",
     "start": [
-      581,
+      597,
       1
     ],
     "end": [
-      583,
+      599,
       98
     ]
   },
@@ -3963,11 +3963,11 @@
     "lean_name": "CapDAG.Exec.equivalent",
     "file": "CapDAG/Exec.lean",
     "start": [
-      501,
+      517,
       1
     ],
     "end": [
-      501,
+      517,
       70
     ]
   },
@@ -3975,11 +3975,11 @@
     "lean_name": "CapDAG.Exec.flows",
     "file": "CapDAG/Exec.lean",
     "start": [
-      538,
+      554,
       1
     ],
     "end": [
-      539,
+      555,
       74
     ]
   },
@@ -3999,11 +3999,11 @@
     "lean_name": "CapDAG.Exec.mayFlow",
     "file": "CapDAG/Exec.lean",
     "start": [
-      545,
+      561,
       1
     ],
     "end": [
-      546,
+      562,
       74
     ]
   },
@@ -4107,11 +4107,11 @@
     "lean_name": "CapDAG.Exec.rankingKey",
     "file": "CapDAG/Exec.lean",
     "start": [
-      612,
+      628,
       1
     ],
     "end": [
-      614,
+      630,
       50
     ]
   },
@@ -4119,11 +4119,11 @@
     "lean_name": "CapDAG.Exec.routesInOrder",
     "file": "CapDAG/Exec.lean",
     "start": [
-      682,
+      698,
       1
     ],
     "end": [
-      686,
+      702,
       45
     ]
   },
@@ -4131,23 +4131,35 @@
     "lean_name": "CapDAG.Exec.select",
     "file": "CapDAG/Exec.lean",
     "start": [
-      620,
+      636,
       1
     ],
     "end": [
-      631,
+      647,
       9
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Exec.specializes",
+    "file": "CapDAG/Exec.lean",
+    "start": [
+      455,
+      1
+    ],
+    "end": [
+      462,
+      67
     ]
   },
   {
     "lean_name": "CapDAG.Exec.specificity",
     "file": "CapDAG/Exec.lean",
     "start": [
-      607,
+      623,
       1
     ],
     "end": [
-      607,
+      623,
       54
     ]
   },
@@ -4155,11 +4167,11 @@
     "lean_name": "CapDAG.Exec.splits",
     "file": "CapDAG/Exec.lean",
     "start": [
-      554,
+      570,
       1
     ],
     "end": [
-      557,
+      573,
       72
     ]
   },
@@ -4167,11 +4179,11 @@
     "lean_name": "CapDAG.Grade.ctorElim",
     "file": "CapDAG/Query.lean",
     "start": [
-      673,
+      688,
       1
     ],
     "end": [
-      683,
+      698,
       29
     ]
   },
@@ -4185,11 +4197,11 @@
     "lean_name": "CapDAG.Grade.exact.elim",
     "file": "CapDAG/Query.lean",
     "start": [
-      675,
+      690,
       3
     ],
     "end": [
-      676,
+      691,
       10
     ]
   },
@@ -4197,11 +4209,11 @@
     "lean_name": "CapDAG.Grade.guaranteed.elim",
     "file": "CapDAG/Query.lean",
     "start": [
-      677,
+      692,
       3
     ],
     "end": [
-      678,
+      693,
       15
     ]
   },
@@ -4209,11 +4221,11 @@
     "lean_name": "CapDAG.Grade.none.elim",
     "file": "CapDAG/Query.lean",
     "start": [
-      681,
+      696,
       3
     ],
     "end": [
-      682,
+      697,
       9
     ]
   },
@@ -4227,11 +4239,11 @@
     "lean_name": "CapDAG.Grade.possible.elim",
     "file": "CapDAG/Query.lean",
     "start": [
-      679,
+      694,
       3
     ],
     "end": [
-      680,
+      695,
       13
     ]
   },
@@ -4299,11 +4311,11 @@
     "lean_name": "CapDAG.Query.exactly",
     "file": "CapDAG/Query.lean",
     "start": [
-      690,
+      705,
       1
     ],
     "end": [
-      691,
+      706,
       66
     ]
   },
@@ -4323,11 +4335,11 @@
     "lean_name": "CapDAG.Query.grade",
     "file": "CapDAG/Query.lean",
     "start": [
-      693,
+      708,
       1
     ],
     "end": [
-      698,
+      713,
       18
     ]
   },
@@ -5313,11 +5325,11 @@
     "lean_name": "CapDAG.identity",
     "file": "CapDAG/Query.lean",
     "start": [
-      649,
+      664,
       1
     ],
     "end": [
-      649,
+      664,
       97
     ]
   },
@@ -5493,11 +5505,11 @@
     "lean_name": "CapDAG.instDecidableEqGrade",
     "file": "CapDAG/Query.lean",
     "start": [
-      683,
+      698,
       18
     ],
     "end": [
-      683,
+      698,
       29
     ]
   },
@@ -5682,6 +5694,18 @@
     ]
   },
   {
+    "lean_name": "CapDAG.instDecidableSpecializes",
+    "file": "CapDAG/Query.lean",
+    "start": [
+      493,
+      1
+    ],
+    "end": [
+      493,
+      97
+    ]
+  },
+  {
     "lean_name": "CapDAG.instDecidableUnconstrainedMedia",
     "file": "CapDAG/Cap.lean",
     "start": [
@@ -5793,11 +5817,11 @@
     "lean_name": "CapDAG.instReprGrade",
     "file": "CapDAG/Query.lean",
     "start": [
-      683,
+      698,
       12
     ],
     "end": [
-      683,
+      698,
       16
     ]
   },
@@ -5805,11 +5829,11 @@
     "lean_name": "CapDAG.instReprGrade.repr",
     "file": "CapDAG/Query.lean",
     "start": [
-      683,
+      698,
       12
     ],
     "end": [
-      683,
+      698,
       16
     ]
   },
@@ -5865,11 +5889,11 @@
     "lean_name": "CapDAG.jsonToYaml",
     "file": "CapDAG/Query.lean",
     "start": [
-      651,
+      666,
       1
     ],
     "end": [
-      654,
+      669,
       58
     ]
   },
@@ -8643,11 +8667,11 @@
     "lean_name": "_private.CapDAG.Exec.0.CapDAG.Exec.endsOnWf",
     "file": "CapDAG/Exec.lean",
     "start": [
-      574,
+      590,
       1
     ],
     "end": [
-      579,
+      595,
       19
     ]
   },
@@ -8739,11 +8763,11 @@
     "lean_name": "_private.CapDAG.Exec.0.CapDAG.Exec.sameClosedWf",
     "file": "CapDAG/Exec.lean",
     "start": [
-      565,
+      581,
       1
     ],
     "end": [
-      566,
+      582,
       79
     ]
   },
@@ -8751,11 +8775,11 @@
     "lean_name": "_private.CapDAG.Exec.0.CapDAG.Exec.sameSides",
     "file": "CapDAG/Exec.lean",
     "start": [
-      474,
+      490,
       1
     ],
     "end": [
-      478,
+      494,
       55
     ]
   },
@@ -8769,11 +8793,11 @@
     "lean_name": "_private.CapDAG.Exec.0.CapDAG.Exec.toRoute",
     "file": "CapDAG/Exec.lean",
     "start": [
-      679,
+      695,
       1
     ],
     "end": [
-      680,
+      696,
       93
     ]
   },
