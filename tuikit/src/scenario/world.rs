@@ -103,12 +103,16 @@ pub struct OwnCap {
     pub title: String,
     #[serde(default)]
     pub aliases: Vec<String>,
+    /// What its input takes from the stream, when it is not the cap's `in=`
+    /// itself: the URN of the input's stdin source.
+    #[serde(default)]
+    pub accepts: Option<String>,
 }
 
 impl OwnCap {
     /// The cap it declares, as the simplest cartridge declares one: its one
-    /// input taken from the stream, when its `in=` is not `media:void`, and
-    /// its one output.
+    /// input taken from the stream (what `accepts` names, else its `in=`),
+    /// when its `in=` is not `media:void`, and its one output.
     pub fn cap(&self) -> Result<Cap, String> {
         let urn = CapUrn::from_string(&self.urn).map_err(|e| format!("{}: {e}", self.urn))?;
         let void = MediaUrn::from_string(capdag::MEDIA_VOID).expect("MEDIA_VOID is a media URN");
@@ -117,9 +121,10 @@ impl OwnCap {
         let args = if takes.is_equivalent(&void) {
             Vec::new()
         } else {
+            let accepted = self.accepts.clone().unwrap_or_else(|| in_spec.clone());
             vec![serde_json::json!({
                 "media_urn": in_spec, "name": "input", "required": true, "is_sequence": false,
-                "streaming": false, "sources": [{ "stdin": in_spec }],
+                "streaming": false, "sources": [{ "stdin": accepted }],
             })]
         };
         serde_json::from_value(serde_json::json!({

@@ -1,19 +1,19 @@
 {
-  "title": "A run given a --dev-bin binary whose cap names a media type the fabric does not publish is refused before it is planned",
+  "title": "A run whose machine names a cap a --dev-bin binary declares with a media type the fabric does not publish is refused before it is planned",
   "world": "builder",
   "args": [
     "run",
-    "[in -> sentiment -> out]",
-    "-",
+    "[in -> disbind-pdf -> out]",
+    "report.pdf",
     "--dev-bin",
-    "nowhere/cartridge"
+    "nowhere-bin/cartridge"
   ],
   "modes": {
     "plain": {
       "expect": {
         "exit": 1,
         "shown": [
-          "cap 'cap:in=\"media:enc=utf8;nowhere-kind\";nowhere-words;out=\"media:enc=utf8;text=prose\"' references media URN 'media:enc=utf8;nowhere-kind', whose shape 'media:enc=utf8;nowhere-kind' is not in manifest v18"
+          "cap 'cap:disbind;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\"' references media URN 'media:document;ext=pdf;nowhere-kind', whose shape 'media:document;ext=pdf;nowhere-kind' is not in manifest v18"
         ]
       }
     }
