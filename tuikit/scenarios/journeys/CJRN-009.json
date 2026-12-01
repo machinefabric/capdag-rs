@@ -22,12 +22,12 @@
       "expect": {
         "exit": 0,
         "stdout": [
-          "report · 1.page-text.txt",
-          "report · 2.page-text.txt",
-          "report · 3.page-text.txt"
+          "report · 1.txt.txt",
+          "report · 2.txt.txt",
+          "report · 3.txt.txt"
         ],
         "shown": [
-          "Run it again with: capdag run '[(input=pdf) -> disbind-pdf -> (output=page-text)]' --input pdf=@report.pdf -o out",
+          "Run it again with: capdag run '[(input=pdf) -> disbind-pdf -> (output=txt)]' --input pdf=@report.pdf -o out",
           "✓ report.pdf  1 step"
         ]
       }

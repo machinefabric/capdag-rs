@@ -6,7 +6,7 @@
     "plain": {
       "expect": {
         "exit": 0,
-        "stdout": ["of 1 YAML, YAML, UTF-8:", "yaml2json"],
+        "stdout": ["of 1 YAML File:", "yaml2json"],
         "absent": ["neither a file type nor a live source's content", "media:ext=yml"]
       }
     },

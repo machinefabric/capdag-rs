@@ -3,7 +3,7 @@
   "world": "ordinary",
   "args": [
     "run",
-    "[(input=pdf) -> disbind-pdf -> (output=page-text)]",
+    "[(input=pdf) -> disbind-pdf -> (output=txt)]",
     "--input",
     "pdf=@report.pdf",
     "-o",
@@ -14,7 +14,7 @@
       "expect": {
         "exit": 0,
         "stdout": [
-          "report · 1.page-text.txt"
+          "report · 1.txt.txt"
         ],
         "absent": [
           "Run it again"
@@ -25,7 +25,7 @@
       "expect": {
         "exit": 0,
         "stdout": [
-          "report · 3.page-text.txt"
+          "report · 3.txt.txt"
         ],
         "absent": [
           "Run it again",

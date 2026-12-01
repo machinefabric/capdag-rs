@@ -5,7 +5,9 @@
     "run",
     "report.pdf",
     "--to",
-    "page-text",
+    "txt",
+    "--depth",
+    "1",
     "-o",
     "out"
   ],
@@ -15,7 +17,7 @@
         "exit": 0,
         "stdout": [
           "\"type\":\"rerun\"",
-          "\"argv\":[\"capdag\",\"run\",\"[(input=pdf) -> disbind-pdf -> (output=page-text)]\",\"--input\",\"pdf=@report.pdf\",\"-o\",\"out\"]",
+          "\"argv\":[\"capdag\",\"run\",\"[(input=pdf) -> disbind-pdf -> (output=txt)]\",\"--input\",\"pdf=@report.pdf\",\"-o\",\"out\"]",
           "\"type\":\"run_finished\""
         ]
       }

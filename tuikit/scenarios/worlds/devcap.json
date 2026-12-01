@@ -9,7 +9,7 @@
       "caps": [],
       "own_caps": [
         {
-          "urn": "cap:in=\"media:enc=utf8;plain-text\";out=\"media:enc=utf8;ext=txt;plain-text\";shout-words",
+          "urn": "cap:in=\"media:enc=utf8;text=prose\";out=\"media:enc=utf8;ext=txt;text=prose\";shout-words",
           "title": "Shout the words of a text",
           "aliases": ["shout-words"]
         }

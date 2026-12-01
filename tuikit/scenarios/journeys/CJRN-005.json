@@ -12,7 +12,7 @@
         "exit": 0,
         "stdout": [
           "1 pdf can become:",
-          "page-text",
+          "UTF-8, Plain Text, Prose",
           "txt"
         ],
         "shown": [
@@ -26,7 +26,7 @@
         "stdout": [
           "\"type\":\"input\"",
           "\"type\":\"target\"",
-          "\"alias\":\"page-text\""
+          "\"alias\":\"txt\""
         ]
       }
     }

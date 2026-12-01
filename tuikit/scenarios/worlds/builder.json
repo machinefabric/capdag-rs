@@ -33,7 +33,7 @@
         "version": "0.1.0",
         "own_caps": [
           {
-            "urn": "cap:in=\"media:enc=utf8;plain-text\";out=\"media:enc=utf8;fmt=json;record\";sentiment",
+            "urn": "cap:in=\"media:enc=utf8;text=prose\";out=\"media:enc=utf8;fmt=json;record\";sentiment",
             "title": "Sentiment of a text",
             "aliases": ["sentiment"]
           }
@@ -46,7 +46,7 @@
         "version": "0.1.0",
         "own_caps": [
           {
-            "urn": "cap:in=\"media:document;ext=pdf\";out=\"media:enc=utf8;plain-text\";pages-my-way",
+            "urn": "cap:in=\"media:document;ext=pdf\";out=\"media:enc=utf8;text=prose\";pages-my-way",
             "title": "Pages, my way",
             "aliases": ["disbind-pdf"]
           }

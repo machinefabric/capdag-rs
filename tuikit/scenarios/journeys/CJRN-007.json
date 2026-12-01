@@ -14,12 +14,12 @@
         "exit": 0,
         "stdout": [
           "5 machines make txt of 1 pdf:",
-          "[(input=pdf) -> disbind-pdf -> (output=page-text)]",
-          "[(input=png) -> ocr-gguf -> (output=digitized-text)]"
+          "[(input=pdf) -> disbind-pdf -> (output=txt)]",
+          "[(input=png) -> ocr-gguf -> (output=txt)]"
         ],
         "shown": [
-          "Run the first:  capdag run '[(input=pdf) -> disbind-pdf -> (output=page-text)]' report.pdf",
-          "Keep the first: echo '[(input=pdf) -> disbind-pdf -> (output=page-text)]' > txt.machine"
+          "Run the first:  capdag run '[(input=pdf) -> disbind-pdf -> (output=txt)]' report.pdf",
+          "Keep the first: echo '[(input=pdf) -> disbind-pdf -> (output=txt)]' > txt.machine"
         ]
       }
     },

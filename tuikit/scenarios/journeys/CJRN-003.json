@@ -8,7 +8,7 @@
         "exit": 0,
         "stdout": [
           "disbind-pdf — Disbind PDF Into Pages",
-          "Output: page-text [sequence]",
+          "Output: txt [sequence]",
           "Provided by pdfcartridge 1.42.0, bundled with capdag."
         ]
       }

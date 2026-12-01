@@ -1,5 +1,5 @@
 {
-  "title": "Choose what a file is to become at the terminal, and run the machine that makes it",
+  "title": "Choose what a file is to become, and the machine that makes it, at the terminal, and run it",
   "world": "ordinary",
   "args": [
     "run",
@@ -14,7 +14,13 @@
           "wait": "Choose what to make"
         },
         {
-          "type": "page-text"
+          "type": "txt"
+        },
+        {
+          "press": "Enter"
+        },
+        {
+          "wait": "Choose the machine"
         },
         {
           "press": "Enter"
@@ -23,12 +29,12 @@
       "expect": {
         "exit": 0,
         "stdout": [
-          "report · 1.page-text.txt",
-          "report · 2.page-text.txt",
-          "report · 3.page-text.txt"
+          "report · 1.txt.txt",
+          "report · 2.txt.txt",
+          "report · 3.txt.txt"
         ],
         "shown": [
-          "Run it again with: capdag run '[(input=pdf) -> disbind-pdf -> (output=page-text)]' --input pdf=@report.pdf -o out",
+          "Run it again with: capdag run '[(input=pdf) -> disbind-pdf -> (output=txt)]' --input pdf=@report.pdf -o out",
           "✓ report.pdf  1 step"
         ]
       }
@@ -38,7 +44,7 @@
         "exit": 2,
         "shown": [
           "options for what to make, and nobody to ask",
-          "--to page-text"
+          "--to txt"
         ],
         "absent": [
           "disbind-pdf  done"
