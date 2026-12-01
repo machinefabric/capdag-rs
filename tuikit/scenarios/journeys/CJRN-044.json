@@ -3,7 +3,7 @@
   "world": "offline",
   "args": ["caps", "pdf"],
   "modes": {
-    "plain": { "expect": { "exit": 1, "shown": ["cannot reach lab.machinefabric.com/exp/fabric-audit/fabric, and the fabric is not cached yet", "capdag --offline"] } },
-    "json": { "expect": { "exit": 1, "stdout": ["\"problem\":\"cannot reach lab.machinefabric.com/exp/fabric-audit/fabric, and the fabric is not cached yet\""] } }
+    "plain": { "expect": { "exit": 1, "shown": ["cannot reach fabric.capdag.com, and the fabric is not cached yet", "capdag --offline"] } },
+    "json": { "expect": { "exit": 1, "stdout": ["\"problem\":\"cannot reach fabric.capdag.com, and the fabric is not cached yet\""] } }
   }
 }
