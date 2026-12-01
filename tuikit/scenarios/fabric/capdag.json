@@ -1,6 +1,6 @@
 {
   "anchor": "https://lab.machinefabric.com/exp/fabric-audit/fabric",
-  "manifest_version": 17,
+  "manifest_version": 18,
   "caps": [
     {
       "urn": "cap:align-series;in=\"media:enc=utf8;fmt=json;list;record;time-series\";out=\"media:aligned-series;enc=utf8;fmt=json;list;record\"",
@@ -18607,10 +18607,9 @@
     },
     {
       "urn": "media:enc=utf8;ext=txt;text=prose",
-      "version": 6,
+      "version": 7,
       "media_type": "text/plain",
       "title": "UTF-8, Plain Text, Prose",
-      "profile_uri": "https://capdag.com/schema/plain-text",
       "description": "A .txt file of prose: text written to be read, such as a note, an article, a model's answer or what OCR read off a page.",
       "documentation": "## Purpose\n\nA `.txt` file is prose unless its bytes prove another `.txt` kind: the\nextension presumes prose, and what the bytes prove outweighs that presumption\n(a pip requirements file, `media:enc=utf8;ext=txt;text=pip-requirements`, is\nthat kind alone). This definition declares no content rules, so it is the one\n`.txt` kind that stands on the extension alone.\n\n## When to use\n\n- As what a `.txt` of prose is, where a cap takes or gives a file: a model's\n  answer, what OCR read off an image, a page of a document, saved as `.txt`.\n- Prose content that is no file is `media:enc=utf8;text=prose`, which every cap\n  that reads text as language takes. Where prose came from (digitized text, an\n  image description) is content only: it is not in the bytes, so saved as a\n  `.txt` it reads back as this type.\n\n## Notes\n\n- The `file-type = \"txt\"` narrowing binds this URN to the `.txt` extension and\n  `text/plain` MIME type at the registry level.\n- The payload is UTF-8 text. No structure, no schema, no metadata side-channel.\n  Token counts, finish reasons, and the like belong on the streaming-record type\n  `media:enc=utf8;fmt=ndjson;llm-text-stream`.",
       "dims": [

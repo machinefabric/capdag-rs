@@ -1,11 +1,12 @@
 //! Cap schema validation infrastructure
 //!
 //! This module provides strict validation of inputs and outputs against
-//! cap schemas, ensuring adherence to advertised specifications.
-//! Uses spec ID resolution to get media types and schemas from the media_defs table.
-//! Uses ProfileSchemaRegistry for JSON Schema-based validation of profiles.
+//! cap schemas, ensuring adherence to advertised specifications. A value is
+//! held to the media definitions its URN resolves to through the fabric
+//! registry: each definition's validation keys and its own JSON schema. A
+//! definition's `profile_uri` names where its type is described; it is no
+//! rule, and nothing is fetched from it.
 
-use crate::media::profile::ProfileSchemaRegistry;
 use crate::media::spec::{resolve_media_urn, ResolvedMediaDef};
 use crate::{ArgSource, Cap, CapArg};
 use serde_json::Value;
@@ -258,22 +259,16 @@ impl fmt::Display for ValidationError {
 
 impl std::error::Error for ValidationError {}
 
-/// Input argument validator using ProfileSchemaRegistry and FabricRegistry
+/// Input argument validator: holds argument values to their media
+/// definitions, through the fabric registry
 pub struct InputValidator {
-    schema_registry: Arc<ProfileSchemaRegistry>,
     fabric_registry: Arc<crate::FabricRegistry>,
 }
 
 impl InputValidator {
     /// Create a new InputValidator with the given registries
-    pub fn new(
-        schema_registry: Arc<ProfileSchemaRegistry>,
-        fabric_registry: Arc<crate::FabricRegistry>,
-    ) -> Self {
-        Self {
-            schema_registry,
-            fabric_registry,
-        }
+    pub fn new(fabric_registry: Arc<crate::FabricRegistry>) -> Self {
+        Self { fabric_registry }
     }
 
     /// Validate arguments against cap input schema
@@ -417,7 +412,7 @@ impl InputValidator {
                 field_name: arg_def.media_urn.clone(),
                 error: e.to_string(),
             })?;
-        match refusals_of_every_definition(&self.schema_registry, &cap_urn, &definitions, value).await? {
+        match refusals_of_every_definition(&cap_urn, &definitions, value)? {
             None => Ok(()),
             Some(refusals) => Err(ValidationError::InvalidArgumentType {
                 cap_urn,
@@ -434,15 +429,14 @@ impl InputValidator {
 /// refuses it; `None` when one takes it. Every definition is judged, so a
 /// definition whose rules are malformed is the cap's error
 /// (`InvalidCapSchema`, naming it) whichever definition takes the value.
-async fn refusals_of_every_definition(
-    schema_registry: &ProfileSchemaRegistry,
+fn refusals_of_every_definition(
     cap_urn: &str,
     definitions: &[ResolvedMediaDef],
     value: &Value,
 ) -> Result<Option<Vec<MediaDefRefusal>>, ValidationError> {
     let mut refusals = Vec::new();
     for definition in definitions {
-        refusals.push(definition_refusal(schema_registry, cap_urn, definition, value).await?);
+        refusals.push(definition_refusal(cap_urn, definition, value)?);
     }
     if refusals.iter().any(Option::is_none) {
         return Ok(None);
@@ -451,24 +445,21 @@ async fn refusals_of_every_definition(
 }
 
 /// Why `definition` refuses `value`: `None` when it takes it. The value is
-/// held to the definition's JSON schema (its own, or else its profile's),
-/// then to its validation rules; a definition with neither takes every value.
-async fn definition_refusal(
-    schema_registry: &ProfileSchemaRegistry,
+/// held to the definition's own JSON schema, then to its validation rules; a
+/// definition with neither takes every value. Its `profile_uri` is no rule:
+/// it names where the type is described, and nothing is fetched from it.
+fn definition_refusal(
     cap_urn: &str,
     definition: &ResolvedMediaDef,
     value: &Value,
 ) -> Result<Option<MediaDefRefusal>, ValidationError> {
-    let schema_errors = match (&definition.schema, &definition.profile_uri) {
-        (Some(schema), _) => validate_with_local_schema(schema, value).err(),
-        (None, Some(profile)) => schema_registry.validate(profile, value).await.err(),
-        (None, None) => None,
-    };
-    if let Some(schema_errors) = schema_errors {
-        return Ok(Some(MediaDefRefusal::Schema {
-            media_urn: definition.media_urn.clone(),
-            schema_errors,
-        }));
+    if let Some(schema) = &definition.schema {
+        if let Err(schema_errors) = validate_with_local_schema(schema, value) {
+            return Ok(Some(MediaDefRefusal::Schema {
+                media_urn: definition.media_urn.clone(),
+                schema_errors,
+            }));
+        }
     }
     let Some(validation) = &definition.validation else {
         return Ok(None);
@@ -505,22 +496,16 @@ fn validate_with_local_schema(schema: &Value, value: &Value) -> Result<(), Vec<S
 }
 
 
-/// Output validator using ProfileSchemaRegistry and FabricRegistry
+/// Output validator: holds a cap's output to its media definitions, through
+/// the fabric registry
 pub struct OutputValidator {
-    schema_registry: Arc<ProfileSchemaRegistry>,
     fabric_registry: Arc<crate::FabricRegistry>,
 }
 
 impl OutputValidator {
     /// Create a new OutputValidator with the given registries
-    pub fn new(
-        schema_registry: Arc<ProfileSchemaRegistry>,
-        fabric_registry: Arc<crate::FabricRegistry>,
-    ) -> Self {
-        Self {
-            schema_registry,
-            fabric_registry,
-        }
+    pub fn new(fabric_registry: Arc<crate::FabricRegistry>) -> Self {
+        Self { fabric_registry }
     }
 
     /// Hold `output` to the cap's main output's media URN, as an argument's
@@ -542,7 +527,7 @@ impl OutputValidator {
                 field_name: "output".to_string(),
                 error: e.to_string(),
             })?;
-        match refusals_of_every_definition(&self.schema_registry, &cap_urn, &definitions, output).await? {
+        match refusals_of_every_definition(&cap_urn, &definitions, output)? {
             None => Ok(()),
             Some(refusals) => Err(ValidationError::InvalidOutputType {
                 cap_urn,
@@ -1084,7 +1069,6 @@ impl SchemaValidator {
         &self,
         cap_urn: &str,
         arguments: &[serde_json::Value],
-        schema_registry: Arc<ProfileSchemaRegistry>,
         fabric_registry: Arc<crate::FabricRegistry>,
     ) -> Result<(), ValidationError> {
         let cap = self
@@ -1093,7 +1077,7 @@ impl SchemaValidator {
                 cap_urn: cap_urn.to_string(),
             })?;
 
-        let validator = InputValidator::new(schema_registry, fabric_registry);
+        let validator = InputValidator::new(fabric_registry);
         validator
             .validate_positional_arguments(cap, arguments)
             .await
@@ -1104,7 +1088,6 @@ impl SchemaValidator {
         &self,
         cap_urn: &str,
         output: &serde_json::Value,
-        schema_registry: Arc<ProfileSchemaRegistry>,
         fabric_registry: Arc<crate::FabricRegistry>,
     ) -> Result<(), ValidationError> {
         let cap = self
@@ -1113,7 +1096,7 @@ impl SchemaValidator {
                 cap_urn: cap_urn.to_string(),
             })?;
 
-        let validator = OutputValidator::new(schema_registry, fabric_registry);
+        let validator = OutputValidator::new(fabric_registry);
         validator.validate_output(cap, output).await
     }
 
@@ -1149,20 +1132,14 @@ mod tests {
     }
 
     // Helper to create test registries
-    async fn test_registries() -> (Arc<ProfileSchemaRegistry>, Arc<FabricRegistry>) {
-        let schema_registry = Arc::new(
-            ProfileSchemaRegistry::new()
-                .await
-                .expect("Failed to create schema registry"),
-        );
-        let fabric_registry = Arc::new(FabricRegistry::new_for_test());
-        (schema_registry, fabric_registry)
+    fn test_registries() -> Arc<FabricRegistry> {
+        Arc::new(FabricRegistry::new_for_test())
     }
 
     // TEST051: Test input validation succeeds with valid positional argument
     #[tokio::test]
     async fn test051_input_validation_success() {
-        let (schema_registry, fabric_registry) = test_registries().await;
+        let fabric_registry = test_registries();
         // Seed MEDIA_STRING so the validator can resolve the cap's arg
         // URN to a media def under the test registry's empty manifest.
         fabric_registry.insert_cached_media_def_for_test(crate::StoredMediaDef {
@@ -1179,7 +1156,7 @@ mod tests {
             metadata: None,
             extensions: Vec::new(),
         }).expect("the registry cache holds the test media def");
-        let validator = InputValidator::new(schema_registry, fabric_registry);
+        let validator = InputValidator::new(fabric_registry);
 
         let urn = CapUrn::from_string(&test_urn("type=test;cap")).unwrap();
         let mut cap = Cap::new(
@@ -1206,8 +1183,8 @@ mod tests {
     // TEST052: Test input validation fails with MissingRequiredArgument when required arg missing
     #[tokio::test]
     async fn test052_input_validation_missing_required() {
-        let (schema_registry, fabric_registry) = test_registries().await;
-        let validator = InputValidator::new(schema_registry, fabric_registry);
+        let fabric_registry = test_registries();
+        let validator = InputValidator::new(fabric_registry);
 
         let urn = CapUrn::from_string(&test_urn("type=test;cap")).unwrap();
         let mut cap = Cap::new(
@@ -1240,8 +1217,8 @@ mod tests {
     // TEST053: Test input validation fails with InvalidArgumentType when wrong type provided
     #[tokio::test]
     async fn test053_input_validation_wrong_type() {
-        let (schema_registry, fabric_registry) = test_registries().await;
-        let validator = InputValidator::new(schema_registry, Arc::clone(&fabric_registry));
+        let fabric_registry = test_registries();
+        let validator = InputValidator::new(Arc::clone(&fabric_registry));
 
         let urn = CapUrn::from_string(&test_urn("type=test;cap")).unwrap();
         let mut cap = Cap::new(
@@ -1935,8 +1912,8 @@ mod tests {
 
     /// A registry holding the definitions of the two shapes of `SIZE`: a
     /// small size of at most 3 bytes and a large one of at least 10.
-    async fn size_registries() -> (Arc<ProfileSchemaRegistry>, Arc<FabricRegistry>) {
-        let (schema_registry, fabric_registry) = test_registries().await;
+    fn size_registries() -> Arc<FabricRegistry> {
+        let fabric_registry = test_registries();
         fabric_registry
             .insert_cached_media_def_for_test(size_def(
                 SMALL,
@@ -1951,7 +1928,7 @@ mod tests {
                 MediaValidation { min_length: Some(10), ..Default::default() },
             ))
             .expect("the registry cache holds the test media def");
-        (schema_registry, fabric_registry)
+        fabric_registry
     }
 
     // TEST7352: an argument whose type names a set of values is held to the
@@ -1960,8 +1937,8 @@ mod tests {
     // holds it the same way.
     #[tokio::test]
     async fn test7352_an_argument_of_a_set_of_values_is_held_to_a_shapes_definition() {
-        let (schema_registry, fabric_registry) = size_registries().await;
-        let validator = InputValidator::new(schema_registry, Arc::clone(&fabric_registry));
+        let fabric_registry = size_registries();
+        let validator = InputValidator::new(Arc::clone(&fabric_registry));
         let mut cap = Cap::new(
             CapUrn::from_string(&test_urn("measure")).unwrap(),
             "Measure".to_string(),
@@ -2002,8 +1979,8 @@ mod tests {
     // definition of each shape, as an argument is.
     #[tokio::test]
     async fn test7353_an_output_of_a_set_of_values_is_held_to_a_shapes_definition() {
-        let (schema_registry, fabric_registry) = size_registries().await;
-        let validator = OutputValidator::new(schema_registry, Arc::clone(&fabric_registry));
+        let fabric_registry = size_registries();
+        let validator = OutputValidator::new(Arc::clone(&fabric_registry));
         let mut cap = Cap::new(
             CapUrn::from_string(&format!(r#"cap:in="media:void";measure;out="{SIZE}""#)).unwrap(),
             "Measure".to_string(),
@@ -2038,6 +2015,55 @@ mod tests {
             .expect_err("a value no shape's schema takes is refused")
             .to_string();
         assert!(refusal.contains(SMALL) && refusal.contains(LARGE), "each definition is named: {refusal}");
+    }
+
+    // TEST7356: a media definition's profile URL is no rule: a definition
+    // naming a profile and declaring neither a schema nor validation keys
+    // takes every value, a string under a URL ending `/schema/integer`
+    // among them, as an argument's value and as an output, and nothing is
+    // fetched from the URL.
+    #[tokio::test]
+    async fn test7356_a_profile_url_is_no_rule_and_nothing_is_fetched() {
+        use crate::fabric::stub_registry::{Answer, StubRegistry};
+        const COUNT: &str = "media:count;numeric";
+        let served = StubRegistry::start(|_| Answer::Body(br#"{"type": "integer"}"#.to_vec())).await;
+        let fabric_registry = test_registries();
+        fabric_registry
+            .insert_cached_media_def_for_test(crate::StoredMediaDef {
+                dims: Vec::new(),
+                version: 1,
+                urn: COUNT.to_string(),
+                media_type: "application/json".to_string(),
+                title: "Count".to_string(),
+                profile_uri: Some(format!("{}/schema/integer", served.anchor)),
+                schema: None,
+                description: None,
+                documentation: None,
+                validation: None,
+                metadata: None,
+                extensions: Vec::new(),
+            })
+            .expect("the registry cache holds the test media def");
+        let mut cap = Cap::new(
+            CapUrn::from_string(&format!(r#"cap:in="media:void";count;out="{COUNT}""#)).unwrap(),
+            "Count".to_string(),
+            vec!["count".to_string()],
+        );
+        cap.add_arg(CapArg::new(COUNT, "count", true, vec![ArgSource::Position { position: 0 }]));
+        cap.add_output(CapOutput::new(COUNT, "count", "The count"));
+        let inputs = InputValidator::new(Arc::clone(&fabric_registry));
+        let outputs = OutputValidator::new(Arc::clone(&fabric_registry));
+        for value in [json!("twelve"), json!(2.5), json!({"n": 1}), json!(12)] {
+            inputs
+                .validate_positional_arguments(&cap, &[value.clone()])
+                .await
+                .unwrap_or_else(|e| panic!("{value} is an argument value: {e}"));
+            outputs
+                .validate_output(&cap, &value)
+                .await
+                .unwrap_or_else(|e| panic!("{value} is an output: {e}"));
+        }
+        assert_eq!(served.total_requests(), 0, "nothing is fetched from a profile URL");
     }
 
     // TEST7355: the cap's media references resolve shape by shape: save-as-txt,
@@ -2109,7 +2135,6 @@ mod tests {
 /// Validate cap arguments against canonical definition
 pub async fn validate_cap_arguments(
     registry: &crate::cap::registry::FabricRegistry,
-    schema_registry: Arc<ProfileSchemaRegistry>,
     fabric_registry: Arc<crate::FabricRegistry>,
     cap_urn: &str,
     arguments: &[Value],
@@ -2121,7 +2146,7 @@ pub async fn validate_cap_arguments(
             .map_err(|_| ValidationError::UnknownCap {
                 cap_urn: cap_urn.to_string(),
             })?;
-    let validator = InputValidator::new(schema_registry, fabric_registry);
+    let validator = InputValidator::new(fabric_registry);
     validator
         .validate_positional_arguments(&canonical_cap, arguments)
         .await
@@ -2130,7 +2155,6 @@ pub async fn validate_cap_arguments(
 /// Validate cap output against canonical definition
 pub async fn validate_cap_output(
     registry: &crate::cap::registry::FabricRegistry,
-    schema_registry: Arc<ProfileSchemaRegistry>,
     fabric_registry: Arc<crate::FabricRegistry>,
     cap_urn: &str,
     output: &Value,
@@ -2142,7 +2166,7 @@ pub async fn validate_cap_output(
             .map_err(|_| ValidationError::UnknownCap {
                 cap_urn: cap_urn.to_string(),
             })?;
-    let validator = OutputValidator::new(schema_registry, fabric_registry);
+    let validator = OutputValidator::new(fabric_registry);
     validator.validate_output(&canonical_cap, output).await
 }
 
