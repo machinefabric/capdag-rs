@@ -1,6 +1,6 @@
 {
   "anchor": "https://lab.machinefabric.com/exp/fabric-audit/fabric",
-  "manifest_version": 18,
+  "manifest_version": 19,
   "caps": [
     {
       "urn": "cap:align-series;in=\"media:enc=utf8;fmt=json;list;record;time-series\";out=\"media:aligned-series;enc=utf8;fmt=json;list;record\"",
@@ -10487,7 +10487,7 @@
     },
     {
       "urn": "cap:in=\"media:enc=utf8\";out=\"media:dag-shout;enc=utf8\";test-dag-shout",
-      "version": 4,
+      "version": 5,
       "title": "Test DAG (test-dag-shout)",
       "aliases": [
         "test-dag-shout"
@@ -10533,6 +10533,58 @@
             }
           ],
           "arg_description": "How long to take, in milliseconds"
+        },
+        {
+          "media_urn": "media:dag-warn;enc=utf8",
+          "name": "warn",
+          "required": false,
+          "is_sequence": false,
+          "streaming": false,
+          "sources": [
+            {
+              "cli_flag": "--warn"
+            }
+          ],
+          "arg_description": "A warning to log"
+        },
+        {
+          "media_urn": "media:dag-note;enc=utf8",
+          "name": "note",
+          "required": false,
+          "is_sequence": false,
+          "streaming": false,
+          "sources": [
+            {
+              "cli_flag": "--note"
+            }
+          ],
+          "arg_description": "A note to log at info"
+        },
+        {
+          "media_urn": "media:dag-fault;enc=utf8",
+          "name": "fault",
+          "required": false,
+          "is_sequence": false,
+          "streaming": false,
+          "sources": [
+            {
+              "cli_flag": "--fault"
+            }
+          ],
+          "arg_description": "An error to log"
+        },
+        {
+          "media_urn": "media:dag-crash;enc=utf8",
+          "name": "crash",
+          "required": false,
+          "is_sequence": false,
+          "streaming": false,
+          "sources": [
+            {
+              "cli_flag": "--crash"
+            }
+          ],
+          "arg_description": "A crash message to end the process with"
         }
       ],
       "outputs": [
@@ -16456,6 +16508,20 @@
       ]
     },
     {
+      "urn": "media:dag-crash;enc=utf8",
+      "version": 1,
+      "media_type": "text/plain",
+      "title": "Test dag-crash (UTF-8)",
+      "description": "A value of the test cartridge: dag-crash, the message it ends its process with",
+      "documentation": "Internal test media type. Used only in test scenarios.",
+      "dims": [
+        {
+          "dim": "encoding",
+          "value": "utf8"
+        }
+      ]
+    },
+    {
       "urn": "media:dag-delay-ms;numeric",
       "version": 2,
       "media_type": "text/plain",
@@ -16475,6 +16541,20 @@
       "media_type": "text/plain",
       "title": "Test dag-fail-on (UTF-8)",
       "description": "A value of the test cartridge: dag-fail-on",
+      "documentation": "Internal test media type. Used only in test scenarios.",
+      "dims": [
+        {
+          "dim": "encoding",
+          "value": "utf8"
+        }
+      ]
+    },
+    {
+      "urn": "media:dag-fault;enc=utf8",
+      "version": 1,
+      "media_type": "text/plain",
+      "title": "Test dag-fault (UTF-8)",
+      "description": "A value of the test cartridge: dag-fault, an error it logs",
       "documentation": "Internal test media type. Used only in test scenarios.",
       "dims": [
         {
@@ -16554,6 +16634,20 @@
       ]
     },
     {
+      "urn": "media:dag-note;enc=utf8",
+      "version": 1,
+      "media_type": "text/plain",
+      "title": "Test dag-note (UTF-8)",
+      "description": "A value of the test cartridge: dag-note, a note it logs at info",
+      "documentation": "Internal test media type. Used only in test scenarios.",
+      "dims": [
+        {
+          "dim": "encoding",
+          "value": "utf8"
+        }
+      ]
+    },
+    {
       "urn": "media:dag-pair;enc=utf8",
       "version": 3,
       "media_type": "text/plain",
@@ -16615,6 +16709,20 @@
       "media_type": "text/plain",
       "title": "Test dag-shout (UTF-8)",
       "description": "A value of the test cartridge: dag-shout",
+      "documentation": "Internal test media type. Used only in test scenarios.",
+      "dims": [
+        {
+          "dim": "encoding",
+          "value": "utf8"
+        }
+      ]
+    },
+    {
+      "urn": "media:dag-warn;enc=utf8",
+      "version": 1,
+      "media_type": "text/plain",
+      "title": "Test dag-warn (UTF-8)",
+      "description": "A value of the test cartridge: dag-warn, a warning it logs",
       "documentation": "Internal test media type. Used only in test scenarios.",
       "dims": [
         {
@@ -26468,7 +26576,7 @@
     {
       "name": "test-dag-shout",
       "target": "cap:in=\"media:enc=utf8\";out=\"media:dag-shout;enc=utf8\";test-dag-shout",
-      "version": 4
+      "version": 5
     },
     {
       "name": "test-dag-words",
