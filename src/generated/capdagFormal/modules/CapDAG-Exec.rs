@@ -127,7 +127,7 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dWfAsk_dwithin_delim_d__redArg(x_
 }
 
 // Lean: CapDAG.Exec.accepts
-// Source: CapDAG/Exec.lean:455:1
+// Source: CapDAG/Exec.lean:471:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dExec_daccepts(x_1: Obj, x_2: Obj) -> u8 {
     let x_3: Obj = l_CapDAG_dExec_dqueryOfPattern(x_1);
     let x_4: u8 = l_CapDAG_dExec_dqueryAdmits(x_3, x_2);
@@ -136,7 +136,7 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dExec_daccepts(x_1: Obj, x_2: Obj) -> u
 
 // Lean: CapDAG.Exec.accepts._boxed
 // Compiled from: CapDAG.Exec.accepts
-// Source: CapDAG/Exec.lean:455:1
+// Source: CapDAG/Exec.lean:471:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dExec_daccepts_d__boxed(x_1: Obj, x_2: Obj) -> Obj {
     let x_3: u8 = l_CapDAG_dExec_daccepts(x_1, x_2);
     let x_4: Obj = rt::lean_box(x_3 as usize);
@@ -328,7 +328,7 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dcapRequires(x_1: Obj, x_2: Obj) 
 }
 
 // Lean: CapDAG.Exec.comparable
-// Source: CapDAG/Exec.lean:502:1
+// Source: CapDAG/Exec.lean:518:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dcomparable(x_1: Obj, x_2: Obj) -> u8 {
     let x_3: u8 = l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dsameSides(x_1, x_2);
     match x_3 {
@@ -344,7 +344,7 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dcomparable(x_1: Obj, x_2: Obj) -
 
 // Lean: CapDAG.Exec.comparable._boxed
 // Compiled from: CapDAG.Exec.comparable
-// Source: CapDAG/Exec.lean:502:1
+// Source: CapDAG/Exec.lean:518:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dcomparable_d__boxed(x_1: Obj, x_2: Obj) -> Obj {
     let x_3: u8 = l_CapDAG_dExec_dcomparable(x_1, x_2);
     rt::lean_dec_ref(x_2);
@@ -398,7 +398,7 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dExec_deffectOk_d__boxed(x_1: Obj, x_2:
 }
 
 // Lean: CapDAG.Exec.endsOn
-// Source: CapDAG/Exec.lean:581:1
+// Source: CapDAG/Exec.lean:597:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dendsOn(x_1: Obj, x_2: Obj) -> Obj {
     let x_3: Obj = l_CapDAG_dExec_dsplits(x_2);
     let x_4: Obj = l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dendsOnWf(x_1, x_3);
@@ -406,7 +406,7 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dendsOn(x_1: Obj, x_2: Obj) -> Ob
 }
 
 // Lean: CapDAG.Exec.equivalent
-// Source: CapDAG/Exec.lean:501:1
+// Source: CapDAG/Exec.lean:517:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dequivalent(x_1: Obj, x_2: Obj) -> u8 {
     let x_3: u8 = l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dsameSides(x_1, x_2);
     match x_3 {
@@ -422,7 +422,7 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dequivalent(x_1: Obj, x_2: Obj) -
 
 // Lean: CapDAG.Exec.equivalent._boxed
 // Compiled from: CapDAG.Exec.equivalent
-// Source: CapDAG/Exec.lean:501:1
+// Source: CapDAG/Exec.lean:517:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dequivalent_d__boxed(x_1: Obj, x_2: Obj) -> Obj {
     let x_3: u8 = l_CapDAG_dExec_dequivalent(x_1, x_2);
     rt::lean_dec_ref(x_2);
@@ -432,7 +432,7 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dequivalent_d__boxed(x_1: Obj, x_
 }
 
 // Lean: CapDAG.Exec.flows
-// Source: CapDAG/Exec.lean:538:1
+// Source: CapDAG/Exec.lean:554:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dflows(x_1: Obj, x_2: Obj) -> u8 {
     let x_3: Obj = rt::lean_ctor_get(x_1, 1);
     let x_4: Obj = rt::lean_ctor_get(x_2, 0);
@@ -442,7 +442,7 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dflows(x_1: Obj, x_2: Obj) -> u8 
 
 // Lean: CapDAG.Exec.flows._boxed
 // Compiled from: CapDAG.Exec.flows
-// Source: CapDAG/Exec.lean:538:1
+// Source: CapDAG/Exec.lean:554:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dflows_d__boxed(x_1: Obj, x_2: Obj) -> Obj {
     let x_3: u8 = l_CapDAG_dExec_dflows(x_1, x_2);
     rt::lean_dec_ref(x_2);
@@ -469,7 +469,7 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dmayDispatch_d__boxed(x_1: Obj, x
 }
 
 // Lean: CapDAG.Exec.mayFlow
-// Source: CapDAG/Exec.lean:545:1
+// Source: CapDAG/Exec.lean:561:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dmayFlow(x_1: Obj, x_2: Obj) -> u8 {
     let x_3: Obj = rt::lean_ctor_get(x_1, 1);
     rt::lean_inc_ref(x_3);
@@ -483,7 +483,7 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dmayFlow(x_1: Obj, x_2: Obj) -> u
 
 // Lean: CapDAG.Exec.mayFlow._boxed
 // Compiled from: CapDAG.Exec.mayFlow
-// Source: CapDAG/Exec.lean:545:1
+// Source: CapDAG/Exec.lean:561:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dmayFlow_d__boxed(x_1: Obj, x_2: Obj) -> Obj {
     let x_3: u8 = l_CapDAG_dExec_dmayFlow(x_1, x_2);
     let x_4: Obj = rt::lean_box(x_3 as usize);
@@ -861,7 +861,7 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dqueryProducing(x_1: Obj, x_2: Ob
 }
 
 // Lean: CapDAG.Exec.rankingKey
-// Source: CapDAG/Exec.lean:612:1
+// Source: CapDAG/Exec.lean:628:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dExec_drankingKey(x_1: Obj, x_2: Obj) -> Obj {
     let x_3: Obj = l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dWfCap_dtoCap(x_1);
     let x_4: Obj = l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dWfCap_dtoCap(x_2);
@@ -870,7 +870,7 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dExec_drankingKey(x_1: Obj, x_2: Obj) -
 }
 
 // Lean: CapDAG.Exec.routesInOrder
-// Source: CapDAG/Exec.lean:682:1
+// Source: CapDAG/Exec.lean:698:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dExec_droutesInOrder(x_1: Obj, x_2: Obj) -> Obj {
     let x_3: Obj = rt::lean_box(0);
     let x_4: Obj = l_List_dmapTR_dloop_d__at___dCapDAG_dExec_droutesInOrder_dspec__0(x_2, x_3);
@@ -879,15 +879,93 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dExec_droutesInOrder(x_1: Obj, x_2: Obj
 }
 
 // Lean: CapDAG.Exec.select
-// Source: CapDAG/Exec.lean:620:1
+// Source: CapDAG/Exec.lean:636:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dselect(x_1: Obj, x_2: Obj) -> Obj {
     let x_3: Obj = rt::lean_box(0);
     let x_4: Obj = l_List_dfoldl_d__at___dCapDAG_dExec_dselect_dspec__0(x_2, x_3, x_1);
     return x_4;
 }
 
+// Lean: CapDAG.Exec.specializes
+// Source: CapDAG/Exec.lean:455:1
+pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dspecializes(x_1: Obj, x_2: Obj) -> u8 {
+    let x_3: Obj = rt::lean_ctor_get(x_2, 0);
+    let x_4: Obj = rt::lean_ctor_get(x_1, 0);
+    let x_5: Obj = rt::lean_ctor_get(x_1, 1);
+    let x_6: Obj = rt::lean_ctor_get(x_1, 2);
+    let mut x_8: Obj;
+    let mut x_9: u8;
+    'b7: {
+        let x_17: u8 = (!rt::lean_is_exclusive(x_1)) as u8;
+        match x_17 {
+            0 => {
+                x_8 = x_1;
+                x_9 = x_17;
+                break 'b7;
+            }
+            _ => {
+                rt::lean_inc(x_6);
+                rt::lean_inc(x_5);
+                rt::lean_inc(x_4);
+                rt::lean_dec(x_1);
+                x_8 = rt::lean_box(0);
+                x_9 = x_17;
+                break 'b7;
+            }
+        }
+    }
+    rt::lean_inc_ref(x_4);
+    rt::lean_inc_ref(x_3);
+    let x_10: u8 = l_TaggedUrn_dExec_dmeets(x_3, x_4);
+    match x_10 {
+        0 => {
+            rt::lean_del_object(x_8);
+            rt::lean_dec_ref(x_6);
+            rt::lean_dec_ref(x_5);
+            rt::lean_dec_ref(x_4);
+            rt::lean_dec_ref(x_2);
+            return x_10;
+        }
+        _ => {
+            rt::lean_inc_ref(x_3);
+            let x_11: Obj = l_TaggedUrn_dUrn_dmeet(x_3, x_4);
+            let x_12: u8 = 0u8;
+            let mut x_14: Obj;
+            'b13: {
+                match x_9 {
+                    0 => {
+                        rt::lean_ctor_set(x_8, 0, x_11);
+                        x_14 = x_8;
+                        break 'b13;
+                    }
+                    _ => {
+                        let x_16: Obj = rt::lean_alloc_ctor(0, 3, 1);
+                        rt::lean_ctor_set(x_16, 0, x_11);
+                        rt::lean_ctor_set(x_16, 1, x_5);
+                        rt::lean_ctor_set(x_16, 2, x_6);
+                        x_14 = x_16;
+                        break 'b13;
+                    }
+                }
+            }
+            rt::lean_ctor_set_uint8(x_14, 3 * ::core::mem::size_of::<usize>(), x_12);
+            let x_15: u8 = l_CapDAG_dExec_ddispatch(x_2, x_14);
+            return x_15;
+        }
+    }
+}
+
+// Lean: CapDAG.Exec.specializes._boxed
+// Compiled from: CapDAG.Exec.specializes
+// Source: CapDAG/Exec.lean:455:1
+pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dspecializes_d__boxed(x_1: Obj, x_2: Obj) -> Obj {
+    let x_3: u8 = l_CapDAG_dExec_dspecializes(x_1, x_2);
+    let x_4: Obj = rt::lean_box(x_3 as usize);
+    return x_4;
+}
+
 // Lean: CapDAG.Exec.specificity
-// Source: CapDAG/Exec.lean:607:1
+// Source: CapDAG/Exec.lean:623:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dspecificity(x_1: Obj) -> Obj {
     let x_2: Obj = l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dWfCap_dtoCap(x_1);
     let x_3: Obj = l_CapDAG_dcapScore(x_2);
@@ -895,7 +973,7 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dspecificity(x_1: Obj) -> Obj {
 }
 
 // Lean: CapDAG.Exec.splits
-// Source: CapDAG/Exec.lean:554:1
+// Source: CapDAG/Exec.lean:570:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dsplits(x_1: Obj) -> Obj {
     let x_2: Obj = l_TaggedUrn_dUrn_dsplits(x_1);
     let x_3: Obj = rt::lean_box(0);
@@ -2139,7 +2217,7 @@ pub(crate) unsafe extern "C" fn l___private_dCapDAG_dExec_d0_dCapDAG_dExec_daskM
 }
 
 // Lean: _private.CapDAG.Exec.0.CapDAG.Exec.endsOnWf
-// Source: CapDAG/Exec.lean:574:1
+// Source: CapDAG/Exec.lean:590:1
 pub(crate) unsafe extern "C" fn l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dendsOnWf(x_1: Obj, x_2: Obj) -> Obj {
     match rt::lean_obj_tag(x_2) {
         0 => {
@@ -2623,7 +2701,7 @@ pub(crate) unsafe extern "C" fn l___private_dCapDAG_dExec_d0_dCapDAG_dExec_drequ
 }
 
 // Lean: _private.CapDAG.Exec.0.CapDAG.Exec.sameClosedWf
-// Source: CapDAG/Exec.lean:565:1
+// Source: CapDAG/Exec.lean:581:1
 pub(crate) unsafe extern "C" fn l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dsameClosedWf(x_1: Obj, x_2: Obj) -> u8 {
     rt::lean_inc_ref(x_2);
     rt::lean_inc_ref(x_1);
@@ -2643,7 +2721,7 @@ pub(crate) unsafe extern "C" fn l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dsame
 
 // Lean: _private.CapDAG.Exec.0.CapDAG.Exec.sameClosedWf._boxed
 // Compiled from: _private.CapDAG.Exec.0.CapDAG.Exec.sameClosedWf
-// Source: CapDAG/Exec.lean:565:1
+// Source: CapDAG/Exec.lean:581:1
 pub(crate) unsafe extern "C" fn l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dsameClosedWf_d__boxed(x_1: Obj, x_2: Obj) -> Obj {
     let x_3: u8 = l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dsameClosedWf(x_1, x_2);
     let x_4: Obj = rt::lean_box(x_3 as usize);
@@ -2651,7 +2729,7 @@ pub(crate) unsafe extern "C" fn l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dsame
 }
 
 // Lean: _private.CapDAG.Exec.0.CapDAG.Exec.sameSides
-// Source: CapDAG/Exec.lean:474:1
+// Source: CapDAG/Exec.lean:490:1
 pub(crate) unsafe extern "C" fn l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dsameSides(x_1: Obj, x_2: Obj) -> u8 {
     let x_3: Obj = rt::lean_ctor_get(x_2, 0);
     let x_4: Obj = rt::lean_ctor_get(x_2, 1);
@@ -2712,7 +2790,7 @@ pub(crate) unsafe extern "C" fn l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dsame
 
 // Lean: _private.CapDAG.Exec.0.CapDAG.Exec.sameSides._boxed
 // Compiled from: _private.CapDAG.Exec.0.CapDAG.Exec.sameSides
-// Source: CapDAG/Exec.lean:474:1
+// Source: CapDAG/Exec.lean:490:1
 pub(crate) unsafe extern "C" fn l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dsameSides_d__boxed(x_1: Obj, x_2: Obj) -> Obj {
     let x_3: u8 = l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dsameSides(x_1, x_2);
     rt::lean_dec_ref(x_2);
@@ -2765,7 +2843,7 @@ pub(crate) unsafe extern "C" fn l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dsele
 }
 
 // Lean: _private.CapDAG.Exec.0.CapDAG.Exec.toRoute
-// Source: CapDAG/Exec.lean:679:1
+// Source: CapDAG/Exec.lean:695:1
 pub(crate) unsafe extern "C" fn l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dtoRoute(x_1: Obj) -> Obj {
     let x_2: Obj = rt::lean_ctor_get(x_1, 0);
     let x_3: Obj = rt::lean_ctor_get(x_1, 1);

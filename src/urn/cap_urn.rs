@@ -734,6 +734,19 @@ impl CapUrn {
         crate::formal::exec::dispatch(self.formal.clone(), request.formal.clone())
     }
 
+    /// Whether this concrete cap specializes the abstract cap `abstract_cap`:
+    /// the widest input both take holds something, and this cap serves the
+    /// abstract cap read as a call on that input, with the abstract cap's
+    /// output and tags and any effect. So a pass-through or a patch converter
+    /// specializes an umbrella over the converters of its kind, and a cap that
+    /// shares no input with the umbrella does not.
+    ///
+    /// Decided by the proved model (`CapDAG.Exec.specializes`, which
+    /// `specializes_decides` shows is `CapDAG.specializes`).
+    pub fn specializes(&self, abstract_cap: &CapUrn) -> bool {
+        crate::formal::exec::specializes(abstract_cap.formal.clone(), self.formal.clone())
+    }
+
     /// The position in `candidates` of the cap the proved ranking chooses to
     /// serve `request` (`CapDAG.Exec.select`): among the candidates that serve
     /// it, the one whose ranking key is least, and of equal keys the first.
@@ -4205,6 +4218,27 @@ mod tier_tests {
         assert!(caps.iter().all(|cap| cap.is_dispatchable(&request)));
         assert_eq!(CapMatcher::find_all_matches(&caps, &request), vec![&a, &b]);
         assert_eq!(CapUrn::select(&caps, &request), Some(1));
+    }
+
+    // TEST7410: A concrete cap specializes an abstract cap when it serves the abstract cap read as a call on the input both take, with any effect: a pass-through that takes anything, a patch converter and a converter that takes anything specialize an image umbrella; a converter from JPEG does not specialize an umbrella over PNG
+    #[test]
+    fn test7410_specializes_on_the_input_both_take_with_any_effect() {
+        let p = |s: &str| CapUrn::from_string(s).unwrap_or_else(|e| panic!("{s}: {e}"));
+        let umbrella = p("cap:convert-image;in=media:image;out=media:image");
+        for concrete in [
+            "cap:convert-image;effect=none;in=media:;out=media:",
+            r#"cap:convert-image;effect=patch;in=media:image;out="media:ext=png;image""#,
+            "cap:convert-image;in=media:;out=media:image",
+        ] {
+            assert!(p(concrete).specializes(&umbrella), "{concrete} specializes {umbrella}");
+        }
+        let png_umbrella = p(r#"cap:convert-image;in="media:ext=png;image";out=media:image"#);
+        let from_jpeg = p(r#"cap:convert-image;in="media:ext=jpeg;image";out=media:image"#);
+        assert!(!from_jpeg.specializes(&png_umbrella), "they share no input");
+        // The umbrella's own call, with the pass-through's input, asks for the
+        // effect the umbrella writes, which the pass-through does not have.
+        let pass_through = p("cap:convert-image;effect=none;in=media:;out=media:");
+        assert!(!pass_through.is_dispatchable(&umbrella.clone().with_in_spec("media:".to_string())));
     }
 
 }
