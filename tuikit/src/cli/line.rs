@@ -1551,17 +1551,7 @@ async fn open_options(registry: &Arc<FabricRegistry>, plan: &StrandPlan) -> CliR
             }
         };
         for slot in open {
-            let allowed = slot
-                .validation
-                .as_ref()
-                .and_then(|validation| validation.get("allowed_values"))
-                .and_then(serde_json::Value::as_array)
-                .map(|values| {
-                    values
-                        .iter()
-                        .map(|value| value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string()))
-                        .collect()
-                });
+            let allowed = allowed_values(&slot.validations);
             options.push(OpenOption {
                 step: step_name.clone(),
                 name: slot.name.clone(),
@@ -1573,6 +1563,31 @@ async fn open_options(registry: &Arc<FabricRegistry>, plan: &StrandPlan) -> CliR
         }
     }
     Ok(options)
+}
+
+/// The values an option may be given, when its type lists them: a value is
+/// the option's when some shape of its type takes it, so the values are those
+/// every shape's definition allows, together, and none are listed when a shape
+/// allows a value its rules do not list (no rules, or rules other than a list).
+fn allowed_values(validations: &[p::ShapeValidation]) -> Option<Vec<String>> {
+    if validations.is_empty() {
+        return None;
+    }
+    let mut allowed = Vec::new();
+    for shape in validations {
+        let values = shape
+            .validation
+            .as_ref()
+            .and_then(|validation| validation.get("allowed_values"))
+            .and_then(serde_json::Value::as_array)?;
+        for value in values {
+            let value = value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string());
+            if !allowed.contains(&value) {
+                allowed.push(value);
+            }
+        }
+    }
+    Some(allowed)
 }
 
 /// A planned machine, as it is listed: in alias form, with its step count and

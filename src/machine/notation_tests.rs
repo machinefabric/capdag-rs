@@ -481,6 +481,53 @@ fn test12738_a_constant_is_bound_and_validated() {
     assert!(!equivalent("[(path, window=20) -> compare -> r]", "[path -> compare -> r]"));
 }
 
+// TEST7354: a constant for an arg whose type names a set of values is held to
+// the definition of each shape: it is bound when one of them takes it, and
+// refused, naming each definition, when none does.
+#[test]
+fn test7354_a_constant_of_a_set_of_values_is_held_to_a_shapes_definition() {
+    const SIZE: &str = "media:enc=utf8;size=large|small";
+    const SMALL: &str = "media:enc=utf8;size=small";
+    const LARGE: &str = "media:enc=utf8;size=large";
+    let measure = definition(
+        &format!(r#"cap:in="{SERIES}";measure;out="{NOTE}""#),
+        "measure",
+        vec![
+            CapArg::new(SERIES, "series", true, vec![ArgSource::Stdin { stdin: SERIES.to_string() }]),
+            flag(SIZE, "size"),
+        ],
+        vec![CapOutput::new(NOTE, "note", "A note")],
+    );
+    let registry = FabricRegistry::new_for_test();
+    registry.add_caps_to_cache(vec![measure]).expect("the registry cache holds the test cap");
+    registry
+        .insert_cached_media_def_for_test(media_def(
+            SMALL,
+            Some(MediaValidation { max_length: Some(3), ..Default::default() }),
+            None,
+        ))
+        .expect("the registry cache holds the test media def");
+    registry
+        .insert_cached_media_def_for_test(media_def(
+            LARGE,
+            Some(MediaValidation { min_length: Some(10), ..Default::default() }),
+            None,
+        ))
+        .expect("the registry cache holds the test media def");
+    let header = format!(r#"[measure cap:in="{SERIES}";measure;out="{NOTE}"]"#);
+    let parsed = |size: &str| parse_machine(&format!(r#"{header}[(path, size="{size}") -> measure -> note]"#), &registry);
+    parsed("ab").unwrap_or_else(|e| panic!("a size the small definition takes: {e}"));
+    parsed("abcdefghijk").unwrap_or_else(|e| panic!("a size the large definition takes: {e}"));
+    match parsed("abcdef") {
+        Err(MachineParseError::Resolution(MachineAbstractionError::ConstantFailsValidation { name, reason, .. })) => {
+            assert_eq!(name, "size");
+            assert!(reason.contains(SMALL) && reason.contains(LARGE), "each definition is named: {reason}");
+            assert!(reason.contains("maximum length 3") && reason.contains("minimum length 10"), "{reason}");
+        }
+        other => panic!("a size neither definition takes must be refused, got {other:?}"),
+    }
+}
+
 // TEST7176: a constant whose arg's media definition is in the registry, and
 // whose fetch the registry refused, is reported as the refusal — the URL, the
 // status and the manifest version — not as a definition that is not
