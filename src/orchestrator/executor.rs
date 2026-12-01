@@ -158,25 +158,46 @@ impl ProgressMapper {
         })
     }
 
-    /// Create a sub-mapper that maps a child range within this mapper's range.
+    /// Create a sub-mapper over a part of this mapper's range: the part from
+    /// `sub_base` of it, `sub_weight` long, each a fraction of this range.
     ///
-    /// Example: if this mapper maps to [0.2, 0.8] (base=0.2, weight=0.6),
-    /// and you create a sub-mapper with sub_base=0.5, sub_weight=0.5,
-    /// the sub-mapper maps to [0.5, 0.8] in the parent's coordinate space.
+    /// `sub_base` is clamped to `[0, 1]`, and `sub_weight` to `[0, 1]` and
+    /// then to what remains after `sub_base`, so the part always lies within
+    /// this mapper's range and never reports into a sibling's share.
+    /// Example: of a mapper over [0.2, 0.8] (base=0.2, weight=0.6),
+    /// `sub_mapper(0.5, 0.5)` maps to [0.5, 0.8], and `sub_mapper(0.8, 0.5)`
+    /// to [0.68, 0.8]. A NaN `sub_base` or `sub_weight` is refused: it names
+    /// no part of the range.
     ///
     /// The sub-mapper does NOT inherit `step_sink`: it flattens onto this mapper's
     /// `parent` (the grandparent), and its child is an intra-cap phase fraction, not
     /// the cap's own progress. The live per-step value is sourced from the per-cap
     /// group mappers' direct reports, which the machine streaming path drives; this
     /// intra-cap subdivision is used by non-streaming phases only.
-    pub fn sub_mapper(&self, sub_base: f32, sub_weight: f32) -> Self {
-        Self {
-            base: self.base + sub_base * self.weight,
+    pub fn sub_mapper(&self, sub_base: f32, sub_weight: f32) -> Result<Self, ProgressRangeError> {
+        for (argument, value) in [("sub_base", sub_base), ("sub_weight", sub_weight)] {
+            if value.is_nan() {
+                return Err(ProgressRangeError { argument, value });
+            }
+        }
+        let sub_base = sub_base.clamp(0.0, 1.0);
+        let sub_weight = sub_weight.clamp(0.0, 1.0).min(1.0 - sub_base);
+        Ok(Self {
+            base: map_progress(sub_base, self.base, self.weight),
             weight: sub_weight * self.weight,
             parent: Arc::clone(&self.parent),
             step_sink: None,
-        }
+        })
     }
+}
+
+/// A part of a progress range that names no part of it: the argument of
+/// [`ProgressMapper::sub_mapper`] that is not a number.
+#[derive(Debug, Clone, Copy, PartialEq, Error)]
+#[error("a progress sub-range's {argument} is {value}, which is not a number")]
+pub struct ProgressRangeError {
+    pub argument: &'static str,
+    pub value: f32,
 }
 
 
@@ -4078,62 +4099,37 @@ async fn forward_frames(
                         })?;
                         return Ok(());
                     }
-                    FrameType::Log => {
-                        let level = frame.log_level().ok_or_else(|| {
-                            ExecutionError::HostError(format!(
-                                "Cap '{}' emitted a LOG frame without required text level",
-                                prev_cap_urn
-                            ))
-                        })?;
-                        timer.handle_log_level(level);
-
-                        if let Some(p) = frame.log_progress() {
-                            let msg = frame.log_message().ok_or_else(|| {
-                                ExecutionError::HostError(format!(
-                                    "Cap '{}' emitted a progress LOG without required text message",
-                                    prev_cap_urn
-                                ))
-                            })?;
+                    FrameType::Log => match frame.log_record().map_err(|error| {
+                        ExecutionError::HostError(format!("Cap '{prev_cap_urn}' sent {error}"))
+                    })? {
+                        crate::LogRecord::Progress { progress, message } => {
+                            timer.handle_log_level("progress");
                             if let Some(pfn) = &progress_fn {
-                                pfn(p, prev_cap_urn, msg);
+                                pfn(progress, prev_cap_urn, message);
                             }
-                        } else {
-                            let msg = frame.log_message().ok_or_else(|| {
-                                ExecutionError::HostError(format!(
-                                    "Cap '{}' emitted a LOG frame without required text message",
-                                    prev_cap_urn
-                                ))
-                            })?;
-                            let class = frame.attribution_class().map_err(|error| {
-                                ExecutionError::HostError(format!(
-                                    "Cap '{}' emitted an invalid LOG frame: {}",
-                                    prev_cap_urn, error
-                                ))
-                            })?;
-                            let arg_urn = frame
-                                .attribution_arg_urn()
-                                .map_err(|error| {
-                                    ExecutionError::HostError(format!(
-                                        "Cap '{}' emitted an invalid LOG frame: {}",
-                                        prev_cap_urn, error
-                                    ))
-                                })?
-                                .map(str::to_string);
+                        }
+                        crate::LogRecord::Diagnostic {
+                            level,
+                            message,
+                            class,
+                            arg_urn,
+                        } => {
+                            timer.handle_log_level(level);
                             if let Some(lfn) = &log_fn {
                                 let mut record = PipelineLogRecord::attributed(
                                     prev_step_token_id,
                                     prev_cap_urn,
                                     level,
                                     class,
-                                    msg,
+                                    message,
                                 );
                                 record.meta = frame.meta.clone();
                                 record.body_index = body_index;
-                                record.arg_urn = arg_urn;
+                                record.arg_urn = arg_urn.map(str::to_string);
                                 lfn(record);
                             }
                         }
-                    }
+                    },
                     FrameType::Err => {
                         let class = frame.attribution_class().map_err(|error| {
                             ExecutionError::HostError(format!(
@@ -5140,7 +5136,7 @@ mod tests {
 
         // Sub-mapper maps [0, 1] to the second half of parent's range
         // sub_base=0.5, sub_weight=0.5 → [0.2 + 0.5*0.6, 0.2 + (0.5+0.5)*0.6] = [0.5, 0.8]
-        let sub = mapper.sub_mapper(0.5, 0.5);
+        let sub = mapper.sub_mapper(0.5, 0.5).unwrap();
         sub.report(0.0, "", "sub_start");
         sub.report(1.0, "", "sub_end");
 
@@ -5148,6 +5144,60 @@ mod tests {
         assert_eq!(reports.len(), 2);
         assert!((reports[0] - 0.5).abs() < 0.001, "sub 0% maps to 0.5");
         assert!((reports[1] - 0.8).abs() < 0.001, "sub 100% maps to 0.8");
+    }
+
+    // TEST7395: a sub-mapper's part is clamped to its parent's range: its
+    // start and length each to [0, 1], and its length to what remains after
+    // its start, so no part reports outside its parent; a NaN start or
+    // length is refused, naming it.
+    #[test]
+    fn test7395_progress_sub_range_lies_within_its_parent() {
+        let reported = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let reported_clone = Arc::clone(&reported);
+        let parent: CapProgressFn = Arc::new(move |p: f32, _cap: &str, _msg: &str| {
+            reported_clone.lock().unwrap().push(p);
+        });
+        // Over [0.2, 0.8].
+        let mapper = ProgressMapper::new(&parent, 0.2, 0.6);
+        for (sub_base, sub_weight, child, expected) in [
+            (1.5, 2.0, 0.0, 0.8),
+            (1.5, 2.0, 1.0, 0.8),
+            (-0.5, 0.5, 0.0, 0.2),
+            (-0.5, 0.5, 1.0, 0.5),
+            (0.8, 0.5, 0.0, 0.68),
+            (0.8, 0.5, 1.0, 0.8),
+            (0.5, f32::INFINITY, 1.0, 0.8),
+            (f32::NEG_INFINITY, 0.25, 1.0, 0.35),
+        ] {
+            reported.lock().unwrap().clear();
+            mapper
+                .sub_mapper(sub_base, sub_weight)
+                .unwrap()
+                .report(child, "", "");
+            let got = reported.lock().unwrap()[0];
+            assert!(
+                (got - expected).abs() < 1e-6,
+                "sub_mapper({sub_base}, {sub_weight}) maps {child} to {got}, not {expected}"
+            );
+            assert!(
+                (0.2 - 1e-6..=0.8 + 1e-6).contains(&got),
+                "{got} lies within the parent's [0.2, 0.8]"
+            );
+        }
+        for (sub_base, sub_weight, argument) in [
+            (f32::NAN, 0.5, "sub_base"),
+            (0.5, f32::NAN, "sub_weight"),
+        ] {
+            let error = match mapper.sub_mapper(sub_base, sub_weight) {
+                Err(error) => error,
+                Ok(_) => panic!("a NaN {argument} must be refused"),
+            };
+            assert_eq!(error.argument, argument);
+            assert_eq!(
+                error.to_string(),
+                format!("a progress sub-range's {argument} is NaN, which is not a number")
+            );
+        }
     }
 
     // TEST914b: ProgressMapper.with_step_sink emits the RAW child (the cap's own
@@ -5175,7 +5225,7 @@ mod tests {
         mapper.report(1.0, "cap:x", "end");
         // A sub-mapper of a step-sink mapper does NOT re-fire the sink (intra-cap
         // phase) — its child is not the cap's own progress.
-        let sub = mapper.sub_mapper(0.0, 0.5);
+        let sub = mapper.sub_mapper(0.0, 0.5).unwrap();
         sub.report(1.0, "cap:x", "phase");
 
         let steps = steps.lock().unwrap();

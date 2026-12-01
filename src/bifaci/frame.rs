@@ -527,6 +527,24 @@ impl CancelReason {
     }
 }
 
+/// What a LOG frame says, read by its wire contract: a progress LOG, or an
+/// attributed diagnostic. Every receiver reads a LOG through
+/// [`Frame::log_record`], so each holds a LOG to the same contract.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum LogRecord<'a> {
+    /// Level `"progress"`: the value the frame carries, and its message, empty
+    /// when the frame carries none.
+    Progress { progress: f32, message: &'a str },
+    /// Any other level: what the source said, at that level, and whose problem
+    /// it declared it to be.
+    Diagnostic {
+        level: &'a str,
+        message: &'a str,
+        class: crate::failure::AttributionClass,
+        arg_urn: Option<&'a str>,
+    },
+}
+
 impl Frame {
     /// Create a new frame with required fields
     pub fn new(frame_type: FrameType, id: MessageId) -> Self {
@@ -1381,6 +1399,85 @@ impl Frame {
                 }
                 _ => None,
             })
+        })
+    }
+
+    /// Read this LOG frame by its wire contract. A progress LOG carries a
+    /// numeric `progress` value within `[0, 1]` and no attribution, and its
+    /// message may be empty or absent (read as empty). Any other LOG carries a
+    /// non-empty level and message, the attribution
+    /// [`Frame::attribution_class`] and [`Frame::attribution_arg_urn`] read,
+    /// and no `progress` value. A frame that breaks the contract is refused,
+    /// and the error names the field, as "a ... LOG ...", for the receiver to
+    /// name who sent it.
+    pub fn log_record(&self) -> Result<LogRecord<'_>, String> {
+        if self.frame_type != FrameType::Log {
+            return Err(format!("a {:?} frame, which is not a LOG", self.frame_type));
+        }
+        let meta = self.meta.as_ref();
+        let level = self
+            .log_level()
+            .ok_or_else(|| "a LOG frame with no text level".to_string())?;
+        if level.is_empty() {
+            return Err("a LOG frame whose level is empty".to_string());
+        }
+        let message = meta.and_then(|m| m.get("message"));
+        if level == "progress" {
+            let progress = self.log_progress().ok_or_else(|| {
+                format!(
+                    "a progress LOG whose `progress` value is {} — level is \"progress\", \
+                     so a numeric value is required",
+                    self.log_progress_slot_description()
+                )
+            })?;
+            if !(0.0..=1.0).contains(&progress) {
+                return Err(format!(
+                    "a progress LOG whose `progress` value is {progress}, outside [0, 1]"
+                ));
+            }
+            for key in ["attribution_class", "arg_urn"] {
+                if meta.is_some_and(|m| m.contains_key(key)) {
+                    return Err(format!(
+                        "a progress LOG that carries `{key}`: progress is never attributed"
+                    ));
+                }
+            }
+            let message = match message {
+                None => "",
+                Some(ciborium::Value::Text(text)) => text.as_str(),
+                Some(_) => {
+                    return Err(
+                        "a progress LOG whose message is not text: a progress LOG's message \
+                         is text, or absent"
+                            .to_string(),
+                    )
+                }
+            };
+            return Ok(LogRecord::Progress { progress, message });
+        }
+        let message = match message {
+            Some(ciborium::Value::Text(text)) => text.as_str(),
+            _ => return Err(format!("a LOG at level '{level}' with no text message")),
+        };
+        if message.is_empty() {
+            return Err(format!("a LOG at level '{level}' whose message is empty"));
+        }
+        if meta.is_some_and(|m| m.contains_key("progress")) {
+            return Err(format!(
+                "a LOG at level '{level}' that carries a `progress` value: only a progress LOG does"
+            ));
+        }
+        let class = self
+            .attribution_class()
+            .map_err(|error| format!("a LOG at level '{level}' with no valid attribution: {error}"))?;
+        let arg_urn = self
+            .attribution_arg_urn()
+            .map_err(|error| format!("a LOG at level '{level}' with no valid attribution: {error}"))?;
+        Ok(LogRecord::Diagnostic {
+            level,
+            message,
+            class,
+            arg_urn,
         })
     }
 

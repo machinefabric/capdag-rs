@@ -11,7 +11,7 @@
 //! wrapper has been unwrapped to raw bytes, then re-encoded as
 //! CBOR Bytes for self-delimiting boundaries.
 
-use crate::bifaci::frame::{Frame, FrameType, MessageId};
+use crate::bifaci::frame::{Frame, FrameType, LogRecord, MessageId};
 use crate::bifaci::relay_switch::RelaySwitch;
 use crate::orchestrator::executor::CapProgressFn;
 use crate::planner::StepToken;
@@ -1869,78 +1869,38 @@ impl TerminalOutput {
                         plumbing.router.grant(&frame);
                     }
                 }
-                FrameType::Log => {
-                    let level = match frame.log_level() {
-                        Some(level) => level,
-                        None => {
-                            return Some(Err(StreamIoError::Protocol(
-                                "LOG frame missing required text level".to_string(),
-                            )))
-                        }
-                    };
-                    // Branch on the LEVEL, which is the one criterion that
-                    // decides whether a LOG is functional progress or an
-                    // attributed diagnostic — the same criterion
-                    // `attribution_class()` uses. Branching on "did a numeric
-                    // progress value parse?" instead let a level="progress"
-                    // frame whose number was missing or mistyped fall into the
-                    // diagnostic arm, where it failed as "Log frames do not
-                    // carry attribution" — an error that names the wrong defect
-                    // and sends the reader hunting attribution instead of the
-                    // absent progress value.
-                    if level == "progress" {
-                        let msg = match frame.log_message() {
-                            Some(message) => message,
-                            None => {
-                                return Some(Err(StreamIoError::Protocol(
-                                    "progress LOG frame missing required text message".to_string(),
-                                )))
-                            }
-                        };
-                        let p = match frame.log_progress() {
-                            Some(p) => p,
-                            None => {
-                                return Some(Err(StreamIoError::Protocol(format!(
-                                    "cap '{}' sent a progress LOG whose `progress` value is {} \
-                                     — level is \"progress\", so a numeric value is required",
-                                    self.cap_urn,
-                                    frame.log_progress_slot_description()
-                                ))))
-                            }
-                        };
+                FrameType::Log => match frame.log_record() {
+                    Err(error) => {
+                        return Some(Err(StreamIoError::Protocol(format!(
+                            "cap '{}' sent {error}",
+                            self.cap_urn
+                        ))))
+                    }
+                    Ok(LogRecord::Progress { progress, message }) => {
                         if let Some(pfn) = &self.progress_fn {
-                            pfn(p, &self.cap_urn, msg);
+                            pfn(progress, &self.cap_urn, message);
                         }
-                    } else {
-                        let msg = match frame.log_message() {
-                            Some(message) => message,
-                            None => {
-                                return Some(Err(StreamIoError::Protocol(
-                                    "LOG frame missing required text message".to_string(),
-                                )))
-                            }
-                        };
-                        let class = match frame.attribution_class() {
-                            Ok(class) => class,
-                            Err(error) => return Some(Err(StreamIoError::Protocol(error))),
-                        };
+                    }
+                    Ok(LogRecord::Diagnostic {
+                        level,
+                        message,
+                        class,
+                        arg_urn,
+                    }) => {
                         if let Some(lfn) = &self.log_fn {
                             let mut record = PipelineLogRecord::attributed(
                                 &self.step_token_id,
                                 &self.cap_urn,
                                 level,
                                 class,
-                                msg,
+                                message,
                             );
                             record.meta = frame.meta.clone();
-                            record.arg_urn = match frame.attribution_arg_urn() {
-                                Ok(arg_urn) => arg_urn.map(str::to_string),
-                                Err(error) => return Some(Err(StreamIoError::Protocol(error))),
-                            };
+                            record.arg_urn = arg_urn.map(str::to_string);
                             lfn(record);
                         }
                     }
-                }
+                },
                 FrameType::StreamEnd => {
                     // Structural; chunk_count (when present) is the bounded
                     // producer's own count. Unbounded streams omit it (L16).
@@ -2284,37 +2244,32 @@ pub async fn collect_response(
                         // silent. try_recv only — never wait after terminal.
                         while let Ok(late) = rx.try_recv() {
                             match late.frame_type {
-                                FrameType::Log => {
-                                    if late.log_progress().is_none() {
-                                        let level = late.log_level().ok_or_else(|| {
-                                            StreamIoError::Protocol(
-                                                "LOG frame missing required text level".to_string(),
-                                            )
-                                        })?;
-                                        let msg = late.log_message().ok_or_else(|| {
-                                            StreamIoError::Protocol(
-                                                "LOG frame missing required text message"
-                                                    .to_string(),
-                                            )
-                                        })?;
-                                        let class = late
-                                            .attribution_class()
-                                            .map_err(StreamIoError::Protocol)?;
-                                        emit_pipeline_log(
-                                            log_fn,
-                                            step_token_id,
-                                            cap_urn,
-                                            level,
-                                            class,
-                                            msg,
-                                            late.meta.clone(),
-                                            body_index,
-                                            late.attribution_arg_urn()
-                                                .map_err(StreamIoError::Protocol)?
-                                                .map(str::to_string),
-                                        );
+                                FrameType::Log => match late.log_record() {
+                                    Err(error) => {
+                                        return Err(StreamIoError::Protocol(format!(
+                                            "cap '{cap_urn}' sent {error}"
+                                        )))
                                     }
-                                }
+                                    // Progress after the terminal is moot: the
+                                    // terminal already said where the step ended.
+                                    Ok(LogRecord::Progress { .. }) => {}
+                                    Ok(LogRecord::Diagnostic {
+                                        level,
+                                        message,
+                                        class,
+                                        arg_urn,
+                                    }) => emit_pipeline_log(
+                                        log_fn,
+                                        step_token_id,
+                                        cap_urn,
+                                        level,
+                                        class,
+                                        message,
+                                        late.meta.clone(),
+                                        body_index,
+                                        arg_urn.map(str::to_string),
+                                    ),
+                                },
                                 other => {
                                     // Benign post-terminal straggler: the
                                     // request already delivered its terminal;
@@ -2362,58 +2317,35 @@ pub async fn collect_response(
                             arg_urn,
                         });
                     }
-                    FrameType::Log => {
-                        let level = frame.log_level().ok_or_else(|| {
-                            StreamIoError::Protocol(
-                                "LOG frame missing required text level".to_string(),
-                            )
-                        })?;
-                        timer.handle_log_level(level);
-
-                        // Branch on the LEVEL — see the streaming path above:
-                        // keying on "did a number parse?" misreports a progress
-                        // frame with an absent value as an attribution failure.
-                        if level == "progress" {
-                            let cartridge_msg = frame.log_message().ok_or_else(|| {
-                                StreamIoError::Protocol(
-                                    "progress LOG frame missing required text message".to_string(),
-                                )
-                            })?;
-                            let p = frame.log_progress().ok_or_else(|| {
-                                StreamIoError::Protocol(format!(
-                                    "cap '{}' sent a progress LOG whose `progress` value is {} \
-                                     — level is \"progress\", so a numeric value is required",
-                                    cap_urn,
-                                    frame.log_progress_slot_description()
-                                ))
-                            })?;
+                    FrameType::Log => match frame.log_record().map_err(|error| {
+                        StreamIoError::Protocol(format!("cap '{cap_urn}' sent {error}"))
+                    })? {
+                        LogRecord::Progress { progress, message } => {
+                            timer.handle_log_level("progress");
                             if let Some(pfn) = &progress_fn {
-                                pfn(p, cap_urn, cartridge_msg);
+                                pfn(progress, cap_urn, message);
                             }
-                        } else {
-                            let msg = frame.log_message().ok_or_else(|| {
-                                StreamIoError::Protocol(
-                                    "LOG frame missing required text message".to_string(),
-                                )
-                            })?;
-                            let class =
-                                frame.attribution_class().map_err(StreamIoError::Protocol)?;
+                        }
+                        LogRecord::Diagnostic {
+                            level,
+                            message,
+                            class,
+                            arg_urn,
+                        } => {
+                            timer.handle_log_level(level);
                             emit_pipeline_log(
                                 log_fn,
                                 step_token_id,
                                 cap_urn,
                                 level,
                                 class,
-                                msg,
+                                message,
                                 frame.meta.clone(),
                                 body_index,
-                                frame
-                                    .attribution_arg_urn()
-                                    .map_err(StreamIoError::Protocol)?
-                                    .map(str::to_string),
+                                arg_urn.map(str::to_string),
                             );
                         }
-                    }
+                    },
                     FrameType::StreamStart => {
                         timer.touch();
                         // Effect + stream-contract audit at receipt: the
@@ -4166,5 +4098,274 @@ mod tests {
         tx.send(Frame::end_ok(rid, None)).unwrap();
         drop(tx);
         assert!(terminal.next_item().await.is_none());
+    }
+
+    /// A LOG frame of `rid` whose meta is exactly `entries`, for the fixtures
+    /// that carry what no frame constructor writes (an absent or empty message).
+    fn log_with_meta(rid: &MessageId, entries: &[(&str, ciborium::Value)]) -> Frame {
+        let mut frame = Frame::new(FrameType::Log, rid.clone());
+        frame.meta = Some(
+            entries
+                .iter()
+                .map(|(key, value)| (key.to_string(), value.clone()))
+                .collect(),
+        );
+        frame
+    }
+
+    /// A text CAP's response with `log` sent between its chunk and its end,
+    /// read by both receivers: the collector, and the incremental reader with
+    /// the same callbacks. Each receiver's result, and what reached the
+    /// progress and log callbacks across both.
+    async fn read_with_log(
+        log: Frame,
+    ) -> (
+        Result<CollectedOutput, StreamIoError>,
+        Result<Vec<TerminalItem>, StreamIoError>,
+        Captured,
+    ) {
+        let rid = MessageId::new_uuid();
+        let frames = |log: Frame| {
+            let (tx, rx) = mpsc::unbounded_channel();
+            for frame in [
+                stream_start(&rid),
+                chunk(&rid, b"payload"),
+                log,
+                Frame::stream_end(rid.clone(), "out".to_string(), 1),
+                Frame::end_ok(rid.clone(), None),
+            ] {
+                tx.send(frame).unwrap();
+            }
+            rx
+        };
+        let cap = capture();
+        let collected = collect_terminal_output(
+            frames(log.clone()),
+            Some(&cap.progress_fn),
+            TEXT_CAP,
+            &contract(TEXT_CAP, SCALAR_CONTRACT),
+            &"step_test".parse().unwrap(),
+            Some(&cap.log_fn),
+            None,
+            None,
+            None,
+            None,
+            None,
+            5,
+            None,
+            &declared_in(TEXT_CAP),
+        )
+        .await;
+        let mut reader = TerminalOutput::new(
+            frames(log),
+            TEXT_CAP,
+            contract(TEXT_CAP, SCALAR_CONTRACT),
+            &"step_test".parse().unwrap(),
+            Some(Arc::clone(&cap.progress_fn)),
+            Some(Arc::clone(&cap.log_fn)),
+            None,
+            declared_in(TEXT_CAP),
+        )
+        .unwrap();
+        let mut items = Vec::new();
+        let read = loop {
+            match reader.next_item().await {
+                Some(Ok(item)) => items.push(item),
+                Some(Err(error)) => break Err(error),
+                None => break Ok(items),
+            }
+        };
+        (collected, read, cap)
+    }
+
+    fn protocol_detail<T>(result: Result<T, StreamIoError>) -> String {
+        match result {
+            Err(StreamIoError::Protocol(detail)) => detail,
+            Err(other) => panic!("expected a protocol error, got {other}"),
+            Ok(_) => panic!("expected a protocol error, the response was taken"),
+        }
+    }
+
+    // TEST7390: a progress LOG may carry an empty message, or none: either is
+    // taken as an empty message and moves the step's progress.
+    #[tokio::test]
+    async fn test7390_a_progress_log_may_carry_an_empty_message() {
+        let rid = MessageId::new_uuid();
+        let empty = Frame::progress(rid.clone(), 0.5, "");
+        let absent = log_with_meta(
+            &rid,
+            &[
+                ("level", ciborium::Value::Text("progress".into())),
+                ("progress", ciborium::Value::Float(0.5)),
+            ],
+        );
+        for (fixture, log) in [("empty", empty), ("absent", absent)] {
+            let (collected, read, cap) = read_with_log(log).await;
+            assert_eq!(
+                collected.unwrap_or_else(|e| panic!("{fixture}: the collector refused: {e}")).bytes,
+                b"payload"
+            );
+            let items = read.unwrap_or_else(|e| panic!("{fixture}: the reader refused: {e}"));
+            assert_eq!(items.len(), 1, "{fixture}");
+            assert_eq!(items[0].payload, b"payload", "{fixture}");
+            let progress = cap.progress.lock().unwrap().clone();
+            assert_eq!(
+                progress.iter().filter(|event| **event == (0.5, String::new())).count(),
+                2,
+                "{fixture}: each receiver moves the step to 0.5 with an empty message: {progress:?}"
+            );
+            assert!(
+                cap.logs.lock().unwrap().is_empty(),
+                "{fixture}: progress is never a diagnostic"
+            );
+        }
+    }
+
+    // TEST7391: a progress LOG whose value is absent, NaN or outside [0, 1] is
+    // refused, whatever its message, naming the value; nothing is clamped.
+    #[tokio::test]
+    async fn test7391_a_progress_log_needs_a_value_within_whole() {
+        let rid = MessageId::new_uuid();
+        for (value, named) in [
+            (None, "`progress` value is absent"),
+            (Some(f64::NAN), "`progress` value is NaN, outside [0, 1]"),
+            (Some(1.7), "`progress` value is 1.7, outside [0, 1]"),
+            (Some(-0.2), "`progress` value is -0.2, outside [0, 1]"),
+        ] {
+            for message in [Some("working"), Some(""), None] {
+                let mut meta = vec![("level", ciborium::Value::Text("progress".into()))];
+                if let Some(value) = value {
+                    meta.push(("progress", ciborium::Value::Float(value)));
+                }
+                if let Some(message) = message {
+                    meta.push(("message", ciborium::Value::Text(message.into())));
+                }
+                let (collected, read, cap) = read_with_log(log_with_meta(&rid, &meta)).await;
+                for detail in [protocol_detail(collected), protocol_detail(read)] {
+                    assert!(
+                        detail.contains(TEXT_CAP) && detail.contains(named),
+                        "{value:?} {message:?}: the refusal names the cap and the value: {detail}"
+                    );
+                }
+                assert!(
+                    cap.progress.lock().unwrap().is_empty(),
+                    "{value:?} {message:?}: a refused progress LOG moves nothing"
+                );
+            }
+        }
+    }
+
+    // TEST7392: a LOG other than progress must carry a non-empty message: one
+    // with an empty message, or none, is refused.
+    #[tokio::test]
+    async fn test7392_a_diagnostic_log_needs_a_message() {
+        let rid = MessageId::new_uuid();
+        let class = (
+            "attribution_class",
+            ciborium::Value::Text(crate::AttributionClass::Internal.as_str().into()),
+        );
+        let level = ("level", ciborium::Value::Text("info".into()));
+        let empty = log_with_meta(
+            &rid,
+            &[
+                level.clone(),
+                class.clone(),
+                ("message", ciborium::Value::Text(String::new())),
+            ],
+        );
+        let absent = log_with_meta(&rid, &[level, class]);
+        for (fixture, log, named) in [
+            ("empty", empty, "a LOG at level 'info' whose message is empty"),
+            ("absent", absent, "a LOG at level 'info' with no text message"),
+        ] {
+            let (collected, read, cap) = read_with_log(log).await;
+            for detail in [protocol_detail(collected), protocol_detail(read)] {
+                assert!(detail.contains(named), "{fixture}: {detail}");
+            }
+            assert!(cap.logs.lock().unwrap().is_empty(), "{fixture}: nothing is logged");
+        }
+    }
+
+    // TEST7393: a progress LOG carries no attribution, a LOG other than
+    // progress carries no progress value, and every LOG has a non-empty
+    // level: a LOG that breaks one is refused, naming the field.
+    #[tokio::test]
+    async fn test7393_a_log_is_refused_for_a_field_its_kind_does_not_carry() {
+        let rid = MessageId::new_uuid();
+        let text = |value: &str| ciborium::Value::Text(value.into());
+        let progress = [
+            ("level", text("progress")),
+            ("progress", ciborium::Value::Float(0.5)),
+            ("message", text("working")),
+        ];
+        let internal = crate::AttributionClass::Internal.as_str();
+        let with = |base: &[(&'static str, ciborium::Value)], extra: (&'static str, ciborium::Value)| {
+            let mut meta = base.to_vec();
+            meta.push(extra);
+            log_with_meta(&rid, &meta)
+        };
+        let diagnostic = [
+            ("level", text("info")),
+            ("message", text("careful")),
+            ("attribution_class", text(internal)),
+        ];
+        for (fixture, log, named) in [
+            (
+                "progress with a class",
+                with(&progress, ("attribution_class", text(internal))),
+                "a progress LOG that carries `attribution_class`",
+            ),
+            (
+                "progress with an argument",
+                with(&progress, ("arg_urn", text("media:pdf"))),
+                "a progress LOG that carries `arg_urn`",
+            ),
+            (
+                "a diagnostic with a progress value",
+                with(&diagnostic, ("progress", ciborium::Value::Float(0.5))),
+                "a LOG at level 'info' that carries a `progress` value",
+            ),
+            (
+                "a diagnostic with an empty argument",
+                with(&diagnostic, ("arg_urn", text(""))),
+                "a LOG at level 'info' with no valid attribution: diagnostic arg_urn must not be empty",
+            ),
+            (
+                "a diagnostic with an unknown class",
+                log_with_meta(
+                    &rid,
+                    &[
+                        ("level", text("info")),
+                        ("message", text("careful")),
+                        ("attribution_class", text("nobody")),
+                    ],
+                ),
+                "a LOG at level 'info' with no valid attribution: unknown attribution_class 'nobody'",
+            ),
+            (
+                "an empty level",
+                log_with_meta(
+                    &rid,
+                    &[
+                        ("level", text("")),
+                        ("message", text("careful")),
+                        ("attribution_class", text(internal)),
+                    ],
+                ),
+                "a LOG frame whose level is empty",
+            ),
+        ] {
+            let (collected, read, cap) = read_with_log(log).await;
+            for detail in [protocol_detail(collected), protocol_detail(read)] {
+                assert!(detail.contains(named), "{fixture}: {detail}");
+            }
+            assert!(cap.logs.lock().unwrap().is_empty(), "{fixture}: nothing is logged");
+            assert!(cap.progress.lock().unwrap().is_empty(), "{fixture}: nothing moves");
+        }
+        // And the same LOGs as they should be are taken.
+        let (collected, read, cap) = read_with_log(log_with_meta(&rid, &diagnostic)).await;
+        collected.expect("a well-formed diagnostic is taken");
+        read.expect("a well-formed diagnostic is taken");
+        assert_eq!(cap.logs.lock().unwrap().len(), 2, "each receiver logs it");
     }
 }
