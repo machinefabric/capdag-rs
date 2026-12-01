@@ -38,7 +38,7 @@
 //! ```
 
 use crate::bifaci::frame::{
-    CancelReason, FlowKey, Frame, FrameType, Limits, MessageId, SeqAssigner,
+    CancelReason, FlowKey, Frame, FrameType, Limits, LogRecord, MessageId, SeqAssigner,
 };
 use crate::bifaci::io::{handshake_accept, CborError, FrameReader, FrameWriter};
 use crate::bifaci::manifest::CapManifest;
@@ -874,39 +874,34 @@ impl PeerResponse {
                 // Another output of the peer's cap: not what is collected.
                 PeerResponseItem::Output { item: Ok(_), .. } => {}
                 PeerResponseItem::Output { item: Err(error), .. } => return Err(error),
-                PeerResponseItem::Log(frame) => {
-                    let level = frame.log_level().ok_or_else(|| {
-                        StreamError::Protocol("peer LOG missing required text level".to_string())
-                    })?;
-                    let message = frame.log_message().ok_or_else(|| {
-                        StreamError::Protocol("peer LOG missing required text message".to_string())
-                    })?;
-                    if level == "progress" {
-                        let progress = frame.log_progress().ok_or_else(|| {
-                            // Carry the evidence: "absent" and "a text value"
-                            // are different defects in the PEER, and an error
-                            // that cannot tell them apart forces whoever reads
-                            // it to reproduce the failure to learn which.
-                            StreamError::Protocol(format!(
-                                "peer progress LOG has no numeric progress — the `progress` \
-                                 slot is {} (level is \"progress\", so a number is required)",
-                                frame.log_progress_slot_description()
-                            ))
-                        })?;
+                PeerResponseItem::Log(frame) => match frame
+                    .log_record()
+                    .map_err(|error| StreamError::Protocol(format!("the peer sent {error}")))?
+                {
+                    LogRecord::Progress { progress, message } => {
                         output.progress(
-                            progress_base + progress.clamp(0.0, 1.0) * progress_weight,
+                            crate::orchestrator::executor::map_progress(
+                                progress,
+                                progress_base,
+                                progress_weight,
+                            ),
                             message,
-                        );
-                    } else {
-                        let class = frame.attribution_class().map_err(StreamError::Protocol)?;
-                        match frame.attribution_arg_urn().map_err(StreamError::Protocol)? {
-                            Some(arg_urn) => {
-                                output.log_for_argument(level, class, message, arg_urn)
-                            }
-                            None => output.log(level, class, message),
-                        }
+                        )
+                        .map_err(|error| StreamError::Protocol(error.to_string()))?;
                     }
-                }
+                    LogRecord::Diagnostic {
+                        level,
+                        message,
+                        class,
+                        arg_urn: Some(arg_urn),
+                    } => output.log_for_argument(level, class, message, arg_urn),
+                    LogRecord::Diagnostic {
+                        level,
+                        message,
+                        class,
+                        arg_urn: None,
+                    } => output.log(level, class, message),
+                },
             }
         }
         Ok(result)
@@ -1144,6 +1139,19 @@ pub struct ProgressSender {
     routing_id: Option<MessageId>,
 }
 
+/// The progress value a sender puts on a progress LOG: `progress` clamped to
+/// `[0, 1]`, as a handler's own arithmetic can land a hair outside it. NaN is
+/// refused: it is no amount of progress, and a receiver refuses it.
+fn wire_progress(progress: f32) -> Result<f32, RuntimeError> {
+    if progress.is_nan() {
+        return Err(RuntimeError::Handler(
+            "the handler reported a progress of NaN: progress is a number within [0, 1]"
+                .to_string(),
+        ));
+    }
+    Ok(progress.clamp(0.0, 1.0))
+}
+
 impl ProgressSender {
     /// The sender of LOG frames on the request `request_id` (routed by
     /// `routing_id`) through `sender`.
@@ -1156,11 +1164,13 @@ impl ProgressSender {
         Self { sender, request_id, routing_id }
     }
 
-    /// Emit a progress update (0.0–1.0) with a human-readable status message.
-    pub fn progress(&self, progress: f32, message: &str) {
-        let mut frame = Frame::progress(self.request_id.clone(), progress, message);
+    /// Emit a progress update with a human-readable status message, which
+    /// may be empty. The value is clamped to `[0, 1]`; NaN is refused.
+    pub fn progress(&self, progress: f32, message: &str) -> Result<(), RuntimeError> {
+        let mut frame = Frame::progress(self.request_id.clone(), wire_progress(progress)?, message);
         frame.routing_id = self.routing_id.clone();
         let _ = self.sender.send(&frame);
+        Ok(())
     }
 
     /// Emit a log message.
@@ -2020,11 +2030,13 @@ impl OutputStream {
         let _ = self.sender.send(&frame);
     }
 
-    /// Emit a progress update (0.0–1.0) with a human-readable status message.
-    pub fn progress(&self, progress: f32, message: &str) {
-        let mut frame = Frame::progress(self.request_id.clone(), progress, message);
+    /// Emit a progress update with a human-readable status message, which
+    /// may be empty. The value is clamped to `[0, 1]`; NaN is refused.
+    pub fn progress(&self, progress: f32, message: &str) -> Result<(), RuntimeError> {
+        let mut frame = Frame::progress(self.request_id.clone(), wire_progress(progress)?, message);
         frame.routing_id = self.routing_id.clone();
         let _ = self.sender.send(&frame);
+        Ok(())
     }
 
     /// Create a detached progress sender that can be moved into `spawn_blocking`.
@@ -2128,12 +2140,16 @@ impl OutputStream {
     /// tokio's blocking pool — cannot starve the async runtime or the keepalive
     /// ticker. The ticker also runs on a plain OS thread so it is immune to tokio
     /// scheduler pressure.
+    ///
+    /// Each keepalive reports `progress`, clamped to `[0, 1]`; a `progress` of
+    /// NaN is refused before `f` runs.
     pub async fn run_with_keepalive<T: Send + 'static>(
         &self,
         progress: f32,
         message: &str,
         f: impl FnOnce() -> T + Send + 'static,
-    ) -> T {
+    ) -> Result<T, RuntimeError> {
+        let progress = wire_progress(progress)?;
         let sender = Arc::clone(&self.sender);
         let request_id = self.request_id.clone();
         let routing_id = self.routing_id.clone();
@@ -2275,13 +2291,13 @@ impl OutputStream {
         // a clear message so callers see it as a handler error
         // rather than a silent hang. The panic-catch wrapper above
         // already logged the original payload.
-        tokio::task::spawn_blocking(move || {
+        Ok(tokio::task::spawn_blocking(move || {
             result_rx
                 .recv()
                 .unwrap_or_else(|_| panic!("run_with_keepalive: work thread panicked (see [keepalive] log line above for payload)"))
         })
         .await
-        .expect("spawn_blocking join failed")
+        .expect("spawn_blocking join failed"))
     }
 
     /// Close the output stream (sends STREAM_END). Idempotent.
@@ -2694,19 +2710,14 @@ impl FrameSender for CliFrameSender {
                 Ok(())
             }
             FrameType::Log => {
-                // Extract log message and emit to stderr
-                let level = frame.log_level().ok_or_else(|| {
-                    RuntimeError::Protocol("LOG frame missing required text level".to_string())
-                })?;
-                let message = frame.log_message().ok_or_else(|| {
-                    RuntimeError::Protocol("LOG frame missing required text message".to_string())
-                })?;
-                if frame.log_progress().is_none() {
-                    frame.attribution_class().map_err(RuntimeError::Protocol)?;
-                    frame
-                        .attribution_arg_urn()
-                        .map_err(RuntimeError::Protocol)?;
-                }
+                // A LOG is shown on stderr as its level and message.
+                let (level, message) = match frame
+                    .log_record()
+                    .map_err(|error| RuntimeError::Protocol(format!("the handler sent {error}")))?
+                {
+                    LogRecord::Progress { message, .. } => ("progress", message),
+                    LogRecord::Diagnostic { level, message, .. } => (level, message),
+                };
                 self.emitter.emit_log(level, message);
                 Ok(())
             }
@@ -8078,7 +8089,7 @@ mod tests {
         );
         output.start(false, None).unwrap();
         output.write(&[7u8; 10]).await.unwrap();
-        output.progress(0.5, "halfway");
+        output.progress(0.5, "halfway").unwrap();
         output.close().await.unwrap();
 
         let mut handed_over = Vec::new();
@@ -8464,7 +8475,7 @@ mod tests {
         assert!(!writer.is_finished(), "data sender must be stalled");
 
         // Progress still flows — uncredited (L14).
-        output.progress(0.5, "still alive");
+        output.progress(0.5, "still alive").unwrap();
         let mut saw_progress = false;
         while let Ok(f) = out_rx.try_recv() {
             if f.frame_type == FrameType::Log && f.log_progress() == Some(0.5) {
@@ -15081,7 +15092,8 @@ mod tests {
         // expected (the 5s ticker won't fire before completion).
         let result: i32 = stream
             .run_with_keepalive(0.25, "Loading model", || 42)
-            .await;
+            .await
+            .unwrap();
         assert_eq!(result, 42, "Closure result must be returned");
 
         let captured = frames.lock().unwrap();
@@ -15150,7 +15162,8 @@ mod tests {
             .run_with_keepalive(0.25, "Loading model", || {
                 std::thread::sleep(std::time::Duration::from_millis(5500))
             })
-            .await;
+            .await
+            .unwrap();
 
         let captured = frames.lock().unwrap();
         let ticks: Vec<&Frame> = captured
@@ -15179,7 +15192,8 @@ mod tests {
 
         let result: Result<String, String> = stream
             .run_with_keepalive(0.5, "Loading", || Ok("model_loaded".to_string()))
-            .await;
+            .await
+            .unwrap();
         assert_eq!(result.unwrap(), "model_loaded");
     }
 
@@ -15200,7 +15214,8 @@ mod tests {
             .run_with_keepalive(0.25, "Loading", || {
                 Err(RuntimeError::Handler("load failed".to_string()))
             })
-            .await;
+            .await
+            .unwrap();
         assert!(result.is_err(), "Error from closure must propagate");
         let err = result.unwrap_err();
         match err {
@@ -15223,7 +15238,7 @@ mod tests {
         );
 
         let ps = stream.progress_sender();
-        ps.progress(0.5, "halfway there");
+        ps.progress(0.5, "halfway there").unwrap();
         ps.log(
             "info",
             crate::AttributionClass::Internal,
@@ -15240,6 +15255,78 @@ mod tests {
         // Verify log frame
         assert_eq!(captured[1].log_level(), Some("info"));
         assert_eq!(captured[1].log_message(), Some("loading complete"));
+    }
+
+    // TEST7394: a handler's progress is clamped to [0, 1] before it is sent,
+    // by the output stream, its progress sender and run_with_keepalive; a
+    // progress of NaN is refused, naming it, and sends nothing.
+    #[tokio::test]
+    async fn test7394_a_sent_progress_is_clamped_and_nan_is_refused() {
+        let (sender, frames) = MockFrameSender::new();
+        let stream = OutputStream::new(
+            Arc::new(sender),
+            "stream-1".to_string(),
+            "media:test".to_string(),
+            MessageId::new_uuid(),
+            None,
+            DEFAULT_MAX_CHUNK,
+        );
+        let ps = stream.progress_sender();
+        stream.progress(1.0000001, "a hair past").unwrap();
+        stream.progress(1.7, "past the end").unwrap();
+        stream.progress(-0.5, "").unwrap();
+        ps.progress(f32::INFINITY, "unbounded").unwrap();
+        ps.progress(0.25, "a quarter").unwrap();
+        assert_eq!(
+            stream.run_with_keepalive(7.0, "loading", || 3).await.unwrap(),
+            3
+        );
+        let sent: Vec<(Option<f32>, Option<String>)> = frames
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|frame| frame.log_level() == Some("progress"))
+            .map(|frame| (frame.log_progress(), frame.log_message().map(str::to_string)))
+            .collect();
+        assert_eq!(
+            sent,
+            vec![
+                (Some(1.0), Some("a hair past".to_string())),
+                (Some(1.0), Some("past the end".to_string())),
+                (Some(0.0), Some(String::new())),
+                (Some(1.0), Some("unbounded".to_string())),
+                (Some(0.25), Some("a quarter".to_string())),
+            ],
+            "each value is sent clamped; the keepalive sent no tick in its instant"
+        );
+        for frame in frames.lock().unwrap().iter() {
+            frame.log_record().expect("every LOG a sender sends keeps the contract");
+        }
+
+        // The keepalive's own diagnostics may still arrive from its ticker
+        // thread; what a refusal must not send is progress.
+        let progress_sent = || {
+            frames
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|frame| frame.log_level() == Some("progress"))
+                .count()
+        };
+        let sent_before = progress_sent();
+        for refused in [
+            stream.progress(f32::NAN, "nothing"),
+            ps.progress(f32::NAN, "nothing"),
+            stream.run_with_keepalive(f32::NAN, "loading", || ()).await,
+        ] {
+            match refused {
+                Err(RuntimeError::Handler(detail)) => {
+                    assert!(detail.contains("progress of NaN"), "{detail}")
+                }
+                other => panic!("a NaN progress must be refused, got {other:?}"),
+            }
+        }
+        assert_eq!(progress_sent(), sent_before, "a refused progress sends nothing");
     }
 
     /// Verify get_own_memory_mb returns non-zero values on macOS.

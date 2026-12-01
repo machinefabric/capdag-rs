@@ -169,8 +169,8 @@ pub use bifaci::policy::{
 };
 pub use bifaci::decode_chunk_payload;
 pub use bifaci::frame::{
-    CancelReason, CreditDirection, DropReason, FlowKey, Frame, FrameType, Limits, MessageId, ReorderBuffer,
-    SeqAssigner, DEFAULT_INITIAL_CREDIT, DEFAULT_MAX_CHUNK, DEFAULT_MAX_FRAME,
+    CancelReason, CreditDirection, DropReason, FlowKey, Frame, FrameType, Limits, LogRecord,
+    MessageId, ReorderBuffer, SeqAssigner, DEFAULT_INITIAL_CREDIT, DEFAULT_MAX_CHUNK, DEFAULT_MAX_FRAME,
     DEFAULT_MAX_REORDER_BUFFER, PROTOCOL_VERSION,
 };
 pub use bifaci::io::{
@@ -375,6 +375,7 @@ pub use orchestrator::{
     PipelineProgressTracker,
     PipelineResult,
     ProgressMapper,
+    ProgressRangeError,
     ResolvedGraph,
     ResolvedStep,
     RunNote,
