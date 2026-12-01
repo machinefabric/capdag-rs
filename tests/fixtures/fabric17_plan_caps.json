@@ -1,0 +1,4095 @@
+{
+ "caps": {
+  "cap:convert-format;in=\"media:enc=utf8;fmt=csv;list;record\";out=\"media:enc=utf8;fmt=json;list;record\"": {
+   "urn": "cap:convert-format;in=\"media:enc=utf8;fmt=csv;list;record\";out=\"media:enc=utf8;fmt=json;list;record\"",
+   "version": 6,
+   "aliases": [
+    "convert-csv-to-json-list-records",
+    "csv2json"
+   ],
+   "title": "Convert CSV to JSON Array of Objects",
+   "cap_description": "Convert CSV data to a JSON array of objects with keys from the header row",
+   "documentation": "## Purpose\n\nConverts a CSV file into a JSON array of objects. Each data row becomes one JSON object; the CSV header row supplies the object keys. Use this when a downstream cap expects JSON but the data source is CSV.\n\n## Inputs\n\nA CSV file with a header row and one or more data rows.\n\n## Outputs\n\nA JSON array of objects, one per CSV row.\n\n## Notes\n\n- Column names from the header row become JSON keys. Sanitize column names upstream if they contain characters that are problematic as JSON keys.\n- For YAML output, use [Convert CSV to YAML List of Mappings](https://capdag.com/browse/cap:convert-format;in=\"media:enc=utf8;fmt=csv;list;record\";out=\"media:enc=utf8;fmt=yaml;list;record\").\n- For the reverse, use [Convert JSON Array of Objects to CSV](https://capdag.com/browse/cap:convert-format;in=\"media:enc=utf8;fmt=json;list;record\";out=\"media:enc=utf8;fmt=csv;list;record\").",
+   "metadata": {},
+   "args": [
+    {
+     "media_urn": "media:enc=utf8;fmt=csv;list;record",
+     "name": "input",
+     "required": true,
+     "sources": [
+      {
+       "stdin": "media:enc=utf8;fmt=csv;list;record"
+      },
+      {
+       "position": 0
+      }
+     ],
+     "arg_description": "CSV data to convert"
+    }
+   ],
+   "outputs": [
+    {
+     "media_urn": "media:enc=utf8;fmt=json;list;record",
+     "name": "output",
+     "output_description": "JSON formatted array of objects"
+    }
+   ]
+  },
+  "cap:convert-format;in=\"media:enc=utf8;fmt=json;list;record\";out=\"media:enc=utf8;fmt=csv;list;record\"": {
+   "urn": "cap:convert-format;in=\"media:enc=utf8;fmt=json;list;record\";out=\"media:enc=utf8;fmt=csv;list;record\"",
+   "version": 6,
+   "aliases": [
+    "convert-json-list-records-to-csv",
+    "json2csv"
+   ],
+   "title": "Convert JSON Array of Objects to CSV",
+   "cap_description": "Convert a JSON array of objects to CSV with headers derived from object keys",
+   "documentation": "## Purpose\n\nConverts a JSON array of objects into a CSV file. Object keys become column headers; each array element becomes one row. Use this when downstream processing or export requires CSV format.\n\n## Inputs\n\nA JSON array where each element is an object.\n\n## Outputs\n\nA CSV file with a header row derived from the union of all object keys.\n\n## Notes\n\n- Objects with missing keys produce empty cells in those columns.\n- Column order follows the key order of the first object (or union order if keys differ across objects).\n- For the reverse, use [Convert CSV to JSON Array of Objects](https://capdag.com/browse/cap:convert-format;in=\"media:enc=utf8;fmt=csv;list;record\";out=\"media:enc=utf8;fmt=json;list;record\").",
+   "metadata": {},
+   "args": [
+    {
+     "media_urn": "media:enc=utf8;fmt=json;list;record",
+     "name": "input",
+     "required": true,
+     "sources": [
+      {
+       "stdin": "media:enc=utf8;fmt=json;list;record"
+      },
+      {
+       "position": 0
+      }
+     ],
+     "arg_description": "JSON array of objects to convert"
+    }
+   ],
+   "outputs": [
+    {
+     "media_urn": "media:enc=utf8;fmt=csv;list;record",
+     "name": "output",
+     "output_description": "CSV formatted data with header row"
+    }
+   ]
+  },
+  "cap:convert-image;in=\"media:ext=png;image\";out=\"media:ext=jpeg;image\"": {
+   "urn": "cap:convert-image;in=\"media:ext=png;image\";out=\"media:ext=jpeg;image\"",
+   "version": 6,
+   "aliases": [
+    "convert-image-png-to-jpeg",
+    "png2jpeg"
+   ],
+   "title": "Convert PNG to JPEG",
+   "cap_description": "Re-encode a PNG image as a JPEG",
+   "documentation": "## Purpose\n\nDecodes a PNG and re-encodes it as a JPEG. Use when a smaller file is preferred and the loss of transparency and the introduction of compression artifacts are acceptable.\n\n## Inputs\n\nA PNG file. RGBA inputs have the alpha channel composited against white.\n\n## Outputs\n\nA JPEG file at quality 85 (default, adjustable via --quality). EXIF orientation from the source is applied to the pixels, so the output displays upright.\n\n## Notes\n\nJPEG does not support transparency. Alpha is composited on a white background. Quality is fixed at 85; if you need different quality, request a feature.",
+   "metadata": {},
+   "args": [
+    {
+     "media_urn": "media:enc=utf8;file-path",
+     "name": "input",
+     "required": true,
+     "sources": [
+      {
+       "stdin": "media:ext=png;image"
+      },
+      {
+       "position": 0
+      }
+     ],
+     "arg_description": "Path to the PNG file to convert"
+    },
+    {
+     "media_urn": "media:integer;jpeg-quality;numeric",
+     "name": "quality",
+     "required": false,
+     "sources": [
+      {
+       "cli_flag": "--quality"
+      }
+     ],
+     "arg_description": "JPEG encode quality, 1-100",
+     "default_value": 85
+    },
+    {
+     "media_urn": "media:background-color;enc=utf8",
+     "name": "background",
+     "required": false,
+     "sources": [
+      {
+       "cli_flag": "--background"
+      }
+     ],
+     "arg_description": "Matte color (hex #RRGGBB) that transparency composites onto — JPEG has no alpha channel",
+     "default_value": "#FFFFFF"
+    }
+   ],
+   "outputs": [
+    {
+     "media_urn": "media:ext=jpeg;image",
+     "name": "output",
+     "output_description": "JPEG-encoded image"
+    }
+   ]
+  },
+  "cap:disbind;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\"": {
+   "urn": "cap:disbind;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\"",
+   "version": 8,
+   "aliases": [
+    "disbind-pdf"
+   ],
+   "title": "Disbind PDF Into Pages",
+   "cap_description": "Extract plain text content from each PDF page",
+   "documentation": "## Purpose\n\nSplits a PDF into its individual pages and extracts the plain text content from each page. The output is a sequence of text items, one per page. Use this as the first step in any PDF processing pipeline — text extraction, summarization, search indexing, or embedding.\n\n## Inputs\n\n- A PDF file (path or stdin).\n- An optional index range (default: `1-`, meaning all pages). Format: `1` (single page), `1-5` (pages 1 to 5), `3-` (page 3 to end).\n\n## Outputs\n\nA sequence of plain text values, one item per extracted page.\n\n## Notes\n\n- A page whose text extraction fails emits an empty-text item with a warning (same shape as a scanned page) — one bad page never aborts the rest of the document. Encrypted PDFs need `--password`.\n\n- Text extraction works on digitally-created PDFs. Scanned PDFs (image-only) will produce empty or near-empty pages. Run an OCR step first for scanned documents.\n- For visual rendering of pages as images (e.g. to feed into vision models), use [Render PDF Page Images](https://capdag.com/browse/cap:render-page-image;in=\"media:document;ext=pdf\";out=\"media:ext=png;image\").\n- Page numbers in the index range are 1-based.",
+   "metadata": {},
+   "args": [
+    {
+     "media_urn": "media:enc=utf8;file-path",
+     "name": "input",
+     "required": true,
+     "sources": [
+      {
+       "stdin": "media:document;ext=pdf"
+      },
+      {
+       "position": 0
+      }
+     ],
+     "arg_description": "Path to the document file to process"
+    },
+    {
+     "media_urn": "media:enc=utf8;index-range",
+     "name": "index-range",
+     "required": false,
+     "sources": [
+      {
+       "cli_flag": "--index-range"
+      }
+     ],
+     "arg_description": "Pages to select (1-based). Grammar: '2', '1-5', '3-', '1,3,5-7'. Ranges past the end clamp to the document.",
+     "default_value": "1-"
+    },
+    {
+     "media_urn": "media:enc=utf8;pdf-password;secret",
+     "name": "password",
+     "required": false,
+     "sources": [
+      {
+       "cli_flag": "--password"
+      }
+     ],
+     "arg_description": "Password for encrypted PDFs. Without it, an encrypted PDF fails with an error naming this flag; a wrong password fails saying so."
+    }
+   ],
+   "outputs": [
+    {
+     "media_urn": "media:enc=utf8;ext=txt;text=prose",
+     "name": "output",
+     "output_description": "Plain text pages, one per page in the document; each page is persistable as a `.txt` file",
+     "is_sequence": true
+    }
+   ]
+  },
+  "cap:in=\"media:enc=utf8;ext=txt;text=prose\";out=\"media:ext=png;image\";render-page-image": {
+   "urn": "cap:in=\"media:enc=utf8;ext=txt;text=prose\";out=\"media:ext=png;image\";render-page-image",
+   "version": 8,
+   "aliases": [
+    "render-page-image-txt",
+    "render-txt2png"
+   ],
+   "title": "Render Text Page Image",
+   "cap_description": "Render a page-like PNG image preview of the text document",
+   "documentation": "## Purpose\n\nRenders a plain text file as a page-like PNG image — monospaced font, line-by-line layout. Useful for generating visual previews of text documents, configuration files, or output logs for display in image-aware contexts.\n\n## Inputs\n\n- A plain text file (path or stdin).\n- Page width in pixels (default 800).\n- Page height in pixels (default 1200).\n\n## Outputs\n\nA sequence of PNG images, one per page.\n\n## Notes\n\n- Long documents paginate: the text is wrapped to the page width by measured glyph advance (long lines wrap, they are never clipped) and split into as many pages as needed. Nothing is truncated.\n- Invalid UTF-8 bytes render as the replacement character (U+FFFD) — the page shows exactly what was recoverable instead of the file being rejected.\n- For log files specifically, use [Render Log Page Image](https://capdag.com/browse/cap:render-page-image;in=\"media:enc=utf8;ext=log;text=prose\";out=\"media:ext=png;image\") which may apply syntax-aware formatting.",
+   "metadata": {},
+   "args": [
+    {
+     "media_urn": "media:enc=utf8;file-path",
+     "name": "input",
+     "required": true,
+     "sources": [
+      {
+       "stdin": "media:enc=utf8;ext=txt;text=prose"
+      },
+      {
+       "position": 0
+      }
+     ],
+     "arg_description": "Path to the text file to process"
+    },
+    {
+     "media_urn": "media:integer;numeric;page-image-width",
+     "name": "width",
+     "required": false,
+     "sources": [
+      {
+       "cli_flag": "--width"
+      }
+     ],
+     "arg_description": "Width of the page image in pixels",
+     "default_value": 800
+    },
+    {
+     "media_urn": "media:integer;numeric;page-image-height",
+     "name": "height",
+     "required": false,
+     "sources": [
+      {
+       "cli_flag": "--height"
+      }
+     ],
+     "arg_description": "Height of the page image in pixels",
+     "default_value": 1200
+    },
+    {
+     "media_urn": "media:enc=utf8;index-range",
+     "name": "index-range",
+     "required": false,
+     "sources": [
+      {
+       "cli_flag": "--index-range"
+      }
+     ],
+     "arg_description": "Pages to render (1-based). Grammar: '2', '1-5', '3-', '1,3,5-7'. Ranges past the end clamp to the document.",
+     "default_value": "1-"
+    }
+   ],
+   "outputs": [
+    {
+     "media_urn": "media:ext=png;image",
+     "name": "output",
+     "output_description": "PNG page images, one per rendered page",
+     "is_sequence": true
+    }
+   ]
+  }
+ },
+ "dims": {
+  "data-format": {
+   "name": "data-format",
+   "version": 3,
+   "title": "Data Format",
+   "documentation": "## Data format (fmt)\nThe content/serialization format of a value's bytes, emitted as the `fmt=x` tag.\nA value tagged with both a `fmt` and a structure tag (record/list) tells consumers\nexactly how to parse the bytes into a structured representation. This is\nindependent of the `ext=x` file-type dim: `fmt` describes the structure of the\ncontent, `ext` describes the file it came from / would be written to. JSON is the\ndefault `fmt` for cap inter-step data exchange.\n\nThe textual formats (JSON, NDJSON, YAML, CSV, TSV, PSV, XML) are characters and\ncarry their encoding beside the format: JSON and NDJSON are always UTF-8\n(`enc=utf8`, as RFC 8259 requires of JSON exchanged between systems); the others\nname the encoding they are written in. The binary formats (CBOR, MessagePack,\nAvro, Arrow, Parquet) are not characters and never carry `enc`. A serialization\nis never `text=prose`: structured data is parsed, not read as prose.\n",
+   "values": [
+    {
+     "name": "json",
+     "title": "JSON",
+     "tags": [
+      {
+       "key": "fmt",
+       "value": "json"
+      }
+     ],
+     "documentation": "JavaScript Object Notation. Text-based, human-readable, ubiquitous. The default\nserialization for structured cap inputs and outputs.\n",
+     "media_type": "application/json"
+    },
+    {
+     "name": "ndjson",
+     "title": "NDJSON",
+     "tags": [
+      {
+       "key": "fmt",
+       "value": "ndjson"
+      }
+     ],
+     "documentation": "Newline-delimited JSON. Each line is a complete JSON value. Suited to streaming\ncontexts where consumers process records one at a time without loading the entire\nsequence into memory.\n",
+     "media_type": "application/x-ndjson"
+    },
+    {
+     "name": "yaml",
+     "title": "YAML",
+     "tags": [
+      {
+       "key": "fmt",
+       "value": "yaml"
+      }
+     ],
+     "documentation": "YAML Ain't Markup Language. Indentation-based, supports references and anchors.\nCommon for configuration and authoring contexts where humans edit files directly.\n",
+     "media_type": "application/yaml"
+    },
+    {
+     "name": "cbor",
+     "title": "CBOR",
+     "tags": [
+      {
+       "key": "fmt",
+       "value": "cbor"
+      }
+     ],
+     "documentation": "Concise Binary Object Representation. Binary-compact JSON-equivalent. Used by the\nbifaci wire protocol for frame payloads.\n",
+     "media_type": "application/cbor"
+    },
+    {
+     "name": "msgpack",
+     "title": "MessagePack",
+     "tags": [
+      {
+       "key": "fmt",
+       "value": "msgpack"
+      }
+     ],
+     "documentation": "MessagePack. Binary, JSON-equivalent, more compact than JSON for numeric-heavy data.\n",
+     "media_type": "application/msgpack"
+    },
+    {
+     "name": "avro",
+     "title": "Avro",
+     "tags": [
+      {
+       "key": "fmt",
+       "value": "avro"
+      }
+     ],
+     "documentation": "Apache Avro. Schema-based binary format with strong typing. Common in data\nengineering and stream-processing systems.\n",
+     "media_type": "application/avro"
+    },
+    {
+     "name": "arrow",
+     "title": "Arrow",
+     "tags": [
+      {
+       "key": "fmt",
+       "value": "arrow"
+      }
+     ],
+     "documentation": "Apache Arrow IPC stream format. Columnar in-memory representation, zero-copy\ninterchange between processes. Used for high-throughput analytics pipelines.\n",
+     "media_type": "application/vnd.apache.arrow.stream"
+    },
+    {
+     "name": "parquet",
+     "title": "Parquet",
+     "tags": [
+      {
+       "key": "fmt",
+       "value": "parquet"
+      }
+     ],
+     "documentation": "Apache Parquet. Columnar on-disk format with compression. Standard for data-lake\nstorage and batch analytics.\n",
+     "media_type": "application/vnd.apache.parquet"
+    },
+    {
+     "name": "csv",
+     "title": "CSV",
+     "tags": [
+      {
+       "key": "fmt",
+       "value": "csv"
+      }
+     ],
+     "documentation": "Comma-separated values. Text-based tabular format: a header row of field names\nfollowed by one record per line. The serialization format for list-of-records\ndata interchange alongside JSON and YAML. Distinct from the `ext=csv` file-type\ntag, which marks a `.csv` file on disk; `fmt=csv` marks the content encoding.\n",
+     "media_type": "text/csv"
+    },
+    {
+     "name": "tsv",
+     "title": "TSV",
+     "tags": [
+      {
+       "key": "fmt",
+       "value": "tsv"
+      }
+     ],
+     "documentation": "Tab-separated values. Tabular text format using tab as the field delimiter.\nThe content-encoding counterpart of the `ext=tsv` file-type tag: `fmt=tsv` marks\ntabular content flowing between caps, `ext=tsv` marks a `.tsv` file on disk.\n",
+     "media_type": "text/tab-separated-values"
+    },
+    {
+     "name": "psv",
+     "title": "PSV",
+     "tags": [
+      {
+       "key": "fmt",
+       "value": "psv"
+      }
+     ],
+     "documentation": "Pipe-separated values. Tabular text format using `|` as the field delimiter.\nThe content-encoding counterpart of the `ext=psv` file-type tag: `fmt=psv` marks\ntabular content flowing between caps, `ext=psv` marks a `.psv` file on disk.\n",
+     "media_type": "text/plain"
+    },
+    {
+     "name": "xml",
+     "title": "XML",
+     "tags": [
+      {
+       "key": "fmt",
+       "value": "xml"
+      }
+     ],
+     "documentation": "XML (Extensible Markup Language). Tree-structured markup content. The\ncontent-encoding counterpart of the `ext=xml` file-type tag: `fmt=xml` marks\nXML content flowing between caps, `ext=xml` marks an `.xml` file on disk.\n",
+     "media_type": "application/xml"
+    }
+   ]
+  },
+  "encoding": {
+   "name": "encoding",
+   "version": 3,
+   "title": "Encoding",
+   "documentation": "## Encoding (enc)\nThe character encoding a textual value's bytes use, emitted as the `enc=x` tag.\nIndependent of `ext=` (file type), `fmt=` (serialization format) and\n`text` (what a text is for): `enc` describes how characters become\nbytes, and nothing more.\n\nEvery value made of characters carries it. Any UTF-8 string is `media:enc=utf8`;\na JSON value is `media:enc=utf8;fmt=json`; source code is\n`media:code;enc=utf8;…`; prose is `media:enc=utf8;text=prose`. A cap that\naccepts any UTF-8 string takes `media:enc=utf8`; a cap that reads text as\nlanguage takes `media:enc=utf8;text=prose`.\n\nBinary serializations (CBOR, MessagePack, Avro, Arrow, Parquet), numbers\n(`numeric`) and booleans (`bool`) are not characters and never carry `enc`.\n",
+   "values": [
+    {
+     "name": "utf8",
+     "title": "UTF-8",
+     "tags": [
+      {
+       "key": "enc",
+       "value": "utf8"
+      }
+     ],
+     "documentation": "UTF-8: variable-width, ASCII-compatible, the universal interchange encoding and\nthe encoding of all textual content in the system. A value tagged `enc=utf8` is\na sequence of UTF-8-encoded characters; the tag makes no claim about structure\n(`fmt`) or about what the text is for (`text`).\n"
+    }
+   ]
+  },
+  "file-type": {
+   "name": "file-type",
+   "version": 4,
+   "title": "File Type",
+   "documentation": "## File type\nThe concrete file format. Each value identifies a single, well-known format with its\nfile extensions and MIME type, contributed as the keyed `ext=<value>` tag. File-type\nis the identity-axis of on-disk file media URNs: `media:document;ext=pdf` is a PDF file,\n`media:enc=utf8;ext=txt;text=prose` a `.txt` file of prose. It is orthogonal to the `fmt=` content\naxis — a `.csv` file holding CSV content is `media:enc=utf8;ext=csv;fmt=csv`.\n\nA file's extensions are its file type's: a file-type value names the extensions its\nfiles have, and nothing else declares extensions. Source code has one file type per\nlanguage, `media:c;code;enc=utf8;ext=c` a C source file.\n",
+   "values": [
+    {
+     "name": "zip",
+     "title": "ZIP",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "zip"
+      }
+     ],
+     "documentation": "ZIP archive. Universal compressed container; multiple files bundled with per-entry\ndeflate compression.\n",
+     "media_type": "application/zip",
+     "extensions": [
+      "zip"
+     ]
+    },
+    {
+     "name": "tar",
+     "title": "TAR",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "tar"
+      }
+     ],
+     "documentation": "TAR (tape archive). Uncompressed bundle of files preserving paths and permissions;\ntypically composed with gzip or xz for compression.\n",
+     "media_type": "application/x-tar",
+     "extensions": [
+      "tar"
+     ]
+    },
+    {
+     "name": "targz",
+     "title": "tar.gz",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "targz"
+      }
+     ],
+     "documentation": "gzip-compressed tar archive. Standard distribution format for Unix software.\n",
+     "media_type": "application/gzip",
+     "extensions": [
+      "tgz"
+     ]
+    },
+    {
+     "name": "gzip",
+     "title": "Gzip",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "gzip"
+      }
+     ],
+     "documentation": "Gzip-compressed single file. Standard Unix compression for individual files.\n",
+     "media_type": "application/gzip",
+     "extensions": [
+      "gz"
+     ]
+    },
+    {
+     "name": "bzip2",
+     "title": "Bzip2",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "bzip2"
+      }
+     ],
+     "documentation": "Bzip2-compressed file. Higher compression ratio than gzip at the cost of speed.\n",
+     "media_type": "application/x-bzip2",
+     "extensions": [
+      "bz2"
+     ]
+    },
+    {
+     "name": "xz",
+     "title": "XZ",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "xz"
+      }
+     ],
+     "documentation": "XZ-compressed file. Uses LZMA2; high compression ratio.\n",
+     "media_type": "application/x-xz",
+     "extensions": [
+      "xz"
+     ]
+    },
+    {
+     "name": "lzma",
+     "title": "LZMA",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "lzma"
+      }
+     ],
+     "documentation": "LZMA-compressed file. Predecessor of XZ.\n",
+     "media_type": "application/x-lzma",
+     "extensions": [
+      "lzma"
+     ]
+    },
+    {
+     "name": "zstd",
+     "title": "Zstandard",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "zstd"
+      }
+     ],
+     "documentation": "Zstandard-compressed file. Modern compressor offering MP3-quality compression at\ngzip-like speeds.\n",
+     "media_type": "application/zstd",
+     "extensions": [
+      "zst"
+     ]
+    },
+    {
+     "name": "sevenz",
+     "title": "7-Zip",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "sevenz"
+      }
+     ],
+     "documentation": "7-Zip archive. High-compression Windows-popular archive format.\n",
+     "media_type": "application/x-7z-compressed",
+     "extensions": [
+      "7z"
+     ]
+    },
+    {
+     "name": "rar",
+     "title": "RAR",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "rar"
+      }
+     ],
+     "documentation": "RAR archive. Proprietary compressed archive format.\n",
+     "media_type": "application/vnd.rar",
+     "extensions": [
+      "rar"
+     ]
+    },
+    {
+     "name": "iso",
+     "title": "ISO",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "iso"
+      }
+     ],
+     "documentation": "ISO disk image. Filesystem image of an optical disc; mountable as a virtual drive.\n",
+     "media_type": "application/x-iso9660-image",
+     "extensions": [
+      "iso"
+     ]
+    },
+    {
+     "name": "dmg",
+     "title": "DMG",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "dmg"
+      }
+     ],
+     "documentation": "macOS disk image. Apple's installer container.\n",
+     "media_type": "application/x-apple-diskimage",
+     "extensions": [
+      "dmg"
+     ]
+    },
+    {
+     "name": "pkg",
+     "title": "PKG",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "pkg"
+      }
+     ],
+     "documentation": "macOS installer package. Scriptable installer bundle.\n",
+     "media_type": "application/x-xar",
+     "extensions": [
+      "pkg"
+     ]
+    },
+    {
+     "name": "deb",
+     "title": "Debian package",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "deb"
+      }
+     ],
+     "documentation": "Debian / Ubuntu package format.\n",
+     "media_type": "application/vnd.debian.binary-package",
+     "extensions": [
+      "deb"
+     ]
+    },
+    {
+     "name": "rpm",
+     "title": "RPM",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "rpm"
+      }
+     ],
+     "documentation": "RPM (Red Hat Package Manager) package format.\n",
+     "media_type": "application/x-rpm",
+     "extensions": [
+      "rpm"
+     ]
+    },
+    {
+     "name": "apk",
+     "title": "APK",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "apk"
+      }
+     ],
+     "documentation": "Android application package.\n",
+     "media_type": "application/vnd.android.package-archive",
+     "extensions": [
+      "apk"
+     ]
+    },
+    {
+     "name": "ipa",
+     "title": "IPA",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "ipa"
+      }
+     ],
+     "documentation": "iOS application archive. Distribution format for iOS apps.\n",
+     "media_type": "application/octet-stream",
+     "extensions": [
+      "ipa"
+     ]
+    },
+    {
+     "name": "jar",
+     "title": "JAR",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "jar"
+      }
+     ],
+     "documentation": "Java archive. ZIP container holding compiled Java classes and resources.\n",
+     "media_type": "application/java-archive",
+     "extensions": [
+      "jar"
+     ]
+    },
+    {
+     "name": "war",
+     "title": "WAR",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "war"
+      }
+     ],
+     "documentation": "Java web archive. JAR variant for Java EE web applications.\n",
+     "media_type": "application/java-archive",
+     "extensions": [
+      "war"
+     ]
+    },
+    {
+     "name": "mp3",
+     "title": "MP3",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "mp3"
+      }
+     ],
+     "documentation": "MP3 (MPEG Audio Layer 3). Lossy compressed audio. Ubiquitous for music and podcasts;\nbroad compatibility across devices.\n",
+     "media_type": "audio/mpeg",
+     "extensions": [
+      "mp3"
+     ]
+    },
+    {
+     "name": "aac",
+     "title": "AAC",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "aac"
+      }
+     ],
+     "documentation": "AAC (Advanced Audio Coding). Lossy audio format; better quality than MP3 at the\nsame bitrate. Standard for streaming and broadcast.\n",
+     "media_type": "audio/aac",
+     "extensions": [
+      "aac"
+     ]
+    },
+    {
+     "name": "m4a",
+     "title": "M4A",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "m4a"
+      }
+     ],
+     "documentation": "M4A. AAC audio in an MP4 container. Apple's default for purchased music and\nvoice memos.\n",
+     "media_type": "audio/mp4",
+     "extensions": [
+      "m4a"
+     ]
+    },
+    {
+     "name": "wav",
+     "title": "WAV",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "wav"
+      }
+     ],
+     "documentation": "WAV (Waveform Audio File Format). Uncompressed PCM audio. Large files but maximum\nfidelity; standard intermediate format for audio production.\n",
+     "media_type": "audio/wav",
+     "extensions": [
+      "wav"
+     ]
+    },
+    {
+     "name": "flac",
+     "title": "FLAC",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "flac"
+      }
+     ],
+     "documentation": "FLAC (Free Lossless Audio Codec). Lossless compressed audio; smaller than WAV\nwithout quality loss.\n",
+     "media_type": "audio/flac",
+     "extensions": [
+      "flac"
+     ]
+    },
+    {
+     "name": "ogg",
+     "title": "Ogg Vorbis",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "ogg"
+      }
+     ],
+     "documentation": "Ogg container with Vorbis audio codec. Open-format alternative to MP3/AAC.\n",
+     "media_type": "audio/ogg",
+     "extensions": [
+      "ogg"
+     ]
+    },
+    {
+     "name": "opus",
+     "title": "Opus",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "opus"
+      }
+     ],
+     "documentation": "Opus audio codec, typically in an Ogg container. Modern codec excelling at both\nvoice and music; default for WebRTC and Discord.\n",
+     "media_type": "audio/opus",
+     "extensions": [
+      "opus"
+     ]
+    },
+    {
+     "name": "aiff",
+     "title": "AIFF",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "aiff"
+      }
+     ],
+     "documentation": "AIFF (Audio Interchange File Format). Apple's uncompressed PCM audio format;\nequivalent role to WAV on Mac platforms.\n",
+     "media_type": "audio/aiff",
+     "extensions": [
+      "aiff",
+      "aif"
+     ]
+    },
+    {
+     "name": "caf",
+     "title": "CAF",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "caf"
+      }
+     ],
+     "documentation": "CAF (Core Audio Format). Apple's flexible audio container; supports many codecs\nand large files.\n",
+     "media_type": "audio/x-caf",
+     "extensions": [
+      "caf"
+     ]
+    },
+    {
+     "name": "wma",
+     "title": "WMA",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "wma"
+      }
+     ],
+     "documentation": "WMA (Windows Media Audio). Microsoft's lossy audio codec.\n",
+     "media_type": "audio/x-ms-wma",
+     "extensions": [
+      "wma"
+     ]
+    },
+    {
+     "name": "midi",
+     "title": "MIDI",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "midi"
+      }
+     ],
+     "documentation": "MIDI (Musical Instrument Digital Interface). Symbolic representation of music as\nnote events rather than recorded waveform; rendered to audio by a synthesizer.\n",
+     "media_type": "audio/midi",
+     "extensions": [
+      "mid",
+      "midi"
+     ]
+    },
+    {
+     "name": "toml",
+     "title": "TOML",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "toml"
+      }
+     ],
+     "documentation": "TOML (Tom's Obvious Minimal Language). Configuration file format with strong typing\nand clear section semantics.\n",
+     "media_type": "application/toml",
+     "extensions": [
+      "toml"
+     ]
+    },
+    {
+     "name": "ini",
+     "title": "INI",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "ini"
+      }
+     ],
+     "documentation": "INI configuration file. Section-based key-value format; widely used by legacy\napplications.\n",
+     "media_type": "text/plain",
+     "extensions": [
+      "ini",
+      "cfg"
+     ]
+    },
+    {
+     "name": "env",
+     "title": "ENV",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "env"
+      }
+     ],
+     "documentation": "Environment-variable file. KEY=VALUE pairs, one per line.\n",
+     "media_type": "text/plain",
+     "extensions": [
+      "env"
+     ]
+    },
+    {
+     "name": "properties",
+     "title": "Java Properties",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "properties"
+      }
+     ],
+     "documentation": "Java properties file. KEY=VALUE pairs with Unicode escaping conventions.\n",
+     "media_type": "text/x-java-properties",
+     "extensions": [
+      "properties"
+     ]
+    },
+    {
+     "name": "plist",
+     "title": "plist",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "plist"
+      }
+     ],
+     "documentation": "Apple property list. XML or binary key-value structure used throughout macOS / iOS.\n",
+     "media_type": "application/x-plist",
+     "extensions": [
+      "plist"
+     ]
+    },
+    {
+     "name": "editorconfig",
+     "title": "EditorConfig",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "editorconfig"
+      }
+     ],
+     "documentation": "EditorConfig file. Per-project editor settings honoured by most code editors.\n",
+     "media_type": "text/plain",
+     "extensions": [
+      "editorconfig"
+     ]
+    },
+    {
+     "name": "gitignore",
+     "title": ".gitignore",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "gitignore"
+      }
+     ],
+     "documentation": "Git ignore file. Patterns of files to exclude from version control.\n",
+     "media_type": "text/plain",
+     "extensions": [
+      "gitignore"
+     ]
+    },
+    {
+     "name": "dockerignore",
+     "title": ".dockerignore",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "dockerignore"
+      }
+     ],
+     "documentation": "Docker ignore file. Patterns of files to exclude from a Docker build context.\n",
+     "media_type": "text/plain",
+     "extensions": [
+      "dockerignore"
+     ]
+    },
+    {
+     "name": "dockerfile",
+     "title": "Dockerfile",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "dockerfile"
+      }
+     ],
+     "documentation": "Dockerfile. Container image build script.\n",
+     "media_type": "text/plain",
+     "extensions": [
+      "dockerfile"
+     ]
+    },
+    {
+     "name": "makefile",
+     "title": "Makefile",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "makefile"
+      }
+     ],
+     "documentation": "Makefile. GNU Make build script.\n",
+     "media_type": "text/x-makefile",
+     "extensions": [
+      "makefile"
+     ]
+    },
+    {
+     "name": "cmake",
+     "title": "CMake",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "cmake"
+      }
+     ],
+     "documentation": "CMake build script.\n",
+     "media_type": "text/x-cmake",
+     "extensions": [
+      "cmake"
+     ]
+    },
+    {
+     "name": "gomod",
+     "title": "go.mod",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "gomod"
+      }
+     ],
+     "documentation": "Go module file. Declares module path and dependencies.\n",
+     "media_type": "text/plain",
+     "extensions": [
+      "mod"
+     ]
+    },
+    {
+     "name": "gosum",
+     "title": "go.sum",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "gosum"
+      }
+     ],
+     "documentation": "Go module checksum file.\n",
+     "media_type": "text/plain",
+     "extensions": [
+      "sum"
+     ]
+    },
+    {
+     "name": "sqlite",
+     "title": "SQLite",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "sqlite"
+      }
+     ],
+     "documentation": "SQLite database file. Self-contained relational database in a single file.\n",
+     "media_type": "application/x-sqlite3",
+     "extensions": [
+      "sqlite",
+      "db"
+     ]
+    },
+    {
+     "name": "hdf5",
+     "title": "HDF5",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "hdf5"
+      }
+     ],
+     "documentation": "HDF5 (Hierarchical Data Format). Binary scientific-data container with internal\nhierarchy of datasets and groups.\n",
+     "media_type": "application/x-hdf",
+     "extensions": [
+      "h5",
+      "hdf5"
+     ]
+    },
+    {
+     "name": "numpy",
+     "title": "NumPy NPY",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "numpy"
+      }
+     ],
+     "documentation": "NumPy binary array file. Native serialisation for NumPy arrays.\n",
+     "media_type": "application/x-npy",
+     "extensions": [
+      "npy",
+      "npz"
+     ]
+    },
+    {
+     "name": "protobuf",
+     "title": "Protocol Buffers",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "protobuf"
+      }
+     ],
+     "documentation": "Protocol Buffers binary message. Schema-based binary serialisation by Google.\nThe `.proto` extension is the schema source text and lives under\n`source-language` as `protobuf-schema`, NOT here — they are distinct media\neven though they share a name.\n",
+     "media_type": "application/x-protobuf",
+     "extensions": [
+      "pb"
+     ]
+    },
+    {
+     "name": "wasm",
+     "title": "WebAssembly",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "wasm"
+      }
+     ],
+     "documentation": "WebAssembly binary module.\n",
+     "media_type": "application/wasm",
+     "extensions": [
+      "wasm"
+     ]
+    },
+    {
+     "name": "pem",
+     "title": "PEM",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "pem"
+      }
+     ],
+     "documentation": "PEM (Privacy-Enhanced Mail). Base64-encoded cryptographic material — keys,\ncertificates, signing requests.\n",
+     "media_type": "application/x-pem-file",
+     "extensions": [
+      "pem",
+      "crt",
+      "key"
+     ]
+    },
+    {
+     "name": "pkcs12",
+     "title": "PKCS#12",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "pkcs12"
+      }
+     ],
+     "documentation": "PKCS#12 certificate bundle. Encrypted container for keys and certificates.\n",
+     "media_type": "application/x-pkcs12",
+     "extensions": [
+      "p12",
+      "pfx"
+     ]
+    },
+    {
+     "name": "kml",
+     "title": "KML",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "kml"
+      }
+     ],
+     "documentation": "KML (Keyhole Markup Language). Geographic XML format used by Google Earth.\n",
+     "media_type": "application/vnd.google-earth.kml+xml",
+     "extensions": [
+      "kml"
+     ]
+    },
+    {
+     "name": "gpx",
+     "title": "GPX",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "gpx"
+      }
+     ],
+     "documentation": "GPX (GPS Exchange Format). XML format for GPS tracks and waypoints.\n",
+     "media_type": "application/gpx+xml",
+     "extensions": [
+      "gpx"
+     ]
+    },
+    {
+     "name": "geojson",
+     "title": "GeoJSON",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "geojson"
+      }
+     ],
+     "documentation": "GeoJSON. JSON-based geographic data format.\n",
+     "media_type": "application/geo+json",
+     "extensions": [
+      "geojson"
+     ]
+    },
+    {
+     "name": "ics",
+     "title": "iCalendar",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "ics"
+      }
+     ],
+     "documentation": "iCalendar. Calendar event interchange format.\n",
+     "media_type": "text/calendar",
+     "extensions": [
+      "ics"
+     ]
+    },
+    {
+     "name": "vcf",
+     "title": "vCard",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "vcf"
+      }
+     ],
+     "documentation": "vCard. Contact-card interchange format.\n",
+     "media_type": "text/vcard",
+     "extensions": [
+      "vcf"
+     ]
+    },
+    {
+     "name": "eml",
+     "title": "Email Message",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "eml"
+      }
+     ],
+     "documentation": "Email message in RFC 822 / MIME format.\n",
+     "media_type": "message/rfc822",
+     "extensions": [
+      "eml"
+     ]
+    },
+    {
+     "name": "mbox",
+     "title": "Mbox",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "mbox"
+      }
+     ],
+     "documentation": "Mbox archive. Concatenated email messages, one per record.\n",
+     "media_type": "application/mbox",
+     "extensions": [
+      "mbox"
+     ]
+    },
+    {
+     "name": "srt",
+     "title": "SubRip",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "srt"
+      }
+     ],
+     "documentation": "SubRip subtitle file. Time-coded subtitles in plain text.\n",
+     "media_type": "application/x-subrip",
+     "extensions": [
+      "srt"
+     ]
+    },
+    {
+     "name": "vtt",
+     "title": "WebVTT",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "vtt"
+      }
+     ],
+     "documentation": "WebVTT subtitle file. Web-standard subtitle format.\n",
+     "media_type": "text/vtt",
+     "extensions": [
+      "vtt"
+     ]
+    },
+    {
+     "name": "ass",
+     "title": "Advanced SubStation",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "ass"
+      }
+     ],
+     "documentation": "Advanced SubStation Alpha subtitle file. Subtitle format with rich styling support.\n",
+     "media_type": "text/x-ssa",
+     "extensions": [
+      "ass",
+      "ssa"
+     ]
+    },
+    {
+     "name": "jupyter",
+     "title": "Jupyter Notebook",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "jupyter"
+      }
+     ],
+     "documentation": "Jupyter notebook. JSON document holding code cells, output, and markdown.\n",
+     "media_type": "application/x-ipynb+json",
+     "extensions": [
+      "ipynb"
+     ]
+    },
+    {
+     "name": "mermaid",
+     "title": "Mermaid",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "mermaid"
+      }
+     ],
+     "documentation": "Mermaid diagram source. Text-based diagram-as-code language.\n",
+     "media_type": "text/x-mermaid",
+     "extensions": [
+      "mmd"
+     ]
+    },
+    {
+     "name": "dot",
+     "title": "Graphviz DOT",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "dot"
+      }
+     ],
+     "documentation": "Graphviz DOT graph source.\n",
+     "media_type": "text/vnd.graphviz",
+     "extensions": [
+      "dot",
+      "gv"
+     ]
+    },
+    {
+     "name": "pdf",
+     "title": "PDF",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "pdf"
+      }
+     ],
+     "documentation": "PDF (Portable Document Format). Canonical format for documents that must preserve\nvisual fidelity across systems. May contain selectable text, scanned images, or both.\n",
+     "media_type": "application/pdf",
+     "extensions": [
+      "pdf"
+     ]
+    },
+    {
+     "name": "doc",
+     "title": "Word DOC",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "doc"
+      }
+     ],
+     "documentation": "Microsoft Word legacy binary format.\n",
+     "media_type": "application/msword",
+     "extensions": [
+      "doc"
+     ]
+    },
+    {
+     "name": "docx",
+     "title": "Word DOCX",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "docx"
+      }
+     ],
+     "documentation": "Microsoft Word Open XML format. ZIP container of XML parts.\n",
+     "media_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+     "extensions": [
+      "docx"
+     ]
+    },
+    {
+     "name": "rtf",
+     "title": "RTF",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "rtf"
+      }
+     ],
+     "documentation": "Rich Text Format. Cross-platform formatted-text document format.\n",
+     "media_type": "application/rtf",
+     "extensions": [
+      "rtf"
+     ]
+    },
+    {
+     "name": "odt",
+     "title": "ODT",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "odt"
+      }
+     ],
+     "documentation": "OpenDocument Text. ODF text document format used by LibreOffice and OpenOffice.\n",
+     "media_type": "application/vnd.oasis.opendocument.text",
+     "extensions": [
+      "odt"
+     ]
+    },
+    {
+     "name": "ods",
+     "title": "ODS",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "ods"
+      }
+     ],
+     "documentation": "OpenDocument Spreadsheet.\n",
+     "media_type": "application/vnd.oasis.opendocument.spreadsheet",
+     "extensions": [
+      "ods"
+     ]
+    },
+    {
+     "name": "odp",
+     "title": "ODP",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "odp"
+      }
+     ],
+     "documentation": "OpenDocument Presentation.\n",
+     "media_type": "application/vnd.oasis.opendocument.presentation",
+     "extensions": [
+      "odp"
+     ]
+    },
+    {
+     "name": "xls",
+     "title": "Excel XLS",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "xls"
+      }
+     ],
+     "documentation": "Microsoft Excel legacy binary spreadsheet format.\n",
+     "media_type": "application/vnd.ms-excel",
+     "extensions": [
+      "xls"
+     ]
+    },
+    {
+     "name": "xlsx",
+     "title": "Excel XLSX",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "xlsx"
+      }
+     ],
+     "documentation": "Microsoft Excel Open XML spreadsheet format.\n",
+     "media_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+     "extensions": [
+      "xlsx"
+     ]
+    },
+    {
+     "name": "ppt",
+     "title": "PowerPoint PPT",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "ppt"
+      }
+     ],
+     "documentation": "Microsoft PowerPoint legacy binary presentation format.\n",
+     "media_type": "application/vnd.ms-powerpoint",
+     "extensions": [
+      "ppt"
+     ]
+    },
+    {
+     "name": "pptx",
+     "title": "PowerPoint PPTX",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "pptx"
+      }
+     ],
+     "documentation": "Microsoft PowerPoint Open XML presentation format.\n",
+     "media_type": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+     "extensions": [
+      "pptx"
+     ]
+    },
+    {
+     "name": "keynote",
+     "title": "Apple Keynote",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "keynote"
+      }
+     ],
+     "documentation": "Apple Keynote presentation format.\n",
+     "media_type": "application/vnd.apple.keynote",
+     "extensions": [
+      "key"
+     ]
+    },
+    {
+     "name": "numbers",
+     "title": "Apple Numbers",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "numbers"
+      }
+     ],
+     "documentation": "Apple Numbers spreadsheet format.\n",
+     "media_type": "application/vnd.apple.numbers",
+     "extensions": [
+      "numbers"
+     ]
+    },
+    {
+     "name": "pages",
+     "title": "Apple Pages",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "pages"
+      }
+     ],
+     "documentation": "Apple Pages document format.\n",
+     "media_type": "application/vnd.apple.pages",
+     "extensions": [
+      "pages"
+     ]
+    },
+    {
+     "name": "epub",
+     "title": "EPUB",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "epub"
+      }
+     ],
+     "documentation": "EPUB ebook format. ZIP container of XHTML and metadata.\n",
+     "media_type": "application/epub+zip",
+     "extensions": [
+      "epub"
+     ]
+    },
+    {
+     "name": "mobi",
+     "title": "Mobipocket",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "mobi"
+      }
+     ],
+     "documentation": "Mobipocket ebook format. Used by Amazon Kindle alongside AZW.\n",
+     "media_type": "application/x-mobipocket-ebook",
+     "extensions": [
+      "mobi"
+     ]
+    },
+    {
+     "name": "djvu",
+     "title": "DjVu",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "djvu"
+      }
+     ],
+     "documentation": "DjVu document image format. Optimised for scanned documents — uses different\ncompression for text and continuous-tone background.\n",
+     "media_type": "image/vnd.djvu",
+     "extensions": [
+      "djvu",
+      "djv"
+     ]
+    },
+    {
+     "name": "ttf",
+     "title": "TrueType",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "ttf"
+      }
+     ],
+     "documentation": "TrueType font. Outline-font format originally developed by Apple.\n",
+     "media_type": "font/ttf",
+     "extensions": [
+      "ttf"
+     ]
+    },
+    {
+     "name": "otf",
+     "title": "OpenType",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "otf"
+      }
+     ],
+     "documentation": "OpenType font. Successor to TrueType with broader script support and richer\ntypographic features.\n",
+     "media_type": "font/otf",
+     "extensions": [
+      "otf"
+     ]
+    },
+    {
+     "name": "woff",
+     "title": "WOFF",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "woff"
+      }
+     ],
+     "documentation": "Web Open Font Format. Compressed font format for the web.\n",
+     "media_type": "font/woff",
+     "extensions": [
+      "woff"
+     ]
+    },
+    {
+     "name": "woff2",
+     "title": "WOFF2",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "woff2"
+      }
+     ],
+     "documentation": "Web Open Font Format version 2. Brotli-compressed; smaller files than WOFF.\n",
+     "media_type": "font/woff2",
+     "extensions": [
+      "woff2"
+     ]
+    },
+    {
+     "name": "png",
+     "title": "PNG",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "png"
+      }
+     ],
+     "documentation": "PNG (Portable Network Graphics) raster image. Lossless compression, supports alpha\ntransparency. Good default for screenshots, diagrams, and UI assets.\n",
+     "media_type": "image/png",
+     "extensions": [
+      "png"
+     ]
+    },
+    {
+     "name": "jpeg",
+     "title": "JPEG",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "jpeg"
+      }
+     ],
+     "documentation": "JPEG (Joint Photographic Experts Group) raster image. Lossy compression optimised\nfor photographic content; small files at the cost of some quality. No transparency\nsupport.\n",
+     "media_type": "image/jpeg",
+     "extensions": [
+      "jpg",
+      "jpeg"
+     ]
+    },
+    {
+     "name": "gif",
+     "title": "GIF",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "gif"
+      }
+     ],
+     "documentation": "GIF (Graphics Interchange Format) raster image. Limited 256-colour palette, supports\nanimation and binary transparency. Common for short animated clips and simple\ngraphics.\n",
+     "media_type": "image/gif",
+     "extensions": [
+      "gif"
+     ]
+    },
+    {
+     "name": "bmp",
+     "title": "BMP",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "bmp"
+      }
+     ],
+     "documentation": "BMP (Bitmap) raster image. Uncompressed or simply RLE-compressed; large files but\ntrivial to read. Windows-native format.\n",
+     "media_type": "image/bmp",
+     "extensions": [
+      "bmp"
+     ]
+    },
+    {
+     "name": "tiff",
+     "title": "TIFF",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "tiff"
+      }
+     ],
+     "documentation": "TIFF (Tagged Image File Format) raster image. Supports lossless and lossy\ncompression, multi-page documents, and high bit-depth content. Standard in\npublishing and document scanning.\n",
+     "media_type": "image/tiff",
+     "extensions": [
+      "tiff",
+      "tif"
+     ]
+    },
+    {
+     "name": "webp",
+     "title": "WebP",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "webp"
+      }
+     ],
+     "documentation": "WebP raster image. Modern format with both lossy and lossless modes, transparency,\nand animation. Smaller files than JPEG/PNG at comparable quality.\n",
+     "media_type": "image/webp",
+     "extensions": [
+      "webp"
+     ]
+    },
+    {
+     "name": "avif",
+     "title": "AVIF",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "avif"
+      }
+     ],
+     "documentation": "AVIF (AV1 Image File Format) raster image. Based on the AV1 video codec; offers\nbetter compression than JPEG and WebP. Modern web-image format.\n",
+     "media_type": "image/avif",
+     "extensions": [
+      "avif"
+     ]
+    },
+    {
+     "name": "heic",
+     "title": "HEIC",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "heic"
+      }
+     ],
+     "documentation": "HEIC (High Efficiency Image Container). Apple's default photo format on iOS and\nmacOS. Based on HEVC; significantly smaller files than JPEG at comparable quality.\n",
+     "media_type": "image/heic",
+     "extensions": [
+      "heic",
+      "heif"
+     ]
+    },
+    {
+     "name": "ico",
+     "title": "ICO",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "ico"
+      }
+     ],
+     "documentation": "ICO (Windows Icon) image. Container holding multiple resolutions of an icon for\ndisplay at different sizes.\n",
+     "media_type": "image/vnd.microsoft.icon",
+     "extensions": [
+      "ico"
+     ]
+    },
+    {
+     "name": "icns",
+     "title": "ICNS",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "icns"
+      }
+     ],
+     "documentation": "ICNS (Apple Icon Image) format. macOS-native icon container holding multiple\nresolutions and depths.\n",
+     "media_type": "image/icns",
+     "extensions": [
+      "icns"
+     ]
+    },
+    {
+     "name": "svg",
+     "title": "SVG",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "svg"
+      }
+     ],
+     "documentation": "SVG (Scalable Vector Graphics). XML-based vector image format; renders crisply at\nany size. Common for icons, diagrams, and UI illustrations.\n",
+     "media_type": "image/svg+xml",
+     "extensions": [
+      "svg"
+     ]
+    },
+    {
+     "name": "psd",
+     "title": "PSD",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "psd"
+      }
+     ],
+     "documentation": "PSD (Photoshop Document). Adobe Photoshop's native layered raster format.\n",
+     "media_type": "image/vnd.adobe.photoshop",
+     "extensions": [
+      "psd"
+     ]
+    },
+    {
+     "name": "raw",
+     "title": "Camera RAW",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "raw"
+      }
+     ],
+     "documentation": "Camera raw image. Unprocessed sensor data from a digital camera; preserves maximum\ninformation for post-processing.\n",
+     "media_type": "image/x-raw",
+     "extensions": [
+      "raw"
+     ]
+    },
+    {
+     "name": "exr",
+     "title": "OpenEXR",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "exr"
+      }
+     ],
+     "documentation": "OpenEXR. High-dynamic-range raster image format used in film and visual-effects\nproduction.\n",
+     "media_type": "image/x-exr",
+     "extensions": [
+      "exr"
+     ]
+    },
+    {
+     "name": "hdr",
+     "title": "Radiance HDR",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "hdr"
+      }
+     ],
+     "documentation": "Radiance HDR. High-dynamic-range image format for lighting and rendering pipelines.\n",
+     "media_type": "image/vnd.radiance",
+     "extensions": [
+      "hdr"
+     ]
+    },
+    {
+     "name": "eps",
+     "title": "EPS",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "eps"
+      }
+     ],
+     "documentation": "EPS (Encapsulated PostScript). Vector or raster image embedded in a self-contained\nPostScript document.\n",
+     "media_type": "application/postscript",
+     "extensions": [
+      "eps"
+     ]
+    },
+    {
+     "name": "gguf",
+     "title": "GGUF",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "gguf"
+      }
+     ],
+     "documentation": "GGUF model artifact. llama.cpp's container format for quantised LLM weights with\nembedded metadata.\n",
+     "media_type": "application/octet-stream",
+     "extensions": [
+      "gguf"
+     ]
+    },
+    {
+     "name": "safetensors",
+     "title": "Safetensors",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "safetensors"
+      }
+     ],
+     "documentation": "Safetensors model artifact. Format for storing tensor weights without arbitrary\ncode execution risk; standard for HuggingFace-distributed models.\n",
+     "media_type": "application/octet-stream",
+     "extensions": [
+      "safetensors"
+     ]
+    },
+    {
+     "name": "pytorch",
+     "title": "PyTorch",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "pytorch"
+      }
+     ],
+     "documentation": "PyTorch model artifact. Pickled tensor state-dict files; loadable into PyTorch.\n",
+     "media_type": "application/octet-stream",
+     "extensions": [
+      "pt",
+      "pth",
+      "bin"
+     ]
+    },
+    {
+     "name": "onnx",
+     "title": "ONNX",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "onnx"
+      }
+     ],
+     "documentation": "ONNX (Open Neural Network Exchange) model. Cross-framework model format runnable\nby multiple inference engines.\n",
+     "media_type": "application/octet-stream",
+     "extensions": [
+      "onnx"
+     ]
+    },
+    {
+     "name": "coreml",
+     "title": "CoreML",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "coreml"
+      }
+     ],
+     "documentation": "CoreML model artifact. Apple's on-device inference format.\n",
+     "media_type": "application/octet-stream",
+     "extensions": [
+      "mlmodel",
+      "mlpackage"
+     ]
+    },
+    {
+     "name": "obj",
+     "title": "Wavefront OBJ",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "obj"
+      }
+     ],
+     "documentation": "Wavefront OBJ. Plain-text 3D model format describing geometry; widely interchangeable.\n",
+     "media_type": "model/obj",
+     "extensions": [
+      "obj"
+     ]
+    },
+    {
+     "name": "fbx",
+     "title": "FBX",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "fbx"
+      }
+     ],
+     "documentation": "Autodesk FBX. 3D model and animation interchange format.\n",
+     "media_type": "model/fbx",
+     "extensions": [
+      "fbx"
+     ]
+    },
+    {
+     "name": "stl",
+     "title": "STL",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "stl"
+      }
+     ],
+     "documentation": "STL (Stereolithography). 3D model format used in 3D printing.\n",
+     "media_type": "model/stl",
+     "extensions": [
+      "stl"
+     ]
+    },
+    {
+     "name": "glb",
+     "title": "GLB",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "glb"
+      }
+     ],
+     "documentation": "GLB binary glTF. Self-contained binary 3D model format.\n",
+     "media_type": "model/gltf-binary",
+     "extensions": [
+      "glb"
+     ]
+    },
+    {
+     "name": "gltf",
+     "title": "glTF",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "gltf"
+      }
+     ],
+     "documentation": "glTF JSON 3D model. Text-based 3D model format with separate binary buffers.\n",
+     "media_type": "model/gltf+json",
+     "extensions": [
+      "gltf"
+     ]
+    },
+    {
+     "name": "c",
+     "title": "C Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "c"
+      }
+     ],
+     "documentation": "A C source file.",
+     "media_type": "text/x-c",
+     "extensions": [
+      "c"
+     ]
+    },
+    {
+     "name": "h",
+     "title": "C Header",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "h"
+      }
+     ],
+     "documentation": "A C header file.",
+     "media_type": "text/x-chdr",
+     "extensions": [
+      "h"
+     ]
+    },
+    {
+     "name": "cpp",
+     "title": "C++ Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "cpp"
+      }
+     ],
+     "documentation": "A C++ source file.",
+     "media_type": "text/x-c++src",
+     "extensions": [
+      "cpp",
+      "cxx",
+      "cc"
+     ]
+    },
+    {
+     "name": "hpp",
+     "title": "C++ Header",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "hpp"
+      }
+     ],
+     "documentation": "A C++ header file.",
+     "media_type": "text/x-c++hdr",
+     "extensions": [
+      "hpp",
+      "hxx",
+      "hh"
+     ]
+    },
+    {
+     "name": "cs",
+     "title": "C# Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "cs"
+      }
+     ],
+     "documentation": "A C# source file.",
+     "media_type": "text/x-csharp",
+     "extensions": [
+      "cs"
+     ]
+    },
+    {
+     "name": "java",
+     "title": "Java Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "java"
+      }
+     ],
+     "documentation": "A Java source file.",
+     "media_type": "text/x-java",
+     "extensions": [
+      "java"
+     ]
+    },
+    {
+     "name": "kt",
+     "title": "Kotlin Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "kt"
+      }
+     ],
+     "documentation": "A Kotlin source file or script.",
+     "media_type": "text/x-kotlin",
+     "extensions": [
+      "kt",
+      "kts"
+     ]
+    },
+    {
+     "name": "scala",
+     "title": "Scala Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "scala"
+      }
+     ],
+     "documentation": "A Scala source file or worksheet.",
+     "media_type": "text/x-scala",
+     "extensions": [
+      "scala",
+      "sc"
+     ]
+    },
+    {
+     "name": "go",
+     "title": "Go Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "go"
+      }
+     ],
+     "documentation": "A Go source file.",
+     "media_type": "text/x-go",
+     "extensions": [
+      "go"
+     ]
+    },
+    {
+     "name": "rs",
+     "title": "Rust Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "rs"
+      }
+     ],
+     "documentation": "A Rust source file.",
+     "media_type": "text/rust",
+     "extensions": [
+      "rs"
+     ]
+    },
+    {
+     "name": "swift",
+     "title": "Swift Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "swift"
+      }
+     ],
+     "documentation": "A Swift source file.",
+     "media_type": "text/x-swift",
+     "extensions": [
+      "swift"
+     ]
+    },
+    {
+     "name": "m",
+     "title": "Objective-C Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "m"
+      }
+     ],
+     "documentation": "An Objective-C source file.",
+     "media_type": "text/x-objcsrc",
+     "extensions": [
+      "m"
+     ]
+    },
+    {
+     "name": "mm",
+     "title": "Objective-C++ Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "mm"
+      }
+     ],
+     "documentation": "An Objective-C++ source file.",
+     "media_type": "text/x-objc++src",
+     "extensions": [
+      "mm"
+     ]
+    },
+    {
+     "name": "py",
+     "title": "Python Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "py"
+      }
+     ],
+     "documentation": "A Python source file.",
+     "media_type": "text/x-python",
+     "extensions": [
+      "py"
+     ]
+    },
+    {
+     "name": "js",
+     "title": "JavaScript Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "js"
+      }
+     ],
+     "documentation": "A JavaScript source file, a script or a module.",
+     "media_type": "text/javascript",
+     "extensions": [
+      "js",
+      "mjs",
+      "cjs"
+     ]
+    },
+    {
+     "name": "typescript",
+     "title": "TypeScript Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "typescript"
+      }
+     ],
+     "documentation": "A TypeScript source file. Its `ext` is `typescript`, since `ext=ts` is the MPEG\ntransport stream; a `.ts` file is told apart from one by its content.\n",
+     "media_type": "application/typescript",
+     "extensions": [
+      "ts",
+      "mts",
+      "cts"
+     ]
+    },
+    {
+     "name": "jsx",
+     "title": "JSX Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "jsx"
+      }
+     ],
+     "documentation": "A JSX (React JavaScript) source file.",
+     "media_type": "text/jsx",
+     "extensions": [
+      "jsx"
+     ]
+    },
+    {
+     "name": "tsx",
+     "title": "TSX Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "tsx"
+      }
+     ],
+     "documentation": "A TSX (React TypeScript) source file.",
+     "media_type": "text/tsx",
+     "extensions": [
+      "tsx"
+     ]
+    },
+    {
+     "name": "rb",
+     "title": "Ruby Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "rb"
+      }
+     ],
+     "documentation": "A Ruby source file.",
+     "media_type": "text/x-ruby",
+     "extensions": [
+      "rb"
+     ]
+    },
+    {
+     "name": "php",
+     "title": "PHP Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "php"
+      }
+     ],
+     "documentation": "A PHP source file.",
+     "media_type": "application/x-httpd-php",
+     "extensions": [
+      "php"
+     ]
+    },
+    {
+     "name": "pl",
+     "title": "Perl Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "pl"
+      }
+     ],
+     "documentation": "A Perl script or module.",
+     "media_type": "text/x-perl",
+     "extensions": [
+      "pl",
+      "pm"
+     ]
+    },
+    {
+     "name": "lua",
+     "title": "Lua Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "lua"
+      }
+     ],
+     "documentation": "A Lua source file.",
+     "media_type": "text/x-lua",
+     "extensions": [
+      "lua"
+     ]
+    },
+    {
+     "name": "hs",
+     "title": "Haskell Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "hs"
+      }
+     ],
+     "documentation": "A Haskell source file, plain or literate.",
+     "media_type": "text/x-haskell",
+     "extensions": [
+      "hs",
+      "lhs"
+     ]
+    },
+    {
+     "name": "ml",
+     "title": "OCaml Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "ml"
+      }
+     ],
+     "documentation": "An OCaml implementation or interface file.",
+     "media_type": "text/x-ocaml",
+     "extensions": [
+      "ml",
+      "mli"
+     ]
+    },
+    {
+     "name": "fs",
+     "title": "F# Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "fs"
+      }
+     ],
+     "documentation": "An F# source, signature or script file.",
+     "media_type": "text/x-fsharp",
+     "extensions": [
+      "fs",
+      "fsi",
+      "fsx"
+     ]
+    },
+    {
+     "name": "ex",
+     "title": "Elixir Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "ex"
+      }
+     ],
+     "documentation": "An Elixir source file or script.",
+     "media_type": "text/x-elixir",
+     "extensions": [
+      "ex",
+      "exs"
+     ]
+    },
+    {
+     "name": "erl",
+     "title": "Erlang Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "erl"
+      }
+     ],
+     "documentation": "An Erlang source or header file.",
+     "media_type": "text/x-erlang",
+     "extensions": [
+      "erl",
+      "hrl"
+     ]
+    },
+    {
+     "name": "clj",
+     "title": "Clojure Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "clj"
+      }
+     ],
+     "documentation": "A Clojure, ClojureScript or EDN file.",
+     "media_type": "text/x-clojure",
+     "extensions": [
+      "clj",
+      "cljs",
+      "cljc",
+      "edn"
+     ]
+    },
+    {
+     "name": "lisp",
+     "title": "Lisp Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "lisp"
+      }
+     ],
+     "documentation": "A Common Lisp source file.",
+     "media_type": "text/x-common-lisp",
+     "extensions": [
+      "lisp",
+      "lsp"
+     ]
+    },
+    {
+     "name": "scm",
+     "title": "Scheme Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "scm"
+      }
+     ],
+     "documentation": "A Scheme source file.",
+     "media_type": "text/x-scheme",
+     "extensions": [
+      "scm",
+      "ss"
+     ]
+    },
+    {
+     "name": "jl",
+     "title": "Julia Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "jl"
+      }
+     ],
+     "documentation": "A Julia source file.",
+     "media_type": "text/x-julia",
+     "extensions": [
+      "jl"
+     ]
+    },
+    {
+     "name": "r",
+     "title": "R Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "r"
+      }
+     ],
+     "documentation": "An R source file.",
+     "media_type": "text/x-r",
+     "extensions": [
+      "r"
+     ]
+    },
+    {
+     "name": "dart",
+     "title": "Dart Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "dart"
+      }
+     ],
+     "documentation": "A Dart source file.",
+     "media_type": "application/dart",
+     "extensions": [
+      "dart"
+     ]
+    },
+    {
+     "name": "nim",
+     "title": "Nim Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "nim"
+      }
+     ],
+     "documentation": "A Nim source file or script.",
+     "media_type": "text/x-nim",
+     "extensions": [
+      "nim",
+      "nims"
+     ]
+    },
+    {
+     "name": "zig",
+     "title": "Zig Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "zig"
+      }
+     ],
+     "documentation": "A Zig source file.",
+     "media_type": "text/x-zig",
+     "extensions": [
+      "zig"
+     ]
+    },
+    {
+     "name": "vb",
+     "title": "Visual Basic Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "vb"
+      }
+     ],
+     "documentation": "A Visual Basic source file.",
+     "media_type": "text/x-vb",
+     "extensions": [
+      "vb"
+     ]
+    },
+    {
+     "name": "ps1",
+     "title": "PowerShell Script",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "ps1"
+      }
+     ],
+     "documentation": "A PowerShell script or module.",
+     "media_type": "text/x-powershell",
+     "extensions": [
+      "ps1",
+      "psm1"
+     ]
+    },
+    {
+     "name": "sh",
+     "title": "Shell Script",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "sh"
+      }
+     ],
+     "documentation": "A POSIX shell script.",
+     "media_type": "application/x-sh",
+     "extensions": [
+      "sh"
+     ]
+    },
+    {
+     "name": "bash",
+     "title": "Bash Script",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "bash"
+      }
+     ],
+     "documentation": "A Bash script.",
+     "media_type": "application/x-sh",
+     "extensions": [
+      "bash"
+     ]
+    },
+    {
+     "name": "fish",
+     "title": "Fish Script",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "fish"
+      }
+     ],
+     "documentation": "A Fish shell script.",
+     "media_type": "text/x-fish",
+     "extensions": [
+      "fish"
+     ]
+    },
+    {
+     "name": "zsh",
+     "title": "Zsh Script",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "zsh"
+      }
+     ],
+     "documentation": "A Zsh script.",
+     "media_type": "text/x-zsh",
+     "extensions": [
+      "zsh"
+     ]
+    },
+    {
+     "name": "bat",
+     "title": "Batch Script",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "bat"
+      }
+     ],
+     "documentation": "A Windows Batch script.",
+     "media_type": "application/x-bat",
+     "extensions": [
+      "bat",
+      "cmd"
+     ]
+    },
+    {
+     "name": "sql",
+     "title": "SQL Source",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "sql"
+      }
+     ],
+     "documentation": "An SQL script.",
+     "media_type": "application/sql",
+     "extensions": [
+      "sql"
+     ]
+    },
+    {
+     "name": "vue",
+     "title": "Vue Component",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "vue"
+      }
+     ],
+     "documentation": "A Vue single-file component.",
+     "media_type": "text/x-vue",
+     "extensions": [
+      "vue"
+     ]
+    },
+    {
+     "name": "svelte",
+     "title": "Svelte Component",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "svelte"
+      }
+     ],
+     "documentation": "A Svelte single-file component.",
+     "media_type": "text/x-svelte",
+     "extensions": [
+      "svelte"
+     ]
+    },
+    {
+     "name": "astro",
+     "title": "Astro Component",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "astro"
+      }
+     ],
+     "documentation": "An Astro single-file component.",
+     "media_type": "text/x-astro",
+     "extensions": [
+      "astro"
+     ]
+    },
+    {
+     "name": "wat",
+     "title": "WebAssembly Text",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "wat"
+      }
+     ],
+     "documentation": "A WebAssembly text-format module.",
+     "media_type": "text/x-wat",
+     "extensions": [
+      "wat"
+     ]
+    },
+    {
+     "name": "graphql",
+     "title": "GraphQL Document",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "graphql"
+      }
+     ],
+     "documentation": "A GraphQL schema or query document.",
+     "media_type": "application/graphql",
+     "extensions": [
+      "graphql",
+      "gql"
+     ]
+    },
+    {
+     "name": "proto",
+     "title": "Protocol Buffers Schema",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "proto"
+      }
+     ],
+     "documentation": "A Protocol Buffers schema (`.proto`), the textual interface definition; the binary wire format is `ext=protobuf`.",
+     "media_type": "text/x-protobuf",
+     "extensions": [
+      "proto"
+     ]
+    },
+    {
+     "name": "txt",
+     "title": "Plain Text",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "txt"
+      }
+     ],
+     "documentation": "Plain UTF-8 text. The most generic textual file type.\n",
+     "media_type": "text/plain",
+     "extensions": [
+      "txt"
+     ]
+    },
+    {
+     "name": "md",
+     "title": "Markdown",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "md"
+      }
+     ],
+     "documentation": "Markdown formatted text. Lightweight markup; widely used for documentation, READMEs,\nand authoring contexts.\n",
+     "media_type": "text/markdown",
+     "extensions": [
+      "md",
+      "markdown"
+     ]
+    },
+    {
+     "name": "rst",
+     "title": "reStructuredText",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "rst"
+      }
+     ],
+     "documentation": "reStructuredText. Lightweight markup language used by Python's Sphinx documentation\nsystem.\n",
+     "media_type": "text/x-rst",
+     "extensions": [
+      "rst"
+     ]
+    },
+    {
+     "name": "asciidoc",
+     "title": "AsciiDoc",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "asciidoc"
+      }
+     ],
+     "documentation": "AsciiDoc markup format. Richer than Markdown; common in technical writing.\n",
+     "media_type": "text/asciidoc",
+     "extensions": [
+      "adoc",
+      "asciidoc"
+     ]
+    },
+    {
+     "name": "org",
+     "title": "Org-mode",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "org"
+      }
+     ],
+     "documentation": "Emacs Org-mode markup. Outline-based text format with rich semantics for\nnotes, tasks, and document authoring.\n",
+     "media_type": "text/x-org",
+     "extensions": [
+      "org"
+     ]
+    },
+    {
+     "name": "latex",
+     "title": "LaTeX",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "latex"
+      }
+     ],
+     "documentation": "LaTeX source. Document-typesetting markup; standard for scientific publishing.\n",
+     "media_type": "application/x-latex",
+     "extensions": [
+      "tex",
+      "latex"
+     ]
+    },
+    {
+     "name": "html",
+     "title": "HTML",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "html"
+      }
+     ],
+     "documentation": "HTML markup. Hypertext document format for the web.\n",
+     "media_type": "text/html",
+     "extensions": [
+      "html",
+      "htm"
+     ]
+    },
+    {
+     "name": "xml",
+     "title": "XML",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "xml"
+      }
+     ],
+     "documentation": "XML (Extensible Markup Language). Generic markup format; superset of many specialised\ndocument and configuration languages.\n",
+     "extensions": [
+      "xml"
+     ]
+    },
+    {
+     "name": "css",
+     "title": "CSS",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "css"
+      }
+     ],
+     "documentation": "CSS (Cascading Style Sheets). Style language for HTML documents.\n",
+     "media_type": "text/css",
+     "extensions": [
+      "css"
+     ]
+    },
+    {
+     "name": "scss",
+     "title": "SCSS",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "scss"
+      }
+     ],
+     "documentation": "SCSS (Sassy CSS). CSS preprocessor with nesting, variables, and mixins.\n",
+     "media_type": "text/x-scss",
+     "extensions": [
+      "scss"
+     ]
+    },
+    {
+     "name": "sass",
+     "title": "Sass (Indented Syntax)",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "sass"
+      }
+     ],
+     "documentation": "Sass indented syntax — the original CSS-preprocessor format that predates SCSS.\nWhitespace-significant; semantically equivalent to SCSS but with a distinct\non-disk representation. Distinct file-type from `scss` because consumers\n(formatters, parsers) handle them differently.\n",
+     "media_type": "text/x-sass",
+     "extensions": [
+      "sass"
+     ]
+    },
+    {
+     "name": "less",
+     "title": "LESS",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "less"
+      }
+     ],
+     "documentation": "LESS. CSS preprocessor; alternative to SCSS.\n",
+     "media_type": "text/x-less",
+     "extensions": [
+      "less"
+     ]
+    },
+    {
+     "name": "log",
+     "title": "Log file",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "log"
+      }
+     ],
+     "documentation": "Log file. Time-stamped textual records of events.\n",
+     "media_type": "text/plain",
+     "extensions": [
+      "log"
+     ]
+    },
+    {
+     "name": "csv",
+     "title": "CSV",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "csv"
+      }
+     ],
+     "documentation": "CSV (Comma-Separated Values). Tabular text format with field delimiter, RFC 4180\nquoting rules.\n",
+     "extensions": [
+      "csv"
+     ]
+    },
+    {
+     "name": "tsv",
+     "title": "TSV",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "tsv"
+      }
+     ],
+     "documentation": "TSV (Tab-Separated Values). Tabular text format using tab as delimiter.\n",
+     "extensions": [
+      "tsv"
+     ]
+    },
+    {
+     "name": "psv",
+     "title": "PSV",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "psv"
+      }
+     ],
+     "documentation": "PSV (Pipe-Separated Values). Tabular text format using `|` as delimiter.\n",
+     "extensions": [
+      "psv"
+     ]
+    },
+    {
+     "name": "json",
+     "title": "JSON",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "json"
+      }
+     ],
+     "documentation": "A `.json` file on disk. The on-disk file-type half of a JSON file; the `fmt=json`\ncontent tag (and the MIME type) come from the data-format axis.\n",
+     "extensions": [
+      "json"
+     ]
+    },
+    {
+     "name": "yaml",
+     "title": "YAML",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "yaml"
+      }
+     ],
+     "documentation": "A `.yaml`/`.yml` file on disk. File-type half of a YAML file; `fmt=yaml` and the\nMIME type come from the data-format axis.\n",
+     "extensions": [
+      "yaml",
+      "yml"
+     ]
+    },
+    {
+     "name": "ndjson",
+     "title": "NDJSON",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "ndjson"
+      }
+     ],
+     "documentation": "A `.ndjson`/`.jsonl` file on disk. File-type half of a newline-delimited-JSON\nfile; `fmt=ndjson` and the MIME type come from the data-format axis.\n",
+     "extensions": [
+      "ndjson",
+      "jsonl"
+     ]
+    },
+    {
+     "name": "mp4",
+     "title": "MP4",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "mp4"
+      }
+     ],
+     "documentation": "MP4 video container. Standard format for digital video distribution; typically holds\nH.264 or H.265 video and AAC audio.\n",
+     "media_type": "video/mp4",
+     "extensions": [
+      "mp4"
+     ]
+    },
+    {
+     "name": "mov",
+     "title": "QuickTime MOV",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "mov"
+      }
+     ],
+     "documentation": "QuickTime MOV container. Apple's video format; closely related to MP4.\n",
+     "media_type": "video/quicktime",
+     "extensions": [
+      "mov"
+     ]
+    },
+    {
+     "name": "mkv",
+     "title": "Matroska",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "mkv"
+      }
+     ],
+     "documentation": "Matroska container. Open-format video container supporting many codecs and\narbitrary numbers of audio and subtitle tracks.\n",
+     "media_type": "video/x-matroska",
+     "extensions": [
+      "mkv"
+     ]
+    },
+    {
+     "name": "webm",
+     "title": "WebM",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "webm"
+      }
+     ],
+     "documentation": "WebM container. Open-format video for web delivery; typically holds VP9 video and\nOpus audio.\n",
+     "media_type": "video/webm",
+     "extensions": [
+      "webm"
+     ]
+    },
+    {
+     "name": "avi",
+     "title": "AVI",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "avi"
+      }
+     ],
+     "documentation": "AVI (Audio Video Interleave). Microsoft's video container; older format with\nbroad legacy support.\n",
+     "media_type": "video/x-msvideo",
+     "extensions": [
+      "avi"
+     ]
+    },
+    {
+     "name": "wmv",
+     "title": "WMV",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "wmv"
+      }
+     ],
+     "documentation": "WMV (Windows Media Video). Microsoft's video codec and container.\n",
+     "media_type": "video/x-ms-wmv",
+     "extensions": [
+      "wmv"
+     ]
+    },
+    {
+     "name": "flv",
+     "title": "FLV",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "flv"
+      }
+     ],
+     "documentation": "FLV (Flash Video). Adobe's video container; legacy format from the Flash era.\n",
+     "media_type": "video/x-flv",
+     "extensions": [
+      "flv"
+     ]
+    },
+    {
+     "name": "mpeg",
+     "title": "MPEG",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "mpeg"
+      }
+     ],
+     "documentation": "MPEG-1/MPEG-2 video. Older video formats used in DVDs and broadcast.\n",
+     "media_type": "video/mpeg",
+     "extensions": [
+      "mpg",
+      "mpeg"
+     ]
+    },
+    {
+     "name": "ogv",
+     "title": "Ogg Theora",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "ogv"
+      }
+     ],
+     "documentation": "Ogg container with Theora video codec. Open-format video.\n",
+     "media_type": "video/ogg",
+     "extensions": [
+      "ogv"
+     ]
+    },
+    {
+     "name": "ts",
+     "title": "MPEG Transport Stream",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "ts"
+      }
+     ],
+     "documentation": "MPEG transport stream. Video container used in broadcast and HLS streaming.\n",
+     "media_type": "video/mp2t",
+     "extensions": [
+      "ts"
+     ]
+    },
+    {
+     "name": "threegp",
+     "title": "3GP",
+     "tags": [
+      {
+       "key": "ext",
+       "value": "threegp"
+      }
+     ],
+     "documentation": "3GP container. Mobile-phone video format, optimised for low bitrates.\n",
+     "media_type": "video/3gpp",
+     "extensions": [
+      "3gp"
+     ]
+    }
+   ]
+  },
+  "list-marker": {
+   "name": "list-marker",
+   "version": 1,
+   "title": "List Marker",
+   "documentation": "## List marker\nPresence marker indicating the value's content is an ordered sequence at its\nroot: a JSON array, a multi-row CSV, a YAML sequence, a list of strings.\nIndependent of `record-marker` — a value can be both (a list of records),\neither alone, or neither.\n",
+   "values": [
+    {
+     "name": "list",
+     "title": "List",
+     "tags": [
+      {
+       "key": "list",
+       "value": "*"
+      }
+     ],
+     "documentation": "The value's content is an ordered sequence. Consumers can expect to iterate\nelements in order.\n"
+    }
+   ]
+  },
+  "medium": {
+   "name": "medium",
+   "version": 2,
+   "title": "Medium",
+   "documentation": "## Medium\nMedium tags declare the primary human-perceivable nature of a value: an image, audio,\na video, a document. Medium is what a person experiences when consuming the value, and\nevery file format of that medium conforms to the bare medium type — `media:ext=png;image`\nis a `media:image`. There are exactly these four, and a value is at most one of them.\n\nA medium is not a kind of data. Text (`enc=`), data formats (`fmt=`), numbers and\nbooleans carry no medium, and neither do files that hold something other than a\nmedium (an archive, a font, a model, a 3D mesh: the `file-kind` dim). A live feed or\na frame taken from a stream has its medium too, because it is still something to see\nor hear.\n",
+   "values": [
+    {
+     "name": "image",
+     "title": "Image",
+     "tags": [
+      {
+       "key": "image",
+       "value": "*"
+      }
+     ],
+     "documentation": "The value is a visual artifact intended to be seen: a photo, screenshot, rendered\ndiagram, or icon. Caps that consume images (vision models, image describers) match\non this tag rather than on a specific format like PNG or JPEG.\n"
+    },
+    {
+     "name": "audio",
+     "title": "Audio",
+     "tags": [
+      {
+       "key": "audio",
+       "value": "*"
+      }
+     ],
+     "documentation": "The value is an audio recording or stream intended to be heard. Caps for transcription,\nspeech recognition, and audio analysis match on this tag.\n"
+    },
+    {
+     "name": "video",
+     "title": "Video",
+     "tags": [
+      {
+       "key": "video",
+       "value": "*"
+      }
+     ],
+     "documentation": "The value is a video — a time-sequenced visual stream, typically with synchronised\naudio. Caps for video processing, frame extraction, and video transcription match on\nthis tag.\n"
+    },
+    {
+     "name": "document",
+     "title": "Document",
+     "tags": [
+      {
+       "key": "document",
+       "value": "*"
+      }
+     ],
+     "documentation": "The value is a document — laid-out pages, sheets or slides in a binary container (pdf,\ndocx, epub, xlsx, pptx). Caps that take pages out of a document, or put them together,\nmatch on this tag rather than on a specific format. Writing kept as text (Markdown, RTF,\nHTML) is a text file and does not carry it.\n"
+    }
+   ]
+  },
+  "number-kind": {
+   "name": "number-kind",
+   "version": 2,
+   "title": "Number Kind",
+   "documentation": "## Number kind\nRefines a number with its number-system domain. A number without a number-kind\ntag is any number. Adding a kind narrows what arithmetic and comparison operations\nare well-defined on the value, and what a reader parses: an `integer` is read as a\nwhole number, never as a floating-point one. A true/false value is not a number;\nit is the `boolean` dim.\n",
+   "values": [
+    {
+     "name": "integer",
+     "title": "Integer",
+     "tags": [
+      {
+       "key": "integer",
+       "value": "*"
+      }
+     ],
+     "documentation": "A whole number, positive, negative, or zero. No fractional part. Suitable for counts,\nindices, ranks, and any quantity that cannot meaningfully take a decimal value.\n"
+    },
+    {
+     "name": "real",
+     "title": "Real",
+     "tags": [
+      {
+       "key": "real",
+       "value": "*"
+      }
+     ],
+     "documentation": "A real-valued number with possible fractional part. Encoded as floating-point in\npractice. Suitable for measurements, probabilities, ratios, and any continuous\nquantity.\n"
+    },
+    {
+     "name": "complex",
+     "title": "Complex",
+     "tags": [
+      {
+       "key": "complex",
+       "value": "*"
+      }
+     ],
+     "documentation": "A complex number with real and imaginary components. Used in scientific computing,\nsignal processing, and any context requiring two-dimensional numeric representation.\n"
+    }
+   ]
+  },
+  "numeric": {
+   "name": "numeric",
+   "version": 2,
+   "title": "Numeric",
+   "documentation": "## Numeric\nThe value is a number: something to add, compare and order. A number is its own\nkind of value, never also text (`enc=`) or a data format (`fmt=`), so it reaches\nonly caps that take numbers; turning it into text, or text into a number, is a\ncap of its own.\n\nOn the wire a number is carried as its decimal text (`42`, `-3.5`, `1e-6`), which\nevery runtime writes and parses. The `number-kind` dim says which numbers\nare allowed; an integer-valued argument (a count, a size, a seed) is always\n`integer`.\n",
+   "values": [
+    {
+     "name": "numeric",
+     "title": "Numeric",
+     "tags": [
+      {
+       "key": "numeric",
+       "value": "*"
+      }
+     ],
+     "documentation": "The value is a number, carried as its decimal text.\n"
+    }
+   ]
+  },
+  "record-marker": {
+   "name": "record-marker",
+   "version": 1,
+   "title": "Record Marker",
+   "documentation": "## Record marker\nPresence marker indicating the value's content is a key-value mapping at its\nroot: a JSON object, a CSV row with named columns, a TOML table, an INI file.\nIndependent of `list-marker` — a value can be both (a list of records),\neither alone, or neither.\n",
+   "values": [
+    {
+     "name": "record",
+     "title": "Record",
+     "tags": [
+      {
+       "key": "record",
+       "value": "*"
+      }
+     ],
+     "documentation": "The value's content is a key-value mapping. Consumers can expect to address\nfields by name.\n"
+    }
+   ]
+  },
+  "role": {
+   "name": "role",
+   "version": 1,
+   "title": "Role",
+   "documentation": "## Role\nSemantic-role markers distinguish how a value is used in a flow from how it is\nstored. A textual file might be `code` (source code), `log` (log records), or\n`page` (a single document page). Role is attached during cap declaration to make\nrouting decisions explicit.\n",
+   "values": [
+    {
+     "name": "code",
+     "title": "Source Code",
+     "tags": [
+      {
+       "key": "code",
+       "value": "*"
+      }
+     ],
+     "documentation": "The value is source code. Caps that operate on code (formatters, linters, parsers,\nLSP-style analysers) match on this tag rather than on a specific language.\n"
+    },
+    {
+     "name": "page",
+     "title": "Document Page",
+     "tags": [
+      {
+       "key": "page",
+       "value": "*"
+      }
+     ],
+     "documentation": "The value represents a single page extracted from a multi-page document.\n"
+    },
+    {
+     "name": "key",
+     "title": "Key",
+     "tags": [
+      {
+       "key": "key",
+       "value": "*"
+      }
+     ],
+     "documentation": "The value is the key half of a key-value pair. Used by caps that produce or\nconsume dict-like structures one entry at a time.\n"
+    },
+    {
+     "name": "separator",
+     "title": "Separator",
+     "tags": [
+      {
+       "key": "separator",
+       "value": "*"
+      }
+     ],
+     "documentation": "The value is a separator string (delimiter, line ending, field boundary).\n"
+    },
+    {
+     "name": "json-schema",
+     "title": "JSON Schema",
+     "tags": [
+      {
+       "key": "json-schema",
+       "value": "*"
+      }
+     ],
+     "documentation": "The value is a JSON Schema document — a JSON object whose contents declare the\nshape of other JSON values.\n"
+    }
+   ]
+  },
+  "security": {
+   "name": "security",
+   "version": 1,
+   "title": "Security",
+   "documentation": "## Security\nSecurity tags annotate values with handling requirements. Values tagged `secret`\nare treated as confidential — log redaction, masked display, and secure-channel\ntransport apply automatically.\n",
+   "values": [
+    {
+     "name": "secret",
+     "title": "Secret",
+     "tags": [
+      {
+       "key": "secret",
+       "value": "*"
+      }
+     ],
+     "documentation": "Sensitive credential or key material. Must not appear in logs or display surfaces\nin cleartext. Transmitted only over secure channels.\n"
+    }
+   ]
+  },
+  "text": {
+   "name": "text",
+   "version": 1,
+   "title": "Text",
+   "documentation": "## Text\nWhat a text is for, emitted as the `text=x` tag. Kinds of text that no text can\nbe at once are values of this one key, so a text is exactly one of them, and the\nleast type above several is exact: prose or pip requirements is\n`text=prose|pip-requirements`.\n\n`prose` is text written to be read: a note, an article, a page of a document,\nwhat OCR read off an image, a model's description or answer. Caps that read\ntext as language (summarizing, classifying, embedding, prompting a model) take\n`media:enc=utf8;text=prose`, and anything that is prose matches them, whatever\nelse it says about itself (a `.txt` or Markdown file, a document page, digitized\ntext).\n\n`pip-requirements` is a list of Python packages to install, one requirement per\nline, as `pip install -r` reads it: configuration, not text written to be read.\n\nProse always names its encoding (`enc=`), so a cap that receives it knows how to\ndecode it, and it is never a serialization format (`fmt=`). Source code, markup,\nconfiguration and serialized data carry `enc=` without `text=`; a cap that takes\nany UTF-8 string takes `media:enc=utf8` and receives those as well. What a\nformat holds that is meant to be read reaches the language caps through a cap\nthat extracts it for that format — a PDF's pages, an image's description —\nwritten by the cartridge that works with the format.\n\nThe file types of text are `.txt` and the prose formats. A `.txt` is\n`media:enc=utf8;ext=txt;text=prose`, or `media:enc=utf8;ext=txt;text=pip-requirements`\nwhen its bytes prove it. Markdown, reStructuredText, AsciiDoc, Org-mode and log\nfiles are prose.\n",
+   "values": [
+    {
+     "name": "prose",
+     "title": "Prose",
+     "tags": [
+      {
+       "key": "text",
+       "value": "prose"
+      }
+     ],
+     "documentation": "Text written to be read.\n"
+    },
+    {
+     "name": "pip-requirements",
+     "title": "Pip Requirements",
+     "tags": [
+      {
+       "key": "text",
+       "value": "pip-requirements"
+      }
+     ],
+     "documentation": "A list of Python packages to install, one requirement per line.\n"
+    }
+   ]
+  }
+ },
+ "manifest_version": 17,
+ "media": {
+  "media:background-color;enc=utf8": {
+   "urn": "media:background-color;enc=utf8",
+   "version": 3,
+   "title": "Background Color (UTF-8)",
+   "media_type": "text/plain",
+   "profile_uri": "https://capdag.com/schema/background-color",
+   "description": "Hex RGB matte color (#RRGGBB)",
+   "documentation": "## Purpose\nThe matte color that transparent regions composite onto when converting into a format with no alpha channel (e.g. any source with transparency into JPEG).\n\n## When to use\nSet on convert-image caps that output JPEG when the source may carry transparency and white (the default) is not the intended backdrop.\n\n## Notes\nStrict format: `#RRGGBB` hex (the leading `#` is optional). Anything else is a hard error naming the expected format.",
+   "dims": [
+    {
+     "dim": "encoding",
+     "value": "utf8"
+    }
+   ],
+   "validation": {
+    "max_length": 7,
+    "min_length": 6
+   }
+  },
+  "media:document;ext=pdf": {
+   "urn": "media:document;ext=pdf",
+   "version": 3,
+   "title": "PDF Document",
+   "media_type": "application/pdf",
+   "dims": [
+    {
+     "dim": "file-type",
+     "value": "pdf"
+    },
+    {
+     "dim": "medium",
+     "value": "document"
+    }
+   ],
+   "extensions": [
+    "pdf"
+   ]
+  },
+  "media:enc=utf8;ext=csv;fmt=csv;list;record": {
+   "urn": "media:enc=utf8;ext=csv;fmt=csv;list;record",
+   "version": 5,
+   "title": "CSV File",
+   "media_type": "text/csv",
+   "documentation": "## CSV file\n\nA `.csv` file on disk: the `ext=csv` file-type tag (the on-disk format) plus the\n`fmt=csv` content tag (the serialization the bytes are in). A file handler that\nreads a `.csv` declares both axes — `ext=` records where the bytes came from,\n`fmt=` records how to parse them. Pure CSV *content* flowing between caps (never a\nfile) carries `fmt=csv` alone (see `_csv-data.toml`).\n\nCSV is by definition a list of records (a header row plus one record per data\nrow), so both `list` and `record` markers are required.",
+   "dims": [
+    {
+     "dim": "file-type",
+     "value": "csv"
+    },
+    {
+     "dim": "data-format",
+     "value": "csv"
+    },
+    {
+     "dim": "encoding",
+     "value": "utf8"
+    },
+    {
+     "dim": "list-marker",
+     "value": "list"
+    },
+    {
+     "dim": "record-marker",
+     "value": "record"
+    }
+   ],
+   "extensions": [
+    "csv"
+   ]
+  },
+  "media:enc=utf8;ext=json;fmt=json": {
+   "urn": "media:enc=utf8;ext=json;fmt=json",
+   "version": 5,
+   "title": "JSON File",
+   "media_type": "application/json",
+   "documentation": "## JSON file\n\nA `.json` file on disk: the `ext=json` file-type tag (where the bytes live) plus\nthe `fmt=json` content tag (how to parse them). A file handler reading a `.json`\ndeclares both axes. Pure JSON *content* flowing between caps (never a file) carries\n`fmt=json` alone (see `_json-data.toml`).\n\n`list-marker` and `record-marker` are optional, mirroring `_json-data.toml`, so the\npublisher emits the file variants `media:enc=utf8;ext=json;fmt=json`,\n`media:enc=utf8;ext=json;fmt=json;record`, `media:enc=utf8;ext=json;fmt=json;list`, and\n`media:enc=utf8;ext=json;fmt=json;list;record`.",
+   "dims": [
+    {
+     "dim": "file-type",
+     "value": "json"
+    },
+    {
+     "dim": "data-format",
+     "value": "json"
+    },
+    {
+     "dim": "encoding",
+     "value": "utf8"
+    }
+   ],
+   "extensions": [
+    "json"
+   ]
+  },
+  "media:enc=utf8;ext=json;fmt=json;json-schema;record": {
+   "urn": "media:enc=utf8;ext=json;fmt=json;json-schema;record",
+   "version": 1,
+   "title": "JSON, JSON, UTF-8, JSON Schema, Record",
+   "media_type": "application/json",
+   "documentation": "## Purpose\nA `.json` file holding a JSON Schema document: a JSON record whose top level\nnames `$schema` as a string.\n\n## Notes\nIt is JSON with a marker, a narrower kind of a JSON file. The data cartridge,\nwhich inspects every JSON file, says a file is one by parsing it.",
+   "dims": [
+    {
+     "dim": "file-type",
+     "value": "json"
+    },
+    {
+     "dim": "data-format",
+     "value": "json"
+    },
+    {
+     "dim": "encoding",
+     "value": "utf8"
+    },
+    {
+     "dim": "role",
+     "value": "json-schema"
+    },
+    {
+     "dim": "record-marker",
+     "value": "record"
+    }
+   ],
+   "extensions": [
+    "json"
+   ]
+  },
+  "media:enc=utf8;ext=json;fmt=json;list": {
+   "urn": "media:enc=utf8;ext=json;fmt=json;list",
+   "version": 5,
+   "title": "JSON List File",
+   "media_type": "application/json",
+   "documentation": "## JSON file\n\nA `.json` file on disk: the `ext=json` file-type tag (where the bytes live) plus\nthe `fmt=json` content tag (how to parse them). A file handler reading a `.json`\ndeclares both axes. Pure JSON *content* flowing between caps (never a file) carries\n`fmt=json` alone (see `_json-data.toml`).\n\n`list-marker` and `record-marker` are optional, mirroring `_json-data.toml`, so the\npublisher emits the file variants `media:enc=utf8;ext=json;fmt=json`,\n`media:enc=utf8;ext=json;fmt=json;record`, `media:enc=utf8;ext=json;fmt=json;list`, and\n`media:enc=utf8;ext=json;fmt=json;list;record`.",
+   "dims": [
+    {
+     "dim": "file-type",
+     "value": "json"
+    },
+    {
+     "dim": "data-format",
+     "value": "json"
+    },
+    {
+     "dim": "encoding",
+     "value": "utf8"
+    },
+    {
+     "dim": "list-marker",
+     "value": "list"
+    }
+   ],
+   "extensions": [
+    "json"
+   ]
+  },
+  "media:enc=utf8;ext=json;fmt=json;list;record": {
+   "urn": "media:enc=utf8;ext=json;fmt=json;list;record",
+   "version": 5,
+   "title": "JSON List of Records File",
+   "media_type": "application/json",
+   "documentation": "## JSON file\n\nA `.json` file on disk: the `ext=json` file-type tag (where the bytes live) plus\nthe `fmt=json` content tag (how to parse them). A file handler reading a `.json`\ndeclares both axes. Pure JSON *content* flowing between caps (never a file) carries\n`fmt=json` alone (see `_json-data.toml`).\n\n`list-marker` and `record-marker` are optional, mirroring `_json-data.toml`, so the\npublisher emits the file variants `media:enc=utf8;ext=json;fmt=json`,\n`media:enc=utf8;ext=json;fmt=json;record`, `media:enc=utf8;ext=json;fmt=json;list`, and\n`media:enc=utf8;ext=json;fmt=json;list;record`.",
+   "dims": [
+    {
+     "dim": "file-type",
+     "value": "json"
+    },
+    {
+     "dim": "data-format",
+     "value": "json"
+    },
+    {
+     "dim": "encoding",
+     "value": "utf8"
+    },
+    {
+     "dim": "list-marker",
+     "value": "list"
+    },
+    {
+     "dim": "record-marker",
+     "value": "record"
+    }
+   ],
+   "extensions": [
+    "json"
+   ]
+  },
+  "media:enc=utf8;ext=json;fmt=json;record": {
+   "urn": "media:enc=utf8;ext=json;fmt=json;record",
+   "version": 5,
+   "title": "JSON Record File",
+   "media_type": "application/json",
+   "documentation": "## JSON file\n\nA `.json` file on disk: the `ext=json` file-type tag (where the bytes live) plus\nthe `fmt=json` content tag (how to parse them). A file handler reading a `.json`\ndeclares both axes. Pure JSON *content* flowing between caps (never a file) carries\n`fmt=json` alone (see `_json-data.toml`).\n\n`list-marker` and `record-marker` are optional, mirroring `_json-data.toml`, so the\npublisher emits the file variants `media:enc=utf8;ext=json;fmt=json`,\n`media:enc=utf8;ext=json;fmt=json;record`, `media:enc=utf8;ext=json;fmt=json;list`, and\n`media:enc=utf8;ext=json;fmt=json;list;record`.",
+   "dims": [
+    {
+     "dim": "file-type",
+     "value": "json"
+    },
+    {
+     "dim": "data-format",
+     "value": "json"
+    },
+    {
+     "dim": "encoding",
+     "value": "utf8"
+    },
+    {
+     "dim": "record-marker",
+     "value": "record"
+    }
+   ],
+   "extensions": [
+    "json"
+   ]
+  },
+  "media:enc=utf8;ext=log;text=prose": {
+   "urn": "media:enc=utf8;ext=log;text=prose",
+   "version": 6,
+   "title": "Log File",
+   "media_type": "text/plain",
+   "dims": [
+    {
+     "dim": "file-type",
+     "value": "log"
+    },
+    {
+     "dim": "encoding",
+     "value": "utf8"
+    },
+    {
+     "dim": "text",
+     "value": "prose"
+    }
+   ],
+   "extensions": [
+    "log"
+   ]
+  },
+  "media:enc=utf8;ext=txt;text=pip-requirements": {
+   "urn": "media:enc=utf8;ext=txt;text=pip-requirements",
+   "version": 1,
+   "title": "UTF-8, Plain Text, Pip Requirements",
+   "media_type": "text/plain",
+   "description": "A .txt file listing Python packages to install, one requirement per line, as pip reads it.",
+   "documentation": "## Purpose\n\nA `.txt` whose bytes are requirement lines: each line a package name with\noptional extras, version specifiers and an environment marker, an option such\nas `-r other.txt`, a comment or a blank line, and at least one line bounding a\nversion (`requests==2.31.0`, `flask>=3.0,<4`). Its content pattern proves it,\nand a `.txt` it proves is pip requirements alone: the presumption that a `.txt`\nis prose falls, since no text is both.\n\nA file of bare package names with no version bound is not told apart from a\nlist of words, so it reads as prose.\n\n## When to use\n\n- As what a `.txt` of requirements is, where a cap takes or gives a file.\n- Pip requirements content that is no file is\n  `media:enc=utf8;text=pip-requirements`.",
+   "dims": [
+    {
+     "dim": "encoding",
+     "value": "utf8"
+    },
+    {
+     "dim": "file-type",
+     "value": "txt"
+    },
+    {
+     "dim": "text",
+     "value": "pip-requirements"
+    }
+   ],
+   "validation": {
+    "pattern": "^(?:(?:[ \\t]*[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:[ \\t]*\\[[ \\t]*[A-Za-z0-9._-]+(?:[ \\t]*,[ \\t]*[A-Za-z0-9._-]+)*[ \\t]*\\])?[ \\t]*(?:[ \\t]*;[^\\n\\r#]*|[ \\t]*)(?:#[^\\n\\r]*)?\\r?|[ \\t]*--?[A-Za-z][^\\n]*|[ \\t]*(?:#[^\\n\\r]*)?\\r?)\\n)*[ \\t]*[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:[ \\t]*\\[[ \\t]*[A-Za-z0-9._-]+(?:[ \\t]*,[ \\t]*[A-Za-z0-9._-]+)*[ \\t]*\\])?[ \\t]*(?:===|==|~=|!=|>=|<=|>|<)[ \\t]*[A-Za-z0-9.*+!_-]+(?:[ \\t]*,[ \\t]*(?:===|==|~=|!=|>=|<=|>|<)[ \\t]*[A-Za-z0-9.*+!_-]+)*(?:[ \\t]*;[^\\n\\r#]*|[ \\t]*)(?:#[^\\n\\r]*)?\\r?(?:\\n(?:[ \\t]*[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:[ \\t]*\\[[ \\t]*[A-Za-z0-9._-]+(?:[ \\t]*,[ \\t]*[A-Za-z0-9._-]+)*[ \\t]*\\])?[ \\t]*(?:(?:===|==|~=|!=|>=|<=|>|<)[ \\t]*[A-Za-z0-9.*+!_-]+(?:[ \\t]*,[ \\t]*(?:===|==|~=|!=|>=|<=|>|<)[ \\t]*[A-Za-z0-9.*+!_-]+)*)?(?:[ \\t]*;[^\\n\\r#]*|[ \\t]*)(?:#[^\\n\\r]*)?\\r?|[ \\t]*--?[A-Za-z][^\\n]*|[ \\t]*(?:#[^\\n\\r]*)?\\r?))*$"
+   },
+   "extensions": [
+    "txt"
+   ]
+  },
+  "media:enc=utf8;ext=txt;text=prose": {
+   "urn": "media:enc=utf8;ext=txt;text=prose",
+   "version": 6,
+   "title": "UTF-8, Plain Text, Prose",
+   "media_type": "text/plain",
+   "profile_uri": "https://capdag.com/schema/plain-text",
+   "description": "A .txt file of prose: text written to be read, such as a note, an article, a model's answer or what OCR read off a page.",
+   "documentation": "## Purpose\n\nA `.txt` file is prose unless its bytes prove another `.txt` kind: the\nextension presumes prose, and what the bytes prove outweighs that presumption\n(a pip requirements file, `media:enc=utf8;ext=txt;text=pip-requirements`, is\nthat kind alone). This definition declares no content rules, so it is the one\n`.txt` kind that stands on the extension alone.\n\n## When to use\n\n- As what a `.txt` of prose is, where a cap takes or gives a file: a model's\n  answer, what OCR read off an image, a page of a document, saved as `.txt`.\n- Prose content that is no file is `media:enc=utf8;text=prose`, which every cap\n  that reads text as language takes. Where prose came from (digitized text, an\n  image description) is content only: it is not in the bytes, so saved as a\n  `.txt` it reads back as this type.\n\n## Notes\n\n- The `file-type = \"txt\"` narrowing binds this URN to the `.txt` extension and\n  `text/plain` MIME type at the registry level.\n- The payload is UTF-8 text. No structure, no schema, no metadata side-channel.\n  Token counts, finish reasons, and the like belong on the streaming-record type\n  `media:enc=utf8;fmt=ndjson;llm-text-stream`.",
+   "dims": [
+    {
+     "dim": "encoding",
+     "value": "utf8"
+    },
+    {
+     "dim": "file-type",
+     "value": "txt"
+    },
+    {
+     "dim": "text",
+     "value": "prose"
+    }
+   ],
+   "extensions": [
+    "txt"
+   ]
+  },
+  "media:enc=utf8;file-path": {
+   "urn": "media:enc=utf8;file-path",
+   "version": 4,
+   "title": "File Path (UTF-8)",
+   "media_type": "text/plain",
+   "profile_uri": "https://capdag.com/schema/file_path",
+   "description": "File Path file system path",
+   "documentation": "## Purpose\nCarries a single file system path as a plain-text string, used to identify the location of an input or output file on disk.\n\n## When to use\nUse this type when a machine needs to read from or write to a specific file, rather than receiving content inline. Prefer inline content media types when the file is small and the path adds unnecessary indirection.\n\n## Notes\nThe path must not contain null bytes. Relative or absolute paths are both valid; the interpretation is determined by the machine's runtime context. A cap that takes several files declares its input as a sequence and receives one path per item.",
+   "dims": [
+    {
+     "dim": "encoding",
+     "value": "utf8"
+    }
+   ],
+   "validation": {
+    "min_length": 1,
+    "pattern": "^[^\\0]+$"
+   }
+  },
+  "media:enc=utf8;fmt=csv;list;record": {
+   "urn": "media:enc=utf8;fmt=csv;list;record",
+   "version": 4,
+   "title": "CSV Records",
+   "media_type": "text/csv",
+   "dims": [
+    {
+     "dim": "data-format",
+     "value": "csv"
+    },
+    {
+     "dim": "encoding",
+     "value": "utf8"
+    },
+    {
+     "dim": "list-marker",
+     "value": "list"
+    },
+    {
+     "dim": "record-marker",
+     "value": "record"
+    }
+   ]
+  },
+  "media:enc=utf8;fmt=json;list;record": {
+   "urn": "media:enc=utf8;fmt=json;list;record",
+   "version": 4,
+   "title": "JSON List of Records",
+   "media_type": "application/json",
+   "dims": [
+    {
+     "dim": "data-format",
+     "value": "json"
+    },
+    {
+     "dim": "encoding",
+     "value": "utf8"
+    },
+    {
+     "dim": "list-marker",
+     "value": "list"
+    },
+    {
+     "dim": "record-marker",
+     "value": "record"
+    }
+   ]
+  },
+  "media:enc=utf8;index-range": {
+   "urn": "media:enc=utf8;index-range",
+   "version": 4,
+   "title": "Index Range (UTF-8)",
+   "media_type": "text/plain",
+   "profile_uri": "https://capdag.com/schema/index_range",
+   "description": "Index Range value",
+   "documentation": "## Purpose\nSpecifies a numeric range of indices in the format `N` (single index) or `N-M` (inclusive range from N to M), used to select a subset of items from an ordered collection.\n\n## When to use\nUse this type to select pages, lines, chunks, or records by position. Supply `5` to select index 5 only, or `2-7` to select indices 2 through 7 inclusive.\n\n## Notes\nPattern: `^\\d+(-\\d*)?$`. An open-ended range (e.g., `5-`) means \"from index 5 to the end\"; the machine must define this behavior. See [Outline Max Depth](https://capdag.com/browse/media:integer;numeric;outline-max-depth) for depth-based selection.",
+   "dims": [
+    {
+     "dim": "encoding",
+     "value": "utf8"
+    }
+   ],
+   "validation": {
+    "pattern": "^\\d+(-\\d*)?$"
+   }
+  },
+  "media:enc=utf8;pdf-password;secret": {
+   "urn": "media:enc=utf8;pdf-password;secret",
+   "version": 3,
+   "title": "PDF Password (Secret, UTF-8)",
+   "media_type": "text/plain",
+   "profile_uri": "https://capdag.com/schema/pdf-password",
+   "description": "Password for opening an encrypted PDF document.",
+   "documentation": "## Purpose\nCarries the password of an encrypted PDF between caps. Passed to the PDF engine for the call's duration only — never stored.\n\n## When to use\nUse this media type for any cap argument that opens PDFs (render-page-image, disbind, disbind-to-pdf, bind). Without it, an encrypted PDF fails hard with an error naming the `--password` flag; with a wrong password, the error says so explicitly.\n\n## Notes\n- The `secret` tag instructs UIs and logs to mask the value.\n- An empty string is treated as \"no password\".",
+   "dims": [
+    {
+     "dim": "security",
+     "value": "secret"
+    },
+    {
+     "dim": "encoding",
+     "value": "utf8"
+    }
+   ],
+   "validation": {
+    "max_length": 1024,
+    "min_length": 0
+   }
+  },
+  "media:ext=jpeg;image": {
+   "urn": "media:ext=jpeg;image",
+   "version": 4,
+   "title": "JPEG Image",
+   "media_type": "image/jpeg",
+   "dims": [
+    {
+     "dim": "file-type",
+     "value": "jpeg"
+    },
+    {
+     "dim": "medium",
+     "value": "image"
+    }
+   ],
+   "extensions": [
+    "jpg",
+    "jpeg"
+   ]
+  },
+  "media:ext=png;image": {
+   "urn": "media:ext=png;image",
+   "version": 4,
+   "title": "PNG Image",
+   "media_type": "image/png",
+   "dims": [
+    {
+     "dim": "file-type",
+     "value": "png"
+    },
+    {
+     "dim": "medium",
+     "value": "image"
+    }
+   ],
+   "extensions": [
+    "png"
+   ]
+  },
+  "media:integer;jpeg-quality;numeric": {
+   "urn": "media:integer;jpeg-quality;numeric",
+   "version": 3,
+   "title": "JPEG Quality (Numeric, Integer)",
+   "media_type": "text/plain",
+   "profile_uri": "https://capdag.com/schema/jpeg-quality",
+   "description": "JPEG encode quality (1-100)",
+   "documentation": "## Purpose\nControls the JPEG encoder's quality/size trade-off when producing JPEG output.\n\n## When to use\nSet on convert-image caps that output JPEG. Higher values preserve more detail at larger file sizes; 85 (the cap default) is a good archival-preview balance.\n\n## Notes\nValid range: 1-100.",
+   "dims": [
+    {
+     "dim": "numeric",
+     "value": "numeric"
+    },
+    {
+     "dim": "number-kind",
+     "value": "integer"
+    }
+   ],
+   "validation": {
+    "max": 100,
+    "min": 1
+   }
+  },
+  "media:integer;numeric;page-image-height": {
+   "urn": "media:integer;numeric;page-image-height",
+   "version": 3,
+   "title": "Page Image Height (Numeric, Integer)",
+   "media_type": "text/plain",
+   "profile_uri": "https://capdag.com/schema/page_image_height",
+   "description": "Page Image Height numeric value",
+   "documentation": "## Purpose\nSpecifies the pixel height to use when rendering a document page as an image. Controls the vertical resolution of the rasterized output.\n\n## When to use\nSet this parameter alongside [Page Image Width](https://capdag.com/browse/media:integer;numeric;page-image-width) when you need to control the full resolution of rendered pages. Increasing height improves vertical detail for tall or portrait-oriented documents.\n\n## Notes\nValid range: 50–4000 pixels. Aspect ratio handling is machine-specific. For most document types, setting only width and allowing the machine to infer height is simpler and avoids distortion.",
+   "dims": [
+    {
+     "dim": "numeric",
+     "value": "numeric"
+    },
+    {
+     "dim": "number-kind",
+     "value": "integer"
+    }
+   ],
+   "validation": {
+    "max": 4000,
+    "min": 50
+   }
+  },
+  "media:integer;numeric;page-image-width": {
+   "urn": "media:integer;numeric;page-image-width",
+   "version": 3,
+   "title": "Page Image Width (Numeric, Integer)",
+   "media_type": "text/plain",
+   "profile_uri": "https://capdag.com/schema/page_image_width",
+   "description": "Page Image Width numeric value",
+   "documentation": "## Purpose\nSpecifies the pixel width to use when rendering a document page as an image. Controls the horizontal resolution of the rasterized output.\n\n## When to use\nSet this parameter on page-rendering or PDF-to-image machines when the default resolution is too low for OCR or visual analysis, or too high for bandwidth-constrained pipelines.\n\n## Notes\nValid range: 50–4000 pixels. Pair with [Page Image Height](https://capdag.com/browse/media:integer;numeric;page-image-height) to set both dimensions. Aspect ratio enforcement is machine-specific; some machines may adjust one dimension to preserve proportions.",
+   "dims": [
+    {
+     "dim": "numeric",
+     "value": "numeric"
+    },
+    {
+     "dim": "number-kind",
+     "value": "integer"
+    }
+   ],
+   "validation": {
+    "max": 4000,
+    "min": 50
+   }
+  }
+ }
+}

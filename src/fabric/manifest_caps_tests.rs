@@ -2,8 +2,8 @@
 //! graph plans are found in, made of them (`LiveCapFab::from_fabric`), against
 //! a registry whose manifest names caps its cache does not hold.
 //!
-//! The fixture (`tests/fixtures/fabric13_plan_caps.json`) is five caps of
-//! fabric manifest 13 as published — render-page-image-txt, png2jpeg,
+//! The fixture (`tests/fixtures/fabric17_plan_caps.json`) is five caps of
+//! fabric manifest 17 as published — render-page-image-txt, png2jpeg,
 //! csv2json, json2csv and disbind-pdf — with every media definition and dim
 //! they name. A stub registry serves them at the publisher's layout; the
 //! registry under test starts with nothing of them in memory and keeps what
@@ -16,7 +16,7 @@ use super::*;
 use crate::fabric::stub_registry::{Answer, StubRegistry};
 use crate::planner::{LiveCapFab, PlanRequest, SourceSpec, TargetSpec};
 
-const FIXTURE: &str = include_str!("../../tests/fixtures/fabric13_plan_caps.json");
+const FIXTURE: &str = include_str!("../../tests/fixtures/fabric17_plan_caps.json");
 
 /// The fixture's definitions, each as the registry serves it.
 struct Fabric {
@@ -161,7 +161,7 @@ async fn test8208_offline_on_a_cold_cache_the_caps_fail_naming_each_missing_cap(
     assert!(matches!(error, FabricRegistryError::Caps(_)), "{error:?}");
     let message = error.to_string();
     assert!(
-        message.starts_with("5 of the 6 caps of manifest v13 could not be loaded"),
+        message.starts_with("5 of the 6 caps of manifest v17 could not be loaded"),
         "{message}"
     );
     for urn in fabric.caps.keys() {
@@ -187,7 +187,7 @@ async fn test8209_a_refused_cap_fails_the_fabrics_caps_naming_it() {
     let registry = registry(&stub, &fabric, &cache);
 
     let message = registry.manifest_caps().await.unwrap_err().to_string();
-    assert!(message.starts_with("1 of the 6 caps of manifest v13 could not be loaded"), "{message}");
+    assert!(message.starts_with("1 of the 6 caps of manifest v17 could not be loaded"), "{message}");
     assert!(message.contains(&refused) && message.contains("403"), "{message}");
 }
 
@@ -215,7 +215,7 @@ async fn test8210_a_file_is_planned_against_caps_no_cache_holds() {
     .await
     .unwrap();
     let txt = crate::MediaUrn::from_string(media.primary()).unwrap();
-    assert_eq!(txt.to_string(), "media:enc=utf8;ext=txt;plain-text");
+    assert_eq!(txt.to_string(), "media:enc=utf8;ext=txt;text=prose");
 
     let fab = LiveCapFab::from_fabric(&registry).await.unwrap();
     let sources = vec![SourceSpec::single(txt)];

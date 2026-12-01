@@ -1,192 +1,201 @@
 {
- "manifest_version": 13,
- "about": "Every media definition of fabric manifest 13 that carries the ext= file-type tag, and the content-only JSON records that declare an extension, as published (urn, version, media_type, title, extensions, validation; documentation, schema and dims left out).",
+ "manifest_version": 17,
+ "about": "Every media definition of fabric manifest 17 that carries the ext= file-type tag, and three content-only JSON records (a model download result, a model list and a model status), as published (urn, version, media_type, title, extensions, validation; documentation, schema and dims left out).",
  "definitions": {
   "media:archive;ext=apk": {
    "urn": "media:archive;ext=apk",
-   "version": 4,
+   "version": 5,
    "media_type": "application/vnd.android.package-archive",
-   "title": "APK, Archive",
+   "title": "Android Package (APK)",
    "extensions": [
     "apk"
    ]
   },
   "media:archive;ext=bzip2": {
    "urn": "media:archive;ext=bzip2",
-   "version": 4,
+   "version": 5,
    "media_type": "application/x-bzip2",
-   "title": "Bzip2, Archive",
+   "title": "Bzip2 Archive",
    "extensions": [
     "bz2"
    ]
   },
   "media:archive;ext=deb": {
    "urn": "media:archive;ext=deb",
-   "version": 4,
+   "version": 5,
    "media_type": "application/vnd.debian.binary-package",
-   "title": "Debian package, Archive",
+   "title": "Debian Package",
    "extensions": [
     "deb"
    ]
   },
   "media:archive;ext=dmg": {
    "urn": "media:archive;ext=dmg",
-   "version": 4,
+   "version": 5,
    "media_type": "application/x-apple-diskimage",
-   "title": "DMG, Archive",
+   "title": "DMG Disk Image",
    "extensions": [
     "dmg"
    ]
   },
   "media:archive;ext=gzip": {
    "urn": "media:archive;ext=gzip",
-   "version": 4,
+   "version": 5,
    "media_type": "application/gzip",
-   "title": "Gzip, Archive",
+   "title": "Gzip Archive",
    "extensions": [
     "gz"
    ]
   },
   "media:archive;ext=ipa": {
    "urn": "media:archive;ext=ipa",
-   "version": 4,
+   "version": 5,
    "media_type": "application/octet-stream",
-   "title": "IPA, Archive",
+   "title": "iOS App Package (IPA)",
    "extensions": [
     "ipa"
    ]
   },
   "media:archive;ext=iso": {
    "urn": "media:archive;ext=iso",
-   "version": 4,
+   "version": 5,
    "media_type": "application/x-iso9660-image",
-   "title": "ISO, Archive",
+   "title": "ISO Disk Image",
    "extensions": [
     "iso"
    ]
   },
   "media:archive;ext=jar": {
    "urn": "media:archive;ext=jar",
-   "version": 4,
+   "version": 5,
    "media_type": "application/java-archive",
-   "title": "JAR, Archive",
+   "title": "Java Archive (JAR)",
    "extensions": [
     "jar"
    ]
   },
   "media:archive;ext=lzma": {
    "urn": "media:archive;ext=lzma",
-   "version": 4,
+   "version": 5,
    "media_type": "application/x-lzma",
-   "title": "LZMA, Archive",
+   "title": "LZMA Archive",
    "extensions": [
     "lzma"
    ]
   },
   "media:archive;ext=pkg": {
    "urn": "media:archive;ext=pkg",
-   "version": 4,
+   "version": 5,
    "media_type": "application/x-xar",
-   "title": "PKG, Archive",
+   "title": "macOS Installer Package",
    "extensions": [
     "pkg"
    ]
   },
   "media:archive;ext=rar": {
    "urn": "media:archive;ext=rar",
-   "version": 4,
+   "version": 5,
    "media_type": "application/vnd.rar",
-   "title": "RAR, Archive",
+   "title": "RAR Archive",
    "extensions": [
     "rar"
    ]
   },
   "media:archive;ext=rpm": {
    "urn": "media:archive;ext=rpm",
-   "version": 4,
+   "version": 5,
    "media_type": "application/x-rpm",
-   "title": "RPM, Archive",
+   "title": "RPM Package",
    "extensions": [
     "rpm"
    ]
   },
   "media:archive;ext=sevenz": {
    "urn": "media:archive;ext=sevenz",
-   "version": 4,
+   "version": 5,
    "media_type": "application/x-7z-compressed",
-   "title": "7-Zip, Archive",
+   "title": "7-Zip Archive",
    "extensions": [
     "7z"
    ]
   },
   "media:archive;ext=tar": {
    "urn": "media:archive;ext=tar",
-   "version": 4,
+   "version": 5,
    "media_type": "application/x-tar",
-   "title": "TAR, Archive",
+   "title": "TAR Archive",
    "extensions": [
     "tar"
    ]
   },
   "media:archive;ext=targz": {
    "urn": "media:archive;ext=targz",
-   "version": 4,
+   "version": 5,
    "media_type": "application/gzip",
-   "title": "tar.gz, Archive",
+   "title": "tar.gz Archive",
    "extensions": [
     "tgz"
    ]
   },
   "media:archive;ext=war": {
    "urn": "media:archive;ext=war",
-   "version": 4,
+   "version": 5,
    "media_type": "application/java-archive",
-   "title": "WAR, Archive",
+   "title": "Web Application Archive (WAR)",
    "extensions": [
     "war"
    ]
   },
   "media:archive;ext=xz": {
    "urn": "media:archive;ext=xz",
-   "version": 4,
+   "version": 5,
    "media_type": "application/x-xz",
-   "title": "XZ, Archive",
+   "title": "XZ Archive",
    "extensions": [
     "xz"
    ]
   },
   "media:archive;ext=zip": {
    "urn": "media:archive;ext=zip",
-   "version": 4,
+   "version": 5,
    "media_type": "application/zip",
-   "title": "ZIP, Archive",
+   "title": "ZIP Archive",
    "extensions": [
     "zip"
    ]
   },
   "media:archive;ext=zstd": {
    "urn": "media:archive;ext=zstd",
-   "version": 4,
+   "version": 5,
    "media_type": "application/zstd",
-   "title": "Zstandard, Archive",
+   "title": "Zstandard Archive",
    "extensions": [
     "zst"
    ]
   },
+  "media:astro;code;enc=utf8;ext=astro": {
+   "urn": "media:astro;code;enc=utf8;ext=astro",
+   "version": 5,
+   "media_type": "text/x-astro",
+   "title": "Astro Component",
+   "extensions": [
+    "astro"
+   ]
+  },
   "media:audio;ext=aac": {
    "urn": "media:audio;ext=aac",
-   "version": 3,
+   "version": 4,
    "media_type": "audio/aac",
-   "title": "AAC, Audio",
+   "title": "AAC Audio",
    "extensions": [
     "aac"
    ]
   },
   "media:audio;ext=aiff": {
    "urn": "media:audio;ext=aiff",
-   "version": 3,
+   "version": 4,
    "media_type": "audio/aiff",
-   "title": "AIFF, Audio",
+   "title": "AIFF Audio",
    "extensions": [
     "aiff",
     "aif"
@@ -194,36 +203,36 @@
   },
   "media:audio;ext=caf": {
    "urn": "media:audio;ext=caf",
-   "version": 3,
+   "version": 4,
    "media_type": "audio/x-caf",
-   "title": "CAF, Audio",
+   "title": "CAF Audio",
    "extensions": [
     "caf"
    ]
   },
   "media:audio;ext=flac": {
    "urn": "media:audio;ext=flac",
-   "version": 3,
+   "version": 4,
    "media_type": "audio/flac",
-   "title": "FLAC, Audio",
+   "title": "FLAC Audio",
    "extensions": [
     "flac"
    ]
   },
   "media:audio;ext=m4a": {
    "urn": "media:audio;ext=m4a",
-   "version": 3,
+   "version": 4,
    "media_type": "audio/mp4",
-   "title": "M4A, Audio",
+   "title": "M4A Audio",
    "extensions": [
     "m4a"
    ]
   },
   "media:audio;ext=midi": {
    "urn": "media:audio;ext=midi",
-   "version": 3,
+   "version": 4,
    "media_type": "audio/midi",
-   "title": "MIDI, Audio",
+   "title": "MIDI Audio",
    "extensions": [
     "mid",
     "midi"
@@ -231,63 +240,512 @@
   },
   "media:audio;ext=mp3": {
    "urn": "media:audio;ext=mp3",
-   "version": 3,
+   "version": 4,
    "media_type": "audio/mpeg",
-   "title": "MP3, Audio",
+   "title": "MP3 Audio",
    "extensions": [
     "mp3"
    ]
   },
   "media:audio;ext=ogg": {
    "urn": "media:audio;ext=ogg",
-   "version": 3,
+   "version": 4,
    "media_type": "audio/ogg",
-   "title": "Ogg Vorbis, Audio",
+   "title": "Ogg Vorbis Audio",
    "extensions": [
     "ogg"
    ]
   },
   "media:audio;ext=opus": {
    "urn": "media:audio;ext=opus",
-   "version": 3,
+   "version": 4,
    "media_type": "audio/opus",
-   "title": "Opus, Audio",
+   "title": "Opus Audio",
    "extensions": [
     "opus"
    ]
   },
   "media:audio;ext=wav": {
    "urn": "media:audio;ext=wav",
-   "version": 3,
+   "version": 4,
    "media_type": "audio/wav",
-   "title": "WAV, Audio",
+   "title": "WAV Audio",
    "extensions": [
     "wav"
    ]
   },
   "media:audio;ext=wma": {
    "urn": "media:audio;ext=wma",
-   "version": 3,
+   "version": 4,
    "media_type": "audio/x-ms-wma",
-   "title": "WMA, Audio",
+   "title": "WMA Audio",
    "extensions": [
     "wma"
    ]
   },
-  "media:digitized;enc=utf8;ext=txt;plain-text": {
-   "urn": "media:digitized;enc=utf8;ext=txt;plain-text",
+  "media:bash;code;enc=utf8;ext=bash": {
+   "urn": "media:bash;code;enc=utf8;ext=bash",
    "version": 5,
-   "media_type": "text/plain",
-   "title": "UTF-8, Plain Text, Plain Text, Digitized",
+   "media_type": "application/x-sh",
+   "title": "Bash Script",
    "extensions": [
-    "txt"
+    "bash"
+   ]
+  },
+  "media:batch;code;enc=utf8;ext=bat": {
+   "urn": "media:batch;code;enc=utf8;ext=bat",
+   "version": 5,
+   "media_type": "application/x-bat",
+   "title": "Batch Script",
+   "extensions": [
+    "bat",
+    "cmd"
+   ]
+  },
+  "media:c-header;code;enc=utf8;ext=h": {
+   "urn": "media:c-header;code;enc=utf8;ext=h",
+   "version": 5,
+   "media_type": "text/x-chdr",
+   "title": "C Header",
+   "extensions": [
+    "h"
+   ]
+  },
+  "media:c;code;enc=utf8;ext=c": {
+   "urn": "media:c;code;enc=utf8;ext=c",
+   "version": 5,
+   "media_type": "text/x-c",
+   "title": "C Source",
+   "extensions": [
+    "c"
+   ]
+  },
+  "media:clojure;code;enc=utf8;ext=clj": {
+   "urn": "media:clojure;code;enc=utf8;ext=clj",
+   "version": 5,
+   "media_type": "text/x-clojure",
+   "title": "Clojure Source",
+   "extensions": [
+    "clj",
+    "cljs",
+    "cljc",
+    "edn"
+   ]
+  },
+  "media:code;cpp-header;enc=utf8;ext=hpp": {
+   "urn": "media:code;cpp-header;enc=utf8;ext=hpp",
+   "version": 5,
+   "media_type": "text/x-c++hdr",
+   "title": "C++ Header",
+   "extensions": [
+    "hpp",
+    "hxx",
+    "hh"
+   ]
+  },
+  "media:code;cpp;enc=utf8;ext=cpp": {
+   "urn": "media:code;cpp;enc=utf8;ext=cpp",
+   "version": 5,
+   "media_type": "text/x-c++src",
+   "title": "C++ Source",
+   "extensions": [
+    "cpp",
+    "cxx",
+    "cc"
+   ]
+  },
+  "media:code;csharp;enc=utf8;ext=cs": {
+   "urn": "media:code;csharp;enc=utf8;ext=cs",
+   "version": 5,
+   "media_type": "text/x-csharp",
+   "title": "C# Source",
+   "extensions": [
+    "cs"
+   ]
+  },
+  "media:code;dart;enc=utf8;ext=dart": {
+   "urn": "media:code;dart;enc=utf8;ext=dart",
+   "version": 5,
+   "media_type": "application/dart",
+   "title": "Dart Source",
+   "extensions": [
+    "dart"
+   ]
+  },
+  "media:code;elixir;enc=utf8;ext=ex": {
+   "urn": "media:code;elixir;enc=utf8;ext=ex",
+   "version": 5,
+   "media_type": "text/x-elixir",
+   "title": "Elixir Source",
+   "extensions": [
+    "ex",
+    "exs"
+   ]
+  },
+  "media:code;enc=utf8;erlang;ext=erl": {
+   "urn": "media:code;enc=utf8;erlang;ext=erl",
+   "version": 5,
+   "media_type": "text/x-erlang",
+   "title": "Erlang Source",
+   "extensions": [
+    "erl",
+    "hrl"
+   ]
+  },
+  "media:code;enc=utf8;ext=fish;fish": {
+   "urn": "media:code;enc=utf8;ext=fish;fish",
+   "version": 5,
+   "media_type": "text/x-fish",
+   "title": "Fish Script",
+   "extensions": [
+    "fish"
+   ]
+  },
+  "media:code;enc=utf8;ext=fs;fsharp": {
+   "urn": "media:code;enc=utf8;ext=fs;fsharp",
+   "version": 5,
+   "media_type": "text/x-fsharp",
+   "title": "F# Source",
+   "extensions": [
+    "fs",
+    "fsi",
+    "fsx"
+   ]
+  },
+  "media:code;enc=utf8;ext=go;go": {
+   "urn": "media:code;enc=utf8;ext=go;go",
+   "version": 5,
+   "media_type": "text/x-go",
+   "title": "Go Source",
+   "extensions": [
+    "go"
+   ]
+  },
+  "media:code;enc=utf8;ext=graphql;graphql": {
+   "urn": "media:code;enc=utf8;ext=graphql;graphql",
+   "version": 5,
+   "media_type": "application/graphql",
+   "title": "GraphQL Document",
+   "extensions": [
+    "graphql",
+    "gql"
+   ]
+  },
+  "media:code;enc=utf8;ext=hs;haskell": {
+   "urn": "media:code;enc=utf8;ext=hs;haskell",
+   "version": 5,
+   "media_type": "text/x-haskell",
+   "title": "Haskell Source",
+   "extensions": [
+    "hs",
+    "lhs"
+   ]
+  },
+  "media:code;enc=utf8;ext=java;java": {
+   "urn": "media:code;enc=utf8;ext=java;java",
+   "version": 5,
+   "media_type": "text/x-java",
+   "title": "Java Source",
+   "extensions": [
+    "java"
+   ]
+  },
+  "media:code;enc=utf8;ext=jl;julia": {
+   "urn": "media:code;enc=utf8;ext=jl;julia",
+   "version": 5,
+   "media_type": "text/x-julia",
+   "title": "Julia Source",
+   "extensions": [
+    "jl"
+   ]
+  },
+  "media:code;enc=utf8;ext=js;javascript": {
+   "urn": "media:code;enc=utf8;ext=js;javascript",
+   "version": 5,
+   "media_type": "text/javascript",
+   "title": "JavaScript Source",
+   "extensions": [
+    "js",
+    "mjs",
+    "cjs"
+   ]
+  },
+  "media:code;enc=utf8;ext=jsx;jsx": {
+   "urn": "media:code;enc=utf8;ext=jsx;jsx",
+   "version": 5,
+   "media_type": "text/jsx",
+   "title": "JSX Source",
+   "extensions": [
+    "jsx"
+   ]
+  },
+  "media:code;enc=utf8;ext=kt;kotlin": {
+   "urn": "media:code;enc=utf8;ext=kt;kotlin",
+   "version": 5,
+   "media_type": "text/x-kotlin",
+   "title": "Kotlin Source",
+   "extensions": [
+    "kt",
+    "kts"
+   ]
+  },
+  "media:code;enc=utf8;ext=lisp;lisp": {
+   "urn": "media:code;enc=utf8;ext=lisp;lisp",
+   "version": 5,
+   "media_type": "text/x-common-lisp",
+   "title": "Lisp Source",
+   "extensions": [
+    "lisp",
+    "lsp"
+   ]
+  },
+  "media:code;enc=utf8;ext=lua;lua": {
+   "urn": "media:code;enc=utf8;ext=lua;lua",
+   "version": 5,
+   "media_type": "text/x-lua",
+   "title": "Lua Source",
+   "extensions": [
+    "lua"
+   ]
+  },
+  "media:code;enc=utf8;ext=m;objc": {
+   "urn": "media:code;enc=utf8;ext=m;objc",
+   "version": 5,
+   "media_type": "text/x-objcsrc",
+   "title": "Objective-C Source",
+   "extensions": [
+    "m"
+   ]
+  },
+  "media:code;enc=utf8;ext=ml;ocaml": {
+   "urn": "media:code;enc=utf8;ext=ml;ocaml",
+   "version": 5,
+   "media_type": "text/x-ocaml",
+   "title": "OCaml Source",
+   "extensions": [
+    "ml",
+    "mli"
+   ]
+  },
+  "media:code;enc=utf8;ext=mm;objcpp": {
+   "urn": "media:code;enc=utf8;ext=mm;objcpp",
+   "version": 5,
+   "media_type": "text/x-objc++src",
+   "title": "Objective-C++ Source",
+   "extensions": [
+    "mm"
+   ]
+  },
+  "media:code;enc=utf8;ext=nim;nim": {
+   "urn": "media:code;enc=utf8;ext=nim;nim",
+   "version": 5,
+   "media_type": "text/x-nim",
+   "title": "Nim Source",
+   "extensions": [
+    "nim",
+    "nims"
+   ]
+  },
+  "media:code;enc=utf8;ext=php;php": {
+   "urn": "media:code;enc=utf8;ext=php;php",
+   "version": 5,
+   "media_type": "application/x-httpd-php",
+   "title": "PHP Source",
+   "extensions": [
+    "php"
+   ]
+  },
+  "media:code;enc=utf8;ext=pl;perl": {
+   "urn": "media:code;enc=utf8;ext=pl;perl",
+   "version": 5,
+   "media_type": "text/x-perl",
+   "title": "Perl Source",
+   "extensions": [
+    "pl",
+    "pm"
+   ]
+  },
+  "media:code;enc=utf8;ext=proto;protobuf-schema": {
+   "urn": "media:code;enc=utf8;ext=proto;protobuf-schema",
+   "version": 5,
+   "media_type": "text/x-protobuf",
+   "title": "Protocol Buffers Schema",
+   "extensions": [
+    "proto"
+   ]
+  },
+  "media:code;enc=utf8;ext=ps1;powershell": {
+   "urn": "media:code;enc=utf8;ext=ps1;powershell",
+   "version": 5,
+   "media_type": "text/x-powershell",
+   "title": "PowerShell Script",
+   "extensions": [
+    "ps1",
+    "psm1"
+   ]
+  },
+  "media:code;enc=utf8;ext=py;python": {
+   "urn": "media:code;enc=utf8;ext=py;python",
+   "version": 5,
+   "media_type": "text/x-python",
+   "title": "Python Source",
+   "extensions": [
+    "py"
+   ]
+  },
+  "media:code;enc=utf8;ext=r;r": {
+   "urn": "media:code;enc=utf8;ext=r;r",
+   "version": 5,
+   "media_type": "text/x-r",
+   "title": "R Source",
+   "extensions": [
+    "r"
+   ]
+  },
+  "media:code;enc=utf8;ext=rb;ruby": {
+   "urn": "media:code;enc=utf8;ext=rb;ruby",
+   "version": 5,
+   "media_type": "text/x-ruby",
+   "title": "Ruby Source",
+   "extensions": [
+    "rb"
+   ]
+  },
+  "media:code;enc=utf8;ext=rs;rust": {
+   "urn": "media:code;enc=utf8;ext=rs;rust",
+   "version": 5,
+   "media_type": "text/rust",
+   "title": "Rust Source",
+   "extensions": [
+    "rs"
+   ]
+  },
+  "media:code;enc=utf8;ext=scala;scala": {
+   "urn": "media:code;enc=utf8;ext=scala;scala",
+   "version": 5,
+   "media_type": "text/x-scala",
+   "title": "Scala Source",
+   "extensions": [
+    "scala",
+    "sc"
+   ]
+  },
+  "media:code;enc=utf8;ext=scm;scheme": {
+   "urn": "media:code;enc=utf8;ext=scm;scheme",
+   "version": 5,
+   "media_type": "text/x-scheme",
+   "title": "Scheme Source",
+   "extensions": [
+    "scm",
+    "ss"
+   ]
+  },
+  "media:code;enc=utf8;ext=sh;shell": {
+   "urn": "media:code;enc=utf8;ext=sh;shell",
+   "version": 5,
+   "media_type": "application/x-sh",
+   "title": "Shell Script",
+   "extensions": [
+    "sh"
+   ]
+  },
+  "media:code;enc=utf8;ext=sql;sql": {
+   "urn": "media:code;enc=utf8;ext=sql;sql",
+   "version": 5,
+   "media_type": "application/sql",
+   "title": "SQL Source",
+   "extensions": [
+    "sql"
+   ]
+  },
+  "media:code;enc=utf8;ext=svelte;svelte": {
+   "urn": "media:code;enc=utf8;ext=svelte;svelte",
+   "version": 5,
+   "media_type": "text/x-svelte",
+   "title": "Svelte Component",
+   "extensions": [
+    "svelte"
+   ]
+  },
+  "media:code;enc=utf8;ext=swift;swift": {
+   "urn": "media:code;enc=utf8;ext=swift;swift",
+   "version": 5,
+   "media_type": "text/x-swift",
+   "title": "Swift Source",
+   "extensions": [
+    "swift"
+   ]
+  },
+  "media:code;enc=utf8;ext=tsx;tsx": {
+   "urn": "media:code;enc=utf8;ext=tsx;tsx",
+   "version": 5,
+   "media_type": "text/tsx",
+   "title": "TSX Source",
+   "extensions": [
+    "tsx"
+   ]
+  },
+  "media:code;enc=utf8;ext=typescript;typescript": {
+   "urn": "media:code;enc=utf8;ext=typescript;typescript",
+   "version": 5,
+   "media_type": "application/typescript",
+   "title": "TypeScript Source",
+   "extensions": [
+    "ts",
+    "mts",
+    "cts"
+   ]
+  },
+  "media:code;enc=utf8;ext=vb;vb": {
+   "urn": "media:code;enc=utf8;ext=vb;vb",
+   "version": 5,
+   "media_type": "text/x-vb",
+   "title": "Visual Basic Source",
+   "extensions": [
+    "vb"
+   ]
+  },
+  "media:code;enc=utf8;ext=vue;vue": {
+   "urn": "media:code;enc=utf8;ext=vue;vue",
+   "version": 5,
+   "media_type": "text/x-vue",
+   "title": "Vue Component",
+   "extensions": [
+    "vue"
+   ]
+  },
+  "media:code;enc=utf8;ext=wat;wat": {
+   "urn": "media:code;enc=utf8;ext=wat;wat",
+   "version": 5,
+   "media_type": "text/x-wat",
+   "title": "WebAssembly Text",
+   "extensions": [
+    "wat"
+   ]
+  },
+  "media:code;enc=utf8;ext=zig;zig": {
+   "urn": "media:code;enc=utf8;ext=zig;zig",
+   "version": 5,
+   "media_type": "text/x-zig",
+   "title": "Zig Source",
+   "extensions": [
+    "zig"
+   ]
+  },
+  "media:code;enc=utf8;ext=zsh;zsh": {
+   "urn": "media:code;enc=utf8;ext=zsh;zsh",
+   "version": 5,
+   "media_type": "text/x-zsh",
+   "title": "Zsh Script",
+   "extensions": [
+    "zsh"
    ]
   },
   "media:document;ext=djvu": {
    "urn": "media:document;ext=djvu",
-   "version": 2,
+   "version": 3,
    "media_type": "image/vnd.djvu",
-   "title": "DjVu, Document",
+   "title": "DjVu Document",
    "extensions": [
     "djvu",
     "djv"
@@ -295,171 +753,150 @@
   },
   "media:document;ext=doc": {
    "urn": "media:document;ext=doc",
-   "version": 2,
+   "version": 3,
    "media_type": "application/msword",
-   "title": "Word DOC, Document",
+   "title": "Word Document (DOC)",
    "extensions": [
     "doc"
    ]
   },
   "media:document;ext=docx": {
    "urn": "media:document;ext=docx",
-   "version": 2,
+   "version": 3,
    "media_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-   "title": "Word DOCX, Document",
+   "title": "Word Document (DOCX)",
    "extensions": [
     "docx"
    ]
   },
   "media:document;ext=epub": {
    "urn": "media:document;ext=epub",
-   "version": 2,
+   "version": 3,
    "media_type": "application/epub+zip",
-   "title": "EPUB, Document",
+   "title": "EPUB Book",
    "extensions": [
     "epub"
    ]
   },
   "media:document;ext=keynote": {
    "urn": "media:document;ext=keynote",
-   "version": 2,
+   "version": 3,
    "media_type": "application/vnd.apple.keynote",
-   "title": "Apple Keynote, Document",
+   "title": "Keynote Presentation",
    "extensions": [
     "key"
    ]
   },
   "media:document;ext=mobi": {
    "urn": "media:document;ext=mobi",
-   "version": 2,
+   "version": 3,
    "media_type": "application/x-mobipocket-ebook",
-   "title": "Mobipocket, Document",
+   "title": "Mobipocket Book",
    "extensions": [
     "mobi"
    ]
   },
   "media:document;ext=numbers": {
    "urn": "media:document;ext=numbers",
-   "version": 2,
+   "version": 3,
    "media_type": "application/vnd.apple.numbers",
-   "title": "Apple Numbers, Document",
+   "title": "Numbers Spreadsheet",
    "extensions": [
     "numbers"
    ]
   },
   "media:document;ext=odp": {
    "urn": "media:document;ext=odp",
-   "version": 2,
+   "version": 3,
    "media_type": "application/vnd.oasis.opendocument.presentation",
-   "title": "ODP, Document",
+   "title": "OpenDocument Presentation",
    "extensions": [
     "odp"
    ]
   },
   "media:document;ext=ods": {
    "urn": "media:document;ext=ods",
-   "version": 2,
+   "version": 3,
    "media_type": "application/vnd.oasis.opendocument.spreadsheet",
-   "title": "ODS, Document",
+   "title": "OpenDocument Spreadsheet",
    "extensions": [
     "ods"
    ]
   },
   "media:document;ext=odt": {
    "urn": "media:document;ext=odt",
-   "version": 2,
+   "version": 3,
    "media_type": "application/vnd.oasis.opendocument.text",
-   "title": "ODT, Document",
+   "title": "OpenDocument Text",
    "extensions": [
     "odt"
    ]
   },
   "media:document;ext=pages": {
    "urn": "media:document;ext=pages",
-   "version": 2,
+   "version": 3,
    "media_type": "application/vnd.apple.pages",
-   "title": "Apple Pages, Document",
+   "title": "Pages Document",
    "extensions": [
     "pages"
    ]
   },
   "media:document;ext=pdf": {
    "urn": "media:document;ext=pdf",
-   "version": 2,
+   "version": 3,
    "media_type": "application/pdf",
-   "title": "PDF, Document",
+   "title": "PDF Document",
    "extensions": [
     "pdf"
    ]
   },
   "media:document;ext=ppt": {
    "urn": "media:document;ext=ppt",
-   "version": 2,
+   "version": 3,
    "media_type": "application/vnd.ms-powerpoint",
-   "title": "PowerPoint PPT, Document",
+   "title": "PowerPoint Presentation (PPT)",
    "extensions": [
     "ppt"
    ]
   },
   "media:document;ext=pptx": {
    "urn": "media:document;ext=pptx",
-   "version": 2,
+   "version": 3,
    "media_type": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-   "title": "PowerPoint PPTX, Document",
+   "title": "PowerPoint Presentation (PPTX)",
    "extensions": [
     "pptx"
    ]
   },
   "media:document;ext=xls": {
    "urn": "media:document;ext=xls",
-   "version": 2,
+   "version": 3,
    "media_type": "application/vnd.ms-excel",
-   "title": "Excel XLS, Document",
+   "title": "Excel Spreadsheet (XLS)",
    "extensions": [
     "xls"
    ]
   },
   "media:document;ext=xlsx": {
    "urn": "media:document;ext=xlsx",
-   "version": 2,
+   "version": 3,
    "media_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-   "title": "Excel XLSX, Document",
+   "title": "Excel Spreadsheet (XLSX)",
    "extensions": [
     "xlsx"
    ]
   },
   "media:download-result;enc=utf8;fmt=json;record": {
    "urn": "media:download-result;enc=utf8;fmt=json;record",
-   "version": 3,
-   "media_type": "application/json",
-   "title": "Model Download Result (JSON, UTF-8, Record)",
-   "extensions": [
-    "json"
-   ]
-  },
-  "media:embedding-vector;enc=utf8;fmt=json;list;record": {
-   "urn": "media:embedding-vector;enc=utf8;fmt=json;list;record",
-   "version": 3,
-   "media_type": "application/json",
-   "title": "Embedding Vector List (List, Record, JSON, UTF-8)",
-   "extensions": [
-    "json"
-   ]
-  },
-  "media:embedding-vector;enc=utf8;fmt=json;record": {
-   "urn": "media:embedding-vector;enc=utf8;fmt=json;record",
-   "version": 3,
-   "media_type": "application/json",
-   "title": "Embedding Vector (JSON, UTF-8, Record)",
-   "extensions": [
-    "json"
-   ]
-  },
-  "media:enc=utf8;ext=asciidoc;plain-text": {
-   "urn": "media:enc=utf8;ext=asciidoc;plain-text",
    "version": 4,
+   "media_type": "application/json",
+   "title": "Model Download Result (JSON, UTF-8, Record)"
+  },
+  "media:enc=utf8;ext=asciidoc;text=prose": {
+   "urn": "media:enc=utf8;ext=asciidoc;text=prose",
+   "version": 6,
    "media_type": "text/asciidoc",
-   "title": "AsciiDoc, UTF-8, Plain Text",
+   "title": "AsciiDoc File",
    "extensions": [
     "adoc",
     "asciidoc"
@@ -477,54 +914,54 @@
   },
   "media:enc=utf8;ext=cmake": {
    "urn": "media:enc=utf8;ext=cmake",
-   "version": 4,
+   "version": 6,
    "media_type": "text/x-cmake",
-   "title": "CMake, UTF-8",
+   "title": "CMake File",
    "extensions": [
     "cmake"
    ]
   },
   "media:enc=utf8;ext=css": {
    "urn": "media:enc=utf8;ext=css",
-   "version": 4,
+   "version": 6,
    "media_type": "text/css",
-   "title": "CSS, UTF-8",
+   "title": "CSS File",
    "extensions": [
     "css"
    ]
   },
   "media:enc=utf8;ext=csv;fmt=csv;list;record": {
    "urn": "media:enc=utf8;ext=csv;fmt=csv;list;record",
-   "version": 4,
+   "version": 5,
    "media_type": "text/csv",
-   "title": "CSV, CSV, UTF-8, List, Record",
+   "title": "CSV File",
    "extensions": [
     "csv"
    ]
   },
   "media:enc=utf8;ext=dockerfile": {
    "urn": "media:enc=utf8;ext=dockerfile",
-   "version": 4,
+   "version": 6,
    "media_type": "text/plain",
-   "title": "Dockerfile, UTF-8",
+   "title": "Dockerfile",
    "extensions": [
     "dockerfile"
    ]
   },
   "media:enc=utf8;ext=dockerignore": {
    "urn": "media:enc=utf8;ext=dockerignore",
-   "version": 4,
+   "version": 6,
    "media_type": "text/plain",
-   "title": ".dockerignore, UTF-8",
+   "title": ".dockerignore File",
    "extensions": [
     "dockerignore"
    ]
   },
   "media:enc=utf8;ext=dot": {
    "urn": "media:enc=utf8;ext=dot",
-   "version": 4,
+   "version": 6,
    "media_type": "text/vnd.graphviz",
-   "title": "Graphviz DOT, UTF-8",
+   "title": "Graphviz DOT File",
    "extensions": [
     "dot",
     "gv"
@@ -532,9 +969,9 @@
   },
   "media:enc=utf8;ext=editorconfig": {
    "urn": "media:enc=utf8;ext=editorconfig",
-   "version": 4,
+   "version": 6,
    "media_type": "text/plain",
-   "title": "EditorConfig, UTF-8",
+   "title": "EditorConfig File",
    "extensions": [
     "editorconfig"
    ]
@@ -550,9 +987,9 @@
   },
   "media:enc=utf8;ext=env": {
    "urn": "media:enc=utf8;ext=env",
-   "version": 4,
+   "version": 6,
    "media_type": "text/plain",
-   "title": "ENV, UTF-8",
+   "title": "ENV File",
    "extensions": [
     "env"
    ]
@@ -568,55 +1005,45 @@
   },
   "media:enc=utf8;ext=gitignore": {
    "urn": "media:enc=utf8;ext=gitignore",
-   "version": 4,
+   "version": 6,
    "media_type": "text/plain",
-   "title": ".gitignore, UTF-8",
+   "title": ".gitignore File",
    "extensions": [
     "gitignore"
    ]
   },
   "media:enc=utf8;ext=gomod": {
    "urn": "media:enc=utf8;ext=gomod",
-   "version": 4,
+   "version": 6,
    "media_type": "text/plain",
-   "title": "go.mod, UTF-8",
+   "title": "go.mod File",
    "extensions": [
     "mod"
    ]
   },
   "media:enc=utf8;ext=gosum": {
    "urn": "media:enc=utf8;ext=gosum",
-   "version": 4,
+   "version": 6,
    "media_type": "text/plain",
-   "title": "go.sum, UTF-8",
+   "title": "go.sum File",
    "extensions": [
     "sum"
    ]
   },
   "media:enc=utf8;ext=gpx": {
    "urn": "media:enc=utf8;ext=gpx",
-   "version": 4,
+   "version": 6,
    "media_type": "application/gpx+xml",
-   "title": "GPX, UTF-8",
+   "title": "GPX File",
    "extensions": [
     "gpx"
    ]
   },
   "media:enc=utf8;ext=html": {
    "urn": "media:enc=utf8;ext=html",
-   "version": 4,
+   "version": 6,
    "media_type": "text/html",
-   "title": "HTML, UTF-8",
-   "extensions": [
-    "html",
-    "htm"
-   ]
-  },
-  "media:enc=utf8;ext=html;filing-document": {
-   "urn": "media:enc=utf8;ext=html;filing-document",
-   "version": 3,
-   "media_type": "text/html",
-   "title": "Filing Document (HTML, UTF-8)",
+   "title": "HTML File",
    "extensions": [
     "html",
     "htm"
@@ -633,9 +1060,9 @@
   },
   "media:enc=utf8;ext=ini": {
    "urn": "media:enc=utf8;ext=ini",
-   "version": 4,
+   "version": 6,
    "media_type": "text/plain",
-   "title": "INI, UTF-8",
+   "title": "INI File",
    "extensions": [
     "ini",
     "cfg"
@@ -643,36 +1070,45 @@
   },
   "media:enc=utf8;ext=json;fmt=json": {
    "urn": "media:enc=utf8;ext=json;fmt=json",
-   "version": 4,
+   "version": 5,
    "media_type": "application/json",
-   "title": "JSON, JSON, UTF-8",
+   "title": "JSON File",
+   "extensions": [
+    "json"
+   ]
+  },
+  "media:enc=utf8;ext=json;fmt=json;json-schema;record": {
+   "urn": "media:enc=utf8;ext=json;fmt=json;json-schema;record",
+   "version": 1,
+   "media_type": "application/json",
+   "title": "JSON, JSON, UTF-8, JSON Schema, Record",
    "extensions": [
     "json"
    ]
   },
   "media:enc=utf8;ext=json;fmt=json;list": {
    "urn": "media:enc=utf8;ext=json;fmt=json;list",
-   "version": 4,
+   "version": 5,
    "media_type": "application/json",
-   "title": "JSON, JSON, UTF-8, List",
+   "title": "JSON List File",
    "extensions": [
     "json"
    ]
   },
   "media:enc=utf8;ext=json;fmt=json;list;record": {
    "urn": "media:enc=utf8;ext=json;fmt=json;list;record",
-   "version": 4,
+   "version": 5,
    "media_type": "application/json",
-   "title": "JSON, JSON, UTF-8, List, Record",
+   "title": "JSON List of Records File",
    "extensions": [
     "json"
    ]
   },
   "media:enc=utf8;ext=json;fmt=json;record": {
    "urn": "media:enc=utf8;ext=json;fmt=json;record",
-   "version": 4,
+   "version": 5,
    "media_type": "application/json",
-   "title": "JSON, JSON, UTF-8, Record",
+   "title": "JSON Record File",
    "extensions": [
     "json"
    ]
@@ -688,18 +1124,18 @@
   },
   "media:enc=utf8;ext=kml": {
    "urn": "media:enc=utf8;ext=kml",
-   "version": 4,
+   "version": 6,
    "media_type": "application/vnd.google-earth.kml+xml",
-   "title": "KML, UTF-8",
+   "title": "KML File",
    "extensions": [
     "kml"
    ]
   },
   "media:enc=utf8;ext=latex": {
    "urn": "media:enc=utf8;ext=latex",
-   "version": 4,
+   "version": 6,
    "media_type": "application/x-latex",
-   "title": "LaTeX, UTF-8",
+   "title": "LaTeX File",
    "extensions": [
     "tex",
     "latex"
@@ -707,27 +1143,27 @@
   },
   "media:enc=utf8;ext=less": {
    "urn": "media:enc=utf8;ext=less",
-   "version": 4,
+   "version": 6,
    "media_type": "text/x-less",
-   "title": "LESS, UTF-8",
+   "title": "LESS File",
    "extensions": [
     "less"
    ]
   },
-  "media:enc=utf8;ext=log;plain-text": {
-   "urn": "media:enc=utf8;ext=log;plain-text",
-   "version": 4,
+  "media:enc=utf8;ext=log;text=prose": {
+   "urn": "media:enc=utf8;ext=log;text=prose",
+   "version": 6,
    "media_type": "text/plain",
-   "title": "Log file, UTF-8, Plain Text",
+   "title": "Log File",
    "extensions": [
     "log"
    ]
   },
   "media:enc=utf8;ext=makefile": {
    "urn": "media:enc=utf8;ext=makefile",
-   "version": 4,
+   "version": 6,
    "media_type": "text/x-makefile",
-   "title": "Makefile, UTF-8",
+   "title": "Makefile",
    "extensions": [
     "makefile"
    ]
@@ -741,11 +1177,11 @@
     "mbox"
    ]
   },
-  "media:enc=utf8;ext=md;plain-text": {
-   "urn": "media:enc=utf8;ext=md;plain-text",
-   "version": 4,
+  "media:enc=utf8;ext=md;text=prose": {
+   "urn": "media:enc=utf8;ext=md;text=prose",
+   "version": 6,
    "media_type": "text/markdown",
-   "title": "Markdown, UTF-8, Plain Text",
+   "title": "Markdown File",
    "extensions": [
     "md",
     "markdown"
@@ -753,18 +1189,18 @@
   },
   "media:enc=utf8;ext=mermaid": {
    "urn": "media:enc=utf8;ext=mermaid",
-   "version": 4,
+   "version": 6,
    "media_type": "text/x-mermaid",
-   "title": "Mermaid, UTF-8",
+   "title": "Mermaid File",
    "extensions": [
     "mmd"
    ]
   },
   "media:enc=utf8;ext=ndjson;fmt=ndjson": {
    "urn": "media:enc=utf8;ext=ndjson;fmt=ndjson",
-   "version": 4,
+   "version": 5,
    "media_type": "application/x-ndjson",
-   "title": "NDJSON, NDJSON, UTF-8",
+   "title": "NDJSON File",
    "extensions": [
     "ndjson",
     "jsonl"
@@ -772,9 +1208,9 @@
   },
   "media:enc=utf8;ext=ndjson;fmt=ndjson;list": {
    "urn": "media:enc=utf8;ext=ndjson;fmt=ndjson;list",
-   "version": 4,
+   "version": 5,
    "media_type": "application/x-ndjson",
-   "title": "NDJSON, NDJSON, UTF-8, List",
+   "title": "NDJSON List File",
    "extensions": [
     "ndjson",
     "jsonl"
@@ -782,9 +1218,9 @@
   },
   "media:enc=utf8;ext=ndjson;fmt=ndjson;list;record": {
    "urn": "media:enc=utf8;ext=ndjson;fmt=ndjson;list;record",
-   "version": 4,
+   "version": 5,
    "media_type": "application/x-ndjson",
-   "title": "NDJSON, NDJSON, UTF-8, List, Record",
+   "title": "NDJSON List of Records File",
    "extensions": [
     "ndjson",
     "jsonl"
@@ -792,84 +1228,78 @@
   },
   "media:enc=utf8;ext=ndjson;fmt=ndjson;record": {
    "urn": "media:enc=utf8;ext=ndjson;fmt=ndjson;record",
-   "version": 4,
+   "version": 5,
    "media_type": "application/x-ndjson",
-   "title": "NDJSON, NDJSON, UTF-8, Record",
+   "title": "NDJSON Record File",
    "extensions": [
     "ndjson",
     "jsonl"
    ]
   },
-  "media:enc=utf8;ext=org;plain-text": {
-   "urn": "media:enc=utf8;ext=org;plain-text",
-   "version": 4,
+  "media:enc=utf8;ext=org;text=prose": {
+   "urn": "media:enc=utf8;ext=org;text=prose",
+   "version": 6,
    "media_type": "text/x-org",
-   "title": "Org-mode, UTF-8, Plain Text",
+   "title": "Org-mode File",
    "extensions": [
     "org"
    ]
   },
   "media:enc=utf8;ext=pem": {
    "urn": "media:enc=utf8;ext=pem",
-   "version": 4,
+   "version": 6,
    "media_type": "application/x-pem-file",
-   "title": "PEM, UTF-8",
+   "title": "PEM File",
    "extensions": [
     "pem",
     "crt",
     "key"
-   ]
+   ],
+   "validation": {
+    "pattern": "^-----BEGIN [A-Z0-9 ]+-----"
+   }
   },
   "media:enc=utf8;ext=properties": {
    "urn": "media:enc=utf8;ext=properties",
-   "version": 4,
+   "version": 6,
    "media_type": "text/x-java-properties",
-   "title": "Java Properties, UTF-8",
+   "title": "Java Properties File",
    "extensions": [
     "properties"
    ]
   },
   "media:enc=utf8;ext=psv;fmt=psv;list;record": {
    "urn": "media:enc=utf8;ext=psv;fmt=psv;list;record",
-   "version": 4,
+   "version": 5,
    "media_type": "text/plain",
-   "title": "PSV, PSV, UTF-8, List, Record",
+   "title": "PSV File",
    "extensions": [
     "psv"
    ]
   },
-  "media:enc=utf8;ext=requirements": {
-   "urn": "media:enc=utf8;ext=requirements",
-   "version": 4,
-   "media_type": "text/plain",
-   "title": "requirements.txt, UTF-8",
-   "extensions": [
-    "txt"
-   ]
-  },
-  "media:enc=utf8;ext=rst;plain-text": {
-   "urn": "media:enc=utf8;ext=rst;plain-text",
-   "version": 4,
+  "media:enc=utf8;ext=rst;text=prose": {
+   "urn": "media:enc=utf8;ext=rst;text=prose",
+   "version": 6,
    "media_type": "text/x-rst",
-   "title": "reStructuredText, UTF-8, Plain Text",
+   "title": "reStructuredText File",
    "extensions": [
     "rst"
    ]
   },
   "media:enc=utf8;ext=rtf": {
    "urn": "media:enc=utf8;ext=rtf",
-   "version": 4,
+   "version": 6,
    "media_type": "application/rtf",
-   "title": "RTF, UTF-8",
+   "title": "RTF File",
    "extensions": [
     "rtf"
    ]
   },
   "media:enc=utf8;ext=scss": {
    "urn": "media:enc=utf8;ext=scss",
-   "version": 4,
+   "version": 6,
    "media_type": "text/x-scss",
-   "title": "SCSS, UTF-8",
+   "title": "SCSS File",
    "extensions": [
     "scss"
    ]
@@ -885,45 +1315,39 @@
   },
   "media:enc=utf8;ext=toml": {
    "urn": "media:enc=utf8;ext=toml",
-   "version": 4,
+   "version": 6,
    "media_type": "application/toml",
-   "title": "TOML, UTF-8",
+   "title": "TOML File",
    "extensions": [
     "toml"
    ]
   },
   "media:enc=utf8;ext=tsv;fmt=tsv;list;record": {
    "urn": "media:enc=utf8;ext=tsv;fmt=tsv;list;record",
-   "version": 4,
+   "version": 5,
    "media_type": "text/tab-separated-values",
-   "title": "TSV, TSV, UTF-8, List, Record",
+   "title": "TSV File",
    "extensions": [
     "tsv"
    ]
   },
-  "media:enc=utf8;ext=txt;image-description;plain-text": {
-   "urn": "media:enc=utf8;ext=txt;image-description;plain-text",
-   "version": 5,
+  "media:enc=utf8;ext=txt;text=pip-requirements": {
+   "urn": "media:enc=utf8;ext=txt;text=pip-requirements",
+   "version": 1,
    "media_type": "text/plain",
-   "title": "UTF-8, Plain Text, Plain Text, Image Description",
+   "title": "UTF-8, Plain Text, Pip Requirements",
    "extensions": [
     "txt"
-   ]
+   ],
+   "validation": {
+    "pattern": "^(?:(?:[ \\t]*[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:[ \\t]*\\[[ \\t]*[A-Za-z0-9._-]+(?:[ \\t]*,[ \\t]*[A-Za-z0-9._-]+)*[ \\t]*\\])?[ \\t]*(?:[ \\t]*;[^\\n\\r#]*|[ \\t]*)(?:#[^\\n\\r]*)?\\r?|[ \\t]*--?[A-Za-z][^\\n]*|[ \\t]*(?:#[^\\n\\r]*)?\\r?)\\n)*[ \\t]*[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:[ \\t]*\\[[ \\t]*[A-Za-z0-9._-]+(?:[ \\t]*,[ \\t]*[A-Za-z0-9._-]+)*[ \\t]*\\])?[ \\t]*(?:===|==|~=|!=|>=|<=|>|<)[ \\t]*[A-Za-z0-9.*+!_-]+(?:[ \\t]*,[ \\t]*(?:===|==|~=|!=|>=|<=|>|<)[ \\t]*[A-Za-z0-9.*+!_-]+)*(?:[ \\t]*;[^\\n\\r#]*|[ \\t]*)(?:#[^\\n\\r]*)?\\r?(?:\\n(?:[ \\t]*[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:[ \\t]*\\[[ \\t]*[A-Za-z0-9._-]+(?:[ \\t]*,[ \\t]*[A-Za-z0-9._-]+)*[ \\t]*\\])?[ \\t]*(?:(?:===|==|~=|!=|>=|<=|>|<)[ \\t]*[A-Za-z0-9.*+!_-]+(?:[ \\t]*,[ \\t]*(?:===|==|~=|!=|>=|<=|>|<)[ \\t]*[A-Za-z0-9.*+!_-]+)*)?(?:[ \\t]*;[^\\n\\r#]*|[ \\t]*)(?:#[^\\n\\r]*)?\\r?|[ \\t]*--?[A-Za-z][^\\n]*|[ \\t]*(?:#[^\\n\\r]*)?\\r?))*$"
+   }
   },
-  "media:enc=utf8;ext=txt;page;plain-text": {
-   "urn": "media:enc=utf8;ext=txt;page;plain-text",
-   "version": 4,
+  "media:enc=utf8;ext=txt;text=prose": {
+   "urn": "media:enc=utf8;ext=txt;text=prose",
+   "version": 6,
    "media_type": "text/plain",
-   "title": "Document Page, UTF-8, Plain Text, Plain Text",
-   "extensions": [
-    "txt"
-   ]
-  },
-  "media:enc=utf8;ext=txt;plain-text": {
-   "urn": "media:enc=utf8;ext=txt;plain-text",
-   "version": 5,
-   "media_type": "text/plain",
-   "title": "UTF-8, Plain Text, Plain Text",
+   "title": "UTF-8, Plain Text, Prose",
    "extensions": [
     "txt"
    ]
@@ -948,45 +1372,45 @@
   },
   "media:enc=utf8;ext=xml;fmt=xml": {
    "urn": "media:enc=utf8;ext=xml;fmt=xml",
-   "version": 4,
+   "version": 5,
    "media_type": "application/xml",
-   "title": "XML, XML, UTF-8",
+   "title": "XML File",
    "extensions": [
     "xml"
    ]
   },
   "media:enc=utf8;ext=xml;fmt=xml;list": {
    "urn": "media:enc=utf8;ext=xml;fmt=xml;list",
-   "version": 4,
+   "version": 5,
    "media_type": "application/xml",
-   "title": "XML, XML, UTF-8, List",
+   "title": "XML List File",
    "extensions": [
     "xml"
    ]
   },
   "media:enc=utf8;ext=xml;fmt=xml;list;record": {
    "urn": "media:enc=utf8;ext=xml;fmt=xml;list;record",
-   "version": 4,
+   "version": 5,
    "media_type": "application/xml",
-   "title": "XML, XML, UTF-8, List, Record",
+   "title": "XML List of Records File",
    "extensions": [
     "xml"
    ]
   },
   "media:enc=utf8;ext=xml;fmt=xml;record": {
    "urn": "media:enc=utf8;ext=xml;fmt=xml;record",
-   "version": 4,
+   "version": 5,
    "media_type": "application/xml",
-   "title": "XML, XML, UTF-8, Record",
+   "title": "XML Record File",
    "extensions": [
     "xml"
    ]
   },
   "media:enc=utf8;ext=yaml;fmt=yaml": {
    "urn": "media:enc=utf8;ext=yaml;fmt=yaml",
-   "version": 4,
+   "version": 5,
    "media_type": "application/yaml",
-   "title": "YAML, YAML, UTF-8",
+   "title": "YAML File",
    "extensions": [
     "yaml",
     "yml"
@@ -994,9 +1418,9 @@
   },
   "media:enc=utf8;ext=yaml;fmt=yaml;list": {
    "urn": "media:enc=utf8;ext=yaml;fmt=yaml;list",
-   "version": 4,
+   "version": 5,
    "media_type": "application/yaml",
-   "title": "YAML, YAML, UTF-8, List",
+   "title": "YAML List File",
    "extensions": [
     "yaml",
     "yml"
@@ -1004,9 +1428,9 @@
   },
   "media:enc=utf8;ext=yaml;fmt=yaml;list;record": {
    "urn": "media:enc=utf8;ext=yaml;fmt=yaml;list;record",
-   "version": 4,
+   "version": 5,
    "media_type": "application/yaml",
-   "title": "YAML, YAML, UTF-8, List, Record",
+   "title": "YAML List of Records File",
    "extensions": [
     "yaml",
     "yml"
@@ -1014,123 +1438,58 @@
   },
   "media:enc=utf8;ext=yaml;fmt=yaml;record": {
    "urn": "media:enc=utf8;ext=yaml;fmt=yaml;record",
-   "version": 4,
+   "version": 5,
    "media_type": "application/yaml",
-   "title": "YAML, YAML, UTF-8, Record",
+   "title": "YAML Record File",
    "extensions": [
     "yaml",
     "yml"
    ]
   },
-  "media:enc=utf8;fmt=json;model-availability;record": {
-   "urn": "media:enc=utf8;fmt=json;model-availability;record",
-   "version": 3,
-   "media_type": "application/json",
-   "title": "Model Availability (JSON, UTF-8, Record)",
-   "extensions": [
-    "json"
-   ]
-  },
-  "media:enc=utf8;fmt=json;model-contents;record": {
-   "urn": "media:enc=utf8;fmt=json;model-contents;record",
-   "version": 3,
-   "media_type": "application/json",
-   "title": "Model Contents (JSON, UTF-8, Record)",
-   "extensions": [
-    "json"
-   ]
-  },
-  "media:enc=utf8;fmt=json;model-delete-result;record": {
-   "urn": "media:enc=utf8;fmt=json;model-delete-result;record",
-   "version": 3,
-   "media_type": "application/json",
-   "title": "Model Delete Result (JSON, UTF-8, Record)",
-   "extensions": [
-    "json"
-   ]
-  },
   "media:enc=utf8;fmt=json;model-list;record": {
    "urn": "media:enc=utf8;fmt=json;model-list;record",
-   "version": 3,
+   "version": 4,
    "media_type": "application/json",
-   "title": "Model List (JSON, UTF-8, Record)",
-   "extensions": [
-    "json"
-   ]
-  },
-  "media:enc=utf8;fmt=json;model-path;record": {
-   "urn": "media:enc=utf8;fmt=json;model-path;record",
-   "version": 3,
-   "media_type": "application/json",
-   "title": "Model Path (JSON, UTF-8, Record)",
-   "extensions": [
-    "json"
-   ]
-  },
-  "media:enc=utf8;fmt=json;model-repo;record": {
-   "urn": "media:enc=utf8;fmt=json;model-repo;record",
-   "version": 3,
-   "media_type": "application/json",
-   "title": "Model Repository (JSON, UTF-8, Record)",
-   "extensions": [
-    "json"
-   ],
-   "validation": {
-    "allowed_values": [
-     "huggingface"
-    ]
-   }
+   "title": "Model List (JSON, UTF-8, Record)"
   },
   "media:enc=utf8;fmt=json;model-status;record": {
    "urn": "media:enc=utf8;fmt=json;model-status;record",
-   "version": 3,
+   "version": 4,
    "media_type": "application/json",
-   "title": "Model Status (JSON, UTF-8, Record)",
-   "extensions": [
-    "json"
-   ]
-  },
-  "media:enc=utf8;mlx-model-path": {
-   "urn": "media:enc=utf8;mlx-model-path",
-   "version": 3,
-   "media_type": "text/plain",
-   "title": "Mlx Model Path (UTF-8)",
-   "validation": {
-    "min_length": 1
-   }
+   "title": "Model Status (JSON, UTF-8, Record)"
   },
   "media:ext=avi;video": {
    "urn": "media:ext=avi;video",
-   "version": 3,
+   "version": 4,
    "media_type": "video/x-msvideo",
-   "title": "AVI, Video",
+   "title": "AVI Video",
    "extensions": [
     "avi"
    ]
   },
   "media:ext=avif;image": {
    "urn": "media:ext=avif;image",
-   "version": 3,
+   "version": 4,
    "media_type": "image/avif",
-   "title": "AVIF, Image",
+   "title": "AVIF Image",
    "extensions": [
     "avif"
    ]
   },
   "media:ext=bmp;image": {
    "urn": "media:ext=bmp;image",
-   "version": 3,
+   "version": 4,
    "media_type": "image/bmp",
-   "title": "BMP, Image",
+   "title": "BMP Image",
    "extensions": [
     "bmp"
    ]
   },
   "media:ext=coreml;model": {
    "urn": "media:ext=coreml;model",
-   "version": 4,
+   "version": 5,
    "media_type": "application/octet-stream",
-   "title": "CoreML, Model",
+   "title": "CoreML Model",
    "extensions": [
     "mlmodel",
     "mlpackage"
@@ -1138,72 +1497,72 @@
   },
   "media:ext=eps;image": {
    "urn": "media:ext=eps;image",
-   "version": 3,
+   "version": 4,
    "media_type": "application/postscript",
-   "title": "EPS, Image",
+   "title": "EPS Image",
    "extensions": [
     "eps"
    ]
   },
   "media:ext=exr;image": {
    "urn": "media:ext=exr;image",
-   "version": 3,
+   "version": 4,
    "media_type": "image/x-exr",
-   "title": "OpenEXR, Image",
+   "title": "OpenEXR Image",
    "extensions": [
     "exr"
    ]
   },
   "media:ext=fbx;mesh": {
    "urn": "media:ext=fbx;mesh",
-   "version": 1,
+   "version": 2,
    "media_type": "model/fbx",
-   "title": "FBX, 3D Mesh",
+   "title": "FBX Mesh",
    "extensions": [
     "fbx"
    ]
   },
   "media:ext=flv;video": {
    "urn": "media:ext=flv;video",
-   "version": 3,
+   "version": 4,
    "media_type": "video/x-flv",
-   "title": "FLV, Video",
+   "title": "FLV Video",
    "extensions": [
     "flv"
    ]
   },
   "media:ext=gguf;model": {
    "urn": "media:ext=gguf;model",
-   "version": 4,
+   "version": 5,
    "media_type": "application/octet-stream",
-   "title": "GGUF, Model",
+   "title": "GGUF Model",
    "extensions": [
     "gguf"
    ]
   },
   "media:ext=gif;image": {
    "urn": "media:ext=gif;image",
-   "version": 3,
+   "version": 4,
    "media_type": "image/gif",
-   "title": "GIF, Image",
+   "title": "GIF Image",
    "extensions": [
     "gif"
    ]
   },
   "media:ext=glb;mesh": {
    "urn": "media:ext=glb;mesh",
-   "version": 1,
+   "version": 2,
    "media_type": "model/gltf-binary",
-   "title": "GLB, 3D Mesh",
+   "title": "GLB Mesh",
    "extensions": [
     "glb"
    ]
   },
   "media:ext=gltf;mesh": {
    "urn": "media:ext=gltf;mesh",
-   "version": 1,
+   "version": 2,
    "media_type": "model/gltf+json",
-   "title": "glTF, 3D Mesh",
+   "title": "glTF Mesh",
    "extensions": [
     "gltf"
    ]
@@ -1220,18 +1579,18 @@
   },
   "media:ext=hdr;image": {
    "urn": "media:ext=hdr;image",
-   "version": 3,
+   "version": 4,
    "media_type": "image/vnd.radiance",
-   "title": "Radiance HDR, Image",
+   "title": "Radiance HDR Image",
    "extensions": [
     "hdr"
    ]
   },
   "media:ext=heic;image": {
    "urn": "media:ext=heic;image",
-   "version": 3,
+   "version": 4,
    "media_type": "image/heic",
-   "title": "HEIC, Image",
+   "title": "HEIC Image",
    "extensions": [
     "heic",
     "heif"
@@ -1239,27 +1598,27 @@
   },
   "media:ext=icns;image": {
    "urn": "media:ext=icns;image",
-   "version": 3,
+   "version": 4,
    "media_type": "image/icns",
-   "title": "ICNS, Image",
+   "title": "ICNS Image",
    "extensions": [
     "icns"
    ]
   },
   "media:ext=ico;image": {
    "urn": "media:ext=ico;image",
-   "version": 3,
+   "version": 4,
    "media_type": "image/vnd.microsoft.icon",
-   "title": "ICO, Image",
+   "title": "ICO Image",
    "extensions": [
     "ico"
    ]
   },
   "media:ext=jpeg;image": {
    "urn": "media:ext=jpeg;image",
-   "version": 3,
+   "version": 4,
    "media_type": "image/jpeg",
-   "title": "JPEG, Image",
+   "title": "JPEG Image",
    "extensions": [
     "jpg",
     "jpeg"
@@ -1267,36 +1626,36 @@
   },
   "media:ext=mkv;video": {
    "urn": "media:ext=mkv;video",
-   "version": 3,
+   "version": 4,
    "media_type": "video/x-matroska",
-   "title": "Matroska, Video",
+   "title": "Matroska Video",
    "extensions": [
     "mkv"
    ]
   },
   "media:ext=mov;video": {
    "urn": "media:ext=mov;video",
-   "version": 3,
+   "version": 4,
    "media_type": "video/quicktime",
-   "title": "QuickTime MOV, Video",
+   "title": "QuickTime MOV Video",
    "extensions": [
     "mov"
    ]
   },
   "media:ext=mp4;video": {
    "urn": "media:ext=mp4;video",
-   "version": 3,
+   "version": 4,
    "media_type": "video/mp4",
-   "title": "MP4, Video",
+   "title": "MP4 Video",
    "extensions": [
     "mp4"
    ]
   },
   "media:ext=mpeg;video": {
    "urn": "media:ext=mpeg;video",
-   "version": 3,
+   "version": 4,
    "media_type": "video/mpeg",
-   "title": "MPEG, Video",
+   "title": "MPEG Video",
    "extensions": [
     "mpg",
     "mpeg"
@@ -1314,36 +1673,36 @@
   },
   "media:ext=obj;mesh": {
    "urn": "media:ext=obj;mesh",
-   "version": 1,
+   "version": 2,
    "media_type": "model/obj",
-   "title": "Wavefront OBJ, 3D Mesh",
+   "title": "Wavefront OBJ Mesh",
    "extensions": [
     "obj"
    ]
   },
   "media:ext=ogv;video": {
    "urn": "media:ext=ogv;video",
-   "version": 3,
+   "version": 4,
    "media_type": "video/ogg",
-   "title": "Ogg Theora, Video",
+   "title": "Ogg Theora Video",
    "extensions": [
     "ogv"
    ]
   },
   "media:ext=onnx;model": {
    "urn": "media:ext=onnx;model",
-   "version": 4,
+   "version": 5,
    "media_type": "application/octet-stream",
-   "title": "ONNX, Model",
+   "title": "ONNX Model",
    "extensions": [
     "onnx"
    ]
   },
   "media:ext=otf;font": {
    "urn": "media:ext=otf;font",
-   "version": 4,
+   "version": 5,
    "media_type": "font/otf",
-   "title": "OpenType, Font",
+   "title": "OpenType Font",
    "extensions": [
     "otf"
    ]
@@ -1369,9 +1728,9 @@
   },
   "media:ext=png;image": {
    "urn": "media:ext=png;image",
-   "version": 3,
+   "version": 4,
    "media_type": "image/png",
-   "title": "PNG, Image",
+   "title": "PNG Image",
    "extensions": [
     "png"
    ]
@@ -1387,18 +1746,18 @@
   },
   "media:ext=psd;image": {
    "urn": "media:ext=psd;image",
-   "version": 3,
+   "version": 4,
    "media_type": "image/vnd.adobe.photoshop",
-   "title": "PSD, Image",
+   "title": "PSD Image",
    "extensions": [
     "psd"
    ]
   },
   "media:ext=pytorch;model": {
    "urn": "media:ext=pytorch;model",
-   "version": 4,
+   "version": 5,
    "media_type": "application/octet-stream",
-   "title": "PyTorch, Model",
+   "title": "PyTorch Model",
    "extensions": [
     "pt",
     "pth",
@@ -1407,18 +1766,18 @@
   },
   "media:ext=raw;image": {
    "urn": "media:ext=raw;image",
-   "version": 3,
+   "version": 4,
    "media_type": "image/x-raw",
-   "title": "Camera RAW, Image",
+   "title": "Camera RAW Image",
    "extensions": [
     "raw"
    ]
   },
   "media:ext=safetensors;model": {
    "urn": "media:ext=safetensors;model",
-   "version": 4,
+   "version": 5,
    "media_type": "application/octet-stream",
-   "title": "Safetensors, Model",
+   "title": "Safetensors Model",
    "extensions": [
     "safetensors"
    ]
@@ -1435,36 +1794,36 @@
   },
   "media:ext=stl;mesh": {
    "urn": "media:ext=stl;mesh",
-   "version": 1,
+   "version": 2,
    "media_type": "model/stl",
-   "title": "STL, 3D Mesh",
+   "title": "STL Mesh",
    "extensions": [
     "stl"
    ]
   },
   "media:ext=svg;image": {
    "urn": "media:ext=svg;image",
-   "version": 3,
+   "version": 4,
    "media_type": "image/svg+xml",
-   "title": "SVG, Image",
+   "title": "SVG Image",
    "extensions": [
     "svg"
    ]
   },
   "media:ext=threegp;video": {
    "urn": "media:ext=threegp;video",
-   "version": 3,
+   "version": 4,
    "media_type": "video/3gpp",
-   "title": "3GP, Video",
+   "title": "3GP Video",
    "extensions": [
     "3gp"
    ]
   },
   "media:ext=tiff;image": {
    "urn": "media:ext=tiff;image",
-   "version": 3,
+   "version": 4,
    "media_type": "image/tiff",
-   "title": "TIFF, Image",
+   "title": "TIFF Image",
    "extensions": [
     "tiff",
     "tif"
@@ -1472,18 +1831,25 @@
   },
   "media:ext=ts;video": {
    "urn": "media:ext=ts;video",
-   "version": 3,
+   "version": 5,
    "media_type": "video/mp2t",
-   "title": "MPEG Transport Stream, Video",
+   "title": "MPEG Transport Stream",
    "extensions": [
     "ts"
-   ]
+   ],
+   "validation": {
+    "signature": {
+     "hex": "47",
+     "offset": 0,
+     "stride": 188
+    }
+   }
   },
   "media:ext=ttf;font": {
    "urn": "media:ext=ttf;font",
-   "version": 4,
+   "version": 5,
    "media_type": "font/ttf",
-   "title": "TrueType, Font",
+   "title": "TrueType Font",
    "extensions": [
     "ttf"
    ]
@@ -1499,45 +1865,45 @@
   },
   "media:ext=webm;video": {
    "urn": "media:ext=webm;video",
-   "version": 3,
+   "version": 4,
    "media_type": "video/webm",
-   "title": "WebM, Video",
+   "title": "WebM Video",
    "extensions": [
     "webm"
    ]
   },
   "media:ext=webp;image": {
    "urn": "media:ext=webp;image",
-   "version": 3,
+   "version": 4,
    "media_type": "image/webp",
-   "title": "WebP, Image",
+   "title": "WebP Image",
    "extensions": [
     "webp"
    ]
   },
   "media:ext=wmv;video": {
    "urn": "media:ext=wmv;video",
-   "version": 3,
+   "version": 4,
    "media_type": "video/x-ms-wmv",
-   "title": "WMV, Video",
+   "title": "WMV Video",
    "extensions": [
     "wmv"
    ]
   },
   "media:ext=woff2;font": {
    "urn": "media:ext=woff2;font",
-   "version": 4,
+   "version": 5,
    "media_type": "font/woff2",
-   "title": "WOFF2, Font",
+   "title": "WOFF2 Font",
    "extensions": [
     "woff2"
    ]
   },
   "media:ext=woff;font": {
    "urn": "media:ext=woff;font",
-   "version": 4,
+   "version": 5,
    "media_type": "font/woff",
-   "title": "WOFF, Font",
+   "title": "WOFF Font",
    "extensions": [
     "woff"
    ]
