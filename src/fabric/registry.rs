@@ -264,7 +264,7 @@ fn lock_cache<'a, T>(lock: &'a Mutex<T>, what: &str) -> Result<std::sync::MutexG
 fn normalize_cap_urn(urn: &str) -> Result<String, FabricRegistryError> {
     crate::CapUrn::from_string(urn)
         .map(|parsed| parsed.to_string())
-        .map_err(|e| FabricRegistryError::ParseError(format!("malformed cap URN '{}': {}", urn, e)))
+        .map_err(|e| FabricRegistryError::ParseError(format!("cap URN '{}' does not parse: {}", urn, e)))
 }
 
 /// The key the registry holds the media definition `urn` resolves to under:
@@ -6693,9 +6693,11 @@ mod cache_seeding_tests {
     #[test]
     fn test8507_an_in_memory_lookup_of_a_malformed_urn_is_refused() {
         let registry = FabricRegistry::new_for_test();
-        let err = registry.get_cached_cap_in_memory("not a urn").unwrap_err();
-        assert!(matches!(err, FabricRegistryError::ParseError(_)), "{err:?}");
-        assert_names(err, "'not a urn'");
+        for malformed in ["not a urn", "cap:in="] {
+            let err = registry.get_cached_cap_in_memory(malformed).unwrap_err();
+            assert!(matches!(err, FabricRegistryError::ParseError(_)), "{err:?}");
+            assert_names(err, &format!("cap URN '{malformed}' does not parse: "));
+        }
         let unheld = r#"cap:in="media:enc=utf8";unheld;out="media:enc=utf8""#;
         assert!(registry.get_cached_cap_in_memory(unheld).unwrap().is_none());
     }
