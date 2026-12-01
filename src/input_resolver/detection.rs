@@ -159,10 +159,6 @@ impl<'a> Content<'a> {
     }
 }
 
-/// What a candidate's rules say of the content, as the model takes it. A
-/// kind that says its encoding is UTF-8 (`enc=utf8`) is refuted by bytes that
-/// are no UTF-8, whatever rules it declares: what a kind says of its encoding,
-/// its bytes show. That check refutes and never proves.
 /// What a kind's content says of a file's content: whether its definition
 /// declares no rules, or declares rules the content meets or fails.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -817,6 +813,63 @@ mod tests {
             .await
             .expect_err("a whole file ending in half a character is no UTF-8");
         assert!(matches!(err, InputResolverError::InspectionFailed { .. }), "{err}");
+    }
+
+    // TEST7343: only a valid sequence the window cuts short is the window's:
+    // a lead byte that begins a sequence, followed by fewer bytes than it
+    // needs, each in its lead's range. A window ending in a byte that begins
+    // no sequence (FF, F5, C0) or in a lead followed by a byte outside its
+    // range (E0 80, ED A0, F0 80, F4 90) is no UTF-8, and a kind saying
+    // enc=utf8 does not stand on it.
+    #[test]
+    fn test7343_only_a_valid_sequence_the_window_cuts_is_the_windows() {
+        let text_alone = [unruled(DAT_TEXT)];
+        let none = AdapterVerdict::default();
+        let window = |tail: &[u8]| [b"caf".as_slice(), tail].concat();
+        for tail in [&[0xc3u8][..], &[0xe0, 0xa0], &[0xed, 0x9f], &[0xf0, 0x90, 0x80], &[0xf4, 0x8f, 0xbf]] {
+            assert_eq!(
+                surviving_candidates(Content { bytes: &window(tail), whole: false }, &text_alone, &none).unwrap(),
+                Standing::Stand(vec![urn(DAT_TEXT)]),
+                "{tail:02x?} begins a character the window divides"
+            );
+        }
+        for tail in [&[0xffu8][..], &[0xf5], &[0xc0], &[0xe0, 0x80], &[0xed, 0xa0], &[0xf0, 0x80], &[0xf4, 0x90]] {
+            assert_eq!(
+                surviving_candidates(Content { bytes: &window(tail), whole: false }, &text_alone, &none).unwrap(),
+                Standing::Stand(vec![]),
+                "{tail:02x?} begins no character, so the window is no UTF-8"
+            );
+        }
+    }
+
+    // TEST7344: a byte signature is read as a definition declares it: a
+    // stride of null is no stride, so the signature stands once, at its
+    // offset, and a value breaking it is told so without a stride; a field a
+    // signature does not have, and a signature without its hex or offset, are
+    // refused, naming the field.
+    #[test]
+    fn test7344_a_byte_signature_is_read_strictly() {
+        use serde_json::json;
+        let read = |signature: serde_json::Value| {
+            serde_json::from_value::<MediaValidation>(json!({ "signature": signature })).map_err(|e| e.to_string())
+        };
+        let once = read(json!({ "hex": "47", "offset": 0, "stride": null })).expect("a stride of null is no stride");
+        let stream = FileMediaCandidate { urn: urn(TS_STREAM), validation: Some(once.clone()) };
+        assert_eq!(
+            surviving_candidates(Content::whole(&[0x47, 0xff, 0xff]), &[stream], &AdapterVerdict::default()).unwrap(),
+            Standing::Stand(vec![urn(TS_STREAM)]),
+            "the signature stands once, at its offset"
+        );
+        assert_eq!(once.violation(&json!("G")).unwrap(), None);
+        assert_eq!(once.violation(&json!("x")).unwrap(), Some("signature '47' at 0".to_string()));
+        for (signature, field) in [
+            (json!({ "hex": "47", "offset": 0, "strides": 188 }), "strides"),
+            (json!({ "hex": "47" }), "offset"),
+            (json!({ "offset": 0 }), "hex"),
+        ] {
+            let err = read(signature).expect_err(field);
+            assert!(err.contains(field), "{err}");
+        }
     }
 
     const TS_SOURCE: &str = "media:code;enc=utf8;ext=typescript;typescript";
