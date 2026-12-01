@@ -382,7 +382,8 @@ async fn test12794_two_inputs_of_one_type_are_told_apart_by_name() {
 // the head. The other streams it sends — a required rest, and two optional
 // outputs that fire here, one of them carrying the input itself — pass the
 // engine's audit and are not mixed into the result, which is what happened
-// when every chunk of a response was collected into one buffer.
+// when every chunk of a response was collected into one buffer. A handler
+// that never writes the rest fails the request.
 #[tokio::test]
 async fn test12728_several_outputs_the_main_one_is_the_steps_result() {
     let machines = Machines::new(TAG);
@@ -392,11 +393,21 @@ async fn test12728_several_outputs_the_main_one_is_the_steps_result() {
     let ran = machines.run(&notation, &[("A", Given::One(b"alpha!?:beta"))]).await.expect("Execution failed");
     assert_eq!(ran.text("B"), "alpha!?");
 
-    // No ':' — the handler writes no rest. The runtime sends the required
-    // output empty, and the engine, which holds the response to a stream for
-    // every required output, accepts it.
-    let ran = machines.run(&notation, &[("A", Given::One(b"alone"))]).await.expect("Execution failed");
-    assert_eq!(ran.text("B"), "alone");
+    // No ':' — the handler writes no rest, a required single value. Nothing
+    // is made up for it: the request fails as the cartridge's own failure,
+    // naming the output and the cap.
+    let error = machines
+        .run(&notation, &[("A", Given::One(b"alone"))])
+        .await
+        .err()
+        .expect("a required value never written fails the request");
+    assert_eq!(error.failure_code(), Some("HANDLER_ERROR"));
+    assert_eq!(error.attribution_class(), AttributionClass::Internal);
+    let reason = error.failure_reason();
+    assert!(
+        reason.contains("did not give its output 'rest', which") && reason.contains("requires as one value"),
+        "{reason}"
+    );
 }
 
 // TEST12729: the same cap in the middle of a chain. The next step is fed the
