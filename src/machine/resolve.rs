@@ -906,7 +906,7 @@ fn check_constant(
     // reported as what kept it. The argument's URN resolves to the definition
     // of each shape of its base, and the constant is bound when it is a value
     // of some one of them.
-    let definitions = registry.get_cached_media_defs(&arg.media_urn).map_err(|e| {
+    let definitions = registry.get_cached_shape_defs(&arg.media_urn).map_err(|e| {
         MachineAbstractionError::from_lookup(&arg.media_urn, e, || {
             refused(format!(
                 "the media definition of '{}' is not available, so the constant cannot be validated",

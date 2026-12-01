@@ -1996,7 +1996,7 @@ impl FabricRegistry {
     /// one; `media:enc=utf8;text=prose|pip-requirements;!ext` gives the prose
     /// definition and the pip requirements definition. A shape not at hand is
     /// what [`get_cached_media_def`](Self::get_cached_media_def) says of it.
-    pub fn get_cached_media_defs(&self, urn: &str) -> Result<Vec<StoredMediaDef>, FabricRegistryError> {
+    pub fn get_cached_shape_defs(&self, urn: &str) -> Result<Vec<StoredMediaDef>, FabricRegistryError> {
         let parsed = crate::MediaUrn::from_string(urn).map_err(|e| {
             FabricRegistryError::ParseError(format!("malformed media URN '{}': {}", urn, e))
         })?;
@@ -2009,11 +2009,11 @@ impl FabricRegistry {
     }
 
     /// The title of a media URN, as a cap side is titled: the title of each
-    /// definition it resolves to ([`get_cached_media_defs`](Self::get_cached_media_defs)),
+    /// definition it resolves to ([`get_cached_shape_defs`](Self::get_cached_shape_defs)),
     /// joined by " or ".
     pub fn get_cached_media_title(&self, urn: &str) -> Result<String, FabricRegistryError> {
         Ok(self
-            .get_cached_media_defs(urn)?
+            .get_cached_shape_defs(urn)?
             .into_iter()
             .map(|def| def.title)
             .collect::<Vec<_>>()
@@ -6305,7 +6305,8 @@ mod reference_base_tests {
     // once, and the cap keeps its URN as written.
     #[tokio::test]
     async fn test7350_a_cap_naming_a_set_of_values_is_held_with_each_shape() {
-        let mut referenced = referenced_media_urns(&set_probe()).unwrap();
+        let mut referenced: Vec<String> =
+            referenced_media_urns(&set_probe()).unwrap().into_iter().map(|r| r.shape).collect();
         referenced.sort();
         let mut expected = vec![
             normalize_media_urn(PIP_REQUIREMENTS).unwrap(),
@@ -6313,7 +6314,7 @@ mod reference_base_tests {
             normalize_media_urn(JSON).unwrap(),
         ];
         expected.sort();
-        assert_eq!(referenced.iter().map(|r| r.shape.clone()).collect::<Vec<_>>(), expected);
+        assert_eq!(referenced, expected);
 
         let (stub, registry, _cache, cap_urn) = set_probe_registry(
             &[(PROSE, PROSE_BODY), (PIP_REQUIREMENTS, PIP_REQUIREMENTS_BODY), (JSON, JSON_BODY)],
@@ -6344,7 +6345,7 @@ mod reference_base_tests {
         .await;
         registry.get_cap(&cap_urn).await.unwrap();
         let defs: Vec<String> =
-            registry.get_cached_media_defs(TEXT_CONTENT).unwrap().into_iter().map(|def| def.urn).collect();
+            registry.get_cached_shape_defs(TEXT_CONTENT).unwrap().into_iter().map(|def| def.urn).collect();
         assert_eq!(defs, [PIP_REQUIREMENTS, PROSE]);
         assert_eq!(registry.get_cached_media_title(TEXT_CONTENT).unwrap(), "Pip Requirements or Prose");
         assert_eq!(registry.get_cached_media_title(PROSE).unwrap(), "Prose");
