@@ -3,11 +3,12 @@
 
 It declares one content-inspection adapter, `media:enc=utf8;fmt=json`, as the
 data cartridge does, and answers adapter selection by reading the file's
-content: an object is a JSON record, an array of objects (an empty one
-included) is a list of JSON records, any other JSON is plain JSON, and what is not JSON it declines. The
+content, claiming the one kind it is: an object is a JSON record, an array of
+objects (an empty one included) a list of JSON records, any other array a list,
+any other JSON plain JSON, and what is not JSON it declines. The
 file-inspection e2e installs it under the dev slot and asks the capdag command
-what a .json file is: the answer is the record or the list only if the command
-consulted this cartridge, since nothing else proves a JSON file is either.
+what a .json file is: the answer is one kind only if the command consulted this
+cartridge, since nothing else proves which of its kinds a JSON file is.
 """
 
 import json
@@ -21,6 +22,7 @@ from ops import DryContext, Op, OpMetadata, WetContext
 ADAPTER_URN = "media:enc=utf8;fmt=json"
 JSON = "media:enc=utf8;ext=json;fmt=json"
 RECORD = "media:enc=utf8;ext=json;fmt=json;record"
+LIST = "media:enc=utf8;ext=json;fmt=json;list"
 LIST_OF_RECORDS = "media:enc=utf8;ext=json;fmt=json;list;record"
 
 
@@ -34,6 +36,8 @@ def claims(content: bytes) -> list:
         return [RECORD]
     if isinstance(value, list) and all(isinstance(item, dict) for item in value):
         return [LIST_OF_RECORDS]
+    if isinstance(value, list):
+        return [LIST]
     return [JSON]
 
 

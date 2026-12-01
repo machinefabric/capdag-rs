@@ -16,6 +16,33 @@ pub(crate) unsafe extern "C" fn l_String_dPos_dnext(x_1: Obj, x_2: Obj, x_3: Obj
     r
 }
 
+// Lean: String.decLE
+// Source: <lean>/Init/Data/String/Basic.lean:438:1
+pub(crate) unsafe extern "C" fn l_String_ddecLE(x_1: Obj, x_2: Obj) -> u8 {
+    let x_3: u8 = l_String_ddecidableLT(x_2, x_1);
+    match x_3 {
+        0 => {
+            let x_4: u8 = 1u8;
+            return x_4;
+        }
+        _ => {
+            let x_5: u8 = 0u8;
+            return x_5;
+        }
+    }
+}
+
+// Lean: String.decLE._boxed
+// Compiled from: String.decLE
+// Source: <lean>/Init/Data/String/Basic.lean:438:1
+pub(crate) unsafe extern "C" fn l_String_ddecLE_d__boxed(x_1: Obj, x_2: Obj) -> Obj {
+    let x_3: u8 = l_String_ddecLE(x_1, x_2);
+    rt::lean_dec_ref(x_2);
+    rt::lean_dec_ref(x_1);
+    let x_4: Obj = rt::lean_box(x_3 as usize);
+    return x_4;
+}
+
 // Lean: String.decidableLT
 // Source: <lean>/Init/Data/String/Basic.lean:424:1
 #[inline(always)]

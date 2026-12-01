@@ -2181,7 +2181,9 @@ impl FabricRegistry {
     /// The file media types a file with this extension can be: every
     /// definition in the pinned manifest whose URN carries the `ext=`
     /// file-type tag and whose `extensions` list the extension (any case),
-    /// in URN order. Empty when the fabric declares no file type for it.
+    /// in the structural order of their URNs ([`MediaUrn::structural_cmp`]),
+    /// each once up to equivalence. Empty when the fabric declares no file
+    /// type for it.
     ///
     /// The first call loads every file media definition the manifest names
     /// (those not cached yet are fetched at once, and kept in this manifest
@@ -2216,8 +2218,8 @@ impl FabricRegistry {
             })?;
             bookends.push(urn);
         }
-        bookends.sort();
-        bookends.dedup();
+        bookends.sort_by(|a, b| a.structural_cmp(b));
+        bookends.dedup_by(|a, b| a.is_equivalent(b));
         Ok(bookends)
     }
 
@@ -2306,8 +2308,7 @@ impl FabricRegistry {
             }
         }
         for defs in index.values_mut() {
-            defs.sort_by(|a, b| a.urn.cmp(&b.urn));
-            defs.dedup_by(|a, b| a.urn == b.urn);
+            *defs = in_structural_order(std::mem::take(defs))?;
         }
         let index = Arc::new(index);
         *lock_cache(&self.file_media, "file media index")? = Some(Arc::clone(&index));
@@ -3564,6 +3565,28 @@ struct KeptFileTypes {
     file_types: Vec<(String, u32)>,
 }
 
+/// An extension's file media definitions in the structural order of their
+/// URNs ([`crate::MediaUrn::structural_cmp`]), each kept once up to
+/// equivalence: the order a file's candidates are judged in, so which of two
+/// equally specific types a host that cannot ask takes is decided by what
+/// their URNs say, never by how they are spelled. A definition whose URN does
+/// not parse is the error naming it.
+fn in_structural_order(defs: Vec<StoredMediaDef>) -> Result<Vec<StoredMediaDef>, FabricRegistryError> {
+    let mut parsed: Vec<(crate::MediaUrn, StoredMediaDef)> = Vec::with_capacity(defs.len());
+    for def in defs {
+        let urn = crate::MediaUrn::from_string(&def.urn).map_err(|e| {
+            FabricRegistryError::ParseError(format!(
+                "the media definition '{}' is not a media URN: {}",
+                def.urn, e
+            ))
+        })?;
+        parsed.push((urn, def));
+    }
+    parsed.sort_by(|a, b| a.0.structural_cmp(&b.0));
+    parsed.dedup_by(|a, b| a.0.is_equivalent(&b.0));
+    Ok(parsed.into_iter().map(|(_, def)| def).collect())
+}
+
 /// The file types of `manifest`, in the cache folder `cache_dir` of its
 /// version. `manifest_file` is the cached manifest file `manifest` was read
 /// from, `None` for a manifest made in memory.
@@ -4587,6 +4610,40 @@ mod parity_port_tests {
         assert_eq!(lower, vec!["media:document;ext=pdf".to_string()]);
         let upper = urns(registry.file_media_for_extension("PDF").await.unwrap());
         assert_eq!(lower, upper);
+    }
+
+    // TEST7331: an extension's file types are listed in the structural order
+    // of their URNs, never by their text: of two equally specific types whose
+    // URNs' text sorts the other way (`file-path` before `file;` as text, `file`
+    // before `file-path` as a key), the one whose tags say less first comes
+    // first, and a host that cannot ask takes it
+    #[tokio::test]
+    async fn test7331_file_types_of_an_extension_are_in_structural_order() {
+        let registry = FabricRegistry::new_for_test();
+        for (urn, title) in [
+            ("media:ext=foo;file-path;sample", "Sample Path"),
+            ("media:ext=foo;file;sample", "Sample File"),
+        ] {
+            registry
+                .insert_cached_media_def_for_test(spec_with_ext(urn, title, "text/plain", &["foo"]))
+                .expect("the registry cache holds the test media def");
+        }
+        let urns: Vec<String> = registry
+            .file_media_for_extension("foo")
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|d| d.urn)
+            .collect();
+        let structural_first = crate::MediaUrn::from_string("media:ext=foo;file;sample").unwrap().to_string();
+        let structural_second = crate::MediaUrn::from_string("media:ext=foo;file-path;sample").unwrap().to_string();
+        assert!(structural_second < structural_first, "the URNs' text sorts the other way");
+        assert_eq!(urns, vec![structural_first.clone(), structural_second]);
+        assert_eq!(
+            crate::input_resolver::detection::primary_media(&urns).unwrap(),
+            Some(structural_first.as_str()),
+            "of two equally specific types, the structurally first is the primary"
+        );
     }
 
     // TEST609: a definition that lists an extension but carries no `ext=`

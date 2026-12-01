@@ -121,6 +121,11 @@ pub fn detection_failure(file: &Path, error: capdag::InputResolverError) -> CliE
         capdag::InputResolverError::NoExtension(_) => unknown()
             .context("the file has no extension to detect its type from")
             .hint("give the file its usual extension, or --input <name>=@<path>"),
+        two @ capdag::InputResolverError::TwoKinds { .. } => {
+            CliError::failed(format!("capdag cannot tell which kind of file '{}' is", file.display()))
+                .context(two.to_string())
+                .hint(format!("say what it is: capdag run - --from <type> … < {}, or --input <name>=@<path>", file.display()))
+        }
         other => CliError::failed(format!("the type of '{}' could not be detected", file.display()))
             .context(other.to_string()),
     }
@@ -217,5 +222,30 @@ mod tests {
         let files = expand(dir.path().to_str().unwrap()).unwrap();
         let names: Vec<String> = files.iter().map(|f| f.file_name().unwrap().to_string_lossy().into_owned()).collect();
         assert_eq!(names, ["a.pdf", "b.pdf"]);
+    }
+
+    // TEST8472: a file two kinds no file is at once stand for is said to be
+    // one capdag cannot tell, naming both kinds, with how to say which it is.
+    #[test]
+    fn test8472_a_file_of_two_kinds_is_said_naming_both() {
+        let file = Path::new("main.ts");
+        let error = detection_failure(
+            file,
+            capdag::InputResolverError::TwoKinds {
+                path: file.to_path_buf(),
+                first: "media:enc=utf8;ext=typescript".to_string(),
+                second: "media:ext=ts;video".to_string(),
+                proven: false,
+            },
+        );
+        assert_eq!(error.problem, "capdag cannot tell which kind of file 'main.ts' is");
+        assert_eq!(
+            error.context,
+            ["main.ts could be 'media:enc=utf8;ext=typescript' or 'media:ext=ts;video': nothing in its bytes proves either, and no file is both"]
+        );
+        assert_eq!(
+            error.hint.as_deref(),
+            Some("say what it is: capdag run - --from <type> … < main.ts, or --input <name>=@<path>")
+        );
     }
 }

@@ -219,6 +219,10 @@ pub enum InputResolverError {
 
     /// The fabric's file media types could not be loaded
     FabricUnavailable { path: PathBuf, reason: String },
+
+    /// Two of the file's standing candidates are kinds no file is at once:
+    /// nothing in its bytes proves either, or its bytes prove both
+    TwoKinds { path: PathBuf, first: String, second: String, proven: bool },
 }
 
 impl fmt::Display for InputResolverError {
@@ -267,6 +271,14 @@ impl fmt::Display for InputResolverError {
                 "the type of {} cannot be told: {}",
                 path.display(),
                 reason
+            ),
+            InputResolverError::TwoKinds { path, first, second, proven } => write!(
+                f,
+                "{} could be '{}' or '{}': {}, and no file is both",
+                path.display(),
+                first,
+                second,
+                if *proven { "its bytes prove both" } else { "nothing in its bytes proves either" }
             ),
         }
     }

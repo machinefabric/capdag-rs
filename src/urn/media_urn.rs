@@ -670,6 +670,26 @@ impl MediaUrn {
             .expect("every MediaUrn has the media prefix")
     }
 
+    /// The structural order of two media URNs, read from what they say and
+    /// never from their text: the scheme, then the tags in key order, each by
+    /// its key, then by its constraint's form in the truth table's order
+    /// (`?k`, `k?=…`, `k=…|!`, `k`, `k!=…`, `k=…`, `!k`), then by its values
+    /// as a sorted set; a URN whose tags are the beginning of another's
+    /// stands first. Decided by the proved model (`Detect.mediaOrder`), whose
+    /// `mediaOrder_eq` says two URNs it puts in one place are equivalent.
+    /// Where media types are listed in a fixed order, they are put in this one.
+    pub fn structural_cmp(&self, other: &MediaUrn) -> std::cmp::Ordering {
+        use crate::formal::_root_::Ordering as Model;
+        match crate::formal::detect::media_order(
+            self.0.formal().clone(),
+            other.0.formal().clone(),
+        ) {
+            Model::Lt => std::cmp::Ordering::Less,
+            Model::Eq => std::cmp::Ordering::Equal,
+            Model::Gt => std::cmp::Ordering::Greater,
+        }
+    }
+
     /// String variant of `is_equivalent`. Fails only when `other_str` does
     /// not parse as a media URN.
     pub fn is_equivalent_str(&self, other_str: &str) -> Result<bool, MediaUrnError> {

@@ -221,8 +221,10 @@ fn planned_inputs(stdout: &str) -> std::collections::BTreeMap<String, String> {
 // TEST8107: the capdag command tells what a file is the way the desktop
 // clients do: when a file's candidates fall under a cartridge's content
 // adapter, it starts that cartridge and asks it. A dev-installed cartridge that
-// inspects JSON proves an object is a record and an array of objects a list of
-// records; without it nothing does, and every .json file is plain JSON.
+// inspects JSON proves the one kind each file is: an object a record, an array
+// of objects a list of records, an array of numbers a list. Without it nothing
+// proves which of `.json`'s kinds a file is, and the command refuses it rather
+// than guess, naming two of them.
 #[test]
 fn test8107_the_command_asks_the_cartridge_that_inspects_a_file() {
     assert!(
@@ -231,8 +233,8 @@ fn test8107_the_command_asks_the_cartridge_that_inspects_a_file() {
          capdag, tagged-urn, cbor2 and ops installed: install the workspace's \
          requirements.txt with it (`python -m pip install -r requirements.txt`)"
     );
-    const JSON: &str = "media:enc=utf8;ext=json;fmt=json";
     const RECORD: &str = "media:enc=utf8;ext=json;fmt=json;record";
+    const LIST: &str = "media:enc=utf8;ext=json;fmt=json;list";
     const LIST_OF_RECORDS: &str = "media:enc=utf8;ext=json;fmt=json;list;record";
 
     let tmp = std::env::temp_dir().join(format!("capdag-inspect-e2e-{}", std::process::id()));
@@ -256,9 +258,21 @@ fn test8107_the_command_asks_the_cartridge_that_inspects_a_file() {
         found
     };
 
-    // No cartridge inspects JSON: each file is what its extension names.
+    // No cartridge inspects JSON: nothing proves which kind a file is.
     for file in ["person.json", "people.json", "numbers.json"] {
-        assert_eq!(plan(file)[file], JSON, "{file} with no inspecting cartridge installed");
+        let path = files.join(file).display().to_string();
+        let (out, ok, _) = run_capdag(&home, &["--json", "--no-input", "run", &path, "--dry-run"], None);
+        assert!(!ok, "{file} with no inspecting cartridge installed is refused");
+        let error = out
+            .lines()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .find(|record| record["type"] == "error")
+            .unwrap_or_else(|| panic!("{file}: no error record; stdout:\n{out}"));
+        assert_eq!(error["problem"], format!("capdag cannot tell which kind of file '{path}' is"), "{error}");
+        assert!(
+            error["context"][0].as_str().is_some_and(|line| line.ends_with("nothing in its bytes proves either, and no file is both")),
+            "{error}"
+        );
     }
 
     // The project directory is named for the cartridge, as `dev install` reads it.
@@ -278,7 +292,7 @@ fn test8107_the_command_asks_the_cartridge_that_inspects_a_file() {
     // Installed, it is asked, and what it proves is what each file is.
     assert_eq!(plan("person.json")["person.json"], RECORD, "an object, asked of the inspecting cartridge");
     assert_eq!(plan("people.json")["people.json"], LIST_OF_RECORDS, "an array of objects, asked of it");
-    assert_eq!(plan("numbers.json")["numbers.json"], JSON, "an array of numbers, which it says is plain JSON");
+    assert_eq!(plan("numbers.json")["numbers.json"], LIST, "an array of numbers, which it says is a list");
 
     let _ = std::fs::remove_dir_all(&tmp);
 }

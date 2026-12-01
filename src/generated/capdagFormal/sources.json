@@ -3471,11 +3471,11 @@
     "lean_name": "CapDAG.Detect.AdapterChoice.ambiguous.elim",
     "file": "CapDAG/Detect.lean",
     "start": [
-      330,
+      529,
       3
     ],
     "end": [
-      330,
+      529,
       26
     ]
   },
@@ -3483,11 +3483,11 @@
     "lean_name": "CapDAG.Detect.AdapterChoice.ctorElim",
     "file": "CapDAG/Detect.lean",
     "start": [
-      324,
+      523,
       1
     ],
     "end": [
-      331,
+      530,
       29
     ]
   },
@@ -3501,11 +3501,11 @@
     "lean_name": "CapDAG.Detect.AdapterChoice.one.elim",
     "file": "CapDAG/Detect.lean",
     "start": [
-      329,
+      528,
       3
     ],
     "end": [
-      329,
+      528,
       18
     ]
   },
@@ -3513,11 +3513,11 @@
     "lean_name": "CapDAG.Detect.AdapterChoice.uncovered.elim",
     "file": "CapDAG/Detect.lean",
     "start": [
-      328,
+      527,
       3
     ],
     "end": [
-      328,
+      527,
       14
     ]
   },
@@ -3525,11 +3525,11 @@
     "lean_name": "CapDAG.Detect.Rules.ctorElim",
     "file": "CapDAG/Detect.lean",
     "start": [
-      50,
+      71,
       1
     ],
     "end": [
-      58,
+      79,
       29
     ]
   },
@@ -3543,11 +3543,11 @@
     "lean_name": "CapDAG.Detect.Rules.met.elim",
     "file": "CapDAG/Detect.lean",
     "start": [
-      54,
+      75,
       3
     ],
     "end": [
-      55,
+      76,
       8
     ]
   },
@@ -3561,11 +3561,11 @@
     "lean_name": "CapDAG.Detect.Rules.unmet.elim",
     "file": "CapDAG/Detect.lean",
     "start": [
-      56,
+      77,
       3
     ],
     "end": [
-      57,
+      78,
       10
     ]
   },
@@ -3573,11 +3573,11 @@
     "lean_name": "CapDAG.Detect.Rules.unruled.elim",
     "file": "CapDAG/Detect.lean",
     "start": [
-      52,
+      73,
       3
     ],
     "end": [
-      53,
+      74,
       12
     ]
   },
@@ -3585,11 +3585,11 @@
     "lean_name": "CapDAG.Detect.adapterFor",
     "file": "CapDAG/Detect.lean",
     "start": [
-      485,
+      684,
       1
     ],
     "end": [
-      492,
+      691,
       34
     ]
   },
@@ -3597,11 +3597,11 @@
     "lean_name": "CapDAG.Detect.instDecidableEqAdapterChoice",
     "file": "CapDAG/Detect.lean",
     "start": [
-      331,
+      530,
       12
     ],
     "end": [
-      331,
+      530,
       23
     ]
   },
@@ -3609,11 +3609,11 @@
     "lean_name": "CapDAG.Detect.instDecidableEqAdapterChoice.decEq",
     "file": "CapDAG/Detect.lean",
     "start": [
-      331,
+      530,
       12
     ],
     "end": [
-      331,
+      530,
       23
     ]
   },
@@ -3621,11 +3621,11 @@
     "lean_name": "CapDAG.Detect.instDecidableEqRules",
     "file": "CapDAG/Detect.lean",
     "start": [
-      58,
+      79,
       12
     ],
     "end": [
-      58,
+      79,
       23
     ]
   },
@@ -3633,11 +3633,11 @@
     "lean_name": "CapDAG.Detect.instReprAdapterChoice",
     "file": "CapDAG/Detect.lean",
     "start": [
-      331,
+      530,
       25
     ],
     "end": [
-      331,
+      530,
       29
     ]
   },
@@ -3645,11 +3645,11 @@
     "lean_name": "CapDAG.Detect.instReprAdapterChoice.repr",
     "file": "CapDAG/Detect.lean",
     "start": [
-      331,
+      530,
       25
     ],
     "end": [
-      331,
+      530,
       29
     ]
   },
@@ -3657,11 +3657,11 @@
     "lean_name": "CapDAG.Detect.instReprRules",
     "file": "CapDAG/Detect.lean",
     "start": [
-      58,
+      79,
       25
     ],
     "end": [
-      58,
+      79,
       29
     ]
   },
@@ -3669,23 +3669,35 @@
     "lean_name": "CapDAG.Detect.instReprRules.repr",
     "file": "CapDAG/Detect.lean",
     "start": [
-      58,
+      79,
       25
     ],
     "end": [
-      58,
+      79,
       29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Detect.mediaOrder",
+    "file": "CapDAG/Detect.lean",
+    "start": [
+      925,
+      1
+    ],
+    "end": [
+      927,
+      75
     ]
   },
   {
     "lean_name": "CapDAG.Detect.mostSpecific",
     "file": "CapDAG/Detect.lean",
     "start": [
-      163,
+      307,
       1
     ],
     "end": [
-      165,
+      309,
       36
     ]
   },
@@ -3693,24 +3705,60 @@
     "lean_name": "CapDAG.Detect.primary",
     "file": "CapDAG/Detect.lean",
     "start": [
-      185,
+      329,
       1
     ],
     "end": [
-      187,
+      331,
       66
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Detect.proven",
+    "file": "CapDAG/Detect.lean",
+    "start": [
+      213,
+      1
+    ],
+    "end": [
+      216,
+      86
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Detect.refusal",
+    "file": "CapDAG/Detect.lean",
+    "start": [
+      803,
+      1
+    ],
+    "end": [
+      808,
+      44
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Detect.shares",
+    "file": "CapDAG/Detect.lean",
+    "start": [
+      196,
+      1
+    ],
+    "end": [
+      198,
+      76
     ]
   },
   {
     "lean_name": "CapDAG.Detect.stands",
     "file": "CapDAG/Detect.lean",
     "start": [
-      115,
+      218,
       1
     ],
     "end": [
-      122,
-      68
+      226,
+      79
     ]
   },
   {
@@ -7464,6 +7512,18 @@
     ]
   },
   {
+    "lean_name": "String.compare",
+    "file": "<lean>/Init/Data/Ord/String.lean",
+    "start": [
+      28,
+      1
+    ],
+    "end": [
+      33,
+      27
+    ]
+  },
+  {
     "lean_name": "String.decEq",
     "file": "<lean>/Init/Prelude.lean",
     "start": [
@@ -7473,6 +7533,18 @@
     "end": [
       3575,
       101
+    ]
+  },
+  {
+    "lean_name": "String.decLE",
+    "file": "<lean>/Init/Data/String/Basic.lean",
+    "start": [
+      438,
+      1
+    ],
+    "end": [
+      439,
+      38
     ]
   },
   {
@@ -8457,11 +8529,11 @@
     "lean_name": "_private.CapDAG.Detect.0.CapDAG.Detect.best",
     "file": "CapDAG/Detect.lean",
     "start": [
-      177,
+      321,
       1
     ],
     "end": [
-      183,
+      327,
       94
     ]
   },
@@ -8478,14 +8550,38 @@
     "end": null
   },
   {
-    "lean_name": "_private.CapDAG.Detect.0.CapDAG.Detect.covers",
+    "lean_name": "_private.CapDAG.Detect.0.CapDAG.Detect.claimed",
     "file": "CapDAG/Detect.lean",
     "start": [
-      339,
+      210,
       1
     ],
     "end": [
-      342,
+      211,
+      65
+    ]
+  },
+  {
+    "lean_name": "_private.CapDAG.Detect.0.CapDAG.Detect.constraintOrder",
+    "file": "CapDAG/Detect.lean",
+    "start": [
+      915,
+      1
+    ],
+    "end": [
+      916,
+      72
+    ]
+  },
+  {
+    "lean_name": "_private.CapDAG.Detect.0.CapDAG.Detect.covers",
+    "file": "CapDAG/Detect.lean",
+    "start": [
+      538,
+      1
+    ],
+    "end": [
+      541,
       18
     ]
   },
@@ -8493,48 +8589,186 @@
     "lean_name": "_private.CapDAG.Detect.0.CapDAG.Detect.finer",
     "file": "CapDAG/Detect.lean",
     "start": [
-      351,
+      550,
       1
     ],
     "end": [
-      353,
-      67
+      552,
+      70
     ]
+  },
+  {
+    "lean_name": "_private.CapDAG.Detect.0.CapDAG.Detect.firstDisjoint",
+    "file": "CapDAG/Detect.lean",
+    "start": [
+      790,
+      1
+    ],
+    "end": [
+      797,
+      33
+    ]
+  },
+  {
+    "lean_name": "_private.CapDAG.Detect.0.CapDAG.Detect.firstDisjoint.match_1.splitter",
+    "file": "CapDAG/Detect.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "_private.CapDAG.Detect.0.CapDAG.Detect.firstDisjoint.match_3.splitter",
+    "file": "CapDAG/Detect.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "_private.CapDAG.Detect.0.CapDAG.Detect.form",
+    "file": "CapDAG/Detect.lean",
+    "start": [
+      892,
+      1
+    ],
+    "end": [
+      902,
+      25
+    ]
+  },
+  {
+    "lean_name": "_private.CapDAG.Detect.0.CapDAG.Detect.keyStrictly",
+    "file": "CapDAG/Detect.lean",
+    "start": [
+      508,
+      1
+    ],
+    "end": [
+      509,
+      60
+    ]
+  },
+  {
+    "lean_name": "_private.CapDAG.Detect.0.CapDAG.Detect.lexStrings",
+    "file": "CapDAG/Detect.lean",
+    "start": [
+      909,
+      1
+    ],
+    "end": [
+      913,
+      58
+    ]
+  },
+  {
+    "lean_name": "_private.CapDAG.Detect.0.CapDAG.Detect.lexStrings.match_1.splitter",
+    "file": "CapDAG/Detect.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "_private.CapDAG.Detect.0.CapDAG.Detect.lexTags",
+    "file": "CapDAG/Detect.lean",
+    "start": [
+      918,
+      1
+    ],
+    "end": [
+      923,
+      70
+    ]
+  },
+  {
+    "lean_name": "_private.CapDAG.Detect.0.CapDAG.Detect.lexTags.match_1.splitter",
+    "file": "CapDAG/Detect.lean",
+    "start": null,
+    "end": null
   },
   {
     "lean_name": "_private.CapDAG.Detect.0.CapDAG.Detect.matching",
     "file": "CapDAG/Detect.lean",
     "start": [
-      418,
+      617,
       1
     ],
     "end": [
-      420,
+      619,
       53
     ]
+  },
+  {
+    "lean_name": "_private.CapDAG.Detect.0.CapDAG.Detect.members",
+    "file": "CapDAG/Detect.lean",
+    "start": [
+      904,
+      1
+    ],
+    "end": [
+      907,
+      76
+    ]
+  },
+  {
+    "lean_name": "_private.CapDAG.Detect.0.CapDAG.Detect.members.match_1.splitter",
+    "file": "CapDAG/Detect.lean",
+    "start": null,
+    "end": null
   },
   {
     "lean_name": "_private.CapDAG.Detect.0.CapDAG.Detect.minimal",
     "file": "CapDAG/Detect.lean",
     "start": [
-      422,
+      621,
       1
     ],
     "end": [
-      424,
+      623,
       95
+    ]
+  },
+  {
+    "lean_name": "_private.CapDAG.Detect.0.CapDAG.Detect.owned",
+    "file": "CapDAG/Detect.lean",
+    "start": [
+      207,
+      1
+    ],
+    "end": [
+      208,
+      61
+    ]
+  },
+  {
+    "lean_name": "_private.CapDAG.Detect.0.CapDAG.Detect.standing",
+    "file": "CapDAG/Detect.lean",
+    "start": [
+      799,
+      1
+    ],
+    "end": [
+      801,
+      58
     ]
   },
   {
     "lean_name": "_private.CapDAG.Detect.0.CapDAG.Detect.strictly",
     "file": "CapDAG/Detect.lean",
     "start": [
-      100,
+      179,
       1
     ],
     "end": [
-      101,
-      60
+      180,
+      80
+    ]
+  },
+  {
+    "lean_name": "_private.CapDAG.Detect.0.CapDAG.Detect.tagShares",
+    "file": "CapDAG/Detect.lean",
+    "start": [
+      194,
+      1
+    ],
+    "end": [
+      194,
+      78
     ]
   },
   {

@@ -140,28 +140,119 @@ pub struct MediaValidation {
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub allowed_values: Option<Vec<String>>,
+
+    /// Bytes a file of the type holds at a fixed place: a binary format's
+    /// signature. Judged on a file's raw bytes, whatever their encoding.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signature: Option<ByteSignature>,
+}
+
+/// Bytes a file holds at `offset` and, with a `stride`, again at every
+/// `offset + k·stride` (the MPEG transport stream's sync byte at every
+/// 188-byte packet: `hex = "47"`, `offset = 0`, `stride = 188`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ByteSignature {
+    /// The bytes, written as lower-case hexadecimal digits, two per byte.
+    pub hex: String,
+    /// Where the first of them stands.
+    pub offset: usize,
+    /// How far apart they repeat; absent, they stand once, at `offset`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stride: Option<usize>,
+}
+
+impl ByteSignature {
+    /// The signature's bytes. `Err` names the field and what is wrong when
+    /// `hex` is no bytes (an even number of lower-case hexadecimal digits, at
+    /// least two) or `stride` is no positive whole number: a defect in the
+    /// media definition.
+    pub fn bytes(&self) -> Result<Vec<u8>, String> {
+        let hex = self.hex.as_bytes();
+        let digit = |c: u8| match c {
+            b'0'..=b'9' => Some(c - b'0'),
+            b'a'..=b'f' => Some(c - b'a' + 10),
+            _ => None,
+        };
+        let bytes = (!hex.is_empty() && hex.len() % 2 == 0)
+            .then(|| {
+                hex.chunks(2)
+                    .map(|pair| Some(digit(pair[0])? * 16 + digit(pair[1])?))
+                    .collect::<Option<Vec<u8>>>()
+            })
+            .flatten()
+            .ok_or_else(|| {
+                format!("signature.hex '{}' is no bytes: an even number of hex digits, lower case", self.hex)
+            })?;
+        if self.stride == Some(0) {
+            return Err("signature.stride '0' is no stride: a positive whole number".to_string());
+        }
+        Ok(bytes)
+    }
+
+    /// Whether `content`, the bytes read of a file, holds the signature: its
+    /// bytes at `offset` and, with a stride, at every `offset + k·stride` whose
+    /// whole signature `content` holds. Bytes shorter than `offset` and the
+    /// signature do not hold it.
+    pub fn held_by(&self, content: &[u8]) -> Result<bool, String> {
+        let bytes = self.bytes()?;
+        if content.len() < self.offset + bytes.len() {
+            return Ok(false);
+        }
+        let at = |start: usize| content[start..start + bytes.len()] == bytes[..];
+        let Some(stride) = self.stride else {
+            return Ok(at(self.offset));
+        };
+        let mut start = self.offset;
+        while start + bytes.len() <= content.len() {
+            if !at(start) {
+                return Ok(false);
+            }
+            start += stride;
+        }
+        Ok(true)
+    }
+
+    /// How the rule is named where a value breaks it.
+    fn describe(&self) -> String {
+        match self.stride {
+            Some(stride) => format!("signature '{}' at {} every {}", self.hex, self.offset, stride),
+            None => format!("signature '{}' at {}", self.hex, self.offset),
+        }
+    }
 }
 
 impl MediaValidation {
     /// Whether these rules say anything of a value's content: a pattern, a
-    /// length, the allowed values or a numeric bound. A definition that
-    /// declares none is unruled: its content proves nothing.
+    /// length, the allowed values, a numeric bound or a byte signature. A
+    /// definition that declares none is unruled: its content proves nothing.
     pub fn declares_rules(&self) -> bool {
-        self.pattern.is_some()
-            || self.min_length.is_some()
-            || self.max_length.is_some()
-            || self.allowed_values.is_some()
-            || self.min.is_some()
-            || self.max.is_some()
+        !self.is_empty()
     }
 
     /// Does `content` meet these rules, as detection judges a file's bytes?
-    /// The pattern and the allowed values read the content as UTF-8 text (bytes
-    /// that are not UTF-8 meet neither), the length rules count bytes, and the
-    /// numeric bounds read the trimmed text as a number. An invalid pattern is
-    /// a defect of the definition `urn` and an error naming it.
-    pub fn content_meets(&self, content: &[u8], urn: &str) -> Result<bool, String> {
-        let text = std::str::from_utf8(content).ok();
+    /// The byte signature is judged on the raw bytes; the pattern and the
+    /// allowed values read the content as UTF-8 text, decoded as a stream
+    /// ([`Content::text`](crate::input_resolver::detection::Content::text);
+    /// bytes that are not UTF-8 meet neither), the length rules count bytes,
+    /// and the numeric bounds read the trimmed text as a number. An invalid
+    /// pattern or signature is a defect of the definition `urn` and an error
+    /// naming it.
+    pub fn content_meets(
+        &self,
+        content: crate::input_resolver::detection::Content<'_>,
+        urn: &str,
+    ) -> Result<bool, String> {
+        let text = content.text();
+        let content = content.bytes;
+        if let Some(signature) = &self.signature {
+            let held = signature
+                .held_by(content)
+                .map_err(|e| format!("the media definition '{urn}' declares an invalid signature: {e}"))?;
+            if !held {
+                return Ok(false);
+            }
+        }
         if let Some(pattern) = &self.pattern {
             let re = regex::Regex::new(pattern).map_err(|e| {
                 format!("the media definition '{urn}' declares an invalid validation pattern '{pattern}': {e}")
@@ -205,7 +296,8 @@ impl MediaValidation {
     ///
     /// A rule applies to the values it is about and passes the rest: `min` and
     /// `max` to numbers, the length rules to strings and arrays, `pattern` and
-    /// `allowed_values` to strings. This is the one decision of whether a value
+    /// `allowed_values` to strings. A `signature` holds a string by its UTF-8
+    /// bytes, and no other value bears one. This is the one decision of whether a value
     /// satisfies a media definition's validation — what an argument value is
     /// held to at run time and what a constant written in a machine is held to
     /// when the machine is resolved.
@@ -250,6 +342,15 @@ impl MediaValidation {
                 return Ok(Some(format!("allowed values: {:?}", allowed_values)));
             }
         }
+        if let Some(signature) = &self.signature {
+            let held = match value.as_str() {
+                Some(text) => signature.held_by(text.as_bytes())?,
+                None => false,
+            };
+            if !held {
+                return Ok(Some(signature.describe()));
+            }
+        }
         Ok(None)
     }
 
@@ -261,6 +362,7 @@ impl MediaValidation {
             && self.max_length.is_none()
             && self.pattern.is_none()
             && self.allowed_values.is_none()
+            && self.signature.is_none()
     }
 
     /// Create validation with min/max numeric constraints
@@ -272,6 +374,7 @@ impl MediaValidation {
             max_length: None,
             pattern: None,
             allowed_values: None,
+            signature: None,
         }
     }
 
@@ -284,6 +387,7 @@ impl MediaValidation {
             max_length,
             pattern: None,
             allowed_values: None,
+            signature: None,
         }
     }
 
@@ -296,6 +400,7 @@ impl MediaValidation {
             max_length: None,
             pattern: Some(pattern),
             allowed_values: None,
+            signature: None,
         }
     }
 
@@ -308,6 +413,7 @@ impl MediaValidation {
             max_length: None,
             pattern: None,
             allowed_values: Some(values),
+            signature: None,
         }
     }
 }
@@ -1077,6 +1183,7 @@ mod tests {
                 max_length: None,
                 pattern: None,
                 allowed_values: None,
+                signature: None,
             }),
             metadata: Some(serde_json::json!({
                 "category_key": "inference",
@@ -1175,6 +1282,7 @@ mod tests {
                 max_length: Some(1000),
                 pattern: None,
                 allowed_values: None,
+                signature: None,
             }),
             metadata: Some(serde_json::json!({
                 "category": "output"

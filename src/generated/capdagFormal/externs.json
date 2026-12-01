@@ -336,6 +336,14 @@
     "source": "<lean>/Init/Data/String/Defs.lean:83:1"
   },
   {
+    "declaration": "String.compare",
+    "key": "lean_string_compare",
+    "resolution": "runtime",
+    "implementation": "lungo::__runtime::intrinsics::lean_string_compare",
+    "lean_type": "String → String → Ordering",
+    "source": "<lean>/Init/Data/Ord/String.lean:28:1"
+  },
+  {
     "declaration": "String.decEq",
     "key": "lean_string_dec_eq",
     "resolution": "runtime",

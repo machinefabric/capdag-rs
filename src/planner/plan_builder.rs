@@ -983,14 +983,7 @@ impl MachinePlanBuilder {
     fn validation_to_json(validation: Option<&MediaValidation>) -> Option<serde_json::Value> {
         let validation = validation?;
 
-        let has_constraints = validation.min.is_some()
-            || validation.max.is_some()
-            || validation.min_length.is_some()
-            || validation.max_length.is_some()
-            || validation.pattern.is_some()
-            || validation.allowed_values.is_some();
-
-        if has_constraints {
+        if !validation.is_empty() {
             serde_json::to_value(validation).ok()
         } else {
             None
@@ -1219,6 +1212,7 @@ mod tests {
             max_length: None,
             pattern: None,
             allowed_values: None,
+            signature: None,
         };
         let json = MachinePlanBuilder::validation_to_json(Some(&validation));
         assert!(

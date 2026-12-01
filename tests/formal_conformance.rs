@@ -11,7 +11,7 @@
 //! another. The same table runs in every mirror.
 
 use capdag::input_resolver::detection::{
-    primary_media, settle, surviving_candidates, AdapterVerdict, FileMediaCandidate,
+    primary_media, settle, surviving_candidates, AdapterVerdict, Content, FileMediaCandidate, Standing,
 };
 use capdag::input_resolver::value_adapter_registry::ValueAdapterRegistry;
 use capdag::media::spec::MediaValidation;
@@ -64,10 +64,11 @@ fn test7123_admissibility_is_the_models() {
 
 // TEST7124: what a file is, decided through the detection module as a host
 // runs it: which candidates stand, given what their rules say of the content,
-// the consulted adapters and what their cartridges claimed; which of those
-// each line of refinement keeps; and which of the kept a host that cannot ask
-// takes. The content is one byte, so a rule of at least one byte is met and a
-// rule of at least two is not.
+// the consulted adapters and what their cartridges claimed; which two
+// standing candidates no file is both refuse the file, and whether its bytes
+// prove them; which of those that stand each line of refinement keeps; and
+// which of the kept a host that cannot ask takes. The content is one byte, so
+// a rule of at least one byte is met and a rule of at least two is not.
 #[test]
 fn test7124_detection_is_the_models() {
     let table = model_table();
@@ -92,14 +93,28 @@ fn test7124_detection_is_the_models() {
             })
             .collect();
         let verdict = AdapterVerdict { owners: media_list(&r["owners"]), claimed: media_list(&r["claims"]) };
-        let survivors = surviving_candidates(content, &candidates, &verdict).unwrap();
+        let survivors = match (surviving_candidates(Content::whole(content), &candidates, &verdict).unwrap(), &r["refusal"]) {
+            (Standing::Refused(two), serde_json::Value::Array(pair)) => {
+                let at = |k: usize| pair[k].as_u64().unwrap() as usize;
+                let proven = r["proven"][at(0)].as_bool().unwrap();
+                if two.first != candidates[at(0)].urn || two.second != candidates[at(1)].urn || two.proven != proven {
+                    wrong.push(format!("{r}: refused {two:?}"));
+                }
+                continue;
+            }
+            (Standing::Stand(survivors), serde_json::Value::Null) => survivors,
+            (got, _) => {
+                wrong.push(format!("{r}: {got:?}"));
+                continue;
+            }
+        };
         let stands: Vec<bool> = candidates.iter().map(|c| survivors.contains(&c.urn)).collect();
         let expected: Vec<bool> = r["stands"].as_array().unwrap().iter().map(|b| b.as_bool().unwrap()).collect();
         if stands != expected {
             wrong.push(format!("{r}: stands {stands:?}"));
             continue;
         }
-        let kept = settle(&survivors, &ValueAdapterRegistry::new(), content).unwrap();
+        let kept = settle(&survivors, &ValueAdapterRegistry::new(), Content::whole(content)).unwrap();
         let most_specific: Vec<bool> = survivors.iter().map(|u| kept.contains(&u.to_string())).collect();
         let expected: Vec<bool> =
             r["most_specific"].as_array().unwrap().iter().map(|b| b.as_bool().unwrap()).collect();
@@ -113,8 +128,32 @@ fn test7124_detection_is_the_models() {
             wrong.push(format!("{r}: primary {primary:?}"));
         }
     }
-    assert_eq!(rows.len(), (9 + 81) * 2 * 4, "every rule, owner and claim set over both lists");
+    assert_eq!(rows.len(), (9 + 81 + 9) * 2 * 4, "every rule, owner and claim set over the three lists");
     conclude("detection", rows.len(), wrong);
+}
+
+// TEST7330: media URNs are put in the model's structural order, read from what
+// they say and never from their text: every pair of the media space, and two
+// URNs whose text sorts the other way from their keys, compare as the model
+// orders them.
+#[test]
+fn test7330_structural_order_is_the_models() {
+    let table = model_table();
+    let rows = section(&table, "media_order");
+    let mut wrong = Vec::new();
+    for r in rows {
+        let a = MediaUrn::from_string(r["a"].as_str().unwrap()).unwrap();
+        let b = MediaUrn::from_string(r["b"].as_str().unwrap()).unwrap();
+        let got = match a.structural_cmp(&b) {
+            std::cmp::Ordering::Less => "lt",
+            std::cmp::Ordering::Equal => "eq",
+            std::cmp::Ordering::Greater => "gt",
+        };
+        if got != r["order"].as_str().unwrap() {
+            wrong.push(format!("{a} vs {b}: model {}, got {got}", r["order"]));
+        }
+    }
+    conclude("structural order", rows.len(), wrong);
 }
 
 #[test]
