@@ -690,7 +690,7 @@
     "Lean.Elab.Structure",
     "Lungo.Attr.Names"
   ],
-  "declarations": 2422,
+  "declarations": 2468,
   "exports": [
     {
       "lean_name": "CapDAG.Bifaci.Credit.Gate.acquire",
@@ -1005,28 +1005,49 @@
       "module": "CapDAG.Detect",
       "rust_path": "detect::adapter_for",
       "lean_type": "List TaggedUrn.Exec.Wf → TaggedUrn.Exec.Wf → CapDAG.Detect.AdapterChoice",
-      "source": "CapDAG/Detect.lean:485:1"
+      "source": "CapDAG/Detect.lean:684:1"
+    },
+    {
+      "lean_name": "CapDAG.Detect.mediaOrder",
+      "module": "CapDAG.Detect",
+      "rust_path": "detect::media_order",
+      "lean_type": "TaggedUrn.Exec.Wf → TaggedUrn.Exec.Wf → Ordering",
+      "source": "CapDAG/Detect.lean:925:1"
     },
     {
       "lean_name": "CapDAG.Detect.mostSpecific",
       "module": "CapDAG.Detect",
       "rust_path": "detect::most_specific",
       "lean_type": "List TaggedUrn.Exec.Wf → TaggedUrn.Exec.Wf → Bool",
-      "source": "CapDAG/Detect.lean:163:1"
+      "source": "CapDAG/Detect.lean:307:1"
     },
     {
       "lean_name": "CapDAG.Detect.primary",
       "module": "CapDAG.Detect",
       "rust_path": "detect::primary",
       "lean_type": "List TaggedUrn.Exec.Wf → Option Nat",
-      "source": "CapDAG/Detect.lean:185:1"
+      "source": "CapDAG/Detect.lean:329:1"
+    },
+    {
+      "lean_name": "CapDAG.Detect.proven",
+      "module": "CapDAG.Detect",
+      "rust_path": "detect::proven",
+      "lean_type": "List TaggedUrn.Exec.Wf → List TaggedUrn.Exec.Wf → CapDAG.Detect.Candidate → Bool",
+      "source": "CapDAG/Detect.lean:213:1"
+    },
+    {
+      "lean_name": "CapDAG.Detect.refusal",
+      "module": "CapDAG.Detect",
+      "rust_path": "detect::refusal",
+      "lean_type": "List CapDAG.Detect.Candidate → List TaggedUrn.Exec.Wf → List TaggedUrn.Exec.Wf → Option (Nat × Nat)",
+      "source": "CapDAG/Detect.lean:803:1"
     },
     {
       "lean_name": "CapDAG.Detect.stands",
       "module": "CapDAG.Detect",
       "rust_path": "detect::stands",
       "lean_type": "List CapDAG.Detect.Candidate → List TaggedUrn.Exec.Wf → List TaggedUrn.Exec.Wf → CapDAG.Detect.Candidate → Bool",
-      "source": "CapDAG/Detect.lean:115:1"
+      "source": "CapDAG/Detect.lean:218:1"
     },
     {
       "lean_name": "CapDAG.Exec.accepts",
