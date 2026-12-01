@@ -95,14 +95,21 @@ impl<'a> CapRendering<'a> {
     /// An aliased cap is referenced directly in the wiring's cap position; the
     /// grammar only permits an alias (a `:`-free token) there, never in a
     /// header (which requires a `cap:` URN), so aliasing implies header-less.
-    fn cap_alias(&self, edge: &MachineEdge) -> Option<String> {
+    /// A registry that cannot read its aliases is the error.
+    fn cap_alias(&self, edge: &MachineEdge) -> Result<Option<String>, MachineAbstractionError> {
         match self {
-            CapRendering::CanonicalUrn => None,
-            CapRendering::Aliased(registry) => {
-                registry.display_alias_for_urn(&edge.cap_urn.to_string())
-            }
+            CapRendering::CanonicalUrn => Ok(None),
+            CapRendering::Aliased(registry) => display_alias(registry, &edge.cap_urn.to_string()),
         }
     }
+}
+
+/// The display alias of `urn`, if it has one; a registry that cannot read
+/// its aliases is the error, naming `urn`.
+fn display_alias(registry: &FabricRegistry, urn: &str) -> Result<Option<String>, MachineAbstractionError> {
+    registry
+        .display_alias_for_urn(urn)
+        .map_err(|error| MachineAbstractionError::DefinitionUnavailable { urn: urn.to_string(), error })
 }
 
 impl Machine {
@@ -119,7 +126,7 @@ impl Machine {
     /// Functionally equivalent to the canonical bracketed form
     /// but with newlines between statements for readability.
     pub fn to_machine_notation_multiline(&self) -> Result<String, MachineAbstractionError> {
-        let plan = build_serialization_plan(self, CapRendering::CanonicalUrn);
+        let plan = build_serialization_plan(self, CapRendering::CanonicalUrn)?;
         emit_multiline(self, &plan)
     }
 
@@ -134,7 +141,7 @@ impl Machine {
         if self.is_empty() {
             return Ok(String::new());
         }
-        let plan = build_serialization_plan(self, CapRendering::CanonicalUrn);
+        let plan = build_serialization_plan(self, CapRendering::CanonicalUrn)?;
         match format {
             NotationFormat::Bracketed => emit_bracketed(self, &plan),
             NotationFormat::LineBased => emit_line_based(self, &plan),
@@ -156,7 +163,7 @@ impl Machine {
         if self.is_empty() {
             return Ok(String::new());
         }
-        let plan = build_serialization_plan(self, CapRendering::Aliased(registry));
+        let plan = build_serialization_plan(self, CapRendering::Aliased(registry))?;
         match format {
             NotationFormat::Bracketed => emit_bracketed(self, &plan),
             NotationFormat::LineBased => emit_line_based(self, &plan),
@@ -231,7 +238,7 @@ fn aliased_strand_node_names(
     canonical: &[String],
     edge_tokens: &[String],
     earlier: &[StrandPlan],
-) -> Vec<String> {
+) -> Result<Vec<String>, MachineAbstractionError> {
     let mut taken: std::collections::HashSet<String> = earlier
         .iter()
         .flat_map(|plan| plan.node_names.iter().chain(plan.edge_tokens.iter()))
@@ -249,8 +256,7 @@ fn aliased_strand_node_names(
     let mut names: Vec<String> = vec![String::new(); canonical.len()];
     for id in order {
         let media = strand.node_urn(id as crate::machine::NodeId);
-        let base = registry
-            .display_alias_for_urn(&media.to_string())
+        let base = display_alias(registry, &media.to_string())?
             .or_else(|| media.exact_value("ext").map(str::to_string))
             .map(|name| node_identifier(&name))
             .filter(|name| !name.is_empty())
@@ -264,7 +270,7 @@ fn aliased_strand_node_names(
         taken.insert(name.clone());
         names[id] = name;
     }
-    names
+    Ok(names)
 }
 
 /// `name` as a node identifier of the notation: `(ALPHA | "_") (ALNUM | "_" |
@@ -299,7 +305,10 @@ impl Machine {
     }
 }
 
-fn build_serialization_plan(machine: &Machine, rendering: CapRendering<'_>) -> SerializationPlan {
+fn build_serialization_plan(
+    machine: &Machine,
+    rendering: CapRendering<'_>,
+) -> Result<SerializationPlan, MachineAbstractionError> {
     let mut strand_plans: Vec<StrandPlan> = Vec::with_capacity(machine.strand_count());
     let mut next_alias: usize = 0;
     let mut next_node: usize = 0;
@@ -308,7 +317,7 @@ fn build_serialization_plan(machine: &Machine, rendering: CapRendering<'_>) -> S
         let mut edge_tokens: Vec<String> = Vec::with_capacity(strand.edges().len());
         let mut needs_header: Vec<bool> = Vec::with_capacity(strand.edges().len());
         for edge in strand.edges() {
-            match rendering.cap_alias(edge) {
+            match rendering.cap_alias(edge)? {
                 // Cap has a registered alias: use it directly in the wiring
                 // (the parser resolves it as a registry cap alias), no header.
                 Some(alias) => {
@@ -328,7 +337,7 @@ fn build_serialization_plan(machine: &Machine, rendering: CapRendering<'_>) -> S
             CapRendering::CanonicalUrn => canonical_strand_node_names(strand, &mut next_node),
             CapRendering::Aliased(registry) => {
                 let canonical = canonical_strand_node_names(strand, &mut next_node);
-                aliased_strand_node_names(strand, registry, &canonical, &edge_tokens, &strand_plans)
+                aliased_strand_node_names(strand, registry, &canonical, &edge_tokens, &strand_plans)?
             }
         };
         strand_plans.push(StrandPlan {
@@ -338,9 +347,9 @@ fn build_serialization_plan(machine: &Machine, rendering: CapRendering<'_>) -> S
         });
     }
 
-    SerializationPlan {
+    Ok(SerializationPlan {
         strands: strand_plans,
-    }
+    })
 }
 
 /// Emit one wiring statement (without enclosing brackets or
@@ -591,7 +600,7 @@ impl Machine {
         // identifier (alias-independent). The graph renderer labels each edge by
         // the cap's manifest TITLE (the `title` field below), not by a fabric
         // alias, so the plan uses canonical rendering here.
-        let plan = build_serialization_plan(self, CapRendering::CanonicalUrn);
+        let plan = build_serialization_plan(self, CapRendering::CanonicalUrn)?;
         let mut json = String::new();
         write!(json, "{{\"strands\":[").unwrap();
         for (s_idx, (strand, strand_plan)) in
@@ -1018,6 +1027,28 @@ mod tests {
             m1.is_equivalent(&m2),
             "aliased serialize → parse must preserve strict equivalence"
         );
+    }
+
+    // TEST8506: a machine written in alias form, the registry's alias cache
+    // poisoned, is refused naming the lock and the URN whose alias was asked
+    // for, rather than written as though nothing had an alias; the canonical
+    // form, which asks for no alias, is still written.
+    #[test]
+    fn test8506_aliased_serialization_behind_a_poisoned_alias_cache_is_refused() {
+        let registry = registry_with(vec![extract_cap_def(), embed_cap_def()]);
+        let machine = Machine::from_strand(&pdf_to_vec_strand(), &registry).unwrap();
+        registry.poison_alias_cache_for_test();
+        match machine.to_machine_notation_aliased(&registry, NotationFormat::Bracketed).unwrap_err() {
+            MachineAbstractionError::DefinitionUnavailable { urn, error } => {
+                assert!(
+                    matches!(&error, crate::FabricRegistryError::LockPoisoned(what) if what == "alias cache"),
+                    "the alias cache is named: {error:?}"
+                );
+                assert!(urn.starts_with("cap:"), "the URN whose alias was asked for is named: {urn}");
+            }
+            other => panic!("expected the definition to be unavailable, got {other:?}"),
+        }
+        machine.to_machine_notation().expect("the canonical form asks for no alias");
     }
 
     // TEST20104: the aliased form names each node by its media's alias — by its

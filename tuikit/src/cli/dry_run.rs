@@ -11,14 +11,14 @@
 //! decision (`dryRun`).
 
 use super::ask::{self, Choice, Question};
-use super::ctx::Ctx;
+use super::ctx::{registry_failure, Ctx};
 use super::error::{CliError, CliResult, Exit};
 use super::formal::{self as f, index};
 use super::line::{self, MachineFacts, PlanFacts, RunState, World};
 use super::names;
 use super::run;
 use super::term::{emit_record, outln};
-use capdag::fabric::registry::FabricRegistry;
+use capdag::fabric::registry::{FabricRegistry, FabricRegistryError};
 use capdag::planner as p;
 
 /// What a dry run answers once its line is settled as far as it can be here:
@@ -31,7 +31,7 @@ pub async fn report(
     planning_flags: bool,
     args: &run::Args,
 ) -> CliResult<Exit> {
-    say_inputs(ctx, world, positionals);
+    say_inputs(ctx, world, positionals)?;
     let line = state.line.clone();
     let cli_world = ctx.cli_world(false);
     let globals = ctx.globals();
@@ -59,7 +59,7 @@ pub async fn report(
         }
         f::CliVerdict::Is { v: f::Verdict::Names { s: f::Stage::Target } } => {
             let plan = world.plan(positionals).cloned().expect("what to make is named once the inputs are planned");
-            print_targets(ctx, &world.registry, &plan, &typed);
+            print_targets(ctx, &world.registry, &plan, &typed)?;
             Ok(Exit::Ok)
         }
         f::CliVerdict::Is { v: f::Verdict::Names { s: f::Stage::Machine } } => {
@@ -70,7 +70,7 @@ pub async fn report(
             let mut made = Vec::with_capacity(world.extras.to.len());
             for token in &world.extras.to {
                 let media = line::media_type(&world.registry, token).await?.expect("the model refuses a --to that is no type");
-                made.push(names::media(&world.registry, &media));
+                made.push(names::media(&world.registry, &media)?);
             }
             print_machines(ctx, &plan, &made.join(", "), &typed);
             Ok(Exit::Ok)
@@ -128,7 +128,7 @@ async fn say_provider(ctx: &Ctx, world: &mut World<'_>, state: &RunState, positi
         .needs(m)
         .and_then(|needs| needs.missing.iter().find(|(_, providers)| providers.len() > 1).cloned())
         .ok_or_else(|| CliError::failed("a cartridge was to be chosen and none was known").hint("report it"))?;
-    let cap_name = names::cap_urn(&world.registry, &cap.to_string());
+    let cap_name = names::cap_urn(&world.registry, &cap.to_string())?;
     if ctx.term.json {
         let choices: Vec<Choice> = providers
             .iter()
@@ -186,9 +186,9 @@ async fn open(
 }
 
 /// Under `--json`, what each file planned from was detected as.
-fn say_inputs(ctx: &Ctx, world: &World<'_>, inputs: &[f::Positional]) {
+fn say_inputs(ctx: &Ctx, world: &World<'_>, inputs: &[f::Positional]) -> CliResult<()> {
     if !ctx.term.json {
-        return;
+        return Ok(());
     }
     for x in inputs {
         if let f::Positional::Path { p } = x {
@@ -197,23 +197,27 @@ fn say_inputs(ctx: &Ctx, world: &World<'_>, inputs: &[f::Positional]) {
                 let urn = media.to_string();
                 emit_record(&serde_json::json!({
                     "type": "input", "file": world.tables.files[index(p)].path.display().to_string(),
-                    "alias": world.registry.display_alias_for_urn(&urn), "urn": urn,
+                    "alias": world.registry.display_alias_for_urn(&urn).map_err(registry_failure)?, "urn": urn,
                 }));
             }
         }
     }
+    Ok(())
 }
 
-fn print_targets(ctx: &Ctx, registry: &FabricRegistry, plan: &PlanFacts, inputs: &[String]) {
-    let choices: Vec<Choice> = plan.targets.iter().map(|t| target_choice(registry, t)).collect();
+fn print_targets(ctx: &Ctx, registry: &FabricRegistry, plan: &PlanFacts, inputs: &[String]) -> CliResult<()> {
+    let choices = target_choices(registry, plan)?;
     if ctx.term.json {
         for choice in &choices {
-            let alias = choice.urn.as_deref().and_then(|urn| registry.display_alias_for_urn(urn));
+            let alias = match choice.urn.as_deref() {
+                Some(urn) => registry.display_alias_for_urn(urn).map_err(registry_failure)?,
+                None => None,
+            };
             emit_record(&serde_json::json!({
                 "type": "target", "alias": alias, "detail": choice.detail, "urn": choice.urn,
             }));
         }
-        return;
+        return Ok(());
     }
     outln!("{} can become:", plan.what);
     let width = choices.iter().map(|c| c.label.chars().count()).max().unwrap_or(0).min(28);
@@ -225,6 +229,7 @@ fn print_targets(ctx: &Ctx, registry: &FabricRegistry, plan: &PlanFacts, inputs:
     let to = super::shell_word(&choices[0].value);
     eprintln!("\nThe machines that make one: capdag run{given} --to {to} --dry-run");
     eprintln!("Make one:                   capdag run{given} --to {to}");
+    Ok(())
 }
 
 fn print_machines(ctx: &Ctx, plan: &PlanFacts, target: &str, inputs: &[String]) {
@@ -393,22 +398,31 @@ fn media_named(media: &p::TitledMedia) -> String {
     }
 }
 
-pub fn target_choice(registry: &FabricRegistry, target: &p::ConvergentTargetInfo) -> Choice {
-    let title = registry
-        .get_cached_media_def(&target.media_def.to_string())
-        .map(|d| d.title)
-        .unwrap_or_else(|_| target.display_name.clone());
+/// Each target of `plan`, as [`target_choice`] offers it.
+pub fn target_choices(registry: &FabricRegistry, plan: &PlanFacts) -> CliResult<Vec<Choice>> {
+    plan.targets.iter().map(|t| target_choice(registry, t)).collect()
+}
+
+/// A target as it is offered: by its alias, else its URN, with its title (or,
+/// with no title at hand for any reason but a registry that cannot read what
+/// it holds, the planner's name for it).
+pub fn target_choice(registry: &FabricRegistry, target: &p::ConvergentTargetInfo) -> CliResult<Choice> {
+    let title = match registry.get_cached_media_def(&target.media_def.to_string()) {
+        Ok(def) => def.title,
+        Err(poisoned @ FabricRegistryError::LockPoisoned(_)) => return Err(registry_failure(poisoned)),
+        Err(_) => target.display_name.clone(),
+    };
     let how = if target.apex.is_some() { "combine all" } else { "each" };
     // What --to is given to choose it, and what it is listed by: its alias,
     // or its URN where it has none. Its title is in the detail.
     let urn = target.media_def.to_string();
-    let value = registry.display_alias_for_urn(&urn).unwrap_or_else(|| urn.clone());
-    Choice {
+    let value = registry.display_alias_for_urn(&urn).map_err(registry_failure)?.unwrap_or_else(|| urn.clone());
+    Ok(Choice {
         label: value.clone(),
         detail: format!("{title} · {how} · {} step{}", target.min_total_steps, if target.min_total_steps == 1 { "" } else { "s" }),
         urn: Some(urn),
         value,
-    }
+    })
 }
 
 #[cfg(test)]

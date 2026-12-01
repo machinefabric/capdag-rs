@@ -76,12 +76,12 @@ fn unresolved(world: &World<'_>, state: &RunState, positionals: &[f::Positional]
 }
 
 /// The inputs of a resolved machine, said: `doc (pdf), pages (txt)`.
-fn inputs_said(world: &World<'_>, m: usize) -> String {
+fn inputs_said(world: &World<'_>, m: usize, unnamed: &names::Unnamed) -> String {
     match world.machine(m).and_then(MachineFacts::resolved) {
         Some(resolved) if !resolved.inputs.is_empty() => resolved
             .inputs
             .iter()
-            .map(|i| format!("{} ({})", i.name, names::media(&world.registry, &i.media_urn)))
+            .map(|i| format!("{} ({})", i.name, unnamed.name(names::media(&world.registry, &i.media_urn), &i.media_urn.to_string())))
             .collect::<Vec<_>>()
             .join(", "),
         _ => "it has none".to_string(),
@@ -89,10 +89,10 @@ fn inputs_said(world: &World<'_>, m: usize) -> String {
 }
 
 /// The options a resolved machine leaves to the run, as `--arg` names them.
-fn options_said(world: &World<'_>, m: usize) -> String {
+fn options_said(world: &World<'_>, m: usize, unnamed: &names::Unnamed) -> String {
     match world.machine(m).and_then(MachineFacts::resolved) {
         Some(resolved) if !resolved.options.is_empty() => (0..resolved.options.len())
-            .map(|j| format!("--arg {}=<{}>", resolved.flag_name(j), names::media_urn(&world.registry, &resolved.options[j].media_urn)))
+            .map(|j| format!("--arg {}=<{}>", resolved.flag_name(j), unnamed.name(names::media_urn(&world.registry, &resolved.options[j].media_urn), &resolved.options[j].media_urn)))
             .collect::<Vec<_>>()
             .join(", "),
         _ => "it leaves none".to_string(),
@@ -100,9 +100,10 @@ fn options_said(world: &World<'_>, m: usize) -> String {
 }
 
 fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> CliError {
+    let unnamed = names::Unnamed::default();
     let says = f::refusal::says(refusal.clone());
     let m = state.line.machine.as_ref().map(|machine| index(&machine.base));
-    match refusal {
+    let error = match refusal {
         f::Refusal::NoSuchType => {
             let unknown: Vec<String> = world
                 .extras
@@ -141,7 +142,7 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
             let name = state.unknown_inputs.get(index(j).saturating_sub(known)).cloned().unwrap_or_default();
             let mut error = CliError::usage(format!("'{name}': {says}"));
             if let Some(m) = m {
-                error = error.context(format!("its inputs: {}", inputs_said(world, m)));
+                error = error.context(format!("its inputs: {}", inputs_said(world, m, &unnamed)));
             }
             error
         }
@@ -154,7 +155,7 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
             let name = state.unknown_options.get(index(j).saturating_sub(known)).cloned().unwrap_or_default();
             let mut error = CliError::usage(format!("'{name}': {says}"));
             if let Some(m) = m {
-                error = error.context(format!("what it leaves to the run: {}", options_said(world, m)));
+                error = error.context(format!("what it leaves to the run: {}", options_said(world, m, &unnamed)));
             }
             error.hint(format!(
                 "an option a step has a default for, or may go without, is written in the machine: [(<input>, {name}=<value>) -> <step> -> <output>]"
@@ -178,7 +179,7 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
             let mut error = CliError::usage(says);
             if let Some(needs) = m.and_then(|m| world.needs(m)) {
                 for (cap, _) in &needs.missing {
-                    error = error.context(format!("{} is provided by no cartridge here", names::cap_urn(&world.registry, &cap.to_string())));
+                    error = error.context(format!("{} is provided by no cartridge here", unnamed.name(names::cap_urn(&world.registry, &cap.to_string()), &cap.to_string())));
                 }
             }
             error.context("a cartridge installed from a registry is verified against it before it runs").hint("drop --offline")
@@ -187,7 +188,8 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
             CliError::usage(says).hint("capdag run <machine> [inputs], or capdag run <inputs> --to <type>")
         }
         _ => CliError::usage(says),
-    }
+    };
+    unnamed.said_in(error)
 }
 
 /// The inputs a line gave by position, as a line that runs a machine on them
@@ -207,15 +209,17 @@ fn same_inputs(world: &World<'_>, positionals: &[f::Positional]) -> String {
 /// What a stage that nobody can be asked is: its choices or the value it
 /// needs, and the flag that gives it.
 async fn named(ctx: &Ctx, world: &mut World<'_>, state: &RunState, positionals: &[f::Positional], stage: &f::Stage) -> CliError {
-    match stage {
+    let unnamed = names::Unnamed::default();
+    let error = match stage {
         f::Stage::StdinType => {
             ask::named_value(ctx, &ask::ValueQuestion::stdin_type())
         }
         f::Stage::Target => {
-            let choices: Vec<Choice> = world
-                .plan(positionals)
-                .map(|plan| plan.targets.iter().map(|t| super::dry_run::target_choice(&world.registry, t)).collect())
-                .unwrap_or_default();
+            let choices = match world.plan(positionals).map(|plan| super::dry_run::target_choices(&world.registry, plan)) {
+                Some(Ok(choices)) => choices,
+                Some(Err(e)) => return e,
+                None => Vec::new(),
+            };
             ask::named(ctx, &Question { what: "what to make".into(), flag: "--to ".into() }, &choices)
         }
         f::Stage::Machine => {
@@ -247,14 +251,14 @@ async fn named(ctx: &Ctx, world: &mut World<'_>, state: &RunState, positionals: 
         f::Stage::Path { p } => match candidates(world, state, positionals, Some(index(p))).await {
             Ok((m, js)) => {
                 let file = world.tables.files[index(p)].path.display().to_string();
-                let choices = input_choices(world, m, &js, &format!("=@{file}"));
+                let choices = input_choices(world, m, &js, &format!("=@{file}"), &unnamed);
                 ask::named(ctx, &Question { what: format!("the input {file} goes to"), flag: "--input ".into() }, &choices)
             }
             Err(error) => error,
         },
         f::Stage::Stdin => match candidates(world, state, positionals, None).await {
             Ok((m, js)) => {
-                let choices = input_choices(world, m, &js, "=-");
+                let choices = input_choices(world, m, &js, "=-", &unnamed);
                 ask::named(ctx, &Question { what: "the input - goes to".into(), flag: "--input ".into() }, &choices)
             }
             Err(error) => error,
@@ -263,7 +267,7 @@ async fn named(ctx: &Ctx, world: &mut World<'_>, state: &RunState, positionals: 
             Ok(m) => {
                 let resolved = world.machine(m).and_then(MachineFacts::resolved).expect("asked of a machine that resolves");
                 let input = &resolved.inputs[index(j)];
-                ask::named_value(ctx, &ask::ValueQuestion::input(&input.name, &names::media(&world.registry, &input.media_urn)))
+                ask::named_value(ctx, &ask::ValueQuestion::input(&input.name, &unnamed.name(names::media(&world.registry, &input.media_urn), &input.media_urn.to_string())))
             }
             Err(error) => error,
         },
@@ -272,7 +276,7 @@ async fn named(ctx: &Ctx, world: &mut World<'_>, state: &RunState, positionals: 
                 let resolved = world.machine(m).and_then(MachineFacts::resolved).expect("asked of a machine that resolves");
                 let option = &resolved.options[index(j)];
                 let question = Question {
-                    what: format!("{} of step {} ({})", option.name, option.step, names::media_urn(&world.registry, &option.media_urn)),
+                    what: format!("{} of step {} ({})", option.name, option.step, unnamed.name(names::media_urn(&world.registry, &option.media_urn), &option.media_urn)),
                     flag: format!("--arg {}=", resolved.flag_name(index(j))),
                 };
                 match &option.allowed {
@@ -289,7 +293,7 @@ async fn named(ctx: &Ctx, world: &mut World<'_>, state: &RunState, positionals: 
                             &option.name,
                             &option.step,
                             &resolved.flag_name(index(j)),
-                            &names::media_urn(&world.registry, &option.media_urn),
+                            &unnamed.name(names::media_urn(&world.registry, &option.media_urn), &option.media_urn),
                         ),
                     ),
                 }
@@ -299,7 +303,7 @@ async fn named(ctx: &Ctx, world: &mut World<'_>, state: &RunState, positionals: 
         f::Stage::Provider => match written_machine(world, state, positionals).await {
             Ok(m) => match world.needs(m).and_then(|needs| needs.missing.iter().find(|(_, p)| p.len() > 1).cloned()) {
                 Some((cap, providers)) => {
-                    let cap_name = names::cap_urn(&world.registry, &cap.to_string());
+                    let cap_name = unnamed.name(names::cap_urn(&world.registry, &cap.to_string()), &cap.to_string());
                     let choices: Vec<Choice> = providers
                         .iter()
                         .map(|id| Choice { label: id.clone(), detail: format!("provides {cap_name}"), urn: None, value: id.clone() })
@@ -319,30 +323,34 @@ async fn named(ctx: &Ctx, world: &mut World<'_>, state: &RunState, positionals: 
         }
         f::Stage::Live { .. } => CliError::failed("a live source its input does not take was named as a choice")
             .hint("report it: a live source that does not fit has no way, and nothing to choose"),
-    }
+    };
+    unnamed.said_in(error)
 }
 
 /// What has nowhere left to go at a stage.
 async fn extra(world: &mut World<'_>, state: &RunState, positionals: &[f::Positional], stage: &f::Stage) -> CliError {
-    match stage {
+    let unnamed = names::Unnamed::default();
+    let error = match stage {
         f::Stage::Path { p } => {
             let file = world.tables.files[index(p)].path.display().to_string();
             let mut error = CliError::usage(format!("{file} fits only inputs a live source feeds"));
             if let Ok(m) = written_machine(world, state, positionals).await {
-                error = error.context(format!("its inputs: {}", inputs_said(world, m)));
+                error = error.context(format!("its inputs: {}", inputs_said(world, m, &unnamed)));
             }
             error.hint(format!("give it by name: --input <name>=@{file}, or leave it out"))
         }
         f::Stage::Stdin => CliError::usage("- has nowhere to go: every input it could go to is given something")
             .hint("give it by name: --input <name>=-, or leave it out"),
         other => CliError::usage(format!("what the line gives at {other:?} has nowhere to go")),
-    }
+    };
+    unnamed.said_in(error)
 }
 
 /// A stage with no way.
 fn nothing(world: &World<'_>, state: &RunState, positionals: &[f::Positional], stage: &f::Stage) -> CliError {
+    let unnamed = names::Unnamed::default();
     let what = world.plan(positionals).map(|plan| plan.what.clone()).unwrap_or_default();
-    match stage {
+    let error = match stage {
         f::Stage::Target => CliError::failed(format!("nothing can be made of {what}"))
             .hint("see which capabilities there are: capdag caps"),
         f::Stage::Machine => {
@@ -366,11 +374,11 @@ fn nothing(world: &World<'_>, state: &RunState, positionals: &[f::Positional], s
             let file = &world.tables.files[index(p)].path;
             let kind = world
                 .media_of(index(p))
-                .map(|media| format!(" ({})", names::media(&world.registry, media)))
+                .map(|media| format!(" ({})", unnamed.name(names::media(&world.registry, media), &media.to_string())))
                 .unwrap_or_default();
             let mut error = CliError::failed(format!("{}{kind} is not what this machine takes", file.display()));
             if let Some(m) = machine_of(world, state, positionals) {
-                error = error.context(format!("its inputs: {}", inputs_said(world, m)));
+                error = error.context(format!("its inputs: {}", inputs_said(world, m, &unnamed)));
             }
             error.hint(format!("see what it can become: capdag run {} --dry-run", super::shell_word(&file.display().to_string())))
         }
@@ -387,7 +395,7 @@ fn nothing(world: &World<'_>, state: &RunState, positionals: &[f::Positional], s
             let r = index(r);
             let reference = &world.tables.lives[r];
             let content =
-                world.live_media(r).map(|media| format!(" ({})", names::media(&world.registry, media))).unwrap_or_default();
+                world.live_media(r).map(|media| format!(" ({})", unnamed.name(names::media(&world.registry, media), &media.to_string()))).unwrap_or_default();
             let named_to = state.line.named.iter().find_map(|(j, value)| match value {
                 f::Value::Live { r: given } if index(given) == r => Some(index(j)),
                 _ => None,
@@ -402,7 +410,7 @@ fn nothing(world: &World<'_>, state: &RunState, positionals: &[f::Positional], s
                 None => format!("the live source {reference}{content} is not what this machine takes"),
             });
             if let Some(m) = machine_of(world, state, positionals) {
-                error = error.context(format!("its inputs: {}", inputs_said(world, m)));
+                error = error.context(format!("its inputs: {}", inputs_said(world, m, &unnamed)));
             }
             error.hint("name it to an input that takes what it gives: --live <input>=<urn>; capdag run <machine> --explain shows what each input takes")
         }
@@ -411,7 +419,7 @@ fn nothing(world: &World<'_>, state: &RunState, positionals: &[f::Positional], s
             if let Some(needs) = machine_of(world, state, positionals).and_then(|m| world.needs(m)) {
                 for (cap, providers) in &needs.missing {
                     if providers.is_empty() {
-                        error = error.context(format!("{} is provided by no cartridge", names::cap_urn(&world.registry, &cap.to_string())));
+                        error = error.context(format!("{} is provided by no cartridge", unnamed.name(names::cap_urn(&world.registry, &cap.to_string()), &cap.to_string())));
                     }
                 }
             }
@@ -421,7 +429,8 @@ fn nothing(world: &World<'_>, state: &RunState, positionals: &[f::Positional], s
             error.hint("`capdag dev install <project>` installs a cartridge you build; --dev-bin runs one")
         }
         other => CliError::failed(format!("there is no way at {other:?}")),
-    }
+    };
+    unnamed.said_in(error)
 }
 
 /// The machine the line runs, written as the model reads it.
@@ -452,12 +461,12 @@ async fn candidates(
     Ok((index(&machine.base), js.iter().map(index).collect()))
 }
 
-fn input_choices(world: &World<'_>, m: usize, js: &[usize], suffix: &str) -> Vec<Choice> {
+fn input_choices(world: &World<'_>, m: usize, js: &[usize], suffix: &str, unnamed: &names::Unnamed) -> Vec<Choice> {
     let resolved = world.machine(m).and_then(MachineFacts::resolved).expect("asked of a machine that resolves");
     js.iter()
         .map(|&j| Choice {
             label: resolved.inputs[j].name.clone(),
-            detail: names::media(&world.registry, &resolved.inputs[j].media_urn),
+            detail: unnamed.name(names::media(&world.registry, &resolved.inputs[j].media_urn), &resolved.inputs[j].media_urn.to_string()),
             urn: Some(resolved.inputs[j].media_urn.to_string()),
             value: format!("{}{suffix}", resolved.inputs[j].name),
         })

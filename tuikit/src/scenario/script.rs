@@ -164,7 +164,7 @@ impl Names {
         let mut twice: Vec<String> = Vec::new();
         for node in plan.nodes.values() {
             if let ExecutionNodeType::Cap { token_id, cap_urn, .. } = &node.node_type {
-                let name = crate::cli::names::cap_urn(registry, cap_urn);
+                let name = crate::cli::names::cap_urn(registry, cap_urn).map_err(|e| e.to_string())?;
                 if steps.insert(name.clone(), (token_id.clone(), cap_urn.clone())).is_some() {
                     twice.push(name);
                 }
@@ -175,7 +175,7 @@ impl Names {
         }
         let mut watch = crate::cli::watch::Watch::new(2);
         let key = capdag::orchestrator::observe::RunKey { run: 0, strand: 0 };
-        watch.add_run(key, String::new(), strand, registry);
+        watch.add_run(key, String::new(), strand, registry).map_err(|e| e.to_string())?;
         let mut maps: HashMap<String, (StepToken, Vec<String>)> = HashMap::new();
         let mut body_of: HashMap<String, StepToken> = HashMap::new();
         for row in watch.runs[&key].rows.iter().filter(|row| row.map.is_some()) {
@@ -190,7 +190,7 @@ impl Names {
         let mut outputs: HashMap<String, (String, String)> = HashMap::new();
         for (id, label) in strand.output_names() {
             let media = output_media(plan, &id).map_err(|e| format!("output '{label}': {e}"))?;
-            let name = crate::cli::names::media_urn(registry, &media);
+            let name = crate::cli::names::media_urn(registry, &media).map_err(|e| e.to_string())?;
             if let Some((other, _)) = outputs.insert(name.clone(), (id.clone(), media)) {
                 return Err(format!(
                     "the outputs '{other}' and '{id}' both hold {name}, so a script cannot tell them apart"

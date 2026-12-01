@@ -108,7 +108,13 @@ async fn check_world(scenarios: &Scenarios, name: &str) -> Result<(), Vec<String
     }
     let mut scripted: BTreeSet<&String> = BTreeSet::new();
     for (whence, strand) in &strands {
-        let key = run_key(strand, &registry);
+        let key = match run_key(strand, &registry) {
+            Ok(key) => key,
+            Err(e) => {
+                wrong.push(format!("world {name}: {whence} cannot be named: {e}"));
+                continue;
+            }
+        };
         if let Some(script) = world.runs.get(&key) {
             scripted.insert(world.runs.get_key_value(&key).expect("just found").0);
             if let Err(e) = simulate(script, strand, &registry).await {
@@ -208,7 +214,7 @@ async fn run_through(script: &RunScript, strand: &StrandPlan, registry: &Arc<Fab
     let names = Names::of(strand, registry)?;
     let result = play(script.clone(), names, observer.callbacks(key), control, 1e9).await;
     let mut watch = crate::cli::watch::Watch::new(2);
-    watch.add_run(key, String::new(), strand, registry);
+    watch.add_run(key, String::new(), strand, registry).map_err(|e| e.to_string())?;
     while let Ok(event) = events.try_recv() {
         watch.apply(&event).map_err(|e| format!("it plays what no run can: {e}"))?;
     }

@@ -318,19 +318,13 @@ pub struct CartridgeRegistryResponse {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CartridgeBuild {
     pub platform: String,
-    /// Per-format installer list (`.pkg`/`.deb`/`.rpm`/`.msi`/`.exe`).
-    /// `#[serde(default)]` so a registry manifest published before
-    /// `packages[]` existed (which carries only the legacy singular
-    /// `package`) still deserializes instead of failing the whole parse.
-    #[serde(default)]
-    pub packages: Vec<CartridgeDistributionInfo>,
-    /// Legacy singular installer (`{name,url,sha256,size}`, no `format`).
-    /// Required-forever on the wire for already-installed macOS apps; read
-    /// here only as a fallback when `packages[]` is absent, so a registry
-    /// not yet republished with the dual-write keeps installing. See the
-    /// cartridge-package compat seam in MACHINEFABRIC.md.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub package: Option<CartridgeDistributionInfo>,
+    /// Per-format installer list (`.pkg`/`.deb`/`.rpm`/`.msi`/`.exe`): what
+    /// installs the build, and the only field read for it. `None` when the
+    /// manifest does not declare it; validation refuses that by name, and an
+    /// empty list too. The singular `package` a registry writes beside it for
+    /// installed macOS apps is read by no one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub packages: Option<Vec<CartridgeDistributionInfo>>,
     /// The pure-binary artifact: the raw cartridge executable, signed by the
     /// registry's release key. This is what the capdag CLI's download path
     /// consumes (installer packages are for the desktop apps). `Option` on
@@ -363,9 +357,8 @@ pub struct CartridgeBinaryInfo {
 
 impl CartridgeBuild {
     /// The installer package the host should use, preferring the platform's
-    /// native format. Falls back to the legacy singular `package` when
-    /// `packages[]` is empty (pre-dual-write manifests). Returns `None` only
-    /// when the build ships no installer at all.
+    /// native format, from `packages[]` alone. `None` when the build declares
+    /// no packages or an empty list, which a validated manifest never holds.
     pub fn primary_package(&self) -> Option<&CartridgeDistributionInfo> {
         let os = self.platform.split('-').next().unwrap_or("");
         let preference: &[&str] = match os {
@@ -374,12 +367,13 @@ impl CartridgeBuild {
             "windows" => &["msi", "exe"],
             _ => &[],
         };
+        let packages = self.packages.as_ref()?;
         for format in preference {
-            if let Some(pkg) = self.packages.iter().find(|p| p.format == *format) {
+            if let Some(pkg) = packages.iter().find(|p| p.format == *format) {
                 return Some(pkg);
             }
         }
-        self.packages.first().or(self.package.as_ref())
+        packages.first()
     }
 }
 
@@ -475,9 +469,8 @@ impl CartridgeInfo {
             let Some(build) = self.build_for_host(ver, host_platform) else {
                 continue;
             };
-            // primary_package() returns None only when the build ships no
-            // installer at all — a build entry with an empty packages[] and no
-            // legacy package. That is a malformed registry build; skip it
+            // primary_package() returns None only when the build declares no
+            // packages or an empty list. That is a malformed registry build; skip it
             // rather than resolve to a version the host cannot actually
             // download, and keep scanning older versions for a usable one.
             let Some(pkg) = build.primary_package().cloned() else {
@@ -544,8 +537,7 @@ pub struct CartridgeDistributionInfo {
     pub size: u64,
     pub url: String,
     /// Installer format: "pkg" (macOS), "deb"/"rpm" (Linux), "msi"/"exe" (Windows).
-    /// `#[serde(default)]` + skip-when-empty so the legacy singular `package`
-    /// (which has no `format`) round-trips through this same struct.
+    /// Validation refuses an empty one, naming the build and the package.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub format: String,
 }
@@ -1531,28 +1523,22 @@ impl CartridgeRepoServer {
                     id, version, i
                 )));
             }
-            if build.packages.is_empty() {
-                // A manifest published before `packages[]` existed carries
-                // only the legacy singular `package`. Accept it (read as a
-                // fallback by primary_package); reject only a build with no
-                // installer at all. The legacy object has no `format`.
-                match &build.package {
-                    Some(legacy) if !legacy.name.is_empty() => {}
-                    Some(_) => {
-                        return Err(CartridgeRepoError::ParseError(format!(
-                            "Cartridge {} v{}: build[{}] ({}) legacy package missing name",
-                            id, version, i, build.platform
-                        )));
-                    }
-                    None => {
-                        return Err(CartridgeRepoError::ParseError(format!(
-                            "Cartridge {} v{}: build[{}] ({}) ships no packages",
-                            id, version, i, build.platform
-                        )));
-                    }
+            let packages = match &build.packages {
+                None => {
+                    return Err(CartridgeRepoError::ParseError(format!(
+                        "Cartridge {} v{}: build[{}] ({}) declares no `packages`",
+                        id, version, i, build.platform
+                    )));
                 }
-            }
-            for (j, package) in build.packages.iter().enumerate() {
+                Some(packages) if packages.is_empty() => {
+                    return Err(CartridgeRepoError::ParseError(format!(
+                        "Cartridge {} v{}: build[{}] ({}) ships no packages",
+                        id, version, i, build.platform
+                    )));
+                }
+                Some(packages) => packages,
+            };
+            for (j, package) in packages.iter().enumerate() {
                 if package.name.is_empty() {
                     return Err(CartridgeRepoError::ParseError(format!(
                         "Cartridge {} v{}: build[{}] ({}) package[{}] missing name",
@@ -1782,14 +1768,13 @@ mod tests {
             min_app_version: String::new(),
             builds: vec![CartridgeBuild {
                 platform: "darwin-arm64".to_string(),
-                packages: vec![CartridgeDistributionInfo {
+                packages: Some(vec![CartridgeDistributionInfo {
                     name: pkg_name.to_string(),
                     sha256: "abc123".to_string(),
                     size: 1000,
                     url: format!("https://cartridges.machinefabric.com/{}", pkg_name),
                     format: "pkg".to_string(),
-                }],
-                package: None,
+                }]),
                 binary: None,
             }],
             notes_url: None,
@@ -2136,48 +2121,68 @@ mod tests {
         assert_eq!(img.cap_groups[0].adapter_urns.len(), 6);
     }
 
-    // TEST1847: A build from a registry manifest published BEFORE `packages[]`
-    // existed carries only the legacy singular `package` (no `format`). It must
-    // still deserialize (a missing `packages` must not fail the whole parse) and
-    // `primary_package()` must fall back to that legacy package, so a registry
-    // not yet republished with the dual-write keeps installing. When `packages[]`
-    // is present it is preferred over the legacy field.
-    #[test]
-    fn test1847_cartridge_build_legacy_package_fallback() {
-        // Legacy-only: `package`, no `packages`.
-        let legacy_json = r#"{
-            "platform": "linux-x86_64",
-            "package": {
-                "name": "imagecartridge-1.0.0.pkg",
-                "url": "https://cartridges.machinefabric.com/imagecartridge-1.0.0.pkg",
-                "sha256": "abc123",
-                "size": 1000
-            }
-        }"#;
-        let legacy: CartridgeBuild = serde_json::from_str(legacy_json).unwrap();
-        assert!(legacy.packages.is_empty());
-        let primary = legacy
-            .primary_package()
-            .expect("legacy package must be read as a fallback");
-        assert_eq!(primary.name, "imagecartridge-1.0.0.pkg");
-        assert_eq!(primary.format, ""); // legacy object has no format
-        assert!(primary.url.ends_with("imagecartridge-1.0.0.pkg"));
+    /// The data of version 1.2.3 of a cartridge with one build, written as
+    /// `build` (JSON).
+    fn version_with_build(build: &str) -> CartridgeVersionData {
+        serde_json::from_str(&format!(r#"{{"releaseDate": "2026-01-01", "builds": [{build}]}}"#)).unwrap()
+    }
 
-        // packages[] present: preferred over the legacy field, native format wins.
-        let modern_json = r#"{
-            "platform": "linux-x86_64",
-            "package": {
-                "name": "legacy.pkg", "url": "https://x/legacy.pkg",
-                "sha256": "dead", "size": 1
-            },
-            "packages": [
-                {"name": "c.rpm", "url": "https://x/c.rpm", "sha256": "a", "size": 2, "format": "rpm"},
-                {"name": "c.deb", "url": "https://x/c.deb", "sha256": "b", "size": 3, "format": "deb"}
-            ]
-        }"#;
-        let modern: CartridgeBuild = serde_json::from_str(modern_json).unwrap();
-        // linux prefers deb over rpm; the legacy `package` is ignored.
-        assert_eq!(modern.primary_package().unwrap().name, "c.deb");
+    // TEST7400: a build that declares no `packages[]` is refused, naming the
+    // cartridge, version, build and platform, whatever singular `package` it
+    // carries: nothing is installed from `package`.
+    #[test]
+    fn test7400_a_build_without_packages_is_refused_whatever_package_it_carries() {
+        let only_package = version_with_build(
+            r#"{"platform": "linux-x86_64",
+                "package": {"name": "c-1.2.3.deb", "url": "https://x/c-1.2.3.deb", "sha256": "aa", "size": 1}}"#,
+        );
+        assert!(only_package.builds[0].packages.is_none(), "an absent packages[] is read as absent");
+        assert!(only_package.builds[0].primary_package().is_none(), "the singular package is read by no one");
+        let err = CartridgeRepoServer::validate_version_data("pdfcartridge", "1.2.3", &only_package).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            CartridgeRepoError::ParseError(
+                "Cartridge pdfcartridge v1.2.3: build[0] (linux-x86_64) declares no `packages`".to_string()
+            )
+            .to_string()
+        );
+    }
+
+    // TEST7401: a build whose `packages[]` is empty is refused, naming the
+    // cartridge, version, build and platform, whatever singular `package` it
+    // carries.
+    #[test]
+    fn test7401_a_build_with_empty_packages_is_refused() {
+        let empty = version_with_build(
+            r#"{"platform": "darwin-arm64", "packages": [],
+                "package": {"name": "c-1.2.3.pkg", "url": "https://x/c-1.2.3.pkg", "sha256": "aa", "size": 1}}"#,
+        );
+        assert!(empty.builds[0].primary_package().is_none(), "the singular package is read by no one");
+        let err = CartridgeRepoServer::validate_version_data("pdfcartridge", "1.2.3", &empty).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            CartridgeRepoError::ParseError(
+                "Cartridge pdfcartridge v1.2.3: build[0] (darwin-arm64) ships no packages".to_string()
+            )
+            .to_string()
+        );
+    }
+
+    // TEST7402: a build carrying both `packages[]` and the singular `package`
+    // is installed from `packages[]`, the host's native format first; the
+    // singular `package` is not read.
+    #[test]
+    fn test7402_a_build_with_packages_and_package_uses_packages() {
+        let both = version_with_build(
+            r#"{"platform": "linux-x86_64",
+                "package": {"name": "legacy.deb", "url": "https://x/legacy.deb", "sha256": "dead", "size": 1},
+                "packages": [
+                    {"name": "c.rpm", "url": "https://x/c.rpm", "sha256": "a", "size": 2, "format": "rpm"},
+                    {"name": "c.deb", "url": "https://x/c.deb", "sha256": "b", "size": 3, "format": "deb"}
+                ]}"#,
+        );
+        CartridgeRepoServer::validate_version_data("pdfcartridge", "1.2.3", &both).unwrap();
+        assert_eq!(both.builds[0].primary_package().unwrap().name, "c.deb");
     }
 
     // TEST8032: the `binary` field (signed pure-binary artifact) round-trips
@@ -2297,14 +2302,13 @@ mod tests {
     ) -> CartridgeBuild {
         CartridgeBuild {
             platform: platform.to_string(),
-            packages: vec![CartridgeDistributionInfo {
+            packages: Some(vec![CartridgeDistributionInfo {
                 name: pkg_name.to_string(),
                 sha256: "deadbeef".to_string(),
                 size: 4242,
                 url: format!("https://cartridges.machinefabric.com/{pkg_name}"),
                 format: format.to_string(),
-            }],
-            package: None,
+            }]),
             binary: None,
         }
     }
@@ -2458,8 +2462,7 @@ mod tests {
         );
         // Make 2.0.0's linux build ship nothing installable.
         let v2 = cartridge.versions.get_mut("2.0.0").unwrap();
-        v2.builds[0].packages.clear();
-        v2.builds[0].package = None;
+        v2.builds[0].packages = Some(Vec::new());
 
         let r = cartridge.resolve_for_host("linux-x86_64");
         // 2.0.0 is skipped (no installer); newest USABLE host build is 1.0.0.

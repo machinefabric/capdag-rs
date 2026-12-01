@@ -268,7 +268,7 @@ async fn snapshot_fabric(out: &Path, anchor: Option<String>) -> i32 {
         }
         let anchor = config.anchor.clone();
         let registry = capdag::FabricRegistry::with_config(config).await.map_err(|e| format!("{anchor}: {e}"))?;
-        registry.prefetch_manifest_aliases().await;
+        registry.prefetch_manifest_aliases().await.map_err(|e| e.to_string())?;
         let caps = registry.manifest_caps().await.map_err(|e| e.to_string())?;
         let aliases = registry.cached_aliases().map_err(|e| e.to_string())?;
         let published: Vec<capdag::MediaUrn> =

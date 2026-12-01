@@ -472,7 +472,7 @@ async fn unknown(ctx: &Ctx, words: Vec<String>) -> CliResult<Exit> {
         f::WordKind::Capability => {
             let cap = capability.expect("a capability was found above");
             let registry = ctx.registry().await?;
-            let alias = names::cap(&registry, &cap);
+            let alias = names::cap(&registry, &cap)?;
             let machine = names::one_step_machine(&registry, &cap)
                 .map_err(|e| CliError::failed(format!("the machine of {alias}'s one step could not be written")).context(e))?;
             error

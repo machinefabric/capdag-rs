@@ -15,6 +15,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
 
 use capdag::fabric::registry::FabricRegistry;
+
+use super::error::CliResult;
 use capdag::formal::run::step as model;
 use capdag::orchestrator::observe::{RunEvent, RunKey, RunSignal};
 use capdag::orchestrator::run_control::RunOutcome;
@@ -137,9 +139,9 @@ impl Watch {
 
     /// Start watching a run: its rows are its plan's steps and maps, in the
     /// order they run, named as a person names them.
-    pub fn add_run(&mut self, key: RunKey, label: String, strand: &StrandPlan, registry: &FabricRegistry) {
+    pub fn add_run(&mut self, key: RunKey, label: String, strand: &StrandPlan, registry: &FabricRegistry) -> CliResult<()> {
         let now = Instant::now();
-        let rows = rows_of(&strand.plan, &strand.node_names, registry, now);
+        let rows = rows_of(&strand.plan, &strand.node_names, registry, now)?;
         self.runs.insert(
             key,
             RunWatch {
@@ -152,6 +154,7 @@ impl Watch {
                 ended: None,
             },
         );
+        Ok(())
     }
 
     /// Fold one signal in. Returns what it changed: a row, and the log line
@@ -338,7 +341,7 @@ fn rows_of(
     node_names: &HashMap<String, String>,
     registry: &FabricRegistry,
     now: Instant,
-) -> Vec<Row> {
+) -> CliResult<Vec<Row>> {
     let in_a_body: std::collections::HashSet<&str> = plan
         .nodes
         .values()
@@ -361,11 +364,11 @@ fn rows_of(
         .iter()
         .filter_map(|(id, node)| match &node.node_type {
             ExecutionNodeType::Cap { cap_urn, .. } => {
-                Some((id.as_str(), super::names::cap_urn(registry, cap_urn)))
+                Some(super::names::cap_urn(registry, cap_urn).map(|name| (id.as_str(), name)))
             }
             _ => None,
         })
-        .collect();
+        .collect::<CliResult<_>>()?;
     let mut rows = Vec::new();
     for id in order {
         if in_a_body.contains(id) {
@@ -413,7 +416,7 @@ fn rows_of(
             _ => {}
         }
     }
-    rows
+    Ok(rows)
 }
 
 #[cfg(test)]
@@ -429,7 +432,7 @@ mod tests {
         let key = RunKey { run: 0, strand: 0 };
         let mut watch = Watch::new(0);
         let strand = StrandPlan { strand: 0, plan: MachinePlan::new("m"), node_names: HashMap::new() };
-        watch.add_run(key, "in.txt".into(), &strand, &registry);
+        watch.add_run(key, "in.txt".into(), &strand, &registry).unwrap();
         let log = |message: &str| RunEvent {
             key,
             signal: RunSignal::Log(capdag::PipelineLogRecord {
@@ -465,7 +468,7 @@ mod tests {
         assert_eq!(said, ["one", "two"]);
         // Quiet (-q) shows no log line: one adds nothing to say.
         let mut quiet = Watch::new(-1);
-        quiet.add_run(key, "in.txt".into(), &strand, &registry);
+        quiet.add_run(key, "in.txt".into(), &strand, &registry).unwrap();
         assert_eq!(quiet.apply(&log("not shown")).unwrap(), Changed::NOTHING);
     }
 
@@ -479,7 +482,7 @@ mod tests {
         let key = RunKey { run: 0, strand: 1 };
         let mut watch = Watch::new(0);
         let strand = StrandPlan { strand: 1, plan: MachinePlan::new("m"), node_names: HashMap::new() };
-        watch.add_run(key, "in.txt".into(), &strand, &registry);
+        watch.add_run(key, "in.txt".into(), &strand, &registry).unwrap();
         let token: capdag::planner::StepToken = "step_map".parse().unwrap();
         let gap = RunEvent {
             key,
@@ -505,7 +508,7 @@ mod tests {
         );
         // Neither is a failure: -q says neither.
         let mut quiet = Watch::new(-1);
-        quiet.add_run(key, "in.txt".into(), &strand, &registry);
+        quiet.add_run(key, "in.txt".into(), &strand, &registry).unwrap();
         assert_eq!(quiet.apply(&gap).unwrap(), Changed::NOTHING);
         assert_eq!(quiet.apply(&stall).unwrap(), Changed::NOTHING);
     }

@@ -49,11 +49,13 @@ pub enum MachineAbstractionError {
     #[error("cap URN '{cap_urn}' is not in the cap registry cache")]
     UnknownCap { cap_urn: String },
 
-    /// A definition the machine needs — a cap, a media def, a cap alias — is
-    /// in the registry and could not be had from it: its fetch was refused
-    /// or got no answer, or it is not fetched yet. `error` says which, with
-    /// the URL, the status and the fabric manifest version where a fetch
-    /// failed. Never raised for a definition the registry does not hold.
+    /// A definition the machine needs — a cap, a media def, a cap alias, the
+    /// display alias of a cap or a media type — is in the registry and could
+    /// not be had from it: its fetch was refused or got no answer, it is not
+    /// fetched yet, or a lock of the registry is poisoned. `error` says which,
+    /// with the URL, the status and the fabric manifest version where a fetch
+    /// failed, and the lock where one is poisoned. Never raised for a
+    /// definition the registry does not hold.
     #[error("the definition of '{urn}' could not be had from the registry: {error}")]
     DefinitionUnavailable {
         urn: String,

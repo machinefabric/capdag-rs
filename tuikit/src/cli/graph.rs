@@ -114,16 +114,19 @@ async fn draw(
                         .plan,
                 );
             }
-            // By alias; by URN with `-v`.
+            // By alias; by URN with `-v`. A name that cannot be had fails the
+            // drawing, which is then not shown.
             let urns = ctx.term.verbosity >= 1;
-            let cap = |urn: &str| if urns { urn.to_string() } else { names::cap_urn(registry, urn) };
-            let media = |urn: &str| if urns { urn.to_string() } else { names::media_urn(registry, urn) };
+            let unnamed = names::Unnamed::default();
+            let cap = |urn: &str| if urns { urn.to_string() } else { unnamed.name(names::cap_urn(registry, urn), urn) };
+            let media = |urn: &str| if urns { urn.to_string() } else { unnamed.name(names::media_urn(registry, urn), urn) };
             let names = capdag::planner::DiagramNames { cap: &cap, media: &media };
             let source = if format == Format::Dot {
                 capdag::planner::plans_to_dot(&plans, &names)
             } else {
                 capdag::planner::plans_to_mermaid(&plans, &names)
             };
+            unnamed.check()?;
             outln!("{source}");
         }
     }
@@ -154,10 +157,12 @@ async fn print_picture(
     };
     // By alias; by URN with `-v`.
     let urns = ctx.term.verbosity >= 1;
-    let cap_name = |urn: &str| if urns { urn.to_string() } else { names::cap_urn(registry, urn) };
+    let unnamed = names::Unnamed::default();
+    let cap_name = |urn: &str| if urns { urn.to_string() } else { unnamed.name(names::cap_urn(registry, urn), urn) };
     let scenes = crate::tui::scene::planned_scenes(resolved, registry, &cap_name)
         .await
         .map_err(|e| CliError::failed("the machine could not be drawn").context(e.to_string()))?;
+    unnamed.check()?;
     let mut stdout = std::io::stdout();
     for (strand, scene) in scenes.iter().enumerate() {
         let laid = match width {

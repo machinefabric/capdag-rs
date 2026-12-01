@@ -7,56 +7,107 @@
 //! and the `urn` field of every `--json` record. A machine is shown in alias
 //! form, steps by their caps' aliases and nodes by their media's aliases:
 //! `[(pdf) -> disbind -> (page-text)]`.
+//!
+//! A registry that cannot read what it holds (a lock of it is poisoned) is
+//! the error of every name asked of it: a name is never guessed past it.
 
-use capdag::fabric::registry::FabricRegistry;
+use capdag::fabric::registry::{FabricRegistry, FabricRegistryError};
 use capdag::machine::{Machine, NotationFormat};
 use capdag::{Cap, MediaUrn};
 
+use super::ctx::registry_failure;
+use super::error::{CliError, CliResult};
+
 /// A cap as a person names it: its display alias, else its title.
-pub fn cap(registry: &FabricRegistry, cap: &Cap) -> String {
-    registry
+pub fn cap(registry: &FabricRegistry, cap: &Cap) -> CliResult<String> {
+    Ok(registry
         .display_alias_for_urn(&cap.urn.to_string())
+        .map_err(registry_failure)?
         .unwrap_or_else(|| {
             if cap.aliases.is_empty() {
                 cap.title.clone()
             } else {
                 cap.primary_alias().to_string()
             }
-        })
+        }))
 }
 
 /// A cap URN as a person names it: the cap's display alias, else — for a cap
 /// the fabric does not define, such as a dev cartridge's — the alias its own
 /// definition gives it, else the URN.
-pub fn cap_urn(registry: &FabricRegistry, urn: &str) -> String {
-    registry
-        .display_alias_for_urn(urn)
-        .or_else(|| {
-            registry
-                .get_cached_cap_in_memory(urn)
-                .filter(|cap| !cap.aliases.is_empty())
-                .map(|cap| cap.primary_alias().to_string())
-        })
-        .unwrap_or_else(|| urn.to_string())
+pub fn cap_urn(registry: &FabricRegistry, urn: &str) -> CliResult<String> {
+    if let Some(alias) = registry.display_alias_for_urn(urn).map_err(registry_failure)? {
+        return Ok(alias);
+    }
+    let own = registry
+        .get_cached_cap_in_memory(urn)
+        .map_err(registry_failure)?
+        .filter(|cap| !cap.aliases.is_empty())
+        .map(|cap| cap.primary_alias().to_string());
+    Ok(own.unwrap_or_else(|| urn.to_string()))
 }
 
 /// A media type as a person names it: its display alias, else its title,
 /// else the URN.
-pub fn media(registry: &FabricRegistry, media: &MediaUrn) -> String {
+pub fn media(registry: &FabricRegistry, media: &MediaUrn) -> CliResult<String> {
     let urn = media.to_string();
-    registry
-        .display_alias_for_urn(&urn)
-        // A name is a label: with no title at hand, for whatever reason, the
-        // URN itself names the type.
-        .or_else(|| registry.get_cached_media_def(&urn).ok().map(|def| def.title))
-        .unwrap_or(urn)
+    if let Some(alias) = registry.display_alias_for_urn(&urn).map_err(registry_failure)? {
+        return Ok(alias);
+    }
+    // A name is a label: with no title at hand, for any reason but a registry
+    // that cannot read what it holds, the URN itself names the type.
+    match registry.get_cached_media_def(&urn) {
+        Ok(def) => Ok(def.title),
+        Err(poisoned @ FabricRegistryError::LockPoisoned(_)) => Err(registry_failure(poisoned)),
+        Err(_) => Ok(urn),
+    }
 }
 
 /// A media URN string as a person names it.
-pub fn media_urn(registry: &FabricRegistry, urn: &str) -> String {
+pub fn media_urn(registry: &FabricRegistry, urn: &str) -> CliResult<String> {
     match MediaUrn::from_string(urn) {
         Ok(parsed) => media(registry, &parsed),
-        Err(_) => urn.to_string(),
+        Err(_) => Ok(urn.to_string()),
+    }
+}
+
+/// The names asked for while something is drawn or rendered, through a
+/// function that gives a name and cannot fail: the first that could not be
+/// had is kept, and what was made is then not shown but refused with it
+/// ([`Unnamed::check`]).
+#[derive(Default)]
+pub struct Unnamed(std::sync::OnceLock<CliError>);
+
+impl Unnamed {
+    /// The name, or — when it could not be had — the URN in its place, the
+    /// failure kept.
+    pub fn name(&self, name: CliResult<String>, urn: &str) -> String {
+        name.unwrap_or_else(|e| {
+            self.0.get_or_init(|| e);
+            urn.to_string()
+        })
+    }
+
+    /// The first name that could not be had, as the failure of what was made.
+    pub fn check(self) -> CliResult<()> {
+        match self.0.into_inner() {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
+    }
+
+    /// `error`, made with these names, saying also the first name that could
+    /// not be had: an error being reported is not replaced by the failure of
+    /// a name in it, and does not hide it.
+    pub fn said_in(self, error: CliError) -> CliError {
+        match self.0.into_inner() {
+            Some(e) => {
+                let mut said = error.context(format!("a name in this could not be had: {}", e.problem));
+                said.context.extend(e.context);
+                said
+            }
+            None => error,
+        }
     }
 }
 
@@ -80,7 +131,8 @@ pub async fn notation(registry: &FabricRegistry, notation: &str) -> Result<Strin
 /// The machine of one step of a cap, as a person writes it and runs it:
 /// `[in -> disbind-pdf -> out]`.
 pub fn one_step_machine(registry: &FabricRegistry, cap: &Cap) -> Result<String, String> {
-    capdag::orchestrator::one_step_machine(cap, &self::cap(registry, cap))
+    let name = self::cap(registry, cap).map_err(|e| e.to_string())?;
+    capdag::orchestrator::one_step_machine(cap, &name)
 }
 
 /// `[a][b][c]` as one bracketed statement per line.

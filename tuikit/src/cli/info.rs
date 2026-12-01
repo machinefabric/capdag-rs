@@ -130,7 +130,7 @@ async fn media_named(registry: &capdag::FabricRegistry, name: &str) -> CliResult
 }
 
 async fn show_cap(ctx: &Ctx, registry: &capdag::FabricRegistry, cap: &Cap) -> CliResult<()> {
-    let alias = names::cap(registry, cap);
+    let alias = names::cap(registry, cap)?;
     let bundled = super::cartridge::bundled_providers(ctx, &cap.urn).await?;
     let installed: Vec<String> = super::cartridge::installed(ctx)
         .await?
@@ -161,10 +161,12 @@ async fn show_cap(ctx: &Ctx, registry: &capdag::FabricRegistry, cap: &Cap) -> Cl
         super::term::emit_line(&record);
         return Ok(());
     }
-    let media = |urn: &str| names::media_urn(registry, urn);
+    let unnamed = names::Unnamed::default();
+    let media = |urn: &str| unnamed.name(names::media_urn(registry, urn), urn);
     let interface = InterfaceNames { cap: alias.clone(), media: &media, urns: ctx.term.verbosity >= 1 };
     let text = render_cap_interface(cap, &interface)
         .map_err(|e| CliError::failed(format!("{alias} could not be shown")).context(e))?;
+    unnamed.check()?;
     out!("{text}");
     if let Some(description) = cap.cap_description.as_deref().filter(|d| !d.trim().is_empty()) {
         outln!("\n{}", description.trim());
@@ -206,17 +208,18 @@ async fn show_cap(ctx: &Ctx, registry: &capdag::FabricRegistry, cap: &Cap) -> Cl
 }
 
 async fn show_media(ctx: &Ctx, registry: &capdag::FabricRegistry, media: &capdag::MediaUrn) -> CliResult<()> {
-    let def = registry.get_media_def(&media.to_string()).await.map_err(|e| {
-        CliError::failed(format!("the media type {} could not be read", names::media(registry, media))).context(e.to_string())
-    })?;
+    let alias = names::media(registry, media)?;
+    let def = registry
+        .get_media_def(&media.to_string())
+        .await
+        .map_err(|e| CliError::failed(format!("the media type {alias} could not be read")).context(e.to_string()))?;
     let caps = ctx.fabric_caps(registry).await?;
     let takes: Vec<String> = caps
         .iter()
         .filter(|cap| !cap.aliases.is_empty())
         .filter(|cap| cap.urn.in_media_urn().is_ok_and(|input| media.conforms_to(&input)))
         .map(|cap| names::cap(registry, cap))
-        .collect();
-    let alias = names::media(registry, media);
+        .collect::<CliResult<_>>()?;
     if ctx.term.json {
         emit_record(&serde_json::json!({
             "type": "media",

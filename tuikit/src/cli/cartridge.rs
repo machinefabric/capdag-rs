@@ -282,7 +282,7 @@ async fn cap_target(ctx: &Ctx, store: &dyn CartridgeStore, name: &str) -> CliRes
     let registry = ctx.registry().await?;
     match registry.get_cap(name).await {
         Ok(cap) => {
-            let alias = names::cap(&registry, &cap);
+            let alias = names::cap(&registry, &cap)?;
             Ok(match bundled_providers(ctx, &cap.urn).await?.into_iter().next() {
                 Some(provider) => Target::Bundled { cap: Some(alias), provider },
                 None => Target::Capability { alias, providers: store.providers_of(&cap.urn.to_string()).await },

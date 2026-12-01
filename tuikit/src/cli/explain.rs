@@ -140,7 +140,10 @@ fn not_a_machine(registry: &FabricRegistry, shown: &str, error: &capdag::machine
     let failed = CliError::failed(format!("{shown} is not a machine that can run")).context(error.to_string());
     match error {
         MachineParseError::Syntax(MachineSyntaxError::UndefinedAlias { alias }) => {
-            let aliases: Vec<String> = registry.cached_cap_aliases().into_iter().map(|(alias, _)| alias).collect();
+            let aliases: Vec<String> = match registry.cached_cap_aliases() {
+                Ok(aliases) => aliases.into_iter().map(|(alias, _)| alias).collect(),
+                Err(e) => return Unresolved::Other(super::ctx::registry_failure(e)),
+            };
             let error = match super::nearest(alias, aliases.iter().map(String::as_str)) {
                 Some(near) => failed.hint(format!("did you mean `{near}`? Find capabilities with: capdag caps {alias}")),
                 None => failed.hint(format!("find the capability you meant with: capdag caps {alias}")),
@@ -160,6 +163,10 @@ pub fn show(ctx: &Ctx, registry: &Arc<FabricRegistry>, entry: &MachineEntry, res
     let aliased = names::machine(registry, resolved.resolution.machine())
         .map_err(|e| CliError::failed(format!("{shown} could not be written in alias form")).context(e))?;
     let option_names: Vec<String> = (0..resolved.options.len()).map(|j| resolved.flag_name(j)).collect();
+    let input_media = resolved.inputs.iter().map(|i| names::media(registry, &i.media_urn)).collect::<CliResult<Vec<_>>>()?;
+    let output_media = resolved.outputs.iter().map(|o| names::media(registry, &o.media_urn)).collect::<CliResult<Vec<_>>>()?;
+    let option_media =
+        resolved.options.iter().map(|o| names::media_urn(registry, &o.media_urn)).collect::<CliResult<Vec<_>>>()?;
     if ctx.term.json {
         emit_record(&serde_json::json!({
             "type": "machine",
@@ -168,14 +175,14 @@ pub fn show(ctx: &Ctx, registry: &Arc<FabricRegistry>, entry: &MachineEntry, res
             "canonical": resolved.resolution.machine().to_machine_notation().ok(),
             "strands": resolved.resolution.strand_count(),
             "steps": resolved.resolution.machine().strands().iter().map(|strand| strand.edges().len()).sum::<usize>(),
-            "inputs": resolved.inputs.iter().map(|i| serde_json::json!({
-                "name": i.name, "media": names::media(registry, &i.media_urn), "urn": i.media_urn.to_string(), "strand": i.strand,
+            "inputs": resolved.inputs.iter().zip(&input_media).map(|(i, media)| serde_json::json!({
+                "name": i.name, "media": media, "urn": i.media_urn.to_string(), "strand": i.strand,
             })).collect::<Vec<_>>(),
-            "outputs": resolved.outputs.iter().map(|o| serde_json::json!({
-                "name": o.name, "media": names::media(registry, &o.media_urn), "urn": o.media_urn.to_string(), "strand": o.strand,
+            "outputs": resolved.outputs.iter().zip(&output_media).map(|(o, media)| serde_json::json!({
+                "name": o.name, "media": media, "urn": o.media_urn.to_string(), "strand": o.strand,
             })).collect::<Vec<_>>(),
-            "options": resolved.options.iter().zip(&option_names).map(|(o, flag)| serde_json::json!({
-                "arg": flag, "step": o.step, "name": o.name, "media": names::media_urn(registry, &o.media_urn),
+            "options": resolved.options.iter().zip(&option_names).zip(&option_media).map(|((o, flag), media)| serde_json::json!({
+                "arg": flag, "step": o.step, "name": o.name, "media": media,
                 "urn": o.media_urn, "values": o.allowed,
             })).collect::<Vec<_>>(),
         }));
@@ -183,30 +190,30 @@ pub fn show(ctx: &Ctx, registry: &Arc<FabricRegistry>, entry: &MachineEntry, res
     }
     let style = &ctx.term.style;
     outln!("{} {}", style.good("✓"), style.name(&shown));
-    let anchor = |a: &capdag::orchestrator::machine_plan::MachineAnchor| {
-        let mut line = format!("{} ({})", a.name, names::media(registry, &a.media_urn));
+    let anchor = |(a, media): (&capdag::orchestrator::machine_plan::MachineAnchor, &String)| {
+        let mut line = format!("{} ({media})", a.name);
         if ctx.term.verbosity >= 1 {
             line.push_str(&format!("  {}", style.dim(&a.media_urn.to_string())));
         }
         line
     };
-    let listed = |anchors: &[capdag::orchestrator::machine_plan::MachineAnchor]| {
+    let listed = |anchors: &[capdag::orchestrator::machine_plan::MachineAnchor], media: &[String]| {
         if anchors.is_empty() {
             "none".to_string()
         } else {
-            anchors.iter().map(anchor).collect::<Vec<_>>().join(", ")
+            anchors.iter().zip(media).map(anchor).collect::<Vec<_>>().join(", ")
         }
     };
-    outln!("  inputs:  {}", listed(&resolved.inputs));
-    outln!("  outputs: {}", listed(&resolved.outputs));
+    outln!("  inputs:  {}", listed(&resolved.inputs, &input_media));
+    outln!("  outputs: {}", listed(&resolved.outputs, &output_media));
     if !resolved.options.is_empty() {
         outln!("  left to the run:");
-        for (option, flag) in resolved.options.iter().zip(&option_names) {
+        for ((option, flag), media) in resolved.options.iter().zip(&option_names).zip(&option_media) {
             let values = match &option.allowed {
                 Some(values) => format!("  one of {}", values.join(", ")),
                 None => String::new(),
             };
-            outln!("    --arg {flag}=<{}>{values}", names::media_urn(registry, &option.media_urn));
+            outln!("    --arg {flag}=<{media}>{values}");
         }
     }
     outln!();

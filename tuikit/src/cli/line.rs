@@ -1037,8 +1037,8 @@ impl<'a> World<'a> {
         }
         let what = groups
             .iter()
-            .map(|(media, count, _)| format!("{count} {}", names::media(&self.registry, media)))
-            .collect::<Vec<_>>()
+            .map(|(media, count, _)| Ok(format!("{count} {}", names::media(&self.registry, media)?)))
+            .collect::<CliResult<Vec<_>>>()?
             .join(" and ");
         let sources = groups
             .into_iter()
@@ -1544,7 +1544,7 @@ async fn open_options(registry: &Arc<FabricRegistry>, plan: &StrandPlan) -> CliR
         let step_name = match plan.node_names.get(&node) {
             Some(name) => name.clone(),
             None => {
-                let alias = names::cap_urn(registry, &step.cap_urn);
+                let alias = names::cap_urn(registry, &step.cap_urn)?;
                 let n = sinks.entry(alias.clone()).or_default();
                 *n += 1;
                 format!("{alias}#{n}")

@@ -127,8 +127,8 @@ pub fn detection_failure(file: &Path, error: capdag::InputResolverError) -> CliE
 }
 
 /// A file's media, as a person names it.
-pub fn describe(file: &Path, media: &MediaUrn, registry: &FabricRegistry) -> String {
-    format!("{} ({})", file.display(), names::media(registry, media))
+pub fn describe(file: &Path, media: &MediaUrn, registry: &FabricRegistry) -> CliResult<String> {
+    Ok(format!("{} ({})", file.display(), names::media(registry, media)?))
 }
 
 /// The stem outputs of a file are named for: `report` for `report.pdf`.

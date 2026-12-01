@@ -149,8 +149,9 @@ impl ScenarioHost {
     }
 }
 
-/// What a strand runs: its caps' aliases in the order they run, `a > b`.
-pub fn run_key(strand: &StrandPlan, registry: &FabricRegistry) -> String {
+/// What a strand runs: its caps' aliases in the order they run, `a > b`; an
+/// alias the registry cannot give is the error.
+pub fn run_key(strand: &StrandPlan, registry: &FabricRegistry) -> Result<String, String> {
     let plan = &strand.plan;
     let order: Vec<String> = match plan.topological_order() {
         Ok(nodes) => nodes.iter().map(|node| node.id.clone()).collect(),
@@ -163,11 +164,11 @@ pub fn run_key(strand: &StrandPlan, registry: &FabricRegistry) -> String {
     order
         .iter()
         .filter_map(|id| match &plan.nodes[id].node_type {
-            ExecutionNodeType::Cap { cap_urn, .. } => Some(crate::cli::names::cap_urn(registry, cap_urn)),
+            ExecutionNodeType::Cap { cap_urn, .. } => Some(crate::cli::names::cap_urn(registry, cap_urn).map_err(|e| e.to_string())),
             _ => None,
         })
-        .collect::<Vec<_>>()
-        .join(" > ")
+        .collect::<Result<Vec<_>, _>>()
+        .map(|aliases| aliases.join(" > "))
 }
 
 #[async_trait]
@@ -536,7 +537,10 @@ impl RunHost for ScenarioRuns {
     ) -> Result<StrandHandle, (StrandPlan, ExecutionError)> {
         let strand = planned.strand;
         let refused = |strand: StrandPlan, message: String| Err((strand, ExecutionError::HostError(message)));
-        let run = run_key(&strand, &self.registry);
+        let run = match run_key(&strand, &self.registry) {
+            Ok(run) => run,
+            Err(e) => return refused(strand, format!("the world '{}' cannot name a run of this plan: {e}", self.world)),
+        };
         let Some(script) = self.runs.get(&run).cloned() else {
             return refused(strand, format!("the world '{}' has no script for a run of {run}", self.world));
         };

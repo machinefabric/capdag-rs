@@ -428,7 +428,7 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
         }
         f::Stage::Target => {
             let plan = world.plan(positionals).cloned().expect("what to make is asked once the inputs are planned");
-            let choices: Vec<Choice> = plan.targets.iter().map(|t| super::dry_run::target_choice(&world.registry, t)).collect();
+            let choices = super::dry_run::target_choices(&world.registry, &plan)?;
             let k = pick(ctx, &Question { what: "what to make".into(), flag: "--to ".into() }, &choices).await?;
             world.extras.to = vec![choices[k].value.clone()];
             world.learn_types().await?;
@@ -463,13 +463,15 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
             let file = world.tables.files[index(p)].path.display().to_string();
             let choices: Vec<Choice> = candidates
                 .iter()
-                .map(|&j| Choice {
-                    label: resolved.inputs[j].name.clone(),
-                    detail: names::media(&world.registry, &resolved.inputs[j].media_urn),
-                    urn: Some(resolved.inputs[j].media_urn.to_string()),
-                    value: format!("{}=@{file}", resolved.inputs[j].name),
+                .map(|&j| {
+                    Ok(Choice {
+                        label: resolved.inputs[j].name.clone(),
+                        detail: names::media(&world.registry, &resolved.inputs[j].media_urn)?,
+                        urn: Some(resolved.inputs[j].media_urn.to_string()),
+                        value: format!("{}=@{file}", resolved.inputs[j].name),
+                    })
                 })
-                .collect();
+                .collect::<CliResult<_>>()?;
             let at = pick(ctx, &Question { what: format!("the input {file} goes to"), flag: "--input ".into() }, &choices).await?;
             (f::Answer::Pick { k: nat(candidates[at]) }, None)
         }
@@ -485,13 +487,15 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
             let resolved = world.machine(m).and_then(MachineFacts::resolved).expect("asked of a machine that resolves");
             let choices: Vec<Choice> = candidates
                 .iter()
-                .map(|&j| Choice {
-                    label: resolved.inputs[j].name.clone(),
-                    detail: names::media(&world.registry, &resolved.inputs[j].media_urn),
-                    urn: Some(resolved.inputs[j].media_urn.to_string()),
-                    value: format!("{}=-", resolved.inputs[j].name),
+                .map(|&j| {
+                    Ok(Choice {
+                        label: resolved.inputs[j].name.clone(),
+                        detail: names::media(&world.registry, &resolved.inputs[j].media_urn)?,
+                        urn: Some(resolved.inputs[j].media_urn.to_string()),
+                        value: format!("{}=-", resolved.inputs[j].name),
+                    })
                 })
-                .collect();
+                .collect::<CliResult<_>>()?;
             let at = pick(ctx, &Question { what: "the input - goes to".into(), flag: "--input ".into() }, &choices).await?;
             (f::Answer::Pick { k: nat(candidates[at]) }, None)
         }
@@ -499,7 +503,7 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
             let (m, _) = running_machine(world, positionals, &line_now).await?;
             let resolved = world.machine(m).and_then(MachineFacts::resolved).expect("asked of a machine that resolves");
             let input = resolved.inputs[index(j)].clone();
-            let question = ask::ValueQuestion::input(&input.name, &names::media(&world.registry, &input.media_urn));
+            let question = ask::ValueQuestion::input(&input.name, &names::media(&world.registry, &input.media_urn)?);
             loop {
                 let typed = match ask::value(ctx, &question).await? {
                     Answered::Declined => return Err(ask::declined()),
@@ -548,7 +552,7 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
                         &option.name,
                         &option.step,
                         &resolved.flag_name(index(j)),
-                        &names::media_urn(&world.registry, &option.media_urn),
+                        &names::media_urn(&world.registry, &option.media_urn)?,
                     ),
                 )
                 .await?
@@ -568,7 +572,7 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
                 .find(|(_, providers)| providers.len() > 1)
                 .cloned()
                 .expect("a provider is asked only when a cap has several");
-            let cap_name = names::cap_urn(&world.registry, &cap.to_string());
+            let cap_name = names::cap_urn(&world.registry, &cap.to_string())?;
             let choices: Vec<Choice> = providers
                 .iter()
                 .map(|id| Choice { label: id.clone(), detail: format!("provides {cap_name}"), urn: None, value: id.clone() })
@@ -876,7 +880,7 @@ async fn planned_run(world: &World<'_>, running: &RunState, selector: Option<&st
             .caps
             .first()
             .map(|cap| names::cap_urn(&world.registry, &cap.to_string()))
-            .ok_or_else(|| CliError::failed("the machine has no step").hint("report it"))?,
+            .ok_or_else(|| CliError::failed("the machine has no step").hint("report it"))??,
     };
     let label = match files_given.as_slice() {
         [one] => one.display().to_string(),
@@ -1073,7 +1077,11 @@ async fn execute(
         for (strand_index, planned) in run.strands.into_iter().enumerate() {
             let key = RunKey { run: run_index, strand: strand_index };
             let label = if strand_index > 0 { format!("{} (part {})", run.label, strand_index + 1) } else { run.label.clone() };
-            watch.add_run(key, label, &planned.strand, registry);
+            if let Err(e) = watch.add_run(key, label, &planned.strand, registry) {
+                failures.push(e);
+                outcomes.push(RunOutcome::Failed);
+                continue;
+            }
             match runtime.spawn(&observer, key, planned, control.clone()) {
                 Ok(handle) => {
                     aborts.push(handle.task.abort_handle());
@@ -1162,7 +1170,9 @@ async fn execute(
                                 }
                                 _ => Vec::new(),
                             };
-                            say_notes(ctx, registry, &mut shower, &report);
+                            if let Err(e) = say_notes(ctx, registry, &mut shower, &report) {
+                                failures.push(e);
+                            }
                             if let Some(mut failure) = report_failure(registry, &strand, &report, ctx.term.verbosity >= 1) {
                                 for line in delivered {
                                     failure = failure.context(line);
@@ -1349,28 +1359,28 @@ fn written(report: &StrandReport) -> Vec<String> {
 }
 
 /// What a finished strand did other than simply complete, said with names.
-fn say_notes(ctx: &Ctx, registry: &FabricRegistry, shower: &mut Shower, report: &StrandReport) {
+fn say_notes(ctx: &Ctx, registry: &FabricRegistry, shower: &mut Shower, report: &StrandReport) -> CliResult<()> {
     for note in &report.notes {
         let item = |item: &Option<usize>| item.map(|i| format!(" (item {})", i + 1)).unwrap_or_default();
         let (line, record) = match note {
             StrandNote::NotProduced { output, media_urn } => (
-                format!("not produced: {output} ({}) — the branch that makes it did not fire", names::media_urn(registry, media_urn)),
+                format!("not produced: {output} ({}) — the branch that makes it did not fire", names::media_urn(registry, media_urn)?),
                 serde_json::json!({ "type": "not_produced", "output": output, "urn": media_urn }),
             ),
             StrandNote::Skipped { cap_urn, item: at, absent } => (
-                format!("skipped: {}{} — it needs {}, which was not produced", names::cap_urn(registry, cap_urn), item(at), absent.join(", ")),
-                serde_json::json!({ "type": "skipped", "step": names::cap_urn(registry, cap_urn), "urn": cap_urn, "item": at, "absent": absent }),
+                format!("skipped: {}{} — it needs {}, which was not produced", names::cap_urn(registry, cap_urn)?, item(at), absent.join(", ")),
+                serde_json::json!({ "type": "skipped", "step": names::cap_urn(registry, cap_urn)?, "urn": cap_urn, "item": at, "absent": absent }),
             ),
             StrandNote::Retried { cap_urn, item: at, attempt, failure } => (
                 format!(
                     "retried: {}{}, attempt {attempt} failed {}: {}",
-                    names::cap_urn(registry, cap_urn),
+                    names::cap_urn(registry, cap_urn)?,
                     item(at),
                     failure_identity(failure),
                     one_line(&failure.message)
                 ),
                 serde_json::json!({
-                    "type": "retried", "step": names::cap_urn(registry, cap_urn), "urn": cap_urn, "item": at,
+                    "type": "retried", "step": names::cap_urn(registry, cap_urn)?, "urn": cap_urn, "item": at,
                     "attempt": attempt, "class": failure.class.to_string(), "code": failure.code, "message": failure.message,
                     "arg_urn": failure.arg_urn,
                 }),
@@ -1378,14 +1388,14 @@ fn say_notes(ctx: &Ctx, registry: &FabricRegistry, shower: &mut Shower, report: 
             StrandNote::Tolerated { cap_urn, item: at, failure, earlier_attempts } => (
                 format!(
                     "failed, and tolerated: {}{} {} — {}{}",
-                    names::cap_urn(registry, cap_urn),
+                    names::cap_urn(registry, cap_urn)?,
                     item(at),
                     failure_identity(failure),
                     one_line(&failure.message),
                     if *earlier_attempts > 0 { format!(" (after {earlier_attempts} earlier attempts)") } else { String::new() }
                 ),
                 serde_json::json!({
-                    "type": "tolerated", "step": names::cap_urn(registry, cap_urn), "urn": cap_urn, "item": at,
+                    "type": "tolerated", "step": names::cap_urn(registry, cap_urn)?, "urn": cap_urn, "item": at,
                     "class": failure.class.to_string(), "code": failure.code, "message": failure.message,
                     "arg_urn": failure.arg_urn,
                 }),
@@ -1394,11 +1404,11 @@ fn say_notes(ctx: &Ctx, registry: &FabricRegistry, shower: &mut Shower, report: 
                 format!(
                     "dropped: item {} — {} failed: {}; the other items were kept",
                     at + 1,
-                    names::cap_urn(registry, cap_urn),
+                    names::cap_urn(registry, cap_urn)?,
                     one_line(message)
                 ),
                 serde_json::json!({
-                    "type": "dropped", "step": names::cap_urn(registry, cap_urn), "urn": cap_urn, "item": at,
+                    "type": "dropped", "step": names::cap_urn(registry, cap_urn)?, "urn": cap_urn, "item": at,
                     "message": message,
                 }),
             ),
@@ -1407,6 +1417,7 @@ fn say_notes(ctx: &Ctx, registry: &FabricRegistry, shower: &mut Shower, report: 
             shower.say(&line, record);
         }
     }
+    Ok(())
 }
 
 /// The failure a finished strand ended with, as an error a person can act on.
@@ -1548,7 +1559,8 @@ pub fn explain(registry: &FabricRegistry, strand: &StrandPlan, error: &Execution
             })
         })
         .or_else(|| error.failure_cap_urn().map(str::to_string));
-    let name = step.as_deref().map(|urn| names::cap_urn(registry, urn));
+    let unnamed = names::Unnamed::default();
+    let name = step.as_deref().map(|urn| unnamed.name(names::cap_urn(registry, urn), urn));
     let reason = one_line(&error.failure_reason());
     use capdag::failure::AttributionClass;
     let class = error.attribution_class();
@@ -1571,7 +1583,7 @@ pub fn explain(registry: &FabricRegistry, strand: &StrandPlan, error: &Execution
         "arg_urn": error.failure_arg_urn(),
     }));
     if let Some(arg) = error.failure_arg_urn() {
-        cli = cli.context(format!("about its argument {}", names::media_urn(registry, arg)));
+        cli = cli.context(format!("about its argument {}", unnamed.name(names::media_urn(registry, arg), arg)));
         if verbose {
             cli = cli.context(format!("argument: {arg}"));
         }
@@ -1594,7 +1606,7 @@ pub fn explain(registry: &FabricRegistry, strand: &StrandPlan, error: &Execution
         (_, Some(step)) => cli.hint(format!("run it again with -v to see what {step}'s cartridge said; if it fails the same way, report it")),
         (_, None) => cli.hint("run it again with -v; if it fails the same way, report it"),
     };
-    cli
+    unnamed.said_in(cli)
 }
 
 /// An installed cartridge the run needs, and does not use: which one, why,

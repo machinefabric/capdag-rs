@@ -67,7 +67,7 @@ pub async fn caps(ctx: &Ctx, args: Args) -> CliResult<Exit> {
                     continue;
                 }
             }
-            let entry = listed_cap(&registry, cap, input.as_ref(), output.as_ref());
+            let entry = listed_cap(&registry, cap, input.as_ref(), output.as_ref())?;
             if matches_query(&args.query, cap, &entry) {
                 listed.push((entry, cap));
             }
@@ -178,14 +178,18 @@ fn listed_cap(
     cap: &Cap,
     input: Option<&capdag::MediaUrn>,
     output: Option<&capdag::MediaUrn>,
-) -> Listed {
-    Listed {
-        alias: names::cap(registry, cap),
+) -> CliResult<Listed> {
+    let kind = |media: Option<&capdag::MediaUrn>| match media {
+        Some(media) => names::media(registry, media),
+        None => Ok("nothing".to_string()),
+    };
+    Ok(Listed {
+        alias: names::cap(registry, cap)?,
         title: cap.title.clone(),
-        takes: input.map(|m| names::media(registry, m)).unwrap_or_else(|| "nothing".into()),
-        gives: output.map(|m| names::media(registry, m)).unwrap_or_else(|| "nothing".into()),
+        takes: kind(input)?,
+        gives: kind(output)?,
         urn: cap.urn.to_string(),
-    }
+    })
 }
 
 /// Every word appears in an alias, the title, or what it takes or gives.

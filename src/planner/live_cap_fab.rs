@@ -793,9 +793,9 @@ impl LiveCapFab {
     /// holds. When they cannot be had, the graph keeps its caps and refuses
     /// every source with the registry's account
     /// ([`set_bookends_unavailable`](Self::set_bookends_unavailable)), which
-    /// the outcome says. When the registry cannot give its cached caps, or
-    /// cannot take a request for a cap it does not hold yet, the graph is
-    /// left empty.
+    /// the outcome says. When the registry cannot give its cached caps,
+    /// cannot take a request for a cap it does not hold yet, or cannot read
+    /// what it holds of such a cap, the graph is left empty.
     pub async fn sync_from_cap_urns(
         &mut self,
         cap_urns: &[String],
@@ -863,7 +863,18 @@ impl LiveCapFab {
                         self.clear();
                         return SyncOutcome { advertised: cap_urns.len(), ..SyncOutcome::default() };
                     }
-                    registry.get_cached_cap_in_memory(cap_urn_str)
+                    match registry.get_cached_cap_in_memory(cap_urn_str) {
+                        Ok(held) => held,
+                        Err(e) => {
+                            tracing::error!(
+                                cap_urn = cap_urn_str,
+                                error = %e,
+                                "[LiveCapFab] Failed to read the cap from the registry"
+                            );
+                            self.clear();
+                            return SyncOutcome { advertised: cap_urns.len(), ..SyncOutcome::default() };
+                        }
+                    }
                 }
             };
 

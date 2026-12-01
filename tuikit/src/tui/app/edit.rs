@@ -60,7 +60,9 @@ impl CatalogCap {
                 .map_err(|e| format!("cap '{}' takes an invalid media URN: {e}", cap.urn))?;
             let urn = cap.urn.to_string();
             out.push(CatalogCap {
-                alias: registry.display_alias_for_urn(&urn),
+                alias: registry
+                    .display_alias_for_urn(&urn)
+                    .map_err(|e| format!("the alias of cap '{urn}' cannot be read: {e}"))?,
                 urn,
                 title: cap.title.clone(),
                 input,

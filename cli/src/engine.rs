@@ -149,7 +149,7 @@ impl Host for EngineHost {
         // are not warmed here: a command that needs every cap of the fabric
         // asks for them (`manifest_caps`), and the others fetch what they use.
         if !offline {
-            registry.prefetch_manifest_aliases().await;
+            registry.prefetch_manifest_aliases().await?;
         }
         Ok(Arc::new(registry))
     }
