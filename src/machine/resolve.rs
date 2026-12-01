@@ -925,7 +925,7 @@ fn check_constant(
         if let Some(schema) = &definition.schema {
             let compiled = match jsonschema::JSONSchema::compile(schema) {
                 Ok(compiled) => compiled,
-                Err(e) => return Some(format!("the schema of '{}' does not compile: {}", definition.urn, e)),
+                Err(e) => return Some(format!("its schema does not compile: {e}")),
             };
             let details: Vec<String> = match compiled.validate(value) {
                 Ok(()) => Vec::new(),
@@ -937,7 +937,12 @@ fn check_constant(
         }
         None
     };
-    let refusals: Vec<String> = definitions.iter().filter_map(refusal_of).collect();
+    let refusals: Vec<String> = definitions
+        .iter()
+        .filter_map(|definition| {
+            refusal_of(definition).map(|refusal| format!("media def '{}': {refusal}", definition.urn))
+        })
+        .collect();
     if refusals.len() < definitions.len() {
         return Ok(());
     }

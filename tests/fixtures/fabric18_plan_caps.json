@@ -3553,9 +3553,9 @@
   },
   "text": {
    "name": "text",
-   "version": 1,
+   "version": 2,
    "title": "Text",
-   "documentation": "## Text\nWhat a text is for, emitted as the `text=x` tag. Kinds of text that no text can\nbe at once are values of this one key, so a text is exactly one of them, and the\nleast type above several is exact: prose or pip requirements is\n`text=prose|pip-requirements`.\n\n`prose` is text written to be read: a note, an article, a page of a document,\nwhat OCR read off an image, a model's description or answer. Caps that read\ntext as language (summarizing, classifying, embedding, prompting a model) take\n`media:enc=utf8;text=prose`, and anything that is prose matches them, whatever\nelse it says about itself (a `.txt` or Markdown file, a document page, digitized\ntext).\n\n`pip-requirements` is a list of Python packages to install, one requirement per\nline, as `pip install -r` reads it: configuration, not text written to be read.\n\nProse always names its encoding (`enc=`), so a cap that receives it knows how to\ndecode it, and it is never a serialization format (`fmt=`). Source code, markup,\nconfiguration and serialized data carry `enc=` without `text=`; a cap that takes\nany UTF-8 string takes `media:enc=utf8` and receives those as well. What a\nformat holds that is meant to be read reaches the language caps through a cap\nthat extracts it for that format — a PDF's pages, an image's description —\nwritten by the cartridge that works with the format.\n\nThe file types of text are `.txt` and the prose formats. A `.txt` is\n`media:enc=utf8;ext=txt;text=prose`, or `media:enc=utf8;ext=txt;text=pip-requirements`\nwhen its bytes prove it. Markdown, reStructuredText, AsciiDoc, Org-mode and log\nfiles are prose.\n",
+   "documentation": "## Text\nWhat a text is for, emitted as the `text=x` tag. Kinds of text that no text can\nbe at once are values of this one key, so a text is exactly one of them, and the\nleast type above several is exact: prose or pip requirements is\n`text=prose|pip-requirements`.\n\n`prose` is text written to be read: a note, an article, a page of a document,\nwhat OCR read off an image, a model's description or answer. Caps that read\ntext as language (summarizing, classifying, embedding, prompting a model) take\n`media:enc=utf8;text=prose`, and anything that is prose matches them, whatever\nelse it says about itself (a `.txt` or Markdown file, a document page, digitized\ntext).\n\n`pip-requirements` is a list of Python packages to install, one requirement per\nline, as `pip install -r` reads it: configuration, not text written to be read.\n\nA text, whatever it is for, always names its encoding (`enc=`), so a cap that\nreceives it knows how to decode it, and it is never a serialization format\n(`fmt=`): it is decoded, never parsed as data. Source code, markup,\nconfiguration and serialized data carry `enc=` without `text=`; a cap that takes\nany UTF-8 string takes `media:enc=utf8` and receives those as well. What a\nformat holds that is meant to be read reaches the language caps through a cap\nthat extracts it for that format — a PDF's pages, an image's description —\nwritten by the cartridge that works with the format.\n\nThe file types of text are `.txt` and the prose formats. A `.txt` is\n`media:enc=utf8;ext=txt;text=prose`, or `media:enc=utf8;ext=txt;text=pip-requirements`\nwhen its bytes prove it. Markdown, reStructuredText, AsciiDoc, Org-mode and log\nfiles are prose.\n",
    "values": [
     {
      "name": "prose",
@@ -3582,7 +3582,7 @@
    ]
   }
  },
- "manifest_version": 17,
+ "manifest_version": 18,
  "media": {
   "media:background-color;enc=utf8": {
    "urn": "media:background-color;enc=utf8",
@@ -3851,10 +3851,9 @@
   },
   "media:enc=utf8;ext=txt;text=prose": {
    "urn": "media:enc=utf8;ext=txt;text=prose",
-   "version": 6,
+   "version": 7,
    "title": "UTF-8, Plain Text, Prose",
    "media_type": "text/plain",
-   "profile_uri": "https://capdag.com/schema/plain-text",
    "description": "A .txt file of prose: text written to be read, such as a note, an article, a model's answer or what OCR read off a page.",
    "documentation": "## Purpose\n\nA `.txt` file is prose unless its bytes prove another `.txt` kind: the\nextension presumes prose, and what the bytes prove outweighs that presumption\n(a pip requirements file, `media:enc=utf8;ext=txt;text=pip-requirements`, is\nthat kind alone). This definition declares no content rules, so it is the one\n`.txt` kind that stands on the extension alone.\n\n## When to use\n\n- As what a `.txt` of prose is, where a cap takes or gives a file: a model's\n  answer, what OCR read off an image, a page of a document, saved as `.txt`.\n- Prose content that is no file is `media:enc=utf8;text=prose`, which every cap\n  that reads text as language takes. Where prose came from (digitized text, an\n  image description) is content only: it is not in the bytes, so saved as a\n  `.txt` it reads back as this type.\n\n## Notes\n\n- The `file-type = \"txt\"` narrowing binds this URN to the `.txt` extension and\n  `text/plain` MIME type at the registry level.\n- The payload is UTF-8 text. No structure, no schema, no metadata side-channel.\n  Token counts, finish reasons, and the like belong on the streaming-record type\n  `media:enc=utf8;fmt=ndjson;llm-text-stream`.",
    "dims": [

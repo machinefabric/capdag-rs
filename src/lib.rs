@@ -4,7 +4,7 @@
 //!
 //! - **URN system** (`urn`): Cap URNs, media URNs, cap matrix
 //! - **Cap definitions** (`cap`): Cap types, validation, registry, caller
-//! - **Media types** (`media`): Media def resolution, registry, profile schemas
+//! - **Media types** (`media`): Media def resolution and registry
 //! - **Bifaci protocol** (`bifaci`): Binary Frame Cap Invocation — cartridge runtime,
 //!   host runtime, relay, relay switch, cartridge repo
 //! - **Standard** (`standard`): Standard cap and media URN constants
@@ -84,7 +84,6 @@ pub use cap::schema_validation::{
 pub use cap::validation::*;
 
 // Media types
-pub use media::profile::{ProfileSchemaError, ProfileSchemaRegistry};
 pub use media::spec::*;
 
 // Unified fabric registry — caps + media defs in one type

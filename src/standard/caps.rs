@@ -1137,7 +1137,7 @@ mod tests {
     }
 
     // TEST310: llm_generate_text_urn() produces a valid cap URN with a
-    // plain-text input and a `.txt` plain-text output.
+    // prose input and a `.txt` of prose for its output.
     #[test]
     fn test310_llm_generate_text_urn_shape() {
         use crate::urn::media_urn::MediaUrn;

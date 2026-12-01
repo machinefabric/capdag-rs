@@ -1,12 +1,11 @@
 //! Writing a file of a cache that several processes share.
 //!
-//! capdag keeps two caches on disk that every capdag process on a machine
-//! reads and writes at once: the fabric definition cache
-//! ([`crate::fabric::cache`]) and the profile-schema cache
-//! ([`crate::media::profile`]). Both replace an entry whole, the same way: it
-//! is written to a temporary file in the folder it belongs in and renamed over
-//! the entry, so a reader sees the old entry or the new one, never part of
-//! one. A temporary file is named `.<entry>.<pid>-<n>.tmp`; one a killed
+//! capdag keeps a cache on disk that every capdag process on a machine reads
+//! and writes at once: the fabric definition cache ([`crate::fabric::cache`]).
+//! It replaces an entry whole: it is written to a temporary file in the
+//! folder it belongs in and renamed over the entry, so a reader sees the old
+//! entry or the new one, never part of one. A temporary file is named
+//! `.<entry>.<pid>-<n>.tmp`; an entry is read by its own name, so one a killed
 //! writer left behind is never read as an entry.
 
 use std::fs;
@@ -21,12 +20,6 @@ pub(crate) struct CacheWriteError(String);
 
 /// Tells apart the temporary files one process writes at once.
 static TEMPORARY_FILES: AtomicU64 = AtomicU64::new(0);
-
-/// Whether `file_name` is a temporary file [`write_atomically`] writes, or
-/// left behind when its writer was killed: never an entry.
-pub(crate) fn is_temporary(file_name: &str) -> bool {
-    file_name.starts_with('.') && file_name.ends_with(".tmp")
-}
 
 /// Put `bytes` at `path` whole: written to a temporary file beside it, then
 /// renamed over it. A reader opening `path` meanwhile reads what was there

@@ -602,13 +602,11 @@ impl MediaDef {
 // RESOLVED MEDIA DEFINITION
 // =============================================================================
 
-/// Fully resolved media def with all fields populated
-///
-/// This is the result of resolving a media URN through the media_defs table
-/// or from a built-in definition.
+/// A published media definition, as a lookup of a media URN gives it
+/// ([`resolve_media_urn`] gives one for each shape of the URN's base).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedMediaDef {
-    /// The media URN that was resolved
+    /// The URN of the definition: the shape it was resolved for
     pub media_urn: String,
     /// The MIME media type (e.g., "application/json", "text/plain")
     pub media_type: String,
@@ -711,49 +709,71 @@ impl ResolvedMediaDef {
 // MEDIA URN RESOLUTION
 // =============================================================================
 
-/// Resolve a media URN to a full media definition.
+/// Resolve a media URN a cap names to the definitions it is held with: the
+/// definition of each shape of its base, in the shapes' order.
 ///
-/// This is the SINGLE resolution path for all media URN lookups.
+/// This is the single resolution path for every lookup of a cap's media URN.
+/// The base sets aside every tag that lets its key be absent (`!k`, `?k`,
+/// `k=a|b|!`), and a base naming a set of values at a key names one kind for
+/// each value, so `media:enc=utf8;text=prose|pip-requirements;!ext` resolves
+/// to the prose definition and the pip requirements definition, and a URN
+/// naming one kind to its one definition. Each [`ResolvedMediaDef`] carries
+/// its definition's URN. A value of the URN is a value of some one of them.
 ///
-/// Resolution order:
-/// 1. Cap's local `media_defs` array (HIGHEST - cap-specific definitions)
-/// 2. Registry's in-memory + disk cache
-/// 3. Online registry fetch (blocked by the registry's offline flag if set)
-/// 4. If none resolve → Error
-///
-/// # Arguments
-/// * `media_urn` - The media URN to resolve (e.g., "media:enc=utf8")
-/// * `registry` - The FabricRegistry for cache and remote lookups
+/// The definitions come from the registry's in-memory and disk cache, or are
+/// fetched from the registry (blocked by its offline flag if set).
 ///
 /// # Errors
-/// Returns `MediaDefError::UnresolvableMediaUrn` if the registry holds no such
-/// media def, and `MediaDefError::Unavailable` if its fetch failed.
+/// `MediaDefError::UnresolvableMediaUrn` names the shape the registry holds no
+/// definition of, `MediaDefError::Unavailable` says why a definition it holds
+/// could not be fetched, and `MediaDefError::MalformedMediaUrn` that the URN
+/// does not parse.
 pub async fn resolve_media_urn(
     media_urn: &str,
     registry: &crate::media::registry::FabricRegistry,
-) -> Result<ResolvedMediaDef, MediaDefError> {
-    match registry.get_media_def(media_urn).await {
-        Ok(stored_spec) => Ok(ResolvedMediaDef {
-            media_urn: media_urn.to_string(),
-            media_type: stored_spec.media_type,
-            profile_uri: stored_spec.profile_uri,
-            schema: stored_spec.schema,
-            title: Some(stored_spec.title),
-            description: stored_spec.description,
-            documentation: stored_spec.documentation,
-            dims: stored_spec.dims,
-            validation: stored_spec.validation,
-            metadata: stored_spec.metadata,
-            extensions: stored_spec.extensions,
-        }),
-        Err(e @ crate::FabricRegistryError::NotFound(_)) => Err(MediaDefError::UnresolvableMediaUrn(format!(
-            "cannot resolve media URN '{}' via registry: {}",
-            media_urn, e
-        ))),
-        Err(e) => Err(MediaDefError::Unavailable {
-            media_urn: media_urn.to_string(),
-            error: e.to_string(),
-        }),
+) -> Result<Vec<ResolvedMediaDef>, MediaDefError> {
+    let parsed = crate::MediaUrn::from_string(media_urn).map_err(|e| MediaDefError::MalformedMediaUrn {
+        media_urn: media_urn.to_string(),
+        error: e.to_string(),
+    })?;
+    let mut definitions = Vec::new();
+    for shape in parsed.reference_base().splits() {
+        let shape = shape.to_string();
+        match registry.get_media_def(&shape).await {
+            Ok(stored) => definitions.push(ResolvedMediaDef::from(stored)),
+            Err(e @ crate::FabricRegistryError::NotFound(_)) => {
+                return Err(MediaDefError::UnresolvableMediaUrn {
+                    media_urn: media_urn.to_string(),
+                    shape,
+                    error: e.to_string(),
+                })
+            }
+            Err(e) => {
+                return Err(MediaDefError::Unavailable {
+                    media_urn: media_urn.to_string(),
+                    error: e.to_string(),
+                })
+            }
+        }
+    }
+    Ok(definitions)
+}
+
+impl From<crate::StoredMediaDef> for ResolvedMediaDef {
+    fn from(stored: crate::StoredMediaDef) -> Self {
+        ResolvedMediaDef {
+            media_urn: stored.urn,
+            media_type: stored.media_type,
+            profile_uri: stored.profile_uri,
+            schema: stored.schema,
+            title: Some(stored.title),
+            description: stored.description,
+            documentation: stored.documentation,
+            dims: stored.dims,
+            validation: stored.validation,
+            metadata: stored.metadata,
+            extensions: stored.extensions,
+        }
     }
 }
 
@@ -781,8 +801,11 @@ pub fn validate_media_defs_no_duplicates(media_defs: &[MediaDef]) -> Result<(), 
 /// Errors that can occur when resolving media defs
 #[derive(Debug, Clone, PartialEq)]
 pub enum MediaDefError {
-    /// Media URN cannot be resolved (not in media_defs and not in registry)
-    UnresolvableMediaUrn(String),
+    /// The registry holds no definition of `shape`, a shape of the base of
+    /// `media_urn`; `error` is the registry's account.
+    UnresolvableMediaUrn { media_urn: String, shape: String, error: String },
+    /// The media URN does not parse.
+    MalformedMediaUrn { media_urn: String, error: String },
     /// The registry holds the media def and it could not be had from it: its
     /// fetch was refused or got no answer. `error` is the registry's account.
     Unavailable { media_urn: String, error: String },
@@ -793,12 +816,12 @@ pub enum MediaDefError {
 impl fmt::Display for MediaDefError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            MediaDefError::UnresolvableMediaUrn(urn) => {
-                write!(
-                    f,
-                    "cannot resolve media URN '{}' - not found in media_defs or registry",
-                    urn
-                )
+            MediaDefError::UnresolvableMediaUrn { media_urn, shape, error } => write!(
+                f,
+                "media URN '{media_urn}' has no definition of its shape '{shape}': {error}"
+            ),
+            MediaDefError::MalformedMediaUrn { media_urn, error } => {
+                write!(f, "media URN '{media_urn}' does not parse: {error}")
             }
             MediaDefError::Unavailable { media_urn, error } => {
                 write!(f, "media URN '{media_urn}' could not be had from the registry: {error}")
@@ -856,9 +879,11 @@ mod tests {
             metadata: None,
             extensions: Vec::new(),
         }).expect("the registry cache holds the test media def");
-        let resolved = resolve_media_urn("media:enc=utf8", &registry)
+        let [resolved]: [ResolvedMediaDef; 1] = resolve_media_urn("media:enc=utf8", &registry)
             .await
-            .unwrap();
+            .unwrap()
+            .try_into()
+            .expect("a URN of one kind resolves to one definition");
         assert_eq!(resolved.media_type, "text/plain");
         assert!(resolved.profile_uri.is_none());
     }
@@ -887,9 +912,11 @@ mod tests {
             metadata: None,
             extensions: Vec::new(),
         }).expect("the registry cache holds the test media def");
-        let resolved = resolve_media_urn("media:enc=utf8;fmt=json;output-spec;record", &registry)
+        let [resolved]: [ResolvedMediaDef; 1] = resolve_media_urn("media:enc=utf8;fmt=json;output-spec;record", &registry)
             .await
-            .unwrap();
+            .unwrap()
+            .try_into()
+            .expect("a URN of one kind resolves to one definition");
         assert_eq!(resolved.media_type, "application/json");
         assert_eq!(
             resolved.profile_uri,
@@ -909,12 +936,9 @@ mod tests {
         let result =
             resolve_media_urn("media:completely-unknown-urn-not-in-registry", &registry).await;
         assert!(result.is_err(), "unknown URN must produce an error");
-        if let Err(MediaDefError::UnresolvableMediaUrn(msg)) = result {
-            assert!(
-                msg.contains("media:completely-unknown-urn-not-in-registry"),
-                "error must name the failing URN; got: {}",
-                msg
-            );
+        if let Err(MediaDefError::UnresolvableMediaUrn { media_urn, shape, .. }) = result {
+            assert_eq!(media_urn, "media:completely-unknown-urn-not-in-registry");
+            assert_eq!(shape, "media:completely-unknown-urn-not-in-registry");
         } else {
             panic!("expected UnresolvableMediaUrn error");
         }
@@ -1153,9 +1177,11 @@ mod tests {
             extensions: Vec::new(),
         }).expect("the registry cache holds the test media def");
 
-        let resolved = resolve_media_urn("media:custom-setting", &registry)
+        let [resolved]: [ResolvedMediaDef; 1] = resolve_media_urn("media:custom-setting", &registry)
             .await
-            .unwrap();
+            .unwrap()
+            .try_into()
+            .expect("a URN of one kind resolves to one definition");
         assert!(resolved.metadata.is_some());
         let metadata = resolved.metadata.unwrap();
         assert_eq!(metadata.get("category_key").unwrap(), "interface");
@@ -1192,9 +1218,11 @@ mod tests {
             extensions: Vec::new(),
         }).expect("the registry cache holds the test media def");
 
-        let resolved = resolve_media_urn("media:bounded-number;numeric", &registry)
+        let [resolved]: [ResolvedMediaDef; 1] = resolve_media_urn("media:bounded-number;numeric", &registry)
             .await
-            .unwrap();
+            .unwrap()
+            .try_into()
+            .expect("a URN of one kind resolves to one definition");
 
         // Verify validation
         assert!(resolved.validation.is_some());
@@ -1231,9 +1259,11 @@ mod tests {
             extensions: vec!["pdf".to_string()],
         }).expect("the registry cache holds the test media def");
 
-        let resolved = resolve_media_urn("media:custom-pdf", &registry)
+        let [resolved]: [ResolvedMediaDef; 1] = resolve_media_urn("media:custom-pdf", &registry)
             .await
-            .unwrap();
+            .unwrap()
+            .try_into()
+            .expect("a URN of one kind resolves to one definition");
         assert_eq!(resolved.extensions, vec!["pdf".to_string()]);
     }
 
@@ -1290,9 +1320,11 @@ mod tests {
             extensions: vec!["json".to_string()],
         }).expect("the registry cache holds the test media def");
 
-        let resolved = resolve_media_urn("media:custom-output;enc=utf8;fmt=json", &registry)
+        let [resolved]: [ResolvedMediaDef; 1] = resolve_media_urn("media:custom-output;enc=utf8;fmt=json", &registry)
             .await
-            .unwrap();
+            .unwrap()
+            .try_into()
+            .expect("a URN of one kind resolves to one definition");
 
         // Verify all fields are present
         assert!(resolved.validation.is_some());
@@ -1319,9 +1351,11 @@ mod tests {
             extensions: vec!["jpg".to_string(), "jpeg".to_string()],
         }).expect("the registry cache holds the test media def");
 
-        let resolved = resolve_media_urn("media:ext=jpeg;image", &registry)
+        let [resolved]: [ResolvedMediaDef; 1] = resolve_media_urn("media:ext=jpeg;image", &registry)
             .await
-            .unwrap();
+            .unwrap()
+            .try_into()
+            .expect("a URN of one kind resolves to one definition");
         assert_eq!(
             resolved.extensions,
             vec!["jpg".to_string(), "jpeg".to_string()]
@@ -1354,9 +1388,11 @@ mod tests {
             extensions: Vec::new(),
         }).expect("the registry cache holds the test media def");
 
-        let resolved = resolve_media_urn("media:doc-test;enc=utf8", &registry)
+        let [resolved]: [ResolvedMediaDef; 1] = resolve_media_urn("media:doc-test;enc=utf8", &registry)
             .await
-            .unwrap();
+            .unwrap()
+            .try_into()
+            .expect("a URN of one kind resolves to one definition");
         assert_eq!(
             resolved.documentation.as_deref(),
             Some(body),
