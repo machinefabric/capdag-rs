@@ -294,6 +294,16 @@ enum FetchKey {
     Dim { name: String, defver: u32 },
 }
 
+impl FetchKey {
+    /// The URN or name of the definition this key fetches.
+    fn name(&self) -> &str {
+        match self {
+            FetchKey::Cap { urn, .. } | FetchKey::Media { urn, .. } => urn,
+            FetchKey::Alias { name, .. } | FetchKey::Dim { name, .. } => name,
+        }
+    }
+}
+
 /// A versioned registry snapshot (`fabric/manifest.schema.json`): every cap
 /// and media URN, alias and dim it holds, each at the version (≥1) it is
 /// pinned at.
@@ -1784,23 +1794,10 @@ impl FabricRegistry {
     /// This never performs the bounded synchronous network fetch used by
     /// `get_cached_cap`. If the cap is missing, the caller can enqueue it
     /// for asynchronous cache hydration and rely on cache revision events to
-    /// retry graph admission. A poisoned cap cache is the error naming it.
+    /// retry graph admission. `None` when the cap is not held; a URN that does
+    /// not parse is the error naming it, and so is a poisoned cap cache.
     pub fn get_cached_cap_in_memory(&self, urn: &str) -> Result<Option<Cap>, FabricRegistryError> {
-        // A malformed URN is not in the in-memory cache — return `None`, the
-        // same graceful outcome as a cache miss. Log it (it usually means an
-        // upstream bug handed us a non-canonical string) but never panic; this
-        // is a latency-critical planner path that must degrade, not crash.
-        let normalized_urn = match normalize_cap_urn(urn) {
-            Ok(n) => n,
-            Err(e) => {
-                tracing::warn!(
-                    target: "capdag::fabric::registry",
-                    urn = %urn, error = %e,
-                    "get_cached_cap_in_memory received a malformed URN; treating as not found"
-                );
-                return Ok(None);
-            }
-        };
+        let normalized_urn = normalize_cap_urn(urn)?;
         Ok(lock_cache(&self.cached_caps, "cap cache")?.get(&normalized_urn).cloned())
     }
 
@@ -2436,8 +2433,10 @@ impl FabricRegistry {
     /// Hand `key` to the background fetcher, unless it is queued already or
     /// the registry has said it does not hold it ([`held_absence`]). A
     /// poisoned lock of the fetch failures or of the fetch queue is the error
-    /// naming it, and so is the one that ended the background fetcher, if it
-    /// has ended ([`BackgroundFetcher`]); nothing is queued.
+    /// naming it, and so is the one that ended the background fetcher, if a
+    /// poisoned lock ended it ([`BackgroundFetcher`]); a fetcher whose task is
+    /// gone otherwise (its runtime ended) is
+    /// [`FabricRegistryError::FetcherEnded`]. Nothing is queued.
     fn enqueue_for_background_fetch(&self, key: FetchKey) -> Result<(), FabricRegistryError> {
         let Some(tx) = self.fetch_queue_tx.as_ref() else {
             return Ok(());
@@ -2457,11 +2456,7 @@ impl FabricRegistry {
             if let Some(ended) = self.fetcher_ended.get() {
                 return Err(ended.clone());
             }
-            tracing::warn!(
-                target: "capdag::fabric::registry",
-                key = ?key, error = %e,
-                "Background fetch queue send failed (consumer task is gone); dropping URN."
-            );
+            return Err(FabricRegistryError::FetcherEnded(e.0.name().to_string()));
         }
         Ok(())
     }
@@ -3948,6 +3943,12 @@ pub enum FabricRegistryError {
     /// the registry that meets one ends.
     #[error("Failed to lock {0}: it is poisoned, a thread panicked while holding it")]
     LockPoisoned(String),
+
+    /// The background fetch of the definition named here could not be
+    /// queued: the registry's background fetcher has ended, its task gone
+    /// with the runtime that ran it.
+    #[error("the background fetch of '{0}' cannot be queued: its fetcher has ended")]
+    FetcherEnded(String),
 }
 
 /// One fetch from the registry that brought back no body: what was being
@@ -6684,6 +6685,35 @@ mod cache_seeding_tests {
         assert_poisoned(registry.fetcher_ended.get().unwrap().clone(), "media cache");
         assert_poisoned(registry.request_alias_cache_hydration("shout").unwrap_err(), "media cache");
         assert_poisoned(registry.get_cached_cap(SERVED_CAP).unwrap_err(), "media cache");
+    }
+
+    // TEST8507: an in-memory cap lookup of a URN that does not parse is
+    // refused, naming it, rather than read as a cap not held; a URN that
+    // parses and is not held is none.
+    #[test]
+    fn test8507_an_in_memory_lookup_of_a_malformed_urn_is_refused() {
+        let registry = FabricRegistry::new_for_test();
+        let err = registry.get_cached_cap_in_memory("not a urn").unwrap_err();
+        assert!(matches!(err, FabricRegistryError::ParseError(_)), "{err:?}");
+        assert_names(err, "'not a urn'");
+        let unheld = r#"cap:in="media:enc=utf8";unheld;out="media:enc=utf8""#;
+        assert!(registry.get_cached_cap_in_memory(unheld).unwrap().is_none());
+    }
+
+    // TEST8508: asking for a background fetch once the registry's fetcher
+    // has ended (its runtime gone) is refused, naming the definition, rather
+    // than dropped with a warning, and nothing is queued.
+    #[test]
+    fn test8508_a_background_fetch_with_no_fetcher_left_is_refused() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let registry = runtime.block_on(async { FabricRegistry::new_for_test() });
+        drop(runtime);
+        let identity = normalize_cap_urn(crate::standard::caps::CAP_IDENTITY).unwrap();
+        match registry.request_cap_cache_hydration(&identity).unwrap_err() {
+            FabricRegistryError::FetcherEnded(named) => assert_eq!(named, identity),
+            other => panic!("expected the fetch to be refused for want of a fetcher, got {other:?}"),
+        }
+        assert!(registry.fetch_in_queue.lock().unwrap().is_empty(), "nothing is queued");
     }
 
     // TEST8436: every seeder of the registry's caches refuses a poisoned lock,

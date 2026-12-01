@@ -369,7 +369,7 @@ impl CartridgeBuild {
         };
         let packages = self.packages.as_ref()?;
         for format in preference {
-            if let Some(pkg) = packages.iter().find(|p| p.format == *format) {
+            if let Some(pkg) = packages.iter().find(|p| p.format.as_deref() == Some(*format)) {
                 return Some(pkg);
             }
         }
@@ -537,9 +537,10 @@ pub struct CartridgeDistributionInfo {
     pub size: u64,
     pub url: String,
     /// Installer format: "pkg" (macOS), "deb"/"rpm" (Linux), "msi"/"exe" (Windows).
-    /// Validation refuses an empty one, naming the build and the package.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub format: String,
+    /// `None` when the manifest does not declare it; validation refuses that,
+    /// and an empty one, naming the build and the package.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
 }
 
 /// A cartridge entry in the source-of-truth registry (nested
@@ -1545,11 +1546,20 @@ impl CartridgeRepoServer {
                         id, version, i, build.platform, j
                     )));
                 }
-                if package.format.is_empty() {
-                    return Err(CartridgeRepoError::ParseError(format!(
-                        "Cartridge {} v{}: build[{}] ({}) package[{}] ({}) missing format",
-                        id, version, i, build.platform, j, package.name
-                    )));
+                match package.format.as_deref() {
+                    None => {
+                        return Err(CartridgeRepoError::ParseError(format!(
+                            "Cartridge {} v{}: build[{}] ({}) package[{}] declares no `format`",
+                            id, version, i, build.platform, j
+                        )));
+                    }
+                    Some("") => {
+                        return Err(CartridgeRepoError::ParseError(format!(
+                            "Cartridge {} v{}: build[{}] ({}) package[{}] ({}) missing format",
+                            id, version, i, build.platform, j, package.name
+                        )));
+                    }
+                    Some(_) => {}
                 }
             }
         }
@@ -1773,7 +1783,7 @@ mod tests {
                     sha256: "abc123".to_string(),
                     size: 1000,
                     url: format!("https://cartridges.machinefabric.com/{}", pkg_name),
-                    format: "pkg".to_string(),
+                    format: Some("pkg".to_string()),
                 }]),
                 binary: None,
             }],
@@ -2185,6 +2195,27 @@ mod tests {
         assert_eq!(both.builds[0].primary_package().unwrap().name, "c.deb");
     }
 
+    // TEST7403: a package that declares no `format` is refused, naming the
+    // cartridge, version, build, platform and package, rather than read as
+    // a format that is empty.
+    #[test]
+    fn test7403_a_package_without_format_is_refused() {
+        let no_format = version_with_build(
+            r#"{"platform": "linux-x86_64",
+                "packages": [{"name": "c.deb", "url": "https://x/c.deb", "sha256": "a", "size": 1}]}"#,
+        );
+        let package = &no_format.builds[0].packages.as_ref().unwrap()[0];
+        assert!(package.format.is_none(), "an absent format is read as absent");
+        let err = CartridgeRepoServer::validate_version_data("pdfcartridge", "1.2.3", &no_format).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            CartridgeRepoError::ParseError(
+                "Cartridge pdfcartridge v1.2.3: build[0] (linux-x86_64) package[0] declares no `format`".to_string()
+            )
+            .to_string()
+        );
+    }
+
     // TEST8032: the `binary` field (signed pure-binary artifact) round-trips
     // through serde; a build without it — every pre-signing manifest —
     // deserializes to `None` and serializes without the key (so a manifest
@@ -2307,7 +2338,7 @@ mod tests {
                 sha256: "deadbeef".to_string(),
                 size: 4242,
                 url: format!("https://cartridges.machinefabric.com/{pkg_name}"),
-                format: format.to_string(),
+                format: Some(format.to_string()),
             }]),
             binary: None,
         }
@@ -2385,7 +2416,7 @@ mod tests {
         assert_eq!(r.status, CompatStatus::Compatible);
         assert_eq!(r.resolved_version.as_deref(), Some("1.2.0"));
         assert_eq!(r.resolved_package.as_ref().unwrap().name, "c-1.2.0.deb");
-        assert_eq!(r.resolved_package.as_ref().unwrap().format, "deb");
+        assert_eq!(r.resolved_package.as_ref().unwrap().format.as_deref(), Some("deb"));
         assert!(r.reason.is_none(), "Compatible carries no reason");
         assert_eq!(r.host_platform, "linux-x86_64");
     }
