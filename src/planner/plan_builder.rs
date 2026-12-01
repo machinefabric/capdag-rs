@@ -1372,9 +1372,9 @@ mod tests {
         // this is the shape that actually arrives from a persisted run.
         let step_json = serde_json::json!({
             "token_id": "",
-            "step_type": { "ForEach": { "media_def": "media:ext=txt;text=prose;text" } },
-            "from_spec": "media:ext=txt;text=prose;text",
-            "to_spec": "media:ext=txt;text=prose;text",
+            "step_type": { "ForEach": { "media_def": "media:ext=txt;text=prose" } },
+            "from_spec": "media:ext=txt;text=prose",
+            "to_spec": "media:ext=txt;text=prose",
         });
         assert!(
             serde_json::from_value::<crate::planner::live_cap_fab::StrandStep>(step_json).is_err(),

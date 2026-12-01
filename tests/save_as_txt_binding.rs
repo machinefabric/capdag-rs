@@ -24,6 +24,18 @@ fn conforms(concrete: &str, pattern: &str) -> bool {
     c.conforms_to(&p)
 }
 
+/// Whether a value labelled `value`, read complete (what its label does not say,
+/// it does not have), falls in `pattern`: how a node a step gave is fed to an
+/// input. The save's input says `!ext`, which a label that names no file type
+/// meets as content.
+fn fits(value: &str, pattern: &str) -> bool {
+    let v = MediaUrn::from_string(value)
+        .unwrap_or_else(|e| panic!("BUG: value URN {:?} unparseable: {}", value, e));
+    let p = MediaUrn::from_string(pattern)
+        .unwrap_or_else(|e| panic!("BUG: pattern URN {:?} unparseable: {}", pattern, e));
+    v.satisfies(&p)
+}
+
 const SAVE_INPUT: &str = "media:enc=utf8;text=prose|pip-requirements;!ext";
 const PROSE: &str = "media:enc=utf8;text=prose";
 const PROSE_TXT: &str = "media:enc=utf8;ext=txt;text=prose";
@@ -54,7 +66,7 @@ fn test0055_prose_refines_bare_textable() {
 #[test]
 fn test0056_bare_textable_is_not_saved_as_txt() {
     assert!(
-        !conforms(BARE_TEXTABLE, SAVE_INPUT),
+        !fits(BARE_TEXTABLE, SAVE_INPUT),
         "media:enc=utf8 must NOT satisfy save-as-txt's input — it does not say what the text is for"
     );
 }
@@ -63,7 +75,7 @@ fn test0056_bare_textable_is_not_saved_as_txt() {
 #[test]
 fn test0057_digitized_text_is_saved_as_txt() {
     assert!(conforms(DIGITIZED_TEXT, PROSE), "digitized text must be prose");
-    assert!(conforms(DIGITIZED_TEXT, SAVE_INPUT), "save-as-txt must take digitized text");
+    assert!(fits(DIGITIZED_TEXT, SAVE_INPUT), "save-as-txt must take digitized text");
 }
 
 /// The other direction: prose is not necessarily digitized text. A consumer
@@ -80,9 +92,9 @@ fn test0058_prose_does_not_refine_digitized_text() {
 /// save would write, and a `.txt` that says no kind of text is no text at all.
 #[test]
 fn test0059_a_txt_file_is_not_saved_again() {
-    assert!(!conforms(PROSE_TXT, SAVE_INPUT), "a .txt file must NOT satisfy the save's !ext input");
+    assert!(!fits(PROSE_TXT, SAVE_INPUT), "a .txt file must NOT satisfy the save's !ext input");
     assert!(
-        !conforms("media:enc=utf8;ext=txt", SAVE_INPUT),
+        !fits("media:enc=utf8;ext=txt", SAVE_INPUT),
         "media:enc=utf8;ext=txt (no text=) must NOT satisfy the save's input"
     );
 }
@@ -92,14 +104,14 @@ fn test0059_a_txt_file_is_not_saved_again() {
 #[test]
 fn test0069_image_description_is_saved_as_txt() {
     assert!(conforms(IMAGE_DESCRIPTION, PROSE), "an image description must be prose");
-    assert!(conforms(IMAGE_DESCRIPTION, SAVE_INPUT), "save-as-txt must take an image description");
+    assert!(fits(IMAGE_DESCRIPTION, SAVE_INPUT), "save-as-txt must take an image description");
 }
 
 /// A document page is prose content, so each page can be saved as a `.txt`.
 #[test]
 fn test0070_disbind_page_is_saved_as_txt() {
     assert!(conforms(DISBIND_PAGE, PROSE), "a document page must be prose");
-    assert!(conforms(DISBIND_PAGE, SAVE_INPUT), "save-as-txt must take a document page");
+    assert!(fits(DISBIND_PAGE, SAVE_INPUT), "save-as-txt must take a document page");
 }
 
 /// A transcription is a JSON record (`{text, segments, …}`), not prose: it is
@@ -108,14 +120,14 @@ fn test0070_disbind_page_is_saved_as_txt() {
 #[test]
 fn test0079_transcription_is_not_saved_as_txt() {
     assert!(!conforms(TRANSCRIPTION, PROSE), "a transcription record must NOT be prose");
-    assert!(!conforms(TRANSCRIPTION, SAVE_INPUT), "save-as-txt must NOT take a transcription record");
+    assert!(!fits(TRANSCRIPTION, SAVE_INPUT), "save-as-txt must NOT take a transcription record");
 }
 
 /// Pip requirements content is the other text the save takes, and it is not
 /// prose: the two are values of one key, so no text is both.
 #[test]
 fn test8480_pip_requirements_is_saved_and_is_not_prose() {
-    assert!(conforms(PIP_REQUIREMENTS, SAVE_INPUT), "save-as-txt must take pip requirements");
+    assert!(fits(PIP_REQUIREMENTS, SAVE_INPUT), "save-as-txt must take pip requirements");
     assert!(!conforms(PIP_REQUIREMENTS, PROSE), "pip requirements must NOT be prose");
     assert!(!conforms(PROSE, PIP_REQUIREMENTS), "prose must NOT be pip requirements");
 }
