@@ -1039,7 +1039,7 @@ mod tests {
         let machine = Machine::from_strand(&pdf_to_vec_strand(), &registry).unwrap();
         registry.poison_alias_cache_for_test();
         match machine.to_machine_notation_aliased(&registry, NotationFormat::Bracketed).unwrap_err() {
-            MachineAbstractionError::DefinitionUnavailable { urn, error } => {
+            crate::machine::MachineAbstractionError::DefinitionUnavailable { urn, error } => {
                 assert!(
                     matches!(&error, crate::FabricRegistryError::LockPoisoned(what) if what == "alias cache"),
                     "the alias cache is named: {error:?}"
