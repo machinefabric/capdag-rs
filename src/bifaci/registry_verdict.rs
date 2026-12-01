@@ -138,8 +138,9 @@ impl RegistryVerdictState {
     }
 
     /// Whether a cartridge claiming provenance from this registry may attach.
-    /// True for [`Verified`](Self::Verified) alone: every other state, the
-    /// hopeful ones included, means the claim is unconfirmed.
+    /// True for [`Verified`](Self::Verified) and
+    /// [`Unenforced`](Self::Unenforced): every other state, the hopeful ones
+    /// included, holds the cartridge back.
     pub fn permits_attachment(self) -> bool {
         matches!(self, Self::Verified | Self::Unenforced)
     }
@@ -841,10 +842,11 @@ mod tests {
         }
     }
 
-    /// TEST8152: only a verified registry lets a cartridge attach — the hopeful
-    /// states included. `pending` must not read as permission.
+    /// TEST8152: a verified registry and a build that enforces no release
+    /// roots let a cartridge attach; every other state, the hopeful ones
+    /// included, holds it back. `pending` must not read as permission.
     #[test]
-    fn only_verified_permits_attachment() {
+    fn verified_and_unenforced_permit_attachment() {
         for state in RegistryVerdictState::ALL {
             assert_eq!(
                 state.permits_attachment(),

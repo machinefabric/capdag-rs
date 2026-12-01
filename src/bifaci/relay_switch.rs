@@ -206,8 +206,9 @@ pub enum CartridgeAttachmentErrorKind {
     /// right reason and offer the right recovery action.
     Disabled,
     /// The cartridge declares a non-null `registry_url` and that registry's
-    /// verdict is not `verified`, so the cartridge's provenance claim is
-    /// unconfirmed and it is held back.
+    /// verdict does not permit attaching
+    /// ([`RegistryVerdictState::permits_attachment`](crate::RegistryVerdictState::permits_attachment)),
+    /// so the cartridge's provenance claim is unconfirmed and it is held back.
     ///
     /// WHY it is unconfirmed belongs to the registry, not to the cartridge:
     /// a [`RegistryVerdict`](crate::RegistryVerdict) is one fact per registry

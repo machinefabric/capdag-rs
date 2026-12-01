@@ -14,8 +14,8 @@
 //!   refused/reset connections, and request-send I/O). These are the blips a
 //!   retry is meant to ride out.
 //! - **Transient HTTP statuses** — `408 Request Timeout`, `425 Too Early`,
-//!   `429 Too Many Requests`, and `500/502/503/504`. A `Retry-After` header on
-//!   the response is honored exactly.
+//!   `429 Too Many Requests`, and `500/502/503/504`. A numeric `Retry-After`
+//!   header is honored up to the policy's `retry_after_cap`.
 //!
 //! Everything else is **permanent and returned to the caller unchanged** — most
 //! importantly `404`, `401`, `403`, every other `4xx`, and any successful
