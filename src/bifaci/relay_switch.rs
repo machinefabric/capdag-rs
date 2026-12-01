@@ -1382,6 +1382,14 @@ impl RelaySwitch {
         graph.get_reachable_targets(source, is_sequence, max_depth)
     }
 
+    /// The bookends of the prebuilt LiveCapFab: the file types a plan may
+    /// begin on and end on (`LiveCapFab::bookends`), in structural order. The
+    /// registry's account of why they could not be had, when they could not.
+    pub async fn bookends(&self) -> Result<Vec<MediaUrn>, String> {
+        let graph = self.live_cap_fab.read().await;
+        graph.bookends().map(<[MediaUrn]>::to_vec).map_err(str::to_string)
+    }
+
     /// Find all paths from source to an exact target media URN.
     ///
     /// `is_sequence` is the initial cardinality state from context.

@@ -641,6 +641,15 @@ impl LiveCapFab {
         self.bookend_nodes.get(node).map(Vec::as_slice).unwrap_or(&[])
     }
 
+    /// The bookends this graph knows, in structural order: the file types a
+    /// plan may begin on ([`admits_source`](Self::admits_source)) and end on,
+    /// each a media definition that lists file extensions. The registry's
+    /// account of why they could not be had, when they could not
+    /// ([`set_bookends_unavailable`](Self::set_bookends_unavailable)).
+    pub fn bookends(&self) -> Result<&[MediaUrn], &str> {
+        self.bookends.as_deref().map_err(String::as_str)
+    }
+
     /// Whether a route reaching `node` reaches `target`: what the node holds,
     /// read complete, is inside the target, read open. A node that may also
     /// be something outside the target (`…;?list;?record` for a JSON record
@@ -4443,6 +4452,70 @@ mod tests {
             .map(|target| target.media_def.to_string())
             .collect();
         assert_eq!(reached, vec![output.to_string()], "a draft is rendered as text");
+    }
+
+    // TEST7292: the graph lists its bookends, the file types a plan may
+    // begin on: in the whole fabric's graph, a text file and the JSON record
+    // file a cap gives, the definitions that list extensions, and neither a
+    // log whose URN carries `ext=log` and whose definition lists none, nor a
+    // JSON record, a model list or a market quote. A graph whose file types
+    // could not be had lists none and gives the registry's account.
+    #[tokio::test]
+    async fn test7292_a_graph_lists_its_bookends() {
+        const TEXT_FILE: &str = "media:enc=utf8;ext=txt";
+        const RECORD_FILE: &str = "media:enc=utf8;ext=json;fmt=json;record";
+        const RECORD: &str = "media:enc=utf8;fmt=json;!list;record;!ext";
+        const LOG: &str = "media:enc=utf8;ext=log";
+        const MODEL_LIST: &str = "media:enc=utf8;fmt=json;model-list;record";
+        const QUOTE: &str = "media:enc=utf8;fmt=json;market-quote;record";
+        let registry = FabricRegistry::new_for_test();
+        for (urn, extensions) in [
+            (TEXT_FILE, &["txt"][..]),
+            (RECORD_FILE, &["json"][..]),
+            (RECORD, &[][..]),
+            (LOG, &[][..]),
+            (MODEL_LIST, &[][..]),
+            (QUOTE, &[][..]),
+        ] {
+            registry
+                .insert_cached_media_def_for_test(crate::StoredMediaDef {
+                    version: 1,
+                    urn: urn.to_string(),
+                    media_type: "text/plain".to_string(),
+                    title: urn.to_string(),
+                    extensions: extensions.iter().map(|e| e.to_string()).collect(),
+                    ..crate::StoredMediaDef::default()
+                })
+                .expect("the registry cache holds the test media def");
+            registry.list_media_in_manifest_for_test(urn, 1).expect("the test manifest lists the media");
+        }
+        registry
+            .add_caps_to_cache(vec![
+                make_test_cap(RECORD, RECORD_FILE, "save-json", "Save as JSON Record"),
+                make_test_cap(TEXT_FILE, LOG, "log-text", "Log Text"),
+                make_test_cap(MODEL_LIST, RECORD, "model-record", "Model Record"),
+                make_test_cap(QUOTE, RECORD, "quote-record", "Quote Record"),
+            ])
+            .expect("the registry cache holds the test caps");
+
+        let mut fab = LiveCapFab::from_fabric(&registry).await.expect("the fabric is read");
+        let listed: Vec<String> = fab
+            .bookends()
+            .expect("the registry gives the fabric's file types")
+            .iter()
+            .map(MediaUrn::to_string)
+            .collect();
+        let mut expected: Vec<MediaUrn> =
+            [RECORD_FILE, TEXT_FILE].iter().map(|urn| MediaUrn::from_string(urn).unwrap()).collect();
+        expected.sort();
+        assert_eq!(
+            listed,
+            expected.iter().map(MediaUrn::to_string).collect::<Vec<_>>(),
+            "the definitions that list extensions, in structural order"
+        );
+
+        fab.set_bookends_unavailable("Network access blocked".to_string());
+        assert_eq!(fab.bookends(), Err("Network access blocked"), "the registry's account");
     }
 
     // TEST1293: IDDFS round-trip does not produce paths with 0 cap steps.

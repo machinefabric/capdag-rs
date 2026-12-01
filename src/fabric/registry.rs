@@ -2204,8 +2204,9 @@ impl FabricRegistry {
     /// structural order. They are loaded as
     /// [`file_media_for_extension`](Self::file_media_for_extension) loads
     /// them, so a definition that cannot be had fails the call, naming each
-    /// one and why. A definition that lists extensions and carries no `ext`
-    /// tag is a bookend too, and is not among them.
+    /// one and why. Every definition that lists extensions carries an `ext`
+    /// value (a definition's extensions are its file-type value's), so these
+    /// are all the bookends.
     pub async fn file_type_bookends(&self) -> Result<Vec<crate::MediaUrn>, FabricRegistryError> {
         let index = self.file_media_index().await?;
         let mut bookends: Vec<crate::MediaUrn> = Vec::new();
@@ -3536,9 +3537,12 @@ async fn fetch_media_def_from_registry(
     Ok(spec)
 }
 
-/// The media definitions of `manifest` that are file types: those whose URN
-/// carries the `ext=` file-type tag, each with its pinned defver, in URN
-/// order. A manifest entry that is no media URN is an error naming it.
+/// The media definitions of `manifest` that may be file types: those whose
+/// URN carries the `ext=` file-type tag, each with its pinned defver, in URN
+/// order. A definition is a file type when it lists extensions, and every
+/// definition that lists extensions carries an `ext` value (a definition's
+/// extensions are its file-type value's), so reading only these drops none.
+/// A manifest entry that is no media URN is an error naming it.
 fn derive_file_types(manifest: &Manifest) -> Result<Vec<(String, u32)>, FabricRegistryError> {
     let mut file_types = Vec::new();
     for (urn, defver) in manifest.media.iter() {
