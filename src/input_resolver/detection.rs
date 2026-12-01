@@ -163,18 +163,49 @@ impl<'a> Content<'a> {
 /// kind that says its encoding is UTF-8 (`enc=utf8`) is refuted by bytes that
 /// are no UTF-8, whatever rules it declares: what a kind says of its encoding,
 /// its bytes show. That check refutes and never proves.
-fn rules_verdict(content: Content<'_>, c: &FileMediaCandidate) -> Result<model::Rules, String> {
-    if c.urn.has_tag("enc", "utf8") && content.text().is_none() {
-        return Ok(model::Rules::Unmet);
+/// What a kind's content says of a file's content: whether its definition
+/// declares no rules, or declares rules the content meets or fails.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContentVerdict {
+    /// The definition declares no rules, and the kind's encoding does not
+    /// refute the content: the kind stands only on its extension.
+    Unruled,
+    /// The content meets every rule the definition declares.
+    Met,
+    /// The content fails a rule, or is no UTF-8 where the kind says `enc=utf8`.
+    Unmet,
+}
+
+/// What detection makes of `content` as the kind `urn`, whose definition
+/// declares `validation`: a kind that says `enc=utf8` is refuted by bytes
+/// that are no UTF-8, whatever its rules (a character the read window divides
+/// at its end is the window's); otherwise its declared rules are met or
+/// unmet, or it declares none. An invalid rule is the definition's error,
+/// named.
+pub fn content_verdict(
+    content: Content<'_>,
+    urn: &MediaUrn,
+    validation: Option<&MediaValidation>,
+) -> Result<ContentVerdict, String> {
+    if urn.has_tag("enc", "utf8") && content.text().is_none() {
+        return Ok(ContentVerdict::Unmet);
     }
-    match c.validation.as_ref().filter(|rules| rules.declares_rules()) {
-        None => Ok(model::Rules::Unruled),
-        Some(rules) => Ok(if rules.content_meets(content, &c.urn.to_string())? {
-            model::Rules::Met
+    match validation.filter(|rules| rules.declares_rules()) {
+        None => Ok(ContentVerdict::Unruled),
+        Some(rules) => Ok(if rules.content_meets(content, &urn.to_string())? {
+            ContentVerdict::Met
         } else {
-            model::Rules::Unmet
+            ContentVerdict::Unmet
         }),
     }
+}
+
+fn rules_verdict(content: Content<'_>, c: &FileMediaCandidate) -> Result<model::Rules, String> {
+    Ok(match content_verdict(content, &c.urn, c.validation.as_ref())? {
+        ContentVerdict::Unruled => model::Rules::Unruled,
+        ContentVerdict::Met => model::Rules::Met,
+        ContentVerdict::Unmet => model::Rules::Unmet,
+    })
 }
 
 fn formal(urn: &MediaUrn) -> ::tagged_urn::FormalUrn {
