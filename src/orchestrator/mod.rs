@@ -107,8 +107,8 @@ pub use executor::{
     adapter_groups_as_registered, bundled_cartridge_adapter_groups, bundled_providers_of,
     map_progress, run_dag_on_context, BundledProvider, CapProgressFn, CartridgeAdapterGroups,
     RefusedAdapterGroup,
-    CapStepProgressFn, CartridgeManager, CollateralCause, DagOutput, ExecutionContext,
-    ExecutionError, HostableCartridge, PeerSource, ProgressMapper, ProgressRangeError, RunCancel,
+    CapStepProgressFn, CartridgeManager, CartridgeRef, CollateralCause, DagOutput, ExecutionContext,
+    ExecutionError, HostableCartridge, InstalledCartridge, PeerSource, ProgressMapper, ProgressRangeError, RunCancel,
 };
 
 pub use stream_io::{

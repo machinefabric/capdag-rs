@@ -95,8 +95,17 @@ impl<'a> Inspection<'a> {
         for discovered in cartridge::installed(self.ctx).await? {
             // A cartridge discovery refuses is never run, so it inspects nothing;
             // `capdag cartridge list` says why it was refused.
-            if let DiscoveredCartridge::Directory { entry_point, id, cap_groups, .. } = discovered {
-                found.push((id, HostableCartridge { entry_point, identity: None, cap_groups, bundle_sha256: None }));
+            if let DiscoveredCartridge::Directory { entry_point, version_dir, id, cap_groups, .. } = discovered {
+                found.push((
+                    id,
+                    HostableCartridge {
+                        entry_point,
+                        version_dir: Some(version_dir),
+                        identity: None,
+                        cap_groups,
+                        bundle_sha256: None,
+                    },
+                ));
             }
         }
 

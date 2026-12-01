@@ -297,6 +297,72 @@ fn test8107_the_command_asks_the_cartridge_that_inspects_a_file() {
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
+// TEST8510: a cartridge `capdag dev install` installs from a compiled project
+// keeps its binary where its build put it, under the version directory
+// (`target/release/<name>` for Rust), with its cartridge.json at the version
+// directory's top. The command finds it there with the identity its
+// cartridge.json records: it asks it what a file is, and a run of a fabric cap
+// it serves (`identity`) is served by it, though nothing named its alias. The
+// entry is the inspecting fixture, put where a Rust build puts its binary: the
+// layout is what is under test, and a script stands in for the compiled binary
+// so the test builds no cartridge. A script cannot be a Windows `.exe`, so the
+// test is Unix's.
+#[cfg(unix)]
+#[test]
+fn test8510_a_dev_install_whose_entry_is_under_its_build_directory_is_found_with_its_identity() {
+    use std::os::unix::fs::PermissionsExt;
+    assert!(
+        python_runtime_available(),
+        "this e2e requires the interpreter the runtime launches cartridges with to have \
+         capdag, tagged-urn, cbor2 and ops installed: install the workspace's \
+         requirements.txt with it (`python -m pip install -r requirements.txt`)"
+    );
+    const RECORD: &str = "media:enc=utf8;ext=json;fmt=json;record";
+
+    let tmp = std::env::temp_dir().join(format!("capdag-dev-build-dir-e2e-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let home = tmp.join("home");
+    let files = tmp.join("files");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&files).unwrap();
+    std::fs::write(files.join("person.json"), r#"{"name": "ann"}"#).unwrap();
+
+    // A Rust project as its build leaves it: the binary under target/release/.
+    let project = tmp.join("json-inspector");
+    let built = project.join("target/release/json-inspector");
+    std::fs::create_dir_all(built.parent().unwrap()).unwrap();
+    std::fs::copy(crate_dir().join("tests/fixtures/json-inspector/cartridge.py"), &built).unwrap();
+    std::fs::set_permissions(&built, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (_, ok, err) = run_capdag(&home, &["dev", "install", project.to_str().unwrap()], None);
+    assert!(ok, "`dev install` of the built project failed: {err}");
+
+    // Installed as dev install lays it out: cartridge.json at the version
+    // directory's top, the binary where the build put it.
+    let version_dir = home
+        .join(".capdag/cartridges/dev")
+        .join(format!("v{}", capdag::CARTRIDGE_REGISTRY_VERSION))
+        .join("nightly/json-inspector/0.1.0");
+    assert!(version_dir.join("cartridge.json").is_file(), "no cartridge.json at {}", version_dir.display());
+    assert!(version_dir.join("target/release/json-inspector").is_file(), "the binary is not under {}", version_dir.display());
+    assert!(!version_dir.join("json-inspector").exists(), "the binary was moved out of its build directory");
+
+    // Detection asks it, so it was hosted with its identity.
+    let path = files.join("person.json").display().to_string();
+    let (out, _, err) = run_capdag(&home, &["--json", "--no-input", "run", &path, "--dry-run"], None);
+    assert_eq!(
+        planned_inputs(&out).get("person.json").map(String::as_str),
+        Some(RECORD),
+        "the dev-installed cartridge was not asked what person.json is; stdout:\n{out}\nstderr:\n{err}"
+    );
+
+    // A fabric cap it serves runs on it.
+    let (out, ok, err) = run_capdag(&home, &["run", "[in -> identity -> out]", "-"], Some("unchanged"));
+    assert!(ok, "the run of identity, served by the dev-installed cartridge, failed: {err}");
+    assert_eq!(out, "unchanged", "identity echoes its input; stderr:\n{err}");
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
 /// The `bundle.json` under a bundled-cartridges root.
 fn read_bundle_manifest(root: &Path) -> serde_json::Value {
     let bytes = std::fs::read(root.join("bundle.json")).expect("bundle.json was written");

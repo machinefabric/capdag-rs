@@ -216,6 +216,7 @@ impl Host for ScenarioHost {
             .iter()
             .map(|cartridge| HostableCartridge {
                 entry_point: self.cartridge_dir("bundled-cartridges", cartridge).join("cartridge"),
+                version_dir: Some(self.cartridge_dir("bundled-cartridges", cartridge)),
                 identity: Some((cartridge.id.clone(), cartridge.version.clone(), CartridgeChannel::Release)),
                 cap_groups: self.cap_groups(cartridge),
                 bundle_sha256: None,

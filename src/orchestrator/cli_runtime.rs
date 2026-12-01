@@ -40,7 +40,7 @@ use crate::bifaci::relay_switch::RelaySwitch;
 use crate::cap::registry::FabricRegistry;
 use crate::orchestrator::execute_plan::{EngineRuntime, MapFailurePolicy};
 use crate::orchestrator::executor::{
-    discover_bundled_cartridges, segment_activity_timeout, CartridgeManager, ExecutionContext,
+    discover_bundled_cartridges, segment_activity_timeout, CartridgeManager, CartridgeRef, ExecutionContext,
     HostableCartridge, PeerSource, CAP_DISPATCH_READY_TIMEOUT,
 };
 use crate::orchestrator::observe::RunKey;
@@ -432,22 +432,25 @@ impl CliHost {
         source: &PeerSource,
         cap_urn: &str,
     ) -> Result<(), PeerRefusal> {
-        let path = match source {
-            PeerSource::Dev(path) => path.clone(),
+        let provider = match source {
+            PeerSource::Dev(path) => CartridgeRef::Dev(path.clone()),
             PeerSource::Registry(id) => {
                 let manager = self.manager(sources).await.map_err(|e| registry_unreadable(cap_urn, &e))?;
-                manager
-                    .get_cartridge_path(id)
-                    .await
-                    .map_err(|e| install_failed(id, cap_urn, &e))?
+                CartridgeRef::Installed(
+                    manager
+                        .installed_cartridge(id)
+                        .await
+                        .map_err(|e| install_failed(id, cap_urn, &e))?,
+                )
             }
         };
+        let path = provider.entry_point().to_path_buf();
         if self.registered_paths.contains(&path) {
             return Ok(());
         }
         let manager = self.manager(sources).await.map_err(|e| registry_unreadable(cap_urn, &e))?;
         let cartridge = manager
-            .hostable(path.clone())
+            .hostable(provider)
             .await
             .map_err(|e| start_failed(source, cap_urn, &e))?;
         let ctx = self

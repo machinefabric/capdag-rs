@@ -345,8 +345,7 @@ pub async fn run(ctx: &Ctx, args: Args) -> CliResult<Exit> {
     if prints {
         say_rerun(ctx, &world, &rerun_state, &args, "Run it again with")?;
     }
-    let m = index(&running.line.machine.as_ref().expect("a line that runs writes its machine").base);
-    let runtime = runtime(ctx, &registry, &args, world.dev_binaries(Some(m))).await?;
+    let runtime = runtime(ctx, &registry, &args, world.dev_binaries().await?).await?;
     let (run, single_scalar) = planned_run(&world, &running, args.selector.as_deref()).await?;
     let settings = RunSettings { output: args.output.clone(), force: args.force };
     if ctx.term.json {

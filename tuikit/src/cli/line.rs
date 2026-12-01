@@ -216,8 +216,6 @@ pub struct Resolved {
     pub options: Vec<OpenOption>,
     /// Every cap its steps run.
     pub caps: Vec<CapUrn>,
-    /// The dev cartridges its steps need beyond the fabric: their directories.
-    pub dev_dirs: Vec<PathBuf>,
 }
 
 impl Resolved {
@@ -779,16 +777,20 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    /// The dev binaries the run is given: `--dev-bin`, and the dev
-    /// cartridges of the machines it resolved.
-    pub fn dev_binaries(&self, machine: Option<usize>) -> Vec<PathBuf> {
+    /// The dev cartridges the run is given: `--dev-bin`, and every dev
+    /// cartridge installed for the user that discovery admits, by its version
+    /// directory. A run takes a cap's cartridge from these before the bundle
+    /// and the registry, whether or not the fabric defines the cap.
+    pub async fn dev_binaries(&self) -> CliResult<Vec<PathBuf>> {
         let mut binaries: Vec<PathBuf> = self.dev_bins.clone();
-        if let Some(m) = machine {
-            if let Some(resolved) = self.machine(m).and_then(MachineFacts::resolved) {
-                binaries.extend(resolved.dev_dirs.iter().cloned());
+        for found in super::cartridge::installed(self.ctx).await? {
+            if let capdag::cartridge_discovery::DiscoveredCartridge::Directory { registry_url: None, version_dir, .. } =
+                found
+            {
+                binaries.push(version_dir);
             }
         }
-        binaries
+        Ok(binaries)
     }
 
     /// What is known of machine `m`, once it is.
@@ -965,19 +967,11 @@ impl<'a> World<'a> {
             return Ok(Needs::default());
         };
         let caps = resolved.caps.clone();
-        let dev_dirs = resolved.dev_dirs.clone();
         let mut here: Vec<CapUrn> = super::cartridge::bundled_caps(self.ctx).await?;
         here.extend(self.dev_caps()?);
         for found in super::cartridge::installed(self.ctx).await? {
-            if let capdag::cartridge_discovery::DiscoveredCartridge::Directory {
-                registry_url, cap_groups, version_dir, ..
-            } = found
-            {
-                let dev = registry_url.is_none();
-                if dev && !dev_dirs.iter().any(|dir| version_dir.starts_with(dir) || dir.starts_with(&version_dir)) {
-                    continue;
-                }
-                if !dev && self.ctx.offline {
+            if let capdag::cartridge_discovery::DiscoveredCartridge::Directory { registry_url, cap_groups, .. } = found {
+                if registry_url.is_some() && self.ctx.offline {
                     continue;
                 }
                 here.extend(cap_groups.iter().flat_map(|g| g.caps.iter().map(|c| c.urn.clone())));
@@ -1451,7 +1445,6 @@ pub async fn resolve_entry(ctx: &Ctx, registry: &Arc<FabricRegistry>, entry: &Ma
     // (`[shout-words cap:…]`), so the machine names it as it would a cap of
     // the fabric; the cap's definition is added to the registry's cache, where
     // the planner reads it.
-    let mut dev_dirs: Vec<PathBuf> = Vec::new();
     let mut declared = String::new();
     let mut found: HashSet<String> = HashSet::new();
     let resolution = loop {
@@ -1479,7 +1472,6 @@ pub async fn resolve_entry(ctx: &Ctx, registry: &Arc<FabricRegistry>, entry: &Ma
                             CliError::failed(format!("the dev cartridge's cap '{alias}' ({urn}) cannot be added to the registry"))
                                 .context(e.to_string())
                         })?;
-                        dev_dirs.push(dir);
                     }
                     Ok(None) => return Ok(MachineFacts::Unresolved(error)),
                     Err(e) => {
@@ -1510,7 +1502,7 @@ pub async fn resolve_entry(ctx: &Ctx, registry: &Arc<FabricRegistry>, entry: &Ma
         };
         options.extend(open_options(registry, &plan).await?);
     }
-    Ok(MachineFacts::Resolves(Resolved { resolution, inputs, outputs, options, caps, dev_dirs }))
+    Ok(MachineFacts::Resolves(Resolved { resolution, inputs, outputs, options, caps }))
 }
 
 /// The step options a strand's plan leaves to the run that it must be given:

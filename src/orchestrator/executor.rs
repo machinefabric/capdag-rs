@@ -773,8 +773,43 @@ pub enum PeerSource {
     /// A dev cartridge this manager was given: its binary.
     Dev(PathBuf),
     /// A cartridge of this manager's registry: its id. It is installed, or
-    /// installed when it is brought ([`CartridgeManager::get_cartridge_path`]).
+    /// installed when it is brought ([`CartridgeManager::installed_cartridge`]).
     Registry(String),
+}
+
+/// A version of a cartridge installed from a registry: the directory its
+/// `cartridge.json` is in, and the entry point that file names under it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstalledCartridge {
+    pub version_dir: PathBuf,
+    pub entry_point: PathBuf,
+}
+
+/// A cartridge a [`CartridgeManager`] hosts: a dev cartridge it was given, by
+/// its entry point, or a version installed from its registry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CartridgeRef {
+    Dev(PathBuf),
+    Installed(InstalledCartridge),
+}
+
+impl CartridgeRef {
+    /// The executable the host starts, which a host keys a cartridge by.
+    pub fn entry_point(&self) -> &Path {
+        match self {
+            CartridgeRef::Dev(path) => path,
+            CartridgeRef::Installed(installed) => &installed.entry_point,
+        }
+    }
+}
+
+/// A dev cartridge a [`CartridgeManager`] was given: the version directory it
+/// is installed in, when it was given as one (`None` for a bare binary), and
+/// the manifest its HELLO reports.
+#[derive(Debug, Clone)]
+struct DevCartridge {
+    version_dir: Option<PathBuf>,
+    manifest: CapManifest,
 }
 
 /// Manages cartridge discovery, download, and caching.
@@ -803,7 +838,8 @@ pub struct CartridgeManager {
     /// `capdag::FABRIC_MANIFEST_VERSION`; passed in at construction so
     /// tests can write provenance at arbitrary versions.
     fabric_manifest_version: u32,
-    dev_cartridges: HashMap<PathBuf, CapManifest>,
+    /// The dev cartridges this manager was given, by entry point.
+    dev_cartridges: HashMap<PathBuf, DevCartridge>,
 }
 
 impl CartridgeManager {
@@ -824,10 +860,11 @@ impl CartridgeManager {
     ) -> Self {
         use crate::bifaci::cartridge_json::CartridgeJson;
 
-        // Resolve dev paths: directories with cartridge.json → resolve entry point.
-        // Files → standalone binary. Directories without cartridge.json → each
-        // executable file inside is a separate binary cartridge.
-        let mut resolved: Vec<PathBuf> = Vec::new();
+        // Resolve dev paths: a directory with cartridge.json is an installed
+        // version, hosted by that directory and the entry point its
+        // cartridge.json names under it. A file is a bare binary, and so is
+        // each executable file in a directory without cartridge.json.
+        let mut resolved: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
         // Dev cartridges resolved via this code path always live under
         // the dev tree, so the folder they are held to is `dev`.
         // Registry-installed cartridges go through CartridgeManager's
@@ -835,12 +872,12 @@ impl CartridgeManager {
         let dev_folder = crate::bifaci::charter::RegistryFolder::Dev;
         for p in dev_binaries {
             if p.is_file() {
-                resolved.push(p);
+                resolved.push((p, None));
             } else if p.is_dir() {
                 match CartridgeJson::read_from_dir(&p, &dev_folder) {
                     Ok(cj) => {
                         let entry_point = cj.resolve_entry_point(&p);
-                        resolved.push(entry_point);
+                        resolved.push((entry_point, Some(p)));
                     }
                     Err(crate::bifaci::cartridge_json::CartridgeJsonError::NotFound(_)) => {
                         // No cartridge.json — treat each executable file as a separate binary cartridge
@@ -853,7 +890,7 @@ impl CartridgeManager {
                                         use std::os::unix::fs::PermissionsExt;
                                         if let Ok(meta) = std::fs::metadata(&path) {
                                             if meta.permissions().mode() & 0o111 != 0 {
-                                                resolved.push(path);
+                                                resolved.push((path, None));
                                             }
                                         }
                                     }
@@ -881,17 +918,20 @@ impl CartridgeManager {
             fabric_manifest_version,
             dev_cartridges: resolved
                 .into_iter()
-                .map(|p| {
+                .map(|(entry_point, version_dir)| {
                     (
-                        p,
-                        CapManifest::new(
-                            String::new(),
-                            String::new(),
-                            crate::bifaci::cartridge_repo::CartridgeChannel::Release,
-                            None,
-                            String::new(),
-                            Vec::new(),
-                        ),
+                        entry_point,
+                        DevCartridge {
+                            version_dir,
+                            manifest: CapManifest::new(
+                                String::new(),
+                                String::new(),
+                                crate::bifaci::cartridge_repo::CartridgeChannel::Release,
+                                None,
+                                String::new(),
+                                Vec::new(),
+                            ),
+                        },
                     )
                 })
                 .collect(),
@@ -909,10 +949,14 @@ impl CartridgeManager {
     pub async fn init(&mut self) -> Result<(), ExecutionError> {
         fs::create_dir_all(&self.cartridge_dir)?;
 
-        for (bin_path, _) in &self.dev_cartridges.clone() {
+        let dev_paths: Vec<PathBuf> = self.dev_cartridges.keys().cloned().collect();
+        for bin_path in &dev_paths {
             match self.discover_manifest(bin_path).await {
                 Ok(manifest) => {
-                    self.dev_cartridges.insert(bin_path.clone(), manifest);
+                    self.dev_cartridges
+                        .get_mut(bin_path)
+                        .expect("the keys were just read from this map")
+                        .manifest = manifest;
                 }
                 Err(e) => {
                     tracing::error!("[DevMode] Failed: {:?}: {}", bin_path, e);
@@ -1063,18 +1107,18 @@ impl CartridgeManager {
         &self,
         cap_urns: &[&str],
     ) -> Result<Vec<HostableCartridge>, ExecutionError> {
-        // Collect unique cartridge binaries needed for the DAG
-        let mut cartridge_paths: HashSet<PathBuf> = HashSet::new();
+        // The cartridges the DAG needs, each once, by entry point.
+        let mut cartridges: HashMap<PathBuf, CartridgeRef> = HashMap::new();
 
         for &cap_urn in cap_urns {
-            let (bin_path, _cartridge_id) = self.find_cartridge_binary(cap_urn).await?;
-            cartridge_paths.insert(bin_path);
+            let cartridge = self.find_cartridge(cap_urn).await?;
+            cartridges.insert(cartridge.entry_point().to_path_buf(), cartridge);
         }
 
-        // Also include ALL dev cartridge binaries — they may be needed for peer request
+        // Also include ALL dev cartridges — they may be needed for peer request
         // routing even if they don't directly appear in the DAG.
         for dev_path in self.dev_cartridges.keys() {
-            cartridge_paths.insert(dev_path.clone());
+            cartridges.insert(dev_path.clone(), CartridgeRef::Dev(dev_path.clone()));
         }
 
         // Every cartridge is hosted with the full cap_groups it declares —
@@ -1092,36 +1136,49 @@ impl CartridgeManager {
         // ever started that way: with a bundled cartridge ahead of it, or a
         // second registry cartridge after it, a registry cap waited 15 s for
         // an advertisement that never came.
-        let mut result: Vec<HostableCartridge> = Vec::with_capacity(cartridge_paths.len());
-        for path in cartridge_paths {
-            result.push(self.hostable(path).await?);
+        let mut result: Vec<HostableCartridge> = Vec::with_capacity(cartridges.len());
+        for (_, cartridge) in cartridges {
+            result.push(self.hostable(cartridge).await?);
         }
 
         Ok(result)
     }
 
-    /// The cartridge at `path` — a dev binary this manager was given, or an
-    /// installed one — as a host is given it: with every cap group it
-    /// declares. A dev cartridge's are the ones its HELLO reported at `init`;
-    /// an installed one's are read from its binary the same way, since the
+    /// `cartridge` — a dev cartridge this manager was given, or a version
+    /// installed from its registry — as a host is given it: with the version
+    /// directory it is installed in and every cap group it declares. A dev
+    /// cartridge's groups are the ones its HELLO reported at `init`; an
+    /// installed one's are read from its binary the same way, since the
     /// installed version is what runs.
-    pub async fn hostable(&self, path: PathBuf) -> Result<HostableCartridge, ExecutionError> {
-        if let Some(manifest) = self.dev_cartridges.get(&path) {
-            let identity = Some((manifest.name.clone(), manifest.version.clone(), manifest.channel));
-            return Ok(HostableCartridge {
-                entry_point: path,
-                identity,
-                cap_groups: manifest.cap_groups.clone(),
-                bundle_sha256: None,
-            });
+    pub async fn hostable(&self, cartridge: CartridgeRef) -> Result<HostableCartridge, ExecutionError> {
+        match cartridge {
+            CartridgeRef::Dev(path) => {
+                let dev = self.dev_cartridges.get(&path).ok_or_else(|| {
+                    ExecutionError::HostError(format!(
+                        "{} is not a dev cartridge this manager was given",
+                        path.display()
+                    ))
+                })?;
+                let manifest = &dev.manifest;
+                Ok(HostableCartridge {
+                    entry_point: path,
+                    version_dir: dev.version_dir.clone(),
+                    identity: Some((manifest.name.clone(), manifest.version.clone(), manifest.channel)),
+                    cap_groups: manifest.cap_groups.clone(),
+                    bundle_sha256: None,
+                })
+            }
+            CartridgeRef::Installed(InstalledCartridge { version_dir, entry_point }) => {
+                let manifest = self.discover_manifest(&entry_point).await?;
+                Ok(HostableCartridge {
+                    entry_point,
+                    version_dir: Some(version_dir),
+                    identity: None,
+                    cap_groups: manifest.cap_groups,
+                    bundle_sha256: None,
+                })
+            }
         }
-        let manifest = self.discover_manifest(&path).await?;
-        Ok(HostableCartridge {
-            entry_point: path,
-            identity: None,
-            cap_groups: manifest.cap_groups,
-            bundle_sha256: None,
-        })
     }
 
     /// What provides `cap_urn` — the cap a cartridge's peer call named — by
@@ -1142,7 +1199,7 @@ impl CartridgeManager {
         let mut dev: Vec<(&PathBuf, CapUrn)> = self
             .dev_cartridges
             .iter()
-            .flat_map(|(path, manifest)| manifest.all_caps().into_iter().map(move |cap| (path, cap.urn.clone())))
+            .flat_map(|(path, dev)| dev.manifest.all_caps().into_iter().map(move |cap| (path, cap.urn.clone())))
             .collect();
         dev.sort_by(|a, b| a.0.cmp(b.0));
         let dev_caps: Vec<CapUrn> = dev.iter().map(|(_, cap)| cap.clone()).collect();
@@ -1188,11 +1245,9 @@ impl CartridgeManager {
             .await
     }
 
-    /// Find the binary path for a cap URN.
-    async fn find_cartridge_binary(
-        &self,
-        cap_urn: &str,
-    ) -> Result<(PathBuf, String), ExecutionError> {
+    /// The cartridge that provides a cap URN: a dev cartridge this manager
+    /// was given, else its registry's, installed when it is not.
+    async fn find_cartridge(&self, cap_urn: &str) -> Result<CartridgeRef, ExecutionError> {
         let requested_urn =
             CapUrn::from_string(cap_urn).map_err(|e| ExecutionError::CartridgeNotFound {
                 cap_urn: format!("Invalid URN: {}: {}", cap_urn, e),
@@ -1207,12 +1262,12 @@ impl CartridgeManager {
         // would let a dev cartridge declaring a more-general cap short-circuit
         // the exact cap the alias named. See ../docs/07-dispatch.md,
         // "Resolution vs. dispatch: which predicate?".
-        for (bin_path, manifest) in &self.dev_cartridges {
-            for cap in manifest.all_caps() {
+        for (bin_path, dev) in &self.dev_cartridges {
+            for cap in dev.manifest.all_caps() {
                 // cap.urn is the declared candidate cap; requested_urn is the
                 // resolved cap we must run.
                 if cap.urn.is_equivalent(&requested_urn) {
-                    return Ok((bin_path.clone(), format!("dev:{}", bin_path.display())));
+                    return Ok(CartridgeRef::Dev(bin_path.clone()));
                 }
             }
         }
@@ -1253,15 +1308,14 @@ impl CartridgeManager {
                 }
             }
         };
-        let bin_path = self.get_cartridge_path(&cartridge_id).await?;
-        Ok((bin_path, cartridge_id))
+        Ok(CartridgeRef::Installed(self.installed_cartridge(&cartridge_id).await?))
     }
 
-    /// The entry point of cartridge `cartridge_id`'s installed version from
-    /// this manager's registry, or `None` when no version is installed.
+    /// Cartridge `cartridge_id`'s installed version from this manager's
+    /// registry, or `None` when no version is installed.
     /// Nothing is verified, downloaded or replaced: what is installed is only
     /// looked at.
-    async fn installed_path(&self, cartridge_id: &str) -> Result<Option<PathBuf>, ExecutionError> {
+    async fn installed_path(&self, cartridge_id: &str) -> Result<Option<InstalledCartridge>, ExecutionError> {
         let (registry_url, charter) = self.registry_charter(cartridge_id).await?;
         let folder = crate::bifaci::charter::RegistryFolder::Chartered(charter);
         let name_dir = self
@@ -1273,25 +1327,20 @@ impl CartridgeManager {
         if !name_dir.is_dir() {
             return Ok(None);
         }
-        self.installed_entry_point(cartridge_id, &name_dir, &folder, &registry_url)
+        self.installed_version(cartridge_id, &name_dir, &folder, &registry_url)
     }
 
+    /// The entry point of cartridge `cartridge_id`'s installed version
+    /// ([`Self::installed_cartridge`]).
     pub async fn get_cartridge_path(&self, cartridge_id: &str) -> Result<PathBuf, ExecutionError> {
-        if let Some(dev_path) = cartridge_id.strip_prefix("dev:") {
-            let path = PathBuf::from(dev_path);
-            if !path.exists() {
-                // A missing dev binary is a deployment problem — Environment.
-                return Err(ExecutionError::CartridgeExecutionFailed {
-                    cap_urn: cartridge_id.to_string(),
-                    code: None,
-                    class: crate::failure::AttributionClass::Environment,
-                    details: format!("Dev binary not found: {:?}", path),
-                    arg_urn: None,
-                });
-            }
-            return Ok(path);
-        }
+        Ok(self.installed_cartridge(cartridge_id).await?.entry_point)
+    }
 
+    /// The installed version of cartridge `cartridge_id` from this manager's
+    /// registry, installed first when none is. An installed version is
+    /// verified against the registry's signed manifest before it is
+    /// answered; one that fails is removed and installed again.
+    pub async fn installed_cartridge(&self, cartridge_id: &str) -> Result<InstalledCartridge, ExecutionError> {
         // Look for an existing installed cartridge in the registry-partitioned,
         // version-partitioned, channel-partitioned versioned layout:
         // `{cartridge_dir}/{slug}/v{cartridge_registry_version}/{channel}/{cartridge_id}/{version}/cartridge.json`.
@@ -1307,8 +1356,8 @@ impl CartridgeManager {
             .join(self.channel.as_str())
             .join(cartridge_id);
         if name_dir.is_dir() {
-            if let Some(entry_point) =
-                self.installed_entry_point(cartridge_id, &name_dir, &folder, &registry_url)?
+            if let Some(installed) =
+                self.installed_version(cartridge_id, &name_dir, &folder, &registry_url)?
             {
                 // Re-verify the installed binary against the registry's
                 // signed manifest on every use — a post-install tamper of
@@ -1322,31 +1371,29 @@ impl CartridgeManager {
                 // that ALSO fails verification is terminal (the registry
                 // itself is inconsistent).
                 match self
-                    .verify_cartridge_integrity(cartridge_id, &entry_point)
+                    .verify_cartridge_integrity(cartridge_id, &installed.entry_point)
                     .await
                 {
-                    Ok(()) => return Ok(entry_point),
+                    Ok(()) => return Ok(installed),
                     Err(e) => {
                         tracing::warn!(
                             cartridge_id,
-                            entry_point = %entry_point.display(),
+                            entry_point = %installed.entry_point.display(),
                             error = %e,
                             "installed cartridge failed integrity verification against the \
                              current signed manifest — discarding the stale install and \
                              re-downloading (every byte re-verifies before it can run)"
                         );
-                        if let Some(version_dir) = entry_point.parent() {
-                            if let Err(rm) = fs::remove_dir_all(version_dir) {
-                                // If the stale install cannot even be removed,
-                                // the original verification failure stands —
-                                // never run unverified bytes.
-                                tracing::error!(
-                                    version_dir = %version_dir.display(),
-                                    error = %rm,
-                                    "failed to remove stale cartridge install"
-                                );
-                                return Err(e);
-                            }
+                        if let Err(rm) = fs::remove_dir_all(&installed.version_dir) {
+                            // If the stale install cannot even be removed,
+                            // the original verification failure stands —
+                            // never run unverified bytes.
+                            tracing::error!(
+                                version_dir = %installed.version_dir.display(),
+                                error = %rm,
+                                "failed to remove stale cartridge install"
+                            );
+                            return Err(e);
                         }
                     }
                 }
@@ -1356,8 +1403,8 @@ impl CartridgeManager {
         self.download_cartridge(cartridge_id).await
     }
 
-    /// The entry point of a cartridge's installed version, or `None` when no
-    /// version is installed. `folder` is the registry folder the caller reached
+    /// A cartridge's installed version, or `None` when no version is
+    /// installed. `folder` is the registry folder the caller reached
     /// through (the one `self.registry_url`'s charter names); the version's
     /// cartridge.json is read against it via the charter rule.
     ///
@@ -1367,13 +1414,13 @@ impl CartridgeManager {
     /// manifest, another channel, or unreadable — is refused here too, naming
     /// it and why. It is not run, and it is not quietly installed over: the
     /// person decides to replace it.
-    fn installed_entry_point(
+    fn installed_version(
         &self,
         cartridge_id: &str,
         name_dir: &Path,
         folder: &crate::bifaci::charter::RegistryFolder,
         registry_url: &str,
-    ) -> Result<Option<PathBuf>, ExecutionError> {
+    ) -> Result<Option<InstalledCartridge>, ExecutionError> {
         use crate::cartridge_discovery::{admission, newest_version_dir, unreadable, AttachTerms};
 
         let mut version_dirs: Vec<PathBuf> = Vec::new();
@@ -1415,7 +1462,10 @@ impl CartridgeManager {
                 cj.registry_url
             )));
         }
-        Ok(Some(cj.resolve_entry_point(version_dir)))
+        Ok(Some(InstalledCartridge {
+            entry_point: cj.resolve_entry_point(version_dir),
+            version_dir: version_dir.clone(),
+        }))
     }
 
     /// The manifest `binary` entry for a cartridge's host-platform build,
@@ -1584,7 +1634,7 @@ impl CartridgeManager {
     /// (chain: baked roots → release-key certificate from the verified
     /// manifest sidecar → binary signature). Installer packages are never a
     /// fallback.
-    async fn download_cartridge(&self, cartridge_id: &str) -> Result<PathBuf, ExecutionError> {
+    async fn download_cartridge(&self, cartridge_id: &str) -> Result<InstalledCartridge, ExecutionError> {
         let registry_url = self.registry_url_required(cartridge_id)?.to_string();
         self.trust_required(cartridge_id)?;
         let (cartridge_info, binary) = self
@@ -1687,7 +1737,7 @@ impl CartridgeManager {
             ))
         })?;
 
-        Ok(binary_path)
+        Ok(InstalledCartridge { version_dir, entry_point: binary_path })
     }
 }
 
@@ -1873,36 +1923,29 @@ impl ExecutionContext {
         let (slave_int_sock, host_sock) = UnixStream::pair().map_err(ExecutionError::IoError)?;
 
         // --- CartridgeHostRuntime (async, in tokio task) ---
-        // Identity comes from one of two sources:
+        // Identity comes from one of two sources, and each cartridge says
+        // which (`HostableCartridge::version_dir`):
         //
-        //   1. Installed cartridges live at
-        //      `.../{slug}/v{registry_version}/{channel}/{name}/{version}/{entry}`.
-        //      The binary's parent dir holds cartridge.json; we open
-        //      the registry folder through its stored charter and
-        //      verify the charter rule (folder anchor ⇔ provenance
-        //      registry_url).
+        //   1. An installed cartridge — from a registry, `capdag dev
+        //      install`, or a bundle — is given with its version directory,
+        //      `.../{slug}/v{registry_version}/{channel}/{name}/{version}/`,
+        //      which holds its cartridge.json. Its entry point is wherever
+        //      that file names under it: a compiled dev install keeps its
+        //      binary where its build put it (`target/release/<name>`), so
+        //      the version directory is never taken from the entry point. We
+        //      open the registry folder through its stored charter and verify
+        //      the charter rule (folder anchor ⇔ provenance registry_url).
         //
-        //   2. Dev binaries live wherever cargo dropped them (a
-        //      target directory's `release/<name>`) and have no
-        //      cartridge.json. We fall back to the
-        //      orchestrator's `dev_fallback_channel` and treat the
-        //      registry_url as `None` (dev install). The cartridge
-        //      itself reports the same via HELLO at attach time.
+        //   2. A bare dev binary (`--dev-bin`, wherever cargo dropped it) has
+        //      no version directory and no cartridge.json. Its identity is
+        //      the one its HELLO reported, and its registry_url is `None`.
         //
-        // We choose between these at runtime by checking for
-        // cartridge.json's presence; the file is absent for dev
-        // binaries (no installer wrote it) and present for installed
-        // ones. Anywhere else fails hard — we never silently guess.
+        // A version directory without a readable cartridge.json, and a bare
+        // binary without an identity, fail hard — we never silently guess.
         let mut host = CartridgeHostRuntime::new();
-        for HostableCartridge { entry_point: path, identity: manifest_identity, cap_groups, bundle_sha256 } in &cartridges {
-            let version_dir = path.parent().ok_or_else(|| {
-                ExecutionError::HostError(format!(
-                    "cartridge binary {} has no parent directory",
-                    path.display()
-                ))
-            })?;
-            let cartridge_json_path = version_dir.join("cartridge.json");
-            if cartridge_json_path.exists() {
+        for HostableCartridge { entry_point: path, version_dir, identity: manifest_identity, cap_groups, bundle_sha256 } in &cartridges {
+            if let Some(version_dir) = version_dir {
+                let version_dir = version_dir.as_path();
                 // Installed-cartridge path. Walk up: version → name →
                 // channel → v{registry_version} → registry folder. The folder
                 // is FOUR levels up from the version dir (the registry-version
@@ -1911,8 +1954,9 @@ impl ExecutionContext {
                 // read_from_dir.
                 let folder_path = version_dir.ancestors().nth(4).ok_or_else(|| {
                     ExecutionError::HostError(format!(
-                        "cartridge path {} is not under a valid \
+                        "the version directory {} of {} is not under a valid \
                          {{slug}}/v{{registry_version}}/{{channel}}/{{name}}/{{version}}/ tree",
+                        version_dir.display(),
                         path.display()
                     ))
                 })?;
@@ -1964,9 +2008,10 @@ impl ExecutionContext {
                     ),
                 }
             } else {
-                // Dev binary (no cartridge.json on disk). Identity comes from the
-                // manifest the cartridge reported during the pre-registration HELLO
-                // probe. registry_url is None (dev install = absent registry).
+                // A bare dev binary: no installer placed it, so it has no
+                // cartridge.json. Identity comes from the manifest the
+                // cartridge reported during the pre-registration HELLO probe.
+                // registry_url is None (a dev cartridge claims no registry).
                 let (name, version, channel) = manifest_identity.as_ref().ok_or_else(|| {
                     ExecutionError::HostError(format!(
                         "dev binary {} has no manifest identity \
@@ -1976,7 +2021,7 @@ impl ExecutionContext {
                 })?;
                 if bundle_sha256.is_some() {
                     return Err(ExecutionError::HostError(format!(
-                        "bundled cartridge {} has no cartridge.json beside it",
+                        "bundled cartridge {} was given with no version directory",
                         path.display()
                     )));
                 }
@@ -4297,15 +4342,23 @@ pub(crate) fn segment_activity_timeout(graph: &ResolvedGraph) -> Result<u64, Exe
     }
 }
 
-/// One cartridge a host is given: its entry point, its identity (a dev
-/// binary's from its HELLO, a bundled cartridge's from discovery; `None` for a
-/// registry install, whose `cartridge.json` states it), the cap groups it
-/// serves, and, for a bundled
-/// cartridge, the directory hash its build's signed bundle manifest records,
-/// which the host holds the directory to each time it starts it.
+/// One cartridge a host is given: its entry point; the version directory it is
+/// installed in, whose `cartridge.json` states its identity and provenance
+/// (`None` only for a bare dev binary, which no installer placed); its identity
+/// (a bare dev binary's from its HELLO, which is the only identity it has, a
+/// bundled cartridge's from discovery, `None` for a registry install); the cap
+/// groups it serves; and, for a bundled cartridge, the directory hash its
+/// build's signed bundle manifest records, which the host holds the directory
+/// to each time it starts it.
+///
+/// The version directory is never derived from the entry point: an installed
+/// cartridge's `cartridge.json` names its entry by a path relative to the
+/// version directory, and a compiled dev install keeps its binary where its
+/// build put it (`target/release/<name>`, `.build/release/<name>`).
 #[derive(Debug, Clone)]
 pub struct HostableCartridge {
     pub entry_point: PathBuf,
+    pub version_dir: Option<PathBuf>,
     pub identity: Option<(
         String,
         String,
@@ -4357,6 +4410,7 @@ pub async fn discover_bundled_cartridges(
         match discovered {
             crate::cartridge_discovery::DiscoveredCartridge::Directory {
                 entry_point,
+                version_dir,
                 id,
                 channel: cart_channel,
                 version,
@@ -4366,6 +4420,7 @@ pub async fn discover_bundled_cartridges(
             } => {
                 out.push(HostableCartridge {
                     entry_point,
+                    version_dir: Some(version_dir),
                     identity: Some((id, version, cart_channel)),
                     cap_groups,
                     bundle_sha256,
