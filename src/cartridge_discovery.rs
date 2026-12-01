@@ -952,7 +952,7 @@ mod tests {
     // a real bifaci binary, so both end at HandshakeFailed — proving discovery
     // REACHED them (was not filtered out by a registry pin), which is the
     // behavior under test. A registry-pin rejection would instead surface
-    // BadInstallation and never probe.
+    // Misplaced and never probe.
     #[tokio::test]
     async fn test1875_scan_all_reaches_both_dev_and_registry_slugs() {
         let root = tempdir().unwrap();
