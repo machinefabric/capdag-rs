@@ -417,9 +417,30 @@ pub fn target_choice(registry: &FabricRegistry, target: &p::ConvergentTargetInfo
     // or its URN where it has none. Its title is in the detail.
     let urn = target.media_def.to_string();
     let value = registry.display_alias_for_urn(&urn).map_err(registry_failure)?.unwrap_or_else(|| urn.clone());
+    // A target that may be several file types (a save that writes JSON of any
+    // shape) is offered once, with the file types it may be, each by its
+    // alias or its URN; one that is a file type itself needs no such list.
+    let is_its_own_file_type = target.bookends.len() == 1 && target.bookends[0].is_equivalent(&target.media_def);
+    let may_be = if is_its_own_file_type {
+        String::new()
+    } else {
+        let files = target
+            .bookends
+            .iter()
+            .map(|file| {
+                let file_urn = file.to_string();
+                Ok(registry.display_alias_for_urn(&file_urn).map_err(registry_failure)?.unwrap_or(file_urn))
+            })
+            .collect::<CliResult<Vec<String>>>()?;
+        format!(" · as {}", files.join(" or "))
+    };
     Ok(Choice {
         label: value.clone(),
-        detail: format!("{title} · {how} · {} step{}", target.min_total_steps, if target.min_total_steps == 1 { "" } else { "s" }),
+        detail: format!(
+            "{title} · {how} · {} step{}{may_be}",
+            target.min_total_steps,
+            if target.min_total_steps == 1 { "" } else { "s" }
+        ),
         urn: Some(urn),
         value,
     })

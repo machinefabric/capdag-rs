@@ -152,30 +152,46 @@ fn first_listed(played: &Played) -> String {
     first["notation"].as_str().expect("a machine has its notation").to_string()
 }
 
-// TEST23350: the machines that make something of a CSV are offered nearest to
-// what `--to` asks first. `--to json` asks for a JSON value of any shape, which
-// repairing the CSV's text as JSON gives exactly, so that comes first;
-// `--to json-records` asks for a JSON list of records, which a one-step
-// conversion of the CSV gives exactly, so a conversion comes first. The CSV is
-// named by its alias, or by none, never by its title.
+// TEST23350: a plan ends on a file type, whatever `--to` names: the machines
+// that make JSON of a CSV, `--to json` (JSON content of any shape) and
+// `--to json-records` (a JSON list of records), each end in a save, and none
+// ends on JSON content no file holds, such as the CSV's text repaired as JSON.
+// The CSV is named by its alias, or by none, never by its title.
 #[test]
-fn test23350_a_csv_to_json_ranks_by_what_to_asks_for() {
+fn test23350_a_csv_to_json_ends_every_machine_in_a_save() {
     let dir = tempfile::tempdir().expect("a working directory");
     let value = play(&["run", "people.csv", "--to", "json", "--dry-run"], Mode::Json, serde_json::json!([]), dir.path());
     assert_eq!(value.code, Some(0), "{}", value.shown);
-    let first = first_listed(&value);
-    assert!(first.contains("-> repair-json ->"), "--to json offers repairing the text as JSON first: {first}\n{}", value.stdout);
-
     let records =
         play(&["run", "people.csv", "--to", "json-records", "--dry-run"], Mode::Json, serde_json::json!([]), dir.path());
     assert_eq!(records.code, Some(0), "{}", records.shown);
-    let first = first_listed(&records);
-    assert!(
-        first.starts_with("[(input=csv) -> ") && first.ends_with(" -> (output=json-records)]") && !first.contains('\n'),
-        "--to json-records offers a one-step conversion of the CSV first: {first}\n{}",
-        records.stdout
-    );
-    assert!(!first.contains("repair-json"), "{first}");
+
+    for (to, played) in [("json", &value), ("json-records", &records)] {
+        let machines: Vec<String> = played
+            .stdout
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).expect("a JSON line"))
+            .filter(|r| r["type"] == "machine")
+            .map(|r| r["notation"].as_str().expect("a machine has its notation").to_string())
+            .collect();
+        assert!(!machines.is_empty(), "--to {to} lists machines\n{}", played.stdout);
+        for notation in &machines {
+            // The last step before the output is the save of the file.
+            let last_step = notation
+                .rsplit(" -> ")
+                .nth(1)
+                .unwrap_or_else(|| panic!("a machine has a step: {notation}"));
+            assert!(
+                last_step.contains("save"),
+                "--to {to}: every machine ends in a save, writing a file: {notation}\n{}",
+                played.stdout
+            );
+        }
+        assert!(
+            !first_listed(played).ends_with("-> repair-json -> (output=json)]"),
+            "--to {to}: repairing the text as JSON gives content no file holds, so it is no machine's end"
+        );
+    }
     for played in [&value, &records] {
         let input = played
             .stdout

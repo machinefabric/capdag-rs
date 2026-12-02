@@ -189,11 +189,15 @@ pub struct LiveCapFab {
     live_contents: Result<Vec<MediaUrn>, String>,
 }
 
-/// Information about a reachable target from a source media type.
+/// Information about a reachable target from a source media type: a node a
+/// route reaches, one target however many file types it may be.
 #[derive(Debug, Clone)]
 pub struct ReachableTargetInfo {
-    /// The target media URN
+    /// The target: the media its routes give
     pub media_def: MediaUrn,
+    /// The bookends (file types) the target ends on, in structural order:
+    /// one, or one for each shape it may have
+    pub bookends: Vec<MediaUrn>,
     /// Human-readable display name (from media registry)
     pub display_name: String,
     /// Minimum number of steps to reach this target
@@ -656,6 +660,16 @@ impl LiveCapFab {
     /// target) does not reach it: a possibility is no guarantee.
     fn reaches(node: &MediaUrn, target: &MediaUrn) -> bool {
         node.satisfies(target)
+    }
+
+    /// Whether a route arrives at `target` at `node`: the node is inside the
+    /// target ([`reaches`](Self::reaches)) and ends on bookends
+    /// ([`is_bookend`](Self::is_bookend)). A plan ends on a file type, so a
+    /// node inside the target that ends on none (content no file holds, such
+    /// as JSON a save cap has yet to write) is a step on the way, searched
+    /// past like any other.
+    pub(crate) fn arrives(&self, node: &MediaUrn, target: &MediaUrn) -> bool {
+        Self::reaches(node, target) && self.is_bookend(node)
     }
 
     /// Rebuild the graph from a list of capabilities.
@@ -1325,12 +1339,12 @@ impl LiveCapFab {
             }
         }
 
-        // The states that reach the target: media inside it, reached by a
-        // step, not waiting on a ForEach's cap.
+        // The states that arrive at the target: media inside it that ends on
+        // bookends, reached by a step, not waiting on a ForEach's cap.
         let mut distances: HashMap<SearchState, usize> = HashMap::new();
         let mut backward: VecDeque<SearchState> = VecDeque::new();
         for state in &reached_by_a_step {
-            if !state.2 && Self::reaches(&state.0, target) {
+            if !state.2 && self.arrives(&state.0, target) {
                 distances.insert(state.clone(), 0);
                 backward.push_back(state.clone());
             }
@@ -1461,6 +1475,7 @@ impl LiveCapFab {
                         ReachableTargetCardinality {
                             info: ReachableTargetInfo {
                                 media_def: edge.to_spec.clone(),
+                                bookends: Vec::new(),
                                 display_name: edge.to_spec.to_string(),
                                 min_path_length: new_depth as i32,
                                 path_count: 0,
@@ -1492,42 +1507,28 @@ impl LiveCapFab {
             }
         }
 
-        // The targets are the bookends the reached nodes end on. Reachability
-        // in the cap graph includes URNs that exist only as cap-input
-        // wildcards (e.g. `media:enc=utf8`, `media:integer;numeric`). Such
-        // URNs describe the value type a cap accepts, not a file format that
-        // can sit on disk, so they are never valid transmute targets. A node
-        // that may have several shapes reaches each bookend it ends on, one
-        // target each. The bookends are precomputed at sync time from the
-        // live media registry — no registry call here.
-        let mut by_bookend: HashMap<MediaUrn, ReachableTargetCardinality> = HashMap::new();
-        for reached in results.into_values() {
-            for bookend in self.ends_on(&reached.info.media_def) {
-                match by_bookend.get_mut(bookend) {
-                    Some(target) => {
-                        target.info.min_path_length =
-                            target.info.min_path_length.min(reached.info.min_path_length);
-                        target.info.path_count += reached.info.path_count;
-                        target.reached_scalar |= reached.reached_scalar;
-                        target.reached_sequence |= reached.reached_sequence;
-                    }
-                    None => {
-                        by_bookend.insert(
-                            bookend.clone(),
-                            ReachableTargetCardinality {
-                                info: ReachableTargetInfo {
-                                    media_def: bookend.clone(),
-                                    display_name: bookend.to_string(),
-                                    ..reached.info.clone()
-                                },
-                                ..reached.clone()
-                            },
-                        );
-                    }
+        // The targets are the reached nodes that end on bookends, each one
+        // target however many file types it may be, carrying the bookends it
+        // ends on and every route to it; `results` already merged the nodes
+        // by equivalence. Reachability in the cap graph includes URNs that
+        // exist only as cap-input wildcards (e.g. `media:enc=utf8`,
+        // `media:integer;numeric`): such a node ends on no bookend and is no
+        // target. A node equivalent to the source is not listed: a round
+        // trip offers what the source already is. The bookends are
+        // precomputed at sync time from the live media registry — no
+        // registry call here.
+        let mut targets: Vec<ReachableTargetCardinality> = results
+            .into_values()
+            .filter(|reached| !reached.info.media_def.is_equivalent(source))
+            .filter_map(|mut reached| {
+                let bookends = self.ends_on(&reached.info.media_def);
+                if bookends.is_empty() {
+                    return None;
                 }
-            }
-        }
-        let mut targets: Vec<_> = by_bookend.into_values().collect();
+                reached.info.bookends = bookends.to_vec();
+                Some(reached)
+            })
+            .collect();
 
         // Sort by (min_path_length, display_name).
         //
@@ -1633,7 +1634,7 @@ impl LiveCapFab {
             }
 
             let mut current_path: Vec<StrandStep> = Vec::new();
-            let mut visited: HashSet<(MediaUrn, bool)> = HashSet::new();
+            let mut visited: HashSet<SearchState> = HashSet::new();
             let mut nodes_this_depth: u64 = 0;
 
             self.iddfs_find_paths(
@@ -1736,7 +1737,7 @@ impl LiveCapFab {
             }
 
             let mut current_path: Vec<StrandStep> = Vec::new();
-            let mut visited: HashSet<(MediaUrn, bool)> = HashSet::new();
+            let mut visited: HashSet<SearchState> = HashSet::new();
             let paths_before = all_paths.len();
             let mut nodes_this_depth: u64 = 0;
 
@@ -1808,7 +1809,7 @@ impl LiveCapFab {
         step_title_query: Option<&str>,
         distances: &HashMap<SearchState, usize>,
         current_path: &mut Vec<StrandStep>,
-        visited: &mut HashSet<(MediaUrn, bool)>,
+        visited: &mut HashSet<SearchState>,
         all_paths: &mut Vec<Strand>,
         depth_limit: usize,
         max_paths: usize,
@@ -1827,14 +1828,14 @@ impl LiveCapFab {
             return;
         }
 
-        // Check if we've reached the target: the node is inside it (`reaches`).
-        // Skip this check at the starting node (empty path) — when source==target,
-        // we still want to explore edges to find round-trip transformation paths.
+        // A route arrives where its node is inside the target and ends on
+        // bookends (`arrives`); not at the starting node (a route takes a
+        // step), and not on a ForEach, whose scalar cap must come next.
         let pending_foreach = matches!(
             current_path.last().map(|step| &step.step_type),
             Some(StrandStepType::ForEach { .. })
         );
-        if !current_path.is_empty() && Self::reaches(current, target) {
+        if !current_path.is_empty() && !pending_foreach && self.arrives(current, target) {
             if current_path.len() == depth_limit {
                 let cap_step_count = current_path.iter().filter(|s| s.is_cap()).count() as i32;
 
@@ -1860,25 +1861,20 @@ impl LiveCapFab {
                     }
                 }
             }
-            // For round-trip paths (source==target), don't return early —
-            // continue exploring edges to find longer paths through this node.
-            if !pending_foreach && !source.is_equivalent(target) {
-                return;
-            }
+            // The search goes on past a node that arrives while depth
+            // remains: a route may pass through nodes inside the target
+            // before its end.
         }
 
         if current_path.len() >= depth_limit {
             return;
         }
 
-        let visit_key = (current.clone(), is_sequence);
-        // For round-trip paths (source==target), don't mark target-equivalent nodes
-        // as visited. This allows the DFS to return to the target through different
-        // intermediate paths. Cycle prevention is handled by depth_limit.
-        let is_roundtrip = source.is_equivalent(target);
-        if !(is_roundtrip && Self::reaches(current, target)) {
-            visited.insert(visit_key.clone());
-        }
+        // A route is loop-free: it never steps into a state equivalent to
+        // one it has been at, its start included, so it never returns to the
+        // source's own type.
+        let visit_key: SearchState = (current.clone(), is_sequence, pending_foreach);
+        visited.insert(visit_key.clone());
 
         // The steps a route through the next state has left to reach the target.
         let steps_left = depth_limit - current_path.len() - 1;
@@ -1894,9 +1890,8 @@ impl LiveCapFab {
             if !distances.get(&next_state).is_some_and(|distance| *distance <= steps_left) {
                 continue;
             }
-            let next_visit_key = (edge.to_spec.clone(), next_is_seq);
 
-            if !visited.contains(&next_visit_key) {
+            if !visited.contains(&next_state) {
                 // A fabricated cap's single input is its MAIN (stdin) input, fed by the
                 // previous cap in the path being built, or by the strand input when
                 // this is the first cap. Path finding routes solely on main input→
@@ -3701,13 +3696,14 @@ mod tests {
     }
 
     // =========================================================================
-    // Round-trip path tests (source == target)
+    // Loop-free routes (a route never returns to where it has been)
     // =========================================================================
 
-    // TEST1289: BFS reachable targets includes the source itself when round-trip paths exist.
-    // A→B and B→A means A is reachable from A (via A→B→A).
+    // TEST1289: Reachable targets never list the source's own type: a round
+    // trip offers what the source already is. A→B and B→A list B from A, and
+    // not A.
     #[test]
-    fn test1289_bfs_reachable_includes_source_roundtrip() {
+    fn test1289_bfs_reachable_excludes_the_source_s_own_type() {
         let mut graph = LiveCapFab::new();
 
         // text → integer (coerce)
@@ -3730,26 +3726,44 @@ mod tests {
 
         let source = MediaUrn::from_string("media:enc=utf8").unwrap();
         let targets = graph.get_reachable_targets(&source, false, 5).expect("the source is a file type");
-
-        // Source should be reachable (via text→integer→text)
-        let has_self = targets
-            .iter()
-            .any(|t| t.media_def.is_equivalent(&source));
+        let listed: Vec<String> = targets.iter().map(|t| t.media_def.to_string()).collect();
         assert!(
-            has_self,
-            "BFS must find source as reachable target in round-trip graph. Found: {:?}",
-            targets
-                .iter()
-                .map(|t| t.media_def.to_string())
-                .collect::<Vec<_>>()
+            !targets.iter().any(|t| t.media_def.is_equivalent(&source)),
+            "the source's own type is no target: {listed:?}"
+        );
+        assert!(
+            targets.iter().any(|t| t.media_def.is_equivalent(&MediaUrn::from_string("media:integer;numeric").unwrap())),
+            "what the source becomes is listed: {listed:?}"
         );
     }
 
-    // TEST1290: IDDFS find_paths_to_exact_target finds round-trip paths when source == target.
-    // This was a bug where the visited set blocked returning to the source, and
-    // early return on target hit at wrong depth prevented exploration.
+    // TEST1290: A route is loop-free: from a type to itself, A→B and B→A give
+    // no route, since every route back steps into the source.
     #[test]
-    fn test1290_iddfs_finds_roundtrip_paths() {
+    fn test1290_iddfs_finds_no_route_back_to_the_source() {
+        let mut graph = LiveCapFab::new();
+
+        graph.add_cap(&make_test_cap("media:a", "media:b", "a-to-b", "A to B"));
+        graph.add_cap(&make_test_cap("media:b", "media:a", "b-to-a", "B to A"));
+
+        let source = MediaUrn::from_string("media:a").unwrap();
+        let bookends: HashSet<MediaUrn> =
+            ["media:a", "media:b"].iter().map(|s| MediaUrn::from_string(s).unwrap()).collect();
+        graph.set_bookends(&bookends);
+
+        let paths = graph.find_paths_to_exact_target(&source, &source, false, 5, 100).expect("the source is a file type");
+        assert!(
+            paths.is_empty(),
+            "no loop-free route returns to the source: {:?}",
+            paths.iter().map(|p| p.description.clone()).collect::<Vec<_>>()
+        );
+    }
+
+    // TEST1291: Loop-freedom holds over a sequence too: through a ForEach,
+    // text → integer → text gives no route from a sequence of text back to
+    // text.
+    #[test]
+    fn test1291_iddfs_finds_no_route_back_with_sequence() {
         let mut graph = LiveCapFab::new();
 
         // text → integer
@@ -3768,111 +3782,52 @@ mod tests {
         ));
 
         let source = MediaUrn::from_string("media:enc=utf8").unwrap();
-        let target = MediaUrn::from_string("media:enc=utf8").unwrap();
-
         graph.set_bookends(&[source.clone()].into_iter().collect());
-
-        let paths = graph.find_paths_to_exact_target(&source, &target, false, 5, 100).expect("the source is a file type");
+        let paths = graph.find_paths_to_exact_target(&source, &source, true, 5, 100).expect("the source is a file type");
 
         assert!(
-            !paths.is_empty(),
-            "IDDFS must find round-trip paths (textable→integer→textable). Got 0 paths."
-        );
-
-        // The shortest round-trip should be 2 steps
-        let shortest = paths.iter().min_by_key(|p| p.total_steps).unwrap();
-        assert_eq!(
-            shortest.total_steps, 2,
-            "Shortest round-trip should be 2 steps (coerce + coerce back)"
+            paths.is_empty(),
+            "no loop-free route returns to the source's own type: {:?}",
+            paths.iter().map(|p| p.description.clone()).collect::<Vec<_>>()
         );
     }
 
-    // TEST1291: IDDFS round-trip paths are also found with is_sequence=true.
-    // The ForEach/Collect edges must not block round-trip discovery.
+    // TEST1292: Reachable targets and the path search agree on a cycle: from
+    // A in A→B→C→A, B and C are listed and found, and A neither.
     #[test]
-    fn test1291_iddfs_roundtrip_with_sequence() {
+    fn test1292_bfs_iddfs_agree_on_a_cycle() {
         let mut graph = LiveCapFab::new();
-
-        // text → integer
-        graph.add_cap(&make_test_cap(
-            "media:enc=utf8",
-            "media:integer;numeric",
-            "coerce-to-int",
-            "Coerce to Integer",
-        ));
-        // integer → text
-        graph.add_cap(&make_test_cap(
-            "media:integer;numeric",
-            "media:enc=utf8",
-            "coerce-to-text",
-            "Coerce to Text",
-        ));
-
-        let source = MediaUrn::from_string("media:enc=utf8").unwrap();
-        let target = MediaUrn::from_string("media:enc=utf8").unwrap();
-
-        // With is_sequence=true, the path goes through ForEach first
-        graph.set_bookends(&[source.clone()].into_iter().collect());
-        let paths = graph.find_paths_to_exact_target(&source, &target, true, 5, 100).expect("the source is a file type");
-
-        assert!(
-            !paths.is_empty(),
-            "IDDFS must find round-trip paths even with is_sequence=true. Got 0 paths."
-        );
-    }
-
-    // TEST1292: BFS and IDDFS agree that round-trip targets exist.
-    // If BFS says target X is reachable from source X, IDDFS must find at least one path.
-    #[test]
-    fn test1292_bfs_iddfs_roundtrip_consistency() {
-        let mut graph = LiveCapFab::new();
-
-        // Build a small graph: A→B, B→C, C→A. Use concrete media
-        // URNs that the test then declares as bookends so they are
-        // valid transmute sources/targets — `get_reachable_targets`
-        // filters its results down to bookend nodes only (the
-        // production wiring populates this via the live media
-        // registry; tests do it explicitly via `set_bookends`).
         graph.add_cap(&make_test_cap("media:a", "media:b", "a-to-b", "A to B"));
         graph.add_cap(&make_test_cap("media:b", "media:c", "b-to-c", "B to C"));
         graph.add_cap(&make_test_cap("media:c", "media:a", "c-to-a", "C to A"));
 
-        let bookends: HashSet<MediaUrn> = ["media:a", "media:b", "media:c"]
-            .iter()
-            .map(|s| MediaUrn::from_string(s).unwrap())
-            .collect();
+        let urn = |s: &str| MediaUrn::from_string(s).unwrap();
+        let bookends: HashSet<MediaUrn> = ["media:a", "media:b", "media:c"].iter().map(|s| urn(s)).collect();
         graph.set_bookends(&bookends);
 
-        let source = MediaUrn::from_string("media:a").unwrap();
+        let source = urn("media:a");
+        let mut listed: Vec<MediaUrn> = graph
+            .get_reachable_targets(&source, false, 5)
+            .expect("the source is a file type")
+            .into_iter()
+            .map(|t| t.media_def)
+            .collect();
+        listed.sort();
+        assert_eq!(listed, vec![urn("media:b"), urn("media:c")], "the source's own type is no target");
 
-        // BFS should find source as reachable (via A→B→C→A)
-        let bfs_targets = graph.get_reachable_targets(&source, false, 5).expect("the source is a file type");
-        let bfs_has_self = bfs_targets
-            .iter()
-            .any(|t| t.media_def.is_equivalent(&source));
-        assert!(
-            bfs_has_self,
-            "BFS must find A reachable from A in cyclic graph"
-        );
-
-        // IDDFS must also find paths
-        let target = MediaUrn::from_string("media:a").unwrap();
-        let iddfs_paths = graph.find_paths_to_exact_target(&source, &target, false, 5, 100).expect("the source is a file type");
-        assert!(
-            !iddfs_paths.is_empty(),
-            "IDDFS must find round-trip paths when BFS says target is reachable. BFS found {} targets including self, IDDFS found 0 paths.",
-            bfs_targets.len()
-        );
-
-        // Shortest path should be 3 steps (A→B→C→A)
-        let shortest = iddfs_paths.iter().min_by_key(|p| p.total_steps).unwrap();
-        assert_eq!(shortest.total_steps, 3);
+        for target in [urn("media:b"), urn("media:c")] {
+            assert!(
+                !graph.find_paths_to_exact_target(&source, &target, false, 5, 100).expect("the source is a file type").is_empty(),
+                "a listed target has a route: {target}"
+            );
+        }
+        assert!(graph.find_paths_to_exact_target(&source, &source, false, 5, 100).expect("the source is a file type").is_empty());
     }
 
     // TEST7229: a node that may have several shapes ends on the bookends its
     // shapes are, read complete. A save that gives JSON which may or may not
     // be a list and may or may not be a record ends on the four JSON file
-    // types, each a target of a route through it; a search for the JSON file
+    // types, and is one target carrying all four; a search for the JSON file
     // type, which holds all four, finds the route, and one for the JSON record
     // file does not, since the save may give a list or a value. A node one of
     // whose shapes is no file type ends on none.
@@ -3899,16 +3854,11 @@ mod tests {
         assert!(graph.is_bookend(&urn(SAVED)));
         assert_eq!(graph.ends_on(&urn(SAVED)), files.as_slice(), "one bookend for each shape");
 
-        let mut targets: Vec<MediaUrn> = graph
-            .get_reachable_targets(&source, false, 3).expect("the source is a file type")
-            .into_iter()
-            .map(|t| {
-                assert_eq!(t.min_path_length, 1, "{} is one save away", t.media_def);
-                t.media_def
-            })
-            .collect();
-        targets.sort();
-        assert_eq!(targets, files, "every file type the save may give is a target");
+        let targets = graph.get_reachable_targets(&source, false, 3).expect("the source is a file type");
+        assert_eq!(targets.len(), 1, "the save's result is one target, however many file types it may be");
+        assert!(targets[0].media_def.is_equivalent(&urn(SAVED)), "the target is what the save gives");
+        assert_eq!(targets[0].min_path_length, 1, "one save away");
+        assert_eq!(targets[0].bookends, files, "it carries every file type it may be");
 
         // The save may give any JSON, so it reaches the JSON file type, which
         // holds all four, and gives what it may be; it does not reach the
@@ -4001,6 +3951,93 @@ mod tests {
         assert!(
             !titles.iter().any(|t| t == "Save as JSON"),
             "the generic save may write a list or a value, so it does not reach a JSON record file: {titles:?}"
+        );
+    }
+
+    // TEST7428: A route may pass through a node inside the target before its
+    // end: with a → t1 and t1 → t2, both inside the target and both file
+    // types, the route to t1 and the route on to t2 are both found, the
+    // shorter first
+    #[test]
+    fn test7428_a_route_passes_through_a_node_inside_the_target() {
+        let urn = |s: &str| MediaUrn::from_string(s).unwrap();
+        let mut graph = LiveCapFab::new();
+        graph.add_cap(&make_test_cap("media:a", "media:t;one", "a-to-t1", "A to T1"));
+        graph.add_cap(&make_test_cap("media:t;one", "media:t;two", "t1-to-t2", "T1 to T2"));
+        let bookends: HashSet<MediaUrn> = ["media:a", "media:t;one", "media:t;two"].iter().map(|s| urn(s)).collect();
+        graph.set_bookends(&bookends);
+
+        let routes = graph
+            .find_paths_to_exact_target(&urn("media:a"), &urn("media:t"), false, 4, 10)
+            .expect("the source is a file type");
+        let gives: Vec<String> = routes.iter().map(|r| r.target_media_urn.to_string()).collect();
+        assert_eq!(gives.len(), 2, "both routes are found: {gives:?}");
+        assert!(routes[0].target_media_urn.is_equivalent(&urn("media:t;one")), "{gives:?}");
+        assert_eq!(routes[0].cap_step_count, 1);
+        assert!(routes[1].target_media_urn.is_equivalent(&urn("media:t;two")), "{gives:?}");
+        assert_eq!(routes[1].cap_step_count, 2);
+    }
+
+    // TEST7429: What a source can become is one target per node: from a YAML
+    // record, the generic JSON save's result is listed once, carrying the four
+    // JSON file types it may be, and its route is not counted toward the JSON
+    // record file, which only the record save gives
+    #[test]
+    fn test7429_a_reached_node_is_one_target_carrying_its_bookends() {
+        use crate::machine::test_fixtures::media;
+        let fab = json_saves_graph();
+        let source = media("media:enc=utf8;ext=yaml;fmt=yaml;record");
+        let targets = fab.get_reachable_targets(&source, false, 4).expect("the source is a file type");
+
+        let saved = media("media:enc=utf8;ext=json;fmt=json;?list;?record");
+        let generic: Vec<_> = targets.iter().filter(|t| t.media_def.is_equivalent(&saved)).collect();
+        assert_eq!(generic.len(), 1, "the generic save's result is listed once");
+        let mut files = vec![
+            media("media:enc=utf8;ext=json;fmt=json"),
+            media("media:enc=utf8;ext=json;fmt=json;list"),
+            media("media:enc=utf8;ext=json;fmt=json;record"),
+            media("media:enc=utf8;ext=json;fmt=json;list;record"),
+        ];
+        files.sort();
+        assert_eq!(generic[0].bookends, files, "with every JSON file type it may be");
+
+        let record_file = media("media:enc=utf8;ext=json;fmt=json;record");
+        let record: Vec<_> = targets.iter().filter(|t| t.media_def.is_equivalent(&record_file)).collect();
+        assert_eq!(record.len(), 1, "the record save's result is its own target");
+        assert_eq!(record[0].path_count, 1, "only the record save's route reaches it");
+        assert!(!targets.iter().any(|t| t.media_def.is_equivalent(&source)), "the source's own type is no target");
+    }
+
+    // TEST7430: A route ends on a file type, whatever its target: from a YAML
+    // record to JSON content (`media:enc=utf8;fmt=json`), every route found
+    // ends in a save, giving a JSON file type, and none ends on the JSON
+    // record content the conversion gives, which no file holds
+    #[test]
+    fn test7430_a_route_to_content_ends_in_a_save() {
+        use crate::machine::test_fixtures::media;
+        let fab = json_saves_graph();
+        let source = media("media:enc=utf8;ext=yaml;fmt=yaml;record");
+        let target = media("media:enc=utf8;fmt=json");
+
+        let routes = fab.find_paths_to_exact_target(&source, &target, false, 4, 50).expect("the source is a file type");
+        assert!(!routes.is_empty(), "the saves of the converted JSON reach the target");
+        for route in &routes {
+            assert!(
+                fab.is_bookend(&route.target_media_urn),
+                "{} ends on a file type: {}",
+                route.description,
+                route.target_media_urn
+            );
+            assert!(
+                last_title(route).starts_with("Save as JSON"),
+                "{} ends in a save",
+                route.description
+            );
+        }
+        let content = media("media:enc=utf8;fmt=json;record;!ext");
+        assert!(
+            !routes.iter().any(|r| r.target_media_urn.is_equivalent(&content)),
+            "no route ends on JSON content no file holds"
         );
     }
 

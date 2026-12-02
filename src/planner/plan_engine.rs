@@ -710,7 +710,8 @@ impl LiveCapFab {
 
     /// Whether `source` can reach ANY of `targets` (scalar or sequence state)
     /// within `max_depth` — the routability test behind dead-end partitioning.
-    /// A media reaches a target when it is inside it, as a route does.
+    /// A media arrives at a target as a route does: inside it, and ending on
+    /// file types ([`arrives`](LiveCapFab::arrives)).
     fn source_reaches_any_target(
         &self,
         source: &SourceSpec,
@@ -719,7 +720,7 @@ impl LiveCapFab {
     ) -> bool {
         if targets
             .iter()
-            .any(|t| source.media_urn.satisfies(t))
+            .any(|t| self.arrives(&source.media_urn, t))
         {
             return true;
         }
@@ -731,7 +732,7 @@ impl LiveCapFab {
         reach.iter().any(|((media, _), _)| {
             targets
                 .iter()
-                .any(|t| media.satisfies(t))
+                .any(|t| self.arrives(media, t))
         })
     }
 
@@ -1143,7 +1144,7 @@ impl LiveCapFab {
             ConvergenceLocation::AtDepth(k) => a.depth == k,
             ConvergenceLocation::AtTarget => targets
                 .iter()
-                .any(|t| a.media.satisfies(t)),
+                .any(|t| self.arrives(&a.media, t)),
             ConvergenceLocation::Earliest
             | ConvergenceLocation::Latest
             | ConvergenceLocation::Auto => true,
@@ -1555,7 +1556,7 @@ impl LiveCapFab {
             let mut tail_steps = 0usize;
             let mut reached: Vec<MediaUrn> = Vec::new();
             for target in targets {
-                if merge_out.satisfies(target) {
+                if self.arrives(&merge_out, target) {
                     reached.push(target.clone());
                     continue;
                 }
@@ -1844,6 +1845,7 @@ impl LiveCapFab {
                 .into_iter()
                 .map(|reach| ConvergentTargetInfo {
                     media_def: reach.info.media_def,
+                    bookends: reach.info.bookends,
                     display_name: reach.info.display_name,
                     min_total_steps: reach.info.min_path_length,
                     apex: None,
@@ -1885,8 +1887,10 @@ impl LiveCapFab {
                     .into_iter()
                     .map(|t| (t.media_def, t.min_path_length))
                     .collect();
-                for bookend in self.ends_on(&edge.to_spec) {
-                    cone.push((bookend.clone(), 0));
+                // The fold's own result is a target when it ends on file
+                // types: one target, however many it may be.
+                if self.is_bookend(&edge.to_spec) && !edge.to_spec.is_equivalent(&apex.media) {
+                    cone.push((edge.to_spec.clone(), 0));
                 }
                 for (media, extra) in cone {
                     let steps = apex.depth as i32 + 1 + extra;
@@ -1895,6 +1899,7 @@ impl LiveCapFab {
                             .entry(media.clone())
                             .or_insert_with(|| ConvergentTargetInfo {
                                 media_def: media.clone(),
+                                bookends: self.ends_on(&media).to_vec(),
                                 display_name: media.to_string(),
                                 min_total_steps: steps,
                                 apex: Some(PlanApex {
@@ -1941,6 +1946,7 @@ impl LiveCapFab {
                     .entry(media.clone())
                     .or_insert_with(|| ConvergentTargetInfo {
                         media_def: media.clone(),
+                        bookends: self.ends_on(media).to_vec(),
                         display_name: media.to_string(),
                         min_total_steps: total,
                         apex: None,

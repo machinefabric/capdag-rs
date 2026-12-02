@@ -410,8 +410,11 @@ pub struct PlanCandidate {
 /// source can reach independently (a map), with no combined single result.
 #[derive(Debug, Clone)]
 pub struct ConvergentTargetInfo {
-    /// The target media URN (always bookend-eligible).
+    /// The target: the media its routes give, which ends on file types.
     pub media_def: MediaUrn,
+    /// The bookends (file types) the target ends on, in structural order:
+    /// one, or one for each shape it may have.
+    pub bookends: Vec<MediaUrn>,
     /// Human-readable display name.
     pub display_name: String,
     /// Minimum total cap steps (deepest leg + fold + tail for a convergent
