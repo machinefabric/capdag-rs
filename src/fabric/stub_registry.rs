@@ -1,7 +1,8 @@
 //! A fabric registry on a local socket, for tests: it answers each request by
-//! its path with a status, a body, or nothing at all, and counts what it was
-//! asked. A real server, so the whole fetch path — connect, send, read,
-//! retry — is exercised as it is against the published fabric.
+//! its path with a status, a body, or nothing at all, at once or once a test
+//! releases it, and counts what it was asked. A real server, so the whole
+//! fetch path — connect, send, read, retry — is exercised as it is against
+//! the published fabric.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -19,6 +20,10 @@ pub(crate) enum Answer {
     Body(Vec<u8>),
     /// Read the request and never answer: the client's timeout decides.
     Silence,
+    /// Hold the request until the watched value is `true`, then answer it
+    /// with the answer inside: a fetch that is under way for as long as a
+    /// test needs it to be.
+    After(tokio::sync::watch::Receiver<bool>, Box<Answer>),
 }
 
 /// A running stub registry.
@@ -65,14 +70,23 @@ impl StubRegistry {
                         .to_string();
                     *requests.lock().unwrap().entry(path.clone()).or_default() += 1;
                     total.fetch_add(1, Ordering::SeqCst);
-                    let (status, body) = match answer(&path) {
-                        Answer::Status(code) => (code, format!("status {code}").into_bytes()),
-                        Answer::Body(body) => (200, body),
-                        Answer::Silence => {
-                            // Hold the connection open, answering nothing,
-                            // until the client gives up and closes it.
-                            let _ = socket.read(&mut buf).await;
-                            return;
+                    let mut answer = answer(&path);
+                    let (status, body) = loop {
+                        match answer {
+                            Answer::Status(code) => break (code, format!("status {code}").into_bytes()),
+                            Answer::Body(body) => break (200, body),
+                            Answer::Silence => {
+                                // Hold the connection open, answering nothing,
+                                // until the client gives up and closes it.
+                                let _ = socket.read(&mut buf).await;
+                                return;
+                            }
+                            Answer::After(mut released, then) => {
+                                if released.wait_for(|released| *released).await.is_err() {
+                                    return;
+                                }
+                                answer = *then;
+                            }
                         }
                     };
                     let head = format!(

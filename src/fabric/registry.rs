@@ -45,6 +45,8 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(test)]
+use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
@@ -399,10 +401,19 @@ pub struct FabricRegistry {
     /// Wrapped in Mutex because test helpers like `add_caps_to_cache`
     /// mutate it.
     manifest: Arc<Mutex<Manifest>>,
-    /// The cached manifest file `manifest` was read from: the file types it
-    /// names are kept beside it (`file_types_of`). `None` for a manifest
-    /// made in memory, and once a test helper has changed `manifest`'s media.
+    /// The cached manifest file `manifest` was read from: its media index is
+    /// kept beside it (`media_index_of`). `None` for a manifest made in
+    /// memory, and once a test helper has changed `manifest`'s media.
     manifest_file: Mutex<Option<PathBuf>>,
+    /// `manifest`'s media index ([`MediaIndex`]: its file types and its live
+    /// feeds), once it has been read: it is read once for the manifest this
+    /// registry is pinned at, and forgotten only when a test helper changes
+    /// that manifest's media. Locked after `manifest` and `manifest_file`.
+    media_index: Mutex<Option<Arc<MediaIndex>>>,
+    /// How many times `media_index` was read from the manifest: what a test
+    /// counts to tell that the manifest's media are read once.
+    #[cfg(test)]
+    media_index_reads: AtomicUsize,
     offline_flag: Arc<AtomicBool>,
     fetch_queue_tx: Option<mpsc::UnboundedSender<FetchKey>>,
     fetch_in_queue: Arc<Mutex<HashSet<FetchKey>>>,
@@ -772,6 +783,9 @@ impl FabricRegistry {
             manifest_version,
             manifest: manifest_arc,
             manifest_file: Mutex::new(Some(manifest_file)),
+            media_index: Mutex::new(None),
+            #[cfg(test)]
+            media_index_reads: AtomicUsize::new(0),
             offline_flag,
             fetch_queue_tx,
             fetch_in_queue,
@@ -1278,11 +1292,10 @@ impl FabricRegistry {
     #[cfg(test)]
     pub(crate) fn pin_media_def_for_test(&self, urn: &str, defver: u32) {
         let normalized = normalize_media_urn(urn).expect("a test media URN parses");
-        self.manifest.lock().unwrap().media.insert(normalized, defver);
-        // The manifest is no longer the file it was read from.
-        if let Ok(mut file) = self.manifest_file.lock() {
-            *file = None;
-        }
+        let mut manifest = self.manifest.lock().unwrap();
+        let mut file = self.manifest_file.lock().unwrap();
+        manifest.media.insert(normalized, defver);
+        self.manifest_media_changed(&mut file).expect("the media index locks are not poisoned");
     }
 
     /// Test-only: name a dim in the pinned manifest at `defver` without
@@ -2098,28 +2111,18 @@ impl FabricRegistry {
     /// (`is_sequence=true`). Enumerated from the manifest's media listing
     /// (never the warm cache alone: live reference defs are referenced by
     /// NO cap, so cap-driven cache warming never loads them — a cache-only
-    /// scan would silently report an empty catalog). Each def is fetched
-    /// through `get_media_def`, which caches. Returns
-    /// `(reference_urn, content_urn, title)` triples sorted by reference
-    /// urn. A live def WITHOUT a content pairing is a fabric defect and is
-    /// reported as an error rather than silently skipped.
+    /// scan would silently report an empty catalog), through its media index,
+    /// which is read once for the manifest (`media_index`): asking again
+    /// parses none of the manifest's media URNs. Each def is fetched through
+    /// `get_media_def`, which caches. Returns `(reference_urn, content_urn,
+    /// title)` triples sorted by reference urn. A live def WITHOUT a content
+    /// pairing is a fabric defect and is reported as an error rather than
+    /// silently skipped, and so is a manifest entry that is no media URN.
     pub async fn live_source_defs(
         &self,
     ) -> Result<Vec<(String, String, String)>, FabricRegistryError> {
-        // Snapshot the manifest's live-family urns first — the lock must
-        // not be held across fetch awaits.
-        let live_urns: Vec<String> = {
-            let m = lock_cache(&self.manifest, "manifest")?;
-            m.media
-                .keys()
-                .filter(|urn| {
-                    crate::MediaUrn::from_string(urn)
-                        .map(|u| u.is_live_feed())
-                        .unwrap_or(false)
-                })
-                .cloned()
-                .collect()
-        };
+        let live_urns: Vec<String> =
+            self.media_index()?.live_feeds.iter().map(|(urn, _)| urn.clone()).collect();
         let mut out = Vec::new();
         for urn in live_urns {
             let spec = self.get_media_def(&urn).await?;
@@ -2259,11 +2262,7 @@ impl FabricRegistry {
         if let Some(index) = self.loaded_file_media()? {
             return Ok(index);
         }
-        let file_urns: Vec<(String, u32)> = {
-            let m = lock_cache(&self.manifest, "manifest")?;
-            let manifest_file = lock_cache(&self.manifest_file, "manifest file")?;
-            file_types_of(&self.cache_dir, manifest_file.as_deref(), &m)?
-        };
+        let file_urns: Vec<(String, u32)> = self.media_index()?.file_types.clone();
         let mut defs: Vec<StoredMediaDef> = Vec::with_capacity(file_urns.len());
         let mut missing: Vec<(String, u32)> = Vec::new();
         {
@@ -2347,6 +2346,43 @@ impl FabricRegistry {
         Ok(lock_cache(&self.file_media, "file media index")?.clone())
     }
 
+    /// The pinned manifest's media index ([`MediaIndex`]): read from it the
+    /// first time it is asked for (`media_index_of`, which keeps it beside
+    /// the manifest file), and from memory after, so the manifest's media URNs
+    /// are not parsed again however often the file types or live feeds are
+    /// asked for. A manifest entry that is no media URN, and a kept index that
+    /// cannot be read, are the errors naming them.
+    fn media_index(&self) -> Result<Arc<MediaIndex>, FabricRegistryError> {
+        let manifest = lock_cache(&self.manifest, "manifest")?;
+        let manifest_file = lock_cache(&self.manifest_file, "manifest file")?;
+        let mut held = lock_cache(&self.media_index, "media index")?;
+        if let Some(index) = held.as_ref() {
+            return Ok(Arc::clone(index));
+        }
+        #[cfg(test)]
+        self.media_index_reads.fetch_add(1, Ordering::SeqCst);
+        let index = Arc::new(media_index_of(&self.cache_dir, manifest_file.as_deref(), &manifest)?);
+        *held = Some(Arc::clone(&index));
+        Ok(index)
+    }
+
+    /// How many times the manifest's media index was read from the manifest.
+    #[cfg(test)]
+    pub(crate) fn media_index_reads_for_test(&self) -> usize {
+        self.media_index_reads.load(Ordering::SeqCst)
+    }
+
+    /// After a test helper changed the pinned manifest's media, while it
+    /// holds `manifest` and `manifest_file`: the manifest is no longer the
+    /// file it was read from, and what was read from its media (the media
+    /// index and the file media loaded by it) is no longer its own.
+    fn manifest_media_changed(&self, manifest_file: &mut Option<PathBuf>) -> Result<(), FabricRegistryError> {
+        *manifest_file = None;
+        *lock_cache(&self.media_index, "media index")? = None;
+        *lock_cache(&self.file_media, "file media index")? = None;
+        Ok(())
+    }
+
     /// Name a media definition in the manifest without caching it: a test
     /// registry then fetches it from the registry's location when it is
     /// first needed. Test helper. A URN that does not parse is refused, and
@@ -2356,9 +2392,7 @@ impl FabricRegistry {
         let mut manifest = lock_cache(&self.manifest, "manifest")?;
         let mut file = lock_cache(&self.manifest_file, "manifest file")?;
         manifest.media.insert(normalized, defver);
-        // The manifest is no longer the file it was read from.
-        *file = None;
-        Ok(())
+        self.manifest_media_changed(&mut file)
     }
 
     /// Insert a media def into the in-memory cache, keyed by its URN's
@@ -2380,9 +2414,8 @@ impl FabricRegistry {
         let mut cache = lock_cache(&self.cached_media_defs, "media cache")?;
         manifest.media.insert(normalized.clone(), spec.version);
         cache.insert(normalized, spec);
-        // The manifest is no longer the file it was read from.
-        *file = None;
         drop(cache);
+        self.manifest_media_changed(&mut file)?;
         drop(file);
         drop(manifest);
         publish_cache_revision(&self.cache_revision_tx);
@@ -2630,6 +2663,9 @@ impl FabricRegistry {
             manifest_version,
             manifest: manifest_arc,
             manifest_file: Mutex::new(None),
+            media_index: Mutex::new(None),
+            #[cfg(test)]
+            media_index_reads: AtomicUsize::new(0),
             offline_flag,
             fetch_queue_tx,
             fetch_in_queue,
@@ -3564,17 +3600,32 @@ async fn fetch_media_def_from_registry(
     Ok(spec)
 }
 
-/// The media definitions of `manifest` that may be file types: those whose
-/// URN carries the `ext=` file-type tag, each with its pinned defver, in URN
-/// order. A definition is a file type when it lists extensions, and every
-/// definition that lists extensions carries an `ext` value (a definition's
-/// extensions are its file-type value's), so reading only these drops none.
-/// A manifest entry that is no media URN is an error naming it.
-fn derive_file_types(manifest: &Manifest) -> Result<Vec<(String, u32)>, FabricRegistryError> {
+/// What the media definitions of a manifest are, worked out from their URNs:
+/// its file types and its live feeds, each a definition's URN with its pinned
+/// defver, in URN order.
+///
+/// - `file_types` are the definitions whose URN carries the `ext=` file-type
+///   tag. A definition is a file type when it lists extensions, and every
+///   definition that lists extensions carries an `ext` value (a definition's
+///   extensions are its file-type value's), so reading only these drops none.
+/// - `live_feeds` are the definitions in the live reference family, whose URN
+///   carries the `live` marker ([`crate::MediaUrn::is_live_feed`]). No cap
+///   names them, so only the manifest can say which they are.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct MediaIndex {
+    pub(crate) file_types: Vec<(String, u32)>,
+    pub(crate) live_feeds: Vec<(String, u32)>,
+}
+
+/// The [`MediaIndex`] of `manifest`, worked out by parsing every media URN it
+/// names, once each. A manifest entry that is no media URN is an error naming
+/// it: neither list could be told without it.
+fn derive_media_index(manifest: &Manifest) -> Result<MediaIndex, FabricRegistryError> {
     let mut file_types = Vec::new();
+    let mut live_feeds = Vec::new();
     for (urn, defver) in manifest.media.iter() {
         let parsed = crate::MediaUrn::from_string(urn).map_err(|e| {
-            FabricRegistryError::FileTypes(format!(
+            FabricRegistryError::ParseError(format!(
                 "manifest v{} names '{urn}' as a media definition, and it is no media URN: {e}",
                 manifest.version
             ))
@@ -3582,18 +3633,23 @@ fn derive_file_types(manifest: &Manifest) -> Result<Vec<(String, u32)>, FabricRe
         if parsed.get_tag("ext").is_some() {
             file_types.push((urn.clone(), *defver));
         }
+        if parsed.is_live_feed() {
+            live_feeds.push((urn.clone(), *defver));
+        }
     }
     file_types.sort();
-    Ok(file_types)
+    live_feeds.sort();
+    Ok(MediaIndex { file_types, live_feeds })
 }
 
-/// The file types a manifest names, as they are kept beside it
-/// ([`cache::FILE_TYPES_FILE`]): worked out from the manifest file whose
+/// The media index of a manifest, as it is kept beside it
+/// ([`cache::MEDIA_INDEX_FILE`]): worked out from the manifest file whose
 /// bytes hash to `manifest_sha256`.
 #[derive(Debug, Serialize, Deserialize)]
-struct KeptFileTypes {
+struct KeptMediaIndex {
     manifest_sha256: String,
     file_types: Vec<(String, u32)>,
+    live_feeds: Vec<(String, u32)>,
 }
 
 /// An extension's file media definitions in the structural order of their
@@ -3618,25 +3674,25 @@ fn in_structural_order(defs: Vec<StoredMediaDef>) -> Result<Vec<StoredMediaDef>,
     Ok(parsed.into_iter().map(|(_, def)| def).collect())
 }
 
-/// The file types of `manifest`, in the cache folder `cache_dir` of its
-/// version. `manifest_file` is the cached manifest file `manifest` was read
-/// from, `None` for a manifest made in memory.
+/// The media index of `manifest` ([`MediaIndex`]), in the cache folder
+/// `cache_dir` of its version. `manifest_file` is the cached manifest file
+/// `manifest` was read from, `None` for a manifest made in memory.
 ///
-/// Working them out parses every media URN the manifest names (32,890 in
-/// manifest 13), which a command that reads a file would otherwise pay on
-/// every run. So they are kept beside the manifest file, with the hash of its
-/// bytes, and read back while that file is unchanged; a manifest fetched
-/// again has other bytes and its file types are worked out afresh. Kept file
-/// types that cannot be read are an error naming their file. A manifest with
-/// no file keeps nothing.
-fn file_types_of(
+/// Working it out parses every media URN the manifest names (32,933 in
+/// manifest 19), which a command that reads a file or plans from a live feed
+/// would otherwise pay on every run. So it is kept beside the manifest file,
+/// with the hash of its bytes, and read back while that file is unchanged; a
+/// manifest fetched again has other bytes and its index is worked out afresh.
+/// A kept index that cannot be read is an error naming its file. A manifest
+/// with no file keeps nothing.
+fn media_index_of(
     cache_dir: &Path,
     manifest_file: Option<&Path>,
     manifest: &Manifest,
-) -> Result<Vec<(String, u32)>, FabricRegistryError> {
+) -> Result<MediaIndex, FabricRegistryError> {
     use sha2::{Digest, Sha256};
     let Some(manifest_file) = manifest_file else {
-        return derive_file_types(manifest);
+        return derive_media_index(manifest);
     };
     let bytes = fs::read(manifest_file).map_err(|e| {
         FabricRegistryError::CacheError(format!(
@@ -3645,19 +3701,23 @@ fn file_types_of(
         ))
     })?;
     let manifest_sha256 = format!("{:x}", Sha256::digest(&bytes));
-    let kept_file = cache_dir.join(cache::FILE_TYPES_FILE);
-    if let Some(kept) = cache::read_entry::<KeptFileTypes>(&kept_file, "file types")? {
+    let kept_file = cache_dir.join(cache::MEDIA_INDEX_FILE);
+    if let Some(kept) = cache::read_entry::<KeptMediaIndex>(&kept_file, "media index")? {
         if kept.manifest_sha256 == manifest_sha256 {
-            return Ok(kept.file_types);
+            return Ok(MediaIndex { file_types: kept.file_types, live_feeds: kept.live_feeds });
         }
     }
-    let file_types = derive_file_types(manifest)?;
+    let index = derive_media_index(manifest)?;
     cache::store_entry(
         &kept_file,
-        &KeptFileTypes { manifest_sha256, file_types: file_types.clone() },
-        "file types",
+        &KeptMediaIndex {
+            manifest_sha256,
+            file_types: index.file_types.clone(),
+            live_feeds: index.live_feeds.clone(),
+        },
+        "media index",
     )?;
-    Ok(file_types)
+    Ok(index)
 }
 
 /// Refuse a manifest that pins a cap, media def, alias or dim at defver 0:
@@ -5163,6 +5223,50 @@ mod parity_port_tests {
         );
     }
 
+    // TEST7404: the media of the pinned manifest are read once to tell its
+    // live feeds and its file types: asking for the live feeds and the file
+    // types again, any number of times, reads none of them again. A manifest
+    // whose media changed is read again, once, and answers with its new feed.
+    #[tokio::test]
+    async fn test7404_the_live_feeds_of_a_manifest_are_read_from_it_once() {
+        let registry = FabricRegistry::new_for_test();
+        let feed = |urn: &str, content: &str| StoredMediaDef {
+            urn: urn.to_string(),
+            version: 1,
+            media_type: "application/x-live-feed-reference".to_string(),
+            title: format!("{urn} feed"),
+            metadata: Some(serde_json::json!({ "content": content })),
+            ..Default::default()
+        };
+        let content = |urn: &str| StoredMediaDef {
+            urn: urn.to_string(),
+            version: 1,
+            media_type: "audio/x-raw".to_string(),
+            title: urn.to_string(),
+            ..Default::default()
+        };
+        registry.insert_cached_media_def_for_test(feed("media:audio;live;microphone", "media:audio;audio-frames;pcm")).unwrap();
+        registry.insert_cached_media_def_for_test(content("media:audio;audio-frames;pcm")).unwrap();
+        registry.insert_cached_media_def_for_test(StoredMediaDef {
+            extensions: vec!["csv".to_string()],
+            ..content("media:enc=utf8;ext=csv;fmt=csv;list;record")
+        }).unwrap();
+        assert_eq!(registry.media_index_reads_for_test(), 0, "nothing has asked yet");
+
+        for _ in 0..5 {
+            assert_eq!(registry.live_source_defs().await.unwrap().len(), 1);
+            assert_eq!(crate::planner::live_cap_fab::LiveCapFab::live_contents_of(&registry).await.unwrap().len(), 1);
+            assert_eq!(registry.file_type_bookends().await.unwrap().len(), 1);
+        }
+        assert_eq!(registry.media_index_reads_for_test(), 1, "the manifest's media are read once");
+
+        registry.insert_cached_media_def_for_test(feed("media:live;market-quotes", "media:audio;audio-frames;pcm")).unwrap();
+        for _ in 0..5 {
+            assert_eq!(registry.live_source_defs().await.unwrap().len(), 2, "the new feed is the manifest's");
+        }
+        assert_eq!(registry.media_index_reads_for_test(), 2, "a manifest whose media changed is read again, once");
+    }
+
     // TEST8140: a live def WITHOUT its metadata.content pairing is a fabric
     // defect reported as a HARD error — never silently skipped (a skipped
     // def is an invisible dead device family).
@@ -5354,64 +5458,73 @@ mod concurrent_cache_tests {
         assert_eq!(a.cache_dir().parent(), b.cache_dir().parent(), "under one registry folder");
     }
 
-    /// A manifest at 13 naming a file type and a content-only JSON record,
-    /// kept in `cache_dir` as a fetched manifest is.
+    /// A manifest at 13 naming a file type, a live feed and a content-only
+    /// JSON record, kept in `cache_dir` as a fetched manifest is.
     fn kept_manifest(cache_dir: &Path) -> (Manifest, PathBuf) {
         fs::create_dir_all(cache_dir).unwrap();
         let mut manifest = Manifest::empty(13);
         manifest.media.insert("media:enc=utf8;ext=csv;fmt=csv;list;record".to_string(), 2);
+        manifest.media.insert("media:live;market-quotes".to_string(), 3);
         manifest.media.insert("media:download-result;enc=utf8;fmt=json;record".to_string(), 1);
         let file = cache_dir.join(cache::MANIFEST_FILE);
         fs::write(&file, serde_json::to_vec(&manifest).unwrap()).unwrap();
         (manifest, file)
     }
 
-    // TEST7186: the file types a manifest names are worked out once and kept
-    // beside it, in its version's folder; read back while that manifest file
-    // is unchanged, its media URNs are not parsed again; a manifest file that
-    // changed (fetched again) is read afresh; a manifest made in memory, with
-    // no file, leaves nothing behind
+    /// The media index of the manifest `kept_manifest` keeps.
+    fn kept_manifest_index() -> MediaIndex {
+        MediaIndex {
+            file_types: vec![("media:enc=utf8;ext=csv;fmt=csv;list;record".to_string(), 2)],
+            live_feeds: vec![("media:live;market-quotes".to_string(), 3)],
+        }
+    }
+
+    // TEST7186: the media index of a manifest (its file types and its live
+    // feeds) is worked out once and kept beside it, in its version's folder;
+    // read back while that manifest file is unchanged, its media URNs are not
+    // parsed again; a manifest file that changed (fetched again) is read
+    // afresh; a manifest made in memory, with no file, leaves nothing behind
     #[test]
-    fn test7186_file_types_are_kept_beside_the_manifest_they_were_read_from() {
+    fn test7186_the_media_index_is_kept_beside_the_manifest_it_was_read_from() {
         let dir = tempfile::TempDir::new().expect("temp dir");
         let cache_dir = cache::version_dir(dir.path(), 13);
         let (manifest, manifest_file) = kept_manifest(&cache_dir);
-        let index_file = cache_dir.join(cache::FILE_TYPES_FILE);
-        let csv = vec![("media:enc=utf8;ext=csv;fmt=csv;list;record".to_string(), 2)];
+        let index_file = cache_dir.join(cache::MEDIA_INDEX_FILE);
+        let index = kept_manifest_index();
 
-        assert_eq!(file_types_of(&cache_dir, Some(&manifest_file), &manifest).unwrap(), csv);
-        assert!(index_file.is_file(), "the file types are kept beside the manifest");
+        assert_eq!(media_index_of(&cache_dir, Some(&manifest_file), &manifest).unwrap(), index);
+        assert!(index_file.is_file(), "the media index is kept beside the manifest");
 
         // The same manifest file, with an entry that is no media URN in the
         // manifest held in memory: the kept answer is given, so no URN of the
         // manifest was parsed.
         let mut unparsable = manifest.clone();
         unparsable.media.insert("not a media urn".to_string(), 1);
-        assert_eq!(file_types_of(&cache_dir, Some(&manifest_file), &unparsable).unwrap(), csv);
+        assert_eq!(media_index_of(&cache_dir, Some(&manifest_file), &unparsable).unwrap(), index);
 
-        // The manifest file changed: the kept file types are not its own.
+        // The manifest file changed: the kept index is not its own.
         fs::write(&manifest_file, serde_json::to_vec(&unparsable).unwrap()).unwrap();
-        let error = file_types_of(&cache_dir, Some(&manifest_file), &unparsable)
+        let error = media_index_of(&cache_dir, Some(&manifest_file), &unparsable)
             .expect_err("a manifest file that changed is read afresh");
         assert!(error.to_string().contains("'not a media urn'"), "{error}");
 
         let memory = tempfile::TempDir::new().expect("temp dir");
         let memory_dir = cache::version_dir(memory.path(), 13);
         fs::create_dir_all(&memory_dir).unwrap();
-        assert_eq!(file_types_of(&memory_dir, None, &manifest).unwrap(), csv);
-        assert!(!memory_dir.join(cache::FILE_TYPES_FILE).exists(), "nothing is kept for a manifest with no file");
+        assert_eq!(media_index_of(&memory_dir, None, &manifest).unwrap(), index);
+        assert!(!memory_dir.join(cache::MEDIA_INDEX_FILE).exists(), "nothing is kept for a manifest with no file");
     }
 
-    // TEST7187: kept file types that cannot be read are an error naming
-    // their file, never worked out again in silence
+    // TEST7187: a kept media index that cannot be read is an error naming its
+    // file, never worked out again in silence
     #[test]
-    fn test7187_corrupt_kept_file_types_are_an_error_naming_the_file() {
+    fn test7187_a_corrupt_kept_media_index_is_an_error_naming_the_file() {
         let dir = tempfile::TempDir::new().expect("temp dir");
         let cache_dir = cache::version_dir(dir.path(), 13);
         let (manifest, manifest_file) = kept_manifest(&cache_dir);
-        let index_file = cache_dir.join(cache::FILE_TYPES_FILE);
+        let index_file = cache_dir.join(cache::MEDIA_INDEX_FILE);
         fs::write(&index_file, "{\"manifest_sha256\": \"ab").unwrap();
-        let error = file_types_of(&cache_dir, Some(&manifest_file), &manifest)
+        let error = media_index_of(&cache_dir, Some(&manifest_file), &manifest)
             .expect_err("a corrupt file is an error");
         let message = error.to_string();
         assert!(matches!(error, FabricRegistryError::CacheError(_)), "{error:?}");
