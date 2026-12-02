@@ -4004,14 +4004,108 @@ impl LiveFeedContext {
             .lock()
             .unwrap()
             .push(opened.handle.for_stream(stream_id));
+        // A sequence input that streams is fed the feed live. One that does
+        // not reads the feed whole (decision 23): its items are spooled as
+        // they arrive, and given as one bounded sequence once the feed ends —
+        // by its stop condition, its source's end, or a close.
+        let (rx, unbounded) = if arg.streaming {
+            (opened.rx, true)
+        } else {
+            (spool_feed_whole(opened.rx, reference_urn), false)
+        };
         Ok(InputStream {
             media_urn: content_urn,
             stream_meta: opened.stream_meta,
-            rx: InputRx::Bounded(opened.rx),
-            unbounded: true,
+            rx: InputRx::Bounded(rx),
+            unbounded,
             grants: None,
         })
     }
+}
+
+/// How many spooled items wait for the op at a time when a feed read whole
+/// is given to it.
+const LIVE_SPOOL_DELIVERY_CAP: usize = 8;
+
+/// The items of live feed `feed`, given whole once it has ended: each item
+/// is written to a spool file as it arrives, never held in memory (L16), and
+/// when the feed ends they are delivered in order, as one bounded sequence,
+/// and the file removed. A feed that fails delivers its failure, and none of
+/// its items.
+fn spool_feed_whole(
+    mut feed: tokio::sync::mpsc::Receiver<Result<(ciborium::Value, Option<StreamMeta>), StreamError>>,
+    reference_urn: &str,
+) -> tokio::sync::mpsc::Receiver<Result<(ciborium::Value, Option<StreamMeta>), StreamError>> {
+    use std::io::{BufReader, BufWriter, Write};
+    let (tx, rx) = tokio::sync::mpsc::channel(LIVE_SPOOL_DELIVERY_CAP);
+    let reference = reference_urn.to_string();
+    let path = std::env::temp_dir().join(format!("capdag-live-spool-{}", uuid::Uuid::new_v4()));
+    std::thread::spawn(move || {
+        let spool_failed = |what: String| StreamError::Protocol(format!(
+            "the live feed '{reference}', read whole, could not be spooled to '{}': {what}",
+            path.display()
+        ));
+        let spooled: Result<(), StreamError> = (|| {
+            let file = std::fs::File::create(&path).map_err(|e| spool_failed(e.to_string()))?;
+            let mut writer = BufWriter::new(file);
+            while let Some(item) = feed.blocking_recv() {
+                let (value, meta) = item?;
+                let meta = match meta {
+                    None => ciborium::Value::Null,
+                    Some(meta) => ciborium::Value::Map(
+                        meta.into_iter().map(|(key, value)| (ciborium::Value::Text(key), value)).collect(),
+                    ),
+                };
+                ciborium::into_writer(&ciborium::Value::Array(vec![value, meta]), &mut writer)
+                    .map_err(|e| spool_failed(e.to_string()))?;
+            }
+            writer.flush().map_err(|e| spool_failed(e.to_string()))
+        })();
+        if let Err(failure) = spooled {
+            let _ = std::fs::remove_file(&path);
+            let _ = tx.blocking_send(Err(failure));
+            return;
+        }
+        let delivered: Result<(), StreamError> = (|| {
+            let file = std::fs::File::open(&path).map_err(|e| spool_failed(e.to_string()))?;
+            let mut reader = BufReader::new(file);
+            loop {
+                let entry: ciborium::Value = match ciborium::from_reader(&mut reader) {
+                    Ok(entry) => entry,
+                    Err(ciborium::de::Error::Io(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(()),
+                    Err(e) => return Err(spool_failed(e.to_string())),
+                };
+                let ciborium::Value::Array(mut parts) = entry else {
+                    return Err(spool_failed("a spooled item is no [value, meta] pair".to_string()));
+                };
+                let (Some(meta), Some(value), true) = (parts.pop(), parts.pop(), parts.is_empty()) else {
+                    return Err(spool_failed("a spooled item is no [value, meta] pair".to_string()));
+                };
+                let meta = match meta {
+                    ciborium::Value::Null => None,
+                    ciborium::Value::Map(entries) => Some(
+                        entries
+                            .into_iter()
+                            .map(|(key, value)| match key {
+                                ciborium::Value::Text(key) => Ok((key, value)),
+                                other => Err(spool_failed(format!("a spooled meta key is {other:?}, not text"))),
+                            })
+                            .collect::<Result<StreamMeta, StreamError>>()?,
+                    ),
+                    other => return Err(spool_failed(format!("a spooled meta is {other:?}, not a map"))),
+                };
+                if tx.blocking_send(Ok((value, meta))).is_err() {
+                    // The op released the stream: nothing is left to give it.
+                    return Ok(());
+                }
+            }
+        })();
+        let _ = std::fs::remove_file(&path);
+        if let Err(failure) = delivered {
+            let _ = tx.blocking_send(Err(failure));
+        }
+    });
+    rx
 }
 
 /// Reassembly state for one sequence-mode input stream (`is_sequence = true`
@@ -9041,7 +9135,7 @@ mod tests {
     /// with the SYNTHETIC reference URN, is_sequence (a feed is a sequence
     /// of items), and a stdin source carrying the CONTENT urn — the exact
     /// file-path reference shape, unbounded.
-    const LIVE_FEED_MANIFEST: &str = r#"{"name":"FeedCartridge","version":"1.0.0","channel":"release","registry_url":null,"description":"Live feed test cartridge","cap_groups":[{"name":"default","caps":[{"urn":"cap:effect=none","title":"Identity","aliases":["identity"],"args":[{"media_urn":"media:","name":"input","required":true,"sources":[{"stdin":"media:"}]}],"outputs":[{"media_urn":"media:","name":"output","output_description":"The output"}]},{"urn":"cap:drain;in=\"media:feed-frames\";out=\"media:enc=utf8;fmt=json;record\"","title":"Drain","aliases":["drain"],"args":[{"media_urn":"media:live;synthetic","name":"input","required":true,"is_sequence":true,"sources":[{"stdin":"media:feed-frames"}]}],"outputs":[{"media_urn":"media:enc=utf8;fmt=json;record","name":"output","output_description":"The output"}]}]}]}"#;
+    const LIVE_FEED_MANIFEST: &str = r#"{"name":"FeedCartridge","version":"1.0.0","channel":"release","registry_url":null,"description":"Live feed test cartridge","cap_groups":[{"name":"default","caps":[{"urn":"cap:effect=none","title":"Identity","aliases":["identity"],"args":[{"media_urn":"media:","name":"input","required":true,"sources":[{"stdin":"media:"}]}],"outputs":[{"media_urn":"media:","name":"output","output_description":"The output"}]},{"urn":"cap:drain;in=\"media:feed-frames\";out=\"media:enc=utf8;fmt=json;record\"","title":"Drain","aliases":["drain"],"args":[{"media_urn":"media:live;synthetic","name":"input","required":true,"is_sequence":true,"streaming":true,"sources":[{"stdin":"media:feed-frames"}]}],"outputs":[{"media_urn":"media:enc=utf8;fmt=json;record","name":"output","output_description":"The output"}]}]}]}"#;
 
     fn live_feed_ctx(
         selector_arg_is_sequence: bool,
@@ -9050,11 +9144,21 @@ mod tests {
         Arc<std::sync::atomic::AtomicU64>,
         Arc<Mutex<Vec<crate::bifaci::live_feed::LiveFeedHandle>>>,
     ) {
-        let manifest_json = if selector_arg_is_sequence {
+        live_feed_ctx_of(if selector_arg_is_sequence {
             LIVE_FEED_MANIFEST.to_string()
         } else {
             LIVE_FEED_MANIFEST.replace("\"is_sequence\":true", "\"is_sequence\":false")
-        };
+        })
+    }
+
+    /// [`live_feed_ctx`] for the drain cap of `manifest_json`.
+    fn live_feed_ctx_of(
+        manifest_json: String,
+    ) -> (
+        LiveFeedContext,
+        Arc<std::sync::atomic::AtomicU64>,
+        Arc<Mutex<Vec<crate::bifaci::live_feed::LiveFeedHandle>>>,
+    ) {
         let manifest: CapManifest =
             serde_json::from_str(&manifest_json).expect("live-feed manifest must parse");
         let overruns = Arc::new(std::sync::atomic::AtomicU64::new(0));
@@ -9155,7 +9259,7 @@ mod tests {
     ) {
         let cap_urn = format!("cap:consume;in=\"{main_in}\";out=\"media:enc=utf8;fmt=json;record\"");
         let manifest_json = format!(
-            r#"{{"name":"BlindCartridge","version":"1.0.0","channel":"release","registry_url":null,"description":"Transport-blind live consumer","cap_groups":[{{"name":"default","caps":[{{"urn":"{}","title":"Consume","aliases":["consume"],"args":[{{"media_urn":"{main_in}","name":"input","required":true,"is_sequence":true,"sources":[{{"stdin":"{main_in}"}}]}}]}}]}}]}}"#,
+            r#"{{"name":"BlindCartridge","version":"1.0.0","channel":"release","registry_url":null,"description":"Transport-blind live consumer","cap_groups":[{{"name":"default","caps":[{{"urn":"{}","title":"Consume","aliases":["consume"],"args":[{{"media_urn":"{main_in}","name":"input","required":true,"is_sequence":true,"streaming":true,"sources":[{{"stdin":"{main_in}"}}]}}]}}]}}]}}"#,
             cap_urn.replace('"', "\\\"")
         );
         let manifest: CapManifest =
@@ -9274,7 +9378,7 @@ mod tests {
         stdin_urn: &str,
     ) -> (LiveFeedContext, Arc<Mutex<Vec<crate::bifaci::live_feed::LiveFeedHandle>>>) {
         let manifest_json = format!(
-            r#"{{"name":"TickCartridge","version":"1.0.0","channel":"release","registry_url":null,"description":"Its own live family","cap_groups":[{{"name":"default","caps":[{{"urn":"{}","title":"Ticks","aliases":["ticks"],"args":[{{"media_urn":"{arg_urn}","name":"input","required":true,"is_sequence":true,"sources":[{{"stdin":"{stdin_urn}"}}]}}]}}]}}]}}"#,
+            r#"{{"name":"TickCartridge","version":"1.0.0","channel":"release","registry_url":null,"description":"Its own live family","cap_groups":[{{"name":"default","caps":[{{"urn":"{}","title":"Ticks","aliases":["ticks"],"args":[{{"media_urn":"{arg_urn}","name":"input","required":true,"is_sequence":true,"streaming":true,"sources":[{{"stdin":"{stdin_urn}"}}]}}]}}]}}]}}"#,
             cap_urn.replace('"', "\\\"")
         );
         let manifest: CapManifest = serde_json::from_str(&manifest_json).expect("tick manifest must parse");
@@ -9585,6 +9689,65 @@ mod tests {
                 None => break,
             }
         }
+    }
+
+    // TEST7433: a cap that takes a sequence without streaming reads a live
+    // feed whole: given the synthetic feed with max_items = 3, it receives the
+    // three items as one bounded sequence once the feed has ended; given a
+    // feed a stop ends, it receives the items taken before the stop, in order.
+    #[tokio::test]
+    async fn test7433_a_sequence_input_that_does_not_stream_reads_a_feed_whole() {
+        let whole = || live_feed_ctx_of(LIVE_FEED_MANIFEST.replace(",\"streaming\":true", ""));
+        let seqs = |items: &[(Vec<u8>, Option<StreamMeta>)]| -> Vec<u64> {
+            items
+                .iter()
+                .map(|(_, meta)| {
+                    let seq = meta.as_ref().and_then(|m| m.get("seq")).expect("each item carries its seq");
+                    match seq {
+                        ciborium::Value::Integer(seq) => u64::try_from(*seq).expect("a seq is a count"),
+                        other => panic!("a seq is an integer, got {other:?}"),
+                    }
+                })
+                .collect()
+        };
+
+        let (ctx, _, _) = whole();
+        let (raw_tx, raw_rx) = crossbeam_channel::unbounded();
+        send_live_reference(
+            &raw_tx,
+            &MessageId::new_uuid(),
+            r#"{"stop":{"max_items":3},"params":{"items":100,"interval_ms":1,"item_bytes":4}}"#,
+        );
+        drop(raw_tx);
+        let mut package = demux_multi_stream(raw_rx, None, Some(ctx), None);
+        let stream = package.recv().await.expect("the feed is delivered").expect("it resolves");
+        assert!(!stream.is_unbounded(), "read whole, the feed is a bounded sequence");
+        let items = stream.collect_items().await.expect("a feed read whole is collected");
+        assert_eq!(seqs(&items), vec![0, 1, 2], "the three items the stop condition admits");
+
+        let (ctx, _, handles) = whole();
+        let (raw_tx, raw_rx) = crossbeam_channel::unbounded();
+        send_live_reference(
+            &raw_tx,
+            &MessageId::new_uuid(),
+            r#"{"params":{"items":100000,"interval_ms":2,"item_bytes":4}}"#,
+        );
+        drop(raw_tx);
+        let mut package = demux_multi_stream(raw_rx, None, Some(ctx), None);
+        let stream = package.recv().await.expect("the feed is delivered").expect("it resolves");
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            for handle in handles.lock().unwrap().iter() {
+                handle.close();
+            }
+        });
+        let items = tokio::time::timeout(std::time::Duration::from_secs(5), stream.collect_items())
+            .await
+            .expect("a stopped feed read whole ends")
+            .expect("it is collected");
+        let taken = seqs(&items);
+        assert!(!taken.is_empty() && taken.len() < 100000, "the items taken before the stop: {}", taken.len());
+        assert_eq!(taken, (0..taken.len() as u64).collect::<Vec<_>>(), "in order, nothing skipped");
     }
 
     // TEST8133: a live-feed arg declared is_sequence=false is a contract
