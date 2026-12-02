@@ -931,10 +931,22 @@ struct PlanShape {
     map_cap_urns: HashMap<String, Vec<String>>,
     /// map → the nodes inside it that something outside it reads, sorted.
     exports: HashMap<String, Vec<String>>,
+    /// map → the live inputs it keeps (13.2 §Live feeds, Ending): a live input
+    /// the map iterates, opened by the host, that something else of the same
+    /// scope also reads. The map spools the feed's items as it takes them, and
+    /// the other readers, waiting on the map, are given that spool whole: one
+    /// feed, the same items for every reader.
+    keeps_feed: HashMap<String, Vec<String>>,
 }
 
 impl PlanShape {
-    fn of(plan: &MachinePlan, registry: &FabricRegistry) -> Result<Self, ExecutionError> {
+    /// The shape of `plan`, given the inputs the run binds to a live
+    /// reference (`live`).
+    fn of(
+        plan: &MachinePlan,
+        registry: &FabricRegistry,
+        live: &HashSet<String>,
+    ) -> Result<Self, ExecutionError> {
         let invalid = |message: String| ExecutionError::HostError(format!("plan '{}': {message}", plan.name));
         let enclosing = plan.enclosing_maps();
         let scope_of = |node: &str| -> ScopeKey { enclosing.get(node).map(|map| map.to_string()) };
@@ -1061,6 +1073,7 @@ impl PlanShape {
         }
 
         let no_keep = HashSet::new();
+        let mut keeps_feed: HashMap<String, Vec<String>> = HashMap::new();
         let mut scopes: HashMap<ScopeKey, Arc<ScopeUnits>> = HashMap::new();
         for (scope, step_ids) in &steps_in {
             let graph = steps_to_resolved_graph(plan, step_ids, registry)
@@ -1111,6 +1124,36 @@ impl PlanShape {
                 });
             }
 
+            // A live input a map of this scope iterates and something else of
+            // it reads: the first such map keeps the feed for the others.
+            let mut kept: Vec<&String> = live.iter().collect();
+            kept.sort();
+            for node in kept {
+                let iterates = |unit: &Unit| match &unit.kind {
+                    UnitKind::Map(map) => match &plan.nodes[map].node_type {
+                        ExecutionNodeType::ForEach { sources, .. } => {
+                            sources.iter().any(|source| &source.node == node)
+                        }
+                        _ => false,
+                    },
+                    UnitKind::Chain(_) => false,
+                };
+                let Some(keeper) = units.iter().position(|unit| iterates(unit)) else {
+                    continue;
+                };
+                let read_elsewhere = units
+                    .iter()
+                    .enumerate()
+                    .any(|(index, unit)| index != keeper && unit.reads.contains(node));
+                if !read_elsewhere {
+                    continue;
+                }
+                units[keeper].produces.push(node.clone());
+                if let UnitKind::Map(map) = &units[keeper].kind {
+                    keeps_feed.entry(map.clone()).or_default().push(node.clone());
+                }
+            }
+
             let mut produced_by: HashMap<&str, usize> = HashMap::new();
             for (index, unit) in units.iter().enumerate() {
                 for node in &unit.produces {
@@ -1150,6 +1193,7 @@ impl PlanShape {
                 .into_iter()
                 .map(|(map, nodes)| (map, nodes.into_iter().collect()))
                 .collect(),
+            keeps_feed,
         })
     }
 }
@@ -1278,7 +1322,6 @@ pub async fn execute_plan(
     plan.validate()
         .map_err(|e| ExecutionError::HostError(format!("plan '{}' is not valid: {e}", plan.name)))?;
     let registry = runtime.fabric_registry();
-    let shape = PlanShape::of(plan, &registry)?;
 
     // The plan's inputs: every slot is given exactly one value.
     let mut slots: Vec<&String> = plan
@@ -1326,6 +1369,12 @@ pub async fn execute_plan(
             "a value or a sequence flag was given for {stray:?}, which the plan has no input for"
         )));
     }
+    let live: HashSet<String> = given
+        .iter()
+        .filter(|(_, held)| matches!(held, Held::Live { .. }))
+        .map(|(node, _)| node.clone())
+        .collect();
+    let shape = PlanShape::of(plan, &registry, &live)?;
 
     // Terminals: (Output node id, the node it is of), deterministically ordered.
     let mut outputs: Vec<(String, String)> = plan
@@ -2220,6 +2269,10 @@ impl Run {
         let exports: Vec<String> = self.shape.exports.get(&map).cloned().unwrap_or_default();
         let steps_inside: Vec<String> = self.shape.map_steps.get(&map).cloned().unwrap_or_default();
         let cap_urns: Vec<String> = self.shape.map_cap_urns.get(&map).cloned().unwrap_or_default();
+        let keeps: Vec<String> = self.shape.keeps_feed.get(&map).cloned().unwrap_or_default();
+        // The feeds this map keeps for the scope's other readers: each live
+        // input's spool, with what it is.
+        let mut kept: Vec<(String, std::path::PathBuf, crate::MediaUrn)> = Vec::new();
         let enclosing: Vec<MapRun> = outer
             .as_ref()
             .map(|outer| outer.coordinate.path())
@@ -2295,6 +2348,7 @@ impl Run {
                 Held::Live {
                     reference_urn,
                     selector,
+                    label,
                     ..
                 } => {
                     let reference = crate::MediaUrn::from_string(reference_urn).map_err(|e| {
@@ -2345,7 +2399,16 @@ impl Run {
                     // Register the tap so a run stop closes it (drain
                     // semantics, 15.2 §Runs Stop).
                     self.runtime.on_host_feed_open(&opened.handle);
-                    region_source_from_live(opened)
+                    let keep = if keeps.contains(&source.node) {
+                        let path = std::env::temp_dir()
+                            .join(format!("capdag-feed-spool-{}", uuid::Uuid::new_v4()));
+                        self.spools.lock().expect("run spools").push(path.clone());
+                        kept.push((source.node.clone(), path.clone(), label.clone()));
+                        Some(path)
+                    } else {
+                        None
+                    };
+                    region_source_from_live(opened, keep)
                 }
                 Held::Persisted { .. } => {
                     return Err(at_step(ExecutionError::HostError(format!(
@@ -2790,6 +2853,17 @@ impl Run {
                 },
             );
         }
+        // Each feed it kept, whole: what the scope's other readers are given.
+        for (node, path, label) in kept {
+            collected.insert(
+                node,
+                Held::Spooled {
+                    path,
+                    is_sequence: true,
+                    label,
+                },
+            );
+        }
         Ok(collected)
     }
 }
@@ -3114,12 +3188,34 @@ fn region_source_from_spool(path: std::path::PathBuf, index: SpoolItemIndex) -> 
 /// CBOR item to its raw bytes and compute its UI facts while it is
 /// resident. A stream error (device failure, declared overrun failure) is
 /// delivered as the source's terminal error — the region fails, it never
-/// ends silently short.
-fn region_source_from_live(opened: crate::bifaci::live_feed::OpenedFeed) -> RegionItemSource {
+/// ends silently short. With `keep`, each item is also written to that
+/// spool, in the spool's byte form, before the map is given it: the feed
+/// whole, for the scope's other readers, once it ends.
+fn region_source_from_live(
+    opened: crate::bifaci::live_feed::OpenedFeed,
+    keep: Option<std::path::PathBuf>,
+) -> RegionItemSource {
     let handle = opened.handle.clone();
     let mut feed_rx = opened.rx;
     let (tx, rx) = tokio::sync::mpsc::channel(REGION_SOURCE_CHANNEL_CAP);
     tokio::spawn(async move {
+        use tokio::io::AsyncWriteExt;
+        let mut spool = match &keep {
+            None => None,
+            Some(path) => match tokio::fs::File::create(path).await {
+                Ok(file) => Some((path.clone(), file)),
+                Err(e) => {
+                    let _ = tx
+                        .send(Err(ExecutionError::HostError(format!(
+                            "the live feed's spool '{}', kept for its other readers, cannot be \
+                             created: {e}",
+                            path.display()
+                        ))))
+                        .await;
+                    return;
+                }
+            },
+        };
         while let Some(delivered) = feed_rx.recv().await {
             let delivery = match delivered {
                 Ok((value, _meta)) => match value {
@@ -3137,9 +3233,38 @@ fn region_source_from_live(opened: crate::bifaci::live_feed::OpenedFeed) -> Regi
                     "live feed failed while driving the ForEach region: {e}"
                 ))),
             };
+            let delivery = match (delivery, spool.as_mut()) {
+                (Ok(item), Some((path, file))) => {
+                    let mut encoded = Vec::with_capacity(item.bytes.len() + 9);
+                    let written = match ciborium::into_writer(&ciborium::Value::Bytes(item.bytes.clone()), &mut encoded) {
+                        Ok(()) => file.write_all(&encoded).await.map_err(|e| e.to_string()),
+                        Err(e) => Err(e.to_string()),
+                    };
+                    match written {
+                        Ok(()) => Ok(item),
+                        Err(e) => Err(ExecutionError::HostError(format!(
+                            "the live feed's spool '{}', kept for its other readers, cannot be \
+                             written: {e}",
+                            path.display()
+                        ))),
+                    }
+                }
+                (delivery, _) => delivery,
+            };
             let failed = delivery.is_err();
             if tx.send(delivery).await.is_err() || failed {
                 return;
+            }
+        }
+        if let Some((path, mut file)) = spool {
+            if let Err(e) = file.flush().await {
+                let _ = tx
+                    .send(Err(ExecutionError::HostError(format!(
+                        "the live feed's spool '{}', kept for its other readers, cannot be \
+                         written: {e}",
+                        path.display()
+                    ))))
+                    .await;
             }
         }
     });

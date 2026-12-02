@@ -2253,6 +2253,53 @@ async fn test7440_a_runs_output_given_a_live_output_is_written_to_it() {
     assert!(failed.to_string().contains("live output 'media:live;socket': refused"), "{failed}");
 }
 
+// TEST7441: a live input the host opens for a map, and that a step reading
+// a sequence whole also reads, is one feed: the map takes each item as it
+// comes, the feed's items are kept as it runs, and the whole-reader, waiting
+// on the map, is given that spool whole, the same items in the same order.
+// The host opens the feed once, and no cartridge opens it again.
+#[tokio::test]
+async fn test7441_a_feed_a_map_and_a_whole_reader_share_is_one_feed() {
+    let built = build("[frames -> upper -> out][frames -> join -> all]", &["frames"]).await;
+    let runtime = Scripted::new();
+    runtime.on("upper", |call| {
+        let (_, items, _) = &call.inputs[0];
+        value(format!("{}x{}", items[0][0], items[0].len()))
+    });
+    runtime.on("join", |call| {
+        let (_, items, is_sequence) = &call.inputs[0];
+        assert!(*is_sequence, "the whole-reader is given one sequence");
+        value(items.iter().map(|item| format!("{}x{}", item[0], item.len())).collect::<Vec<_>>().join("+"))
+    });
+    let slot = built.slot("frames");
+    let ledger = Arc::new(RunArgumentLedger::new(&built.plan, HashMap::new()).unwrap());
+    let result = execute_plan(
+        &built.plan,
+        runtime.clone() as Arc<dyn EngineRuntime>,
+        HashMap::from([(
+            slot.clone(),
+            PlanInput::LiveReference {
+                reference_urn: "media:live;synthetic".to_string(),
+                selector: br#"{"params":{"items":3,"interval_ms":0,"item_bytes":8}}"#.to_vec(),
+            },
+        )]),
+        HashMap::from([(slot.clone(), true)]),
+        ledger,
+        RunCallbacks::default(),
+        Arc::new(RunControl::new()),
+    )
+    .await
+    .expect("one feed drives the map and is given whole to the whole-reader");
+    assert_eq!(produced(&result, &built, "out"), (texts(&["0x8", "1x8", "2x8"]), true));
+    assert_eq!(produced(&result, &built, "all").0, texts(&["0x8+1x8+2x8"]), "the same items, in order");
+    assert_eq!(runtime.taps.load(Ordering::SeqCst), 1, "the host opened the feed once");
+    let given = runtime.given.lock().unwrap().clone();
+    assert!(
+        given.iter().all(|(node, kind)| node != &slot || kind == "spool"),
+        "no segment was handed the live reference to open again: {given:?}"
+    );
+}
+
 /// A spool file of three CBOR byte-string items.
 fn write_spool(path: &std::path::Path) {
     let mut bytes = Vec::new();
