@@ -771,6 +771,11 @@ async fn planned_run(world: &World<'_>, running: &RunState, selector: Option<&st
     let mut values: HashMap<String, Vec<Vec<u8>>> = HashMap::new();
     let mut live: HashMap<String, String> = HashMap::new();
     let mut files_given: Vec<PathBuf> = Vec::new();
+    // What each value given to an input is, in the order given: a file what
+    // detection makes of it, so each item of a sequence of files keeps its
+    // own label, the input holding their join (decision 53). A value that is
+    // no file has no label of its own: the input's declared type holds it.
+    let mut labels: HashMap<String, Vec<Option<capdag::MediaUrn>>> = HashMap::new();
     // Each value given is a source of the run, in the order given; what it
     // is called names what descends from it.
     let mut sources: Vec<String> = Vec::new();
@@ -781,11 +786,17 @@ async fn planned_run(world: &World<'_>, running: &RunState, selector: Option<&st
         match value {
             f::Value::File { p } => {
                 let path = &world.tables.files[index(p)].path;
+                let media = match world.media_of(index(p)) {
+                    Some(media) => media.clone(),
+                    None => inputs::detect(path, &world.inspection).await?,
+                };
+                labels.entry(name.clone()).or_default().push(Some(media));
                 values.entry(name).or_default().push(inputs::read(path)?);
                 sources.push(inputs::stem(path));
                 files_given.push(path.clone());
             }
             f::Value::Text => {
+                labels.entry(name.clone()).or_default().push(None);
                 values.entry(name.clone()).or_default().push(text.clone().expect("text is carried with its entry").into_bytes());
                 sources.push(name);
             }
@@ -793,6 +804,7 @@ async fn planned_run(world: &World<'_>, running: &RunState, selector: Option<&st
                 if stdin.is_none() {
                     stdin = Some(read_stdin()?);
                 }
+                labels.entry(name.clone()).or_default().push(None);
                 values.entry(name).or_default().push(stdin.clone().expect("read just above"));
                 sources.push("stdin".to_string());
             }
@@ -813,9 +825,21 @@ async fn planned_run(world: &World<'_>, running: &RunState, selector: Option<&st
             .filter(|input| live.contains_key(&input.name) || values.get(&input.name).is_some_and(|v| v.len() > 1))
             .map(|input| input.name.clone())
             .collect();
+        // An input given only files holds what they are: one file's detected
+        // type, or the join of several files' (each keeping its own).
+        let media: HashMap<String, capdag::MediaUrn> = resolved
+            .inputs
+            .iter()
+            .filter(|input| input.strand == strand_index)
+            .filter_map(|input| {
+                let given = labels.get(&input.name)?;
+                let files: Vec<capdag::MediaUrn> = given.iter().cloned().collect::<Option<Vec<_>>>()?;
+                Some((input.name.clone(), capdag::MediaUrn::least_upper_bound(&files)))
+            })
+            .collect();
         let strand = resolved
             .resolution
-            .plan(strand_index, &RunInputs { sequences, ..RunInputs::default() })
+            .plan(strand_index, &RunInputs { sequences, media })
             .await
             .map_err(|e| CliError::failed("the machine could not be planned").context(e.to_string()))?;
         let mut plan_inputs = HashMap::new();
@@ -834,6 +858,14 @@ async fn planned_run(world: &World<'_>, running: &RunState, selector: Option<&st
                     true,
                 ),
                 (Some(given), None) if given.len() == 1 => (PlanInput::Bytes(given[0].clone()), false),
+                // Several files, each item with what it is.
+                (Some(given), None) if labels.get(name).is_some_and(|l| l.iter().all(Option::is_some)) => (
+                    PlanInput::Items {
+                        items: given.clone(),
+                        labels: labels[name].iter().cloned().map(|l| l.expect("every item is a file")).collect(),
+                    },
+                    true,
+                ),
                 (Some(given), None) => (
                     PlanInput::Bytes(capdag::orchestrator::cbor_util::wrap_raw_items_as_cbor_sequence(given).map_err(|e| {
                         CliError::failed(format!("the {} values for input '{name}' could not be put together", given.len()))

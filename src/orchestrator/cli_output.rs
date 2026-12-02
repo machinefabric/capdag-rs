@@ -350,6 +350,7 @@ mod tests {
                 .map(|(index, data)| OutputItem {
                     index,
                     data: data.to_vec(),
+                    media_urn: media.to_string(),
                 })
                 .collect(),
             is_sequence,

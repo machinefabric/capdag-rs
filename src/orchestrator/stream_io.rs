@@ -761,6 +761,18 @@ pub enum RunNote {
         body_index: Option<usize>,
         seconds: u64,
     },
+    /// A call to an abstract cap, and the one concrete cap that specializes
+    /// it for what the call was sent, which ran: `<alias> → <cap>`.
+    Narrowed {
+        step_token_id: StepToken,
+        /// The abstract cap's alias.
+        alias: String,
+        /// The alias of the concrete cap that ran.
+        cap: String,
+        /// The URN of the concrete cap that ran.
+        cap_urn: String,
+        body_index: Option<usize>,
+    },
 }
 
 pub type RunNoteFn = Arc<dyn Fn(RunNote) + Send + Sync>;

@@ -455,7 +455,7 @@ pub async fn play(
                     items: items
                         .into_iter()
                         .enumerate()
-                        .map(|(index, text)| OutputItem { data: text.into_bytes(), index })
+                        .map(|(index, text)| OutputItem { data: text.into_bytes(), index, media_urn: media.clone() })
                         .collect(),
                     is_sequence,
                     media_urn: media.clone(),

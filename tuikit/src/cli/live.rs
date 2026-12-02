@@ -338,6 +338,7 @@ pub fn note_line(note: &NoteLine) -> String {
             format!("{input}: the live feed dropped {lost} item(s) before item {}\n", item + 1)
         }
         NoteLine::Stalled { step, seconds, .. } => format!("{step}: no activity for {seconds}s; still waiting\n"),
+        NoteLine::Narrowed { alias, cap, .. } => format!("{alias} \u{2192} {cap}\n"),
     }
 }
 
@@ -351,6 +352,10 @@ pub fn note_record(key: RunKey, note: &NoteLine) -> serde_json::Value {
         NoteLine::Stalled { step, token, seconds } => serde_json::json!({
             "type": "stalled", "run": key.run, "strand": key.strand,
             "step": step, "token": token, "seconds": seconds,
+        }),
+        NoteLine::Narrowed { alias, cap, cap_urn, token } => serde_json::json!({
+            "type": "narrowed", "run": key.run, "strand": key.strand,
+            "alias": alias, "cap": cap, "cap_urn": cap_urn, "token": token,
         }),
     }
 }

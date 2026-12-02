@@ -882,6 +882,42 @@ async fn test8445_a_map_item_that_fails_fails_the_cli_run() {
     assert!(error.failure_reason().contains("'bad'"), "the failure names the item: {error}");
 }
 
+/// An abstract cap over `test-edge1`: it takes any UTF-8 text, and its one
+/// specialization takes what `test-edge10` gives.
+fn edge1_umbrella() -> capdag::Cap {
+    use capdag::cap::definition::{ArgSource, CapArg, CapOutput};
+    let urn = r#"cap:in="media:enc=utf8";test-edge1;out="media:enc=utf8;node2""#;
+    let mut umbrella = capdag::Cap::new(
+        capdag::CapUrn::from_string(urn).unwrap(),
+        "Edge one, of any text".to_string(),
+        vec!["edge1-any".to_string()],
+    );
+    umbrella.args.push(CapArg::new(
+        "media:enc=utf8",
+        "input",
+        true,
+        vec![ArgSource::Stdin { stdin: "media:enc=utf8".to_string() }],
+    ));
+    umbrella.outputs = vec![CapOutput::new("media:enc=utf8;node2", "output", "the text, prepended")];
+    umbrella.set_abstract(true);
+    umbrella
+}
+
+// TEST8524: a step naming an abstract cap runs the one concrete cap that
+// specializes it for what the step is sent, on the real cartridge: the
+// abstract step is sent what test-edge10 gave, and test-edge1 runs on it.
+#[tokio::test]
+async fn test8524_an_abstract_step_runs_the_cap_it_narrows_to() {
+    let machines = Machines::with_caps(TAG, vec![edge1_umbrella()]);
+    let umbrella = edge1_umbrella().urn.to_string();
+    let notation = format!("[e10 {EDGE10}][any {umbrella}][x -> e10 -> a][a -> any -> b]");
+    let ran = machines
+        .run(&notation, &[("x", Given::One(b"<<HELLO>>"))])
+        .await
+        .expect("the abstract step runs test-edge1 on what test-edge10 gives");
+    assert_eq!(ran.text("b"), "[PREPEND]hello");
+}
+
 // =============================================================================
 // Peer calls
 // =============================================================================

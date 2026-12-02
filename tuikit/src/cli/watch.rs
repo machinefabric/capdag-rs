@@ -75,6 +75,9 @@ pub enum NoteLine {
     /// A step with no activity for `seconds`, still waited for: `step` is its
     /// row's name, or "machine".
     Stalled { step: String, token: String, seconds: u64 },
+    /// A call to an abstract cap ran `cap`, the one concrete cap that
+    /// specializes `alias` for what it was sent; `cap_urn` is its URN.
+    Narrowed { alias: String, cap: String, cap_urn: String, token: String },
 }
 
 /// One run of a machine, watched.
@@ -275,6 +278,12 @@ impl Watch {
                             .unwrap_or_else(|| "machine".to_string());
                         NoteLine::Stalled { step, token, seconds: *seconds }
                     }
+                    RunNote::Narrowed { step_token_id, alias, cap, cap_urn, .. } => NoteLine::Narrowed {
+                        alias: alias.clone(),
+                        cap: cap.clone(),
+                        cap_urn: cap_urn.clone(),
+                        token: step_token_id.as_str().to_string(),
+                    },
                 };
                 run.notes.push(line);
                 Ok(Changed { row: None, log: None, note: Some(run.notes.len() - 1) })
@@ -511,5 +520,42 @@ mod tests {
         quiet.add_run(key, "in.txt".into(), &strand, &registry).unwrap();
         assert_eq!(quiet.apply(&gap).unwrap(), Changed::NOTHING);
         assert_eq!(quiet.apply(&stall).unwrap(), Changed::NOTHING);
+    }
+
+    // TEST8523: a call to an abstract cap says what it ran, once per call, as
+    // a note: "<alias> → <cap>" on its own line, and a `narrowed` --json
+    // record naming the concrete cap's alias and URN; never a log line.
+    #[test]
+    fn test8523_a_narrowed_call_says_what_it_ran() {
+        let registry = FabricRegistry::new_for_test();
+        let key = RunKey { run: 0, strand: 1 };
+        let mut watch = Watch::new(0);
+        let strand = StrandPlan { strand: 1, plan: MachinePlan::new("m"), node_names: HashMap::new() };
+        watch.add_run(key, "a.pdf".into(), &strand, &registry).unwrap();
+        let token: capdag::planner::StepToken = "step_0".parse().unwrap();
+        let pdf = r#"cap:disbind;in="media:document;ext=pdf";out="media:enc=utf8;list;page""#;
+        let narrowed = |cap: &str, body_index: usize| RunEvent {
+            key,
+            signal: RunSignal::Note(RunNote::Narrowed {
+                step_token_id: token.clone(),
+                alias: "disbind".into(),
+                cap: cap.into(),
+                cap_urn: pdf.into(),
+                body_index: Some(body_index),
+            }),
+        };
+        assert_eq!(watch.apply(&narrowed("disbind-pdf", 0)).unwrap(), Changed { row: None, log: None, note: Some(0) });
+        assert_eq!(watch.apply(&narrowed("disbind-epub", 1)).unwrap(), Changed { row: None, log: None, note: Some(1) });
+        let run = &watch.runs[&key];
+        assert!(run.logs.is_empty(), "a narrowing is no log line");
+        assert_eq!(super::super::live::note_line(&run.notes[0]), "disbind \u{2192} disbind-pdf\n");
+        assert_eq!(super::super::live::note_line(&run.notes[1]), "disbind \u{2192} disbind-epub\n");
+        assert_eq!(
+            super::super::live::note_record(key, &run.notes[0]),
+            serde_json::json!({
+                "type": "narrowed", "run": 0, "strand": 1, "alias": "disbind",
+                "cap": "disbind-pdf", "cap_urn": pdf, "token": "step_0",
+            })
+        );
     }
 }

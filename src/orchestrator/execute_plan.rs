@@ -231,6 +231,9 @@ pub struct OutputItem {
     pub data: Vec<u8>,
     /// Item index (0 for scalar, 0..N for sequence items).
     pub index: usize,
+    /// What this item is: its own label, inside the terminal's `media_urn`
+    /// (the join of its items' for a sequence).
+    pub media_urn: String,
 }
 
 /// Result of a runtime persisting one output of a segment to disk.
@@ -265,6 +268,13 @@ pub struct WriterResult {
 #[derive(Debug, Clone)]
 pub enum PlanInput {
     Bytes(Vec<u8>),
+    /// A sequence given item by item, each item with its own label: what each
+    /// of several files is, detected one by one. The slot's type is their
+    /// join; each item keeps its own label into a map's body and out of it.
+    Items {
+        items: Vec<Vec<u8>>,
+        labels: Vec<crate::MediaUrn>,
+    },
     Spool { path: std::path::PathBuf },
     LiveReference {
         reference_urn: String,
@@ -560,6 +570,16 @@ pub trait EngineRuntime: Send + Sync {
             ctx.set_node_is_sequence(node.clone(), is_seq);
             match input {
                 PlanInput::Bytes(bytes) => ctx.set_node_data(node, bytes),
+                // A sequence given item by item is sent as one, each item's
+                // label held by the scope around it.
+                PlanInput::Items { items, .. } => ctx.set_node_data(
+                    node.clone(),
+                    crate::orchestrator::cbor_util::wrap_raw_items_as_cbor_sequence(&items).map_err(|e| {
+                        ExecutionError::HostError(format!(
+                            "node '{node}': its items cannot be sent as a sequence: {e}"
+                        ))
+                    })?,
+                ),
                 // On disk: sent from the file, never loaded.
                 PlanInput::Spool { path } => ctx.set_node_spool(node, path),
                 // The selector is what is sent, labeled with the reference URN.
@@ -668,11 +688,16 @@ pub trait EngineRuntime: Send + Sync {
 #[derive(Debug, Clone)]
 enum Held {
     /// Decoded items in memory: exactly one for a single value, any number
-    /// for a sequence.
+    /// for a sequence. `label` is what the value is: for a sequence, the
+    /// join of its items. `item_labels`, when known, is each item's own label
+    /// in item order (a sequence of files, each detected on its own; a map's
+    /// results, each what its run gave), so a step run per item reads each
+    /// item as what it is.
     Memory {
         items: Arc<Vec<Vec<u8>>>,
         is_sequence: bool,
         label: crate::MediaUrn,
+        item_labels: Option<Arc<Vec<crate::MediaUrn>>>,
     },
     /// An ended unbounded stream on disk, in the `node_data` byte form.
     Spooled {
@@ -707,6 +732,28 @@ impl Held {
             items: Arc::new(items),
             is_sequence,
             label,
+            item_labels: None,
+        }
+    }
+
+    /// A sequence whose items each carry their own label, held as the join of
+    /// them (decision 53).
+    fn labelled_items(items: Vec<Vec<u8>>, labels: Vec<crate::MediaUrn>) -> Self {
+        let label = crate::MediaUrn::least_upper_bound(&labels);
+        Held::Memory {
+            items: Arc::new(items),
+            is_sequence: true,
+            label,
+            item_labels: Some(Arc::new(labels)),
+        }
+    }
+
+    /// The label of item `index` of this value: its own when known, else the
+    /// value's. `None` for an absent value.
+    fn item_label(&self, index: usize) -> Option<&crate::MediaUrn> {
+        match self {
+            Held::Memory { item_labels: Some(labels), .. } => labels.get(index),
+            other => other.label(),
         }
     }
 
@@ -724,7 +771,7 @@ impl Held {
     /// What a segment is given of this value, with its cardinality and label.
     fn as_plan_input(&self, node: &str) -> Result<(PlanInput, bool, crate::MediaUrn), ExecutionError> {
         match self {
-            Held::Memory { items, is_sequence, label } => {
+            Held::Memory { items, is_sequence, label, .. } => {
                 let bytes = if *is_sequence {
                     crate::orchestrator::cbor_util::wrap_raw_items_as_cbor_sequence(items)
                         .map_err(|e| {
@@ -793,6 +840,27 @@ fn held_from_input(
             label,
         ),
         PlanInput::Bytes(bytes) => Held::memory(vec![bytes], false, label),
+        PlanInput::Items { items, labels } => {
+            if !is_sequence {
+                return Err(ExecutionError::HostError(format!(
+                    "input '{node}' is given item by item, which only a sequence is"
+                )));
+            }
+            if items.len() != labels.len() {
+                return Err(ExecutionError::HostError(format!(
+                    "input '{node}' is given {} items with {} labels: each item has one",
+                    items.len(),
+                    labels.len()
+                )));
+            }
+            // Each item is held to the slot's type, which their join is.
+            if let Some(stray) = labels.iter().find(|item| !item.conforms_to(&label)) {
+                return Err(ExecutionError::HostError(format!(
+                    "input '{node}' is given an item labelled '{stray}', which is no '{label}'"
+                )));
+            }
+            Held::labelled_items(items, labels)
+        }
         PlanInput::Spool { path } => Held::Spooled { path, is_sequence, label },
         PlanInput::LiveReference {
             reference_urn,
@@ -1359,11 +1427,19 @@ pub async fn execute_plan(
                 items: items
                     .iter()
                     .enumerate()
-                    .map(|(index, data)| OutputItem {
-                        data: data.clone(),
-                        index,
+                    .map(|(index, data)| {
+                        let label = held.item_label(index).ok_or_else(|| {
+                            ExecutionError::HostError(format!(
+                                "item {index} of terminal '{out_id}' has no label"
+                            ))
+                        })?;
+                        Ok(OutputItem {
+                            data: data.clone(),
+                            index,
+                            media_urn: label.to_string(),
+                        })
                     })
-                    .collect(),
+                    .collect::<Result<Vec<_>, ExecutionError>>()?,
                 is_sequence: *is_sequence,
                 media_urn,
                 writer_results: Vec::new(),
@@ -1451,6 +1527,172 @@ impl Run {
                 lost,
             });
         }
+    }
+
+    /// A step that names an abstract cap is a call to it, and runs the one
+    /// concrete cap of the fabric that specializes it for what the step is
+    /// sent (07 §Narrowing, with no target): the call is the abstract cap with
+    /// its input set to the label of what its main input holds (the join of a
+    /// gather's members), its output and tags its own, and `?effect`, and the
+    /// concrete caps that serve it (`is_dispatchable`) are its specializations
+    /// for that value. The one is put in the step's place, its args, inputs
+    /// and outputs matched to the abstract cap's by name, and said as a run
+    /// note ("<alias> → <cap>"). None or several fail the step, class input,
+    /// naming them: several are never decided for the caller. A step in a
+    /// map's body is narrowed in each run, for that run's item.
+    ///
+    /// Returns, for every arg of the abstract cap, its media URN and the
+    /// concrete cap's arg of its name: what a value given under the first is
+    /// given under. A step naming a concrete cap is left as it is.
+    async fn narrow(
+        &self,
+        step: &mut ResolvedStep,
+        seen: &Values,
+        coordinate: Option<&ForEachBodyCoordinate>,
+    ) -> Result<Vec<(crate::MediaUrn, String)>, ExecutionError> {
+        if !step.cap.is_abstract {
+            return Ok(Vec::new());
+        }
+        let token = step.token_id.clone();
+        let alias = step.cap.primary_alias().to_string();
+        let media = |text: &str, what: &str| {
+            crate::MediaUrn::from_string(text).map_err(|e| {
+                ExecutionError::HostError(format!("step '{}': {what} '{text}' is not a media URN: {e}", step.node))
+                    .at_step(&token)
+            })
+        };
+        let in_media = step.cap.urn.in_media_urn().map_err(|e| {
+            ExecutionError::HostError(format!("the abstract cap '{alias}' has an in= that is not a media URN: {e}"))
+                .at_step(&token)
+        })?;
+        let mut main: Option<&StepSource> = None;
+        for input in &step.inputs {
+            if media(&input.stream_urn, "input stream URN")?.is_equivalent(&in_media) {
+                main = Some(&input.source);
+            }
+        }
+        let sent = match main {
+            // Nothing is wired into it: it is sent what its input declares.
+            None => in_media.clone(),
+            Some(source) => {
+                let mut labels = Vec::with_capacity(source.nodes().len());
+                for node in source.nodes() {
+                    let label = seen.get(node).and_then(Held::label).ok_or_else(|| {
+                        ExecutionError::HostError(format!(
+                            "step '{}' reads '{node}', which has no value to narrow '{alias}' for",
+                            step.node
+                        ))
+                        .at_step(&token)
+                    })?;
+                    labels.push(label.clone());
+                }
+                match labels.as_slice() {
+                    [one] => one.clone(),
+                    several => crate::MediaUrn::least_upper_bound(several),
+                }
+            }
+        };
+        let call = step
+            .cap
+            .urn
+            .clone()
+            .with_in_spec(sent.to_string())
+            .with_effect(crate::urn::cap_urn::CapEffect::Any);
+        let fabric = self.runtime.fabric_registry().manifest_caps().await.map_err(|e| {
+            ExecutionError::FabricRegistryError(format!(
+                "the fabric's caps could not be read to narrow '{alias}': {e}"
+            ))
+            .at_step(&token)
+        })?;
+        let mut serving: Vec<crate::Cap> = fabric
+            .into_iter()
+            .filter(|cap| !cap.is_abstract && cap.urn.is_dispatchable(&call))
+            .collect();
+        serving.sort_by(|a, b| a.primary_alias().cmp(b.primary_alias()));
+        let refused = |detail: String| {
+            ExecutionError::AbstractCapNotNarrowed {
+                cap_urn: step.cap_urn.clone(),
+                input: sent.to_string(),
+                detail,
+            }
+            .at_step(&token)
+        };
+        let concrete = match serving.len() {
+            0 => return Err(refused(format!("no concrete cap specializes '{alias}' for input '{sent}'"))),
+            1 => serving.remove(0),
+            n => {
+                let names: Vec<&str> = serving.iter().map(|cap| cap.primary_alias()).collect();
+                return Err(refused(format!(
+                    "'{alias}' is ambiguous for this input: {n} concrete caps match: {}. Name the concrete cap in the machine.",
+                    names.join(", ")
+                )));
+            }
+        };
+        let concrete_alias = concrete.primary_alias().to_string();
+        let mismatch = |what: String| {
+            ExecutionError::HostError(format!(
+                "'{concrete_alias}' specializes '{alias}' and {what}: a specialization differs from its abstract cap by its types only"
+            ))
+            .at_step(&token)
+        };
+        // Every arg of the abstract cap, and the concrete cap's of its name.
+        let mut renamed: Vec<(crate::MediaUrn, String)> = Vec::with_capacity(step.cap.get_args().len());
+        for arg in step.cap.get_args() {
+            let theirs = concrete
+                .get_args()
+                .iter()
+                .find(|theirs| theirs.name == arg.name)
+                .ok_or_else(|| mismatch(format!("has no argument '{}'", arg.name)))?;
+            renamed.push((media(&arg.media_urn, "argument")?, theirs.media_urn.clone()));
+        }
+        let concrete_in = concrete.urn.in_spec().to_string();
+        let mut inputs = std::mem::take(&mut step.inputs);
+        for input in inputs.iter_mut() {
+            let stream = media(&input.stream_urn, "input stream URN")?;
+            input.stream_urn = if stream.is_equivalent(&in_media) {
+                concrete_in.clone()
+            } else {
+                renamed
+                    .iter()
+                    .find(|(ours, _)| ours.is_equivalent(&stream))
+                    .map(|(_, theirs)| theirs.clone())
+                    .ok_or_else(|| {
+                        mismatch(format!("is sent '{}', which is no argument of '{alias}'", input.stream_urn))
+                    })?
+            };
+        }
+        step.inputs = inputs;
+        let mut outputs = std::mem::take(&mut step.outputs);
+        for output in outputs.iter_mut() {
+            let taken = media(&output.output_media_urn, "output")?;
+            let mut name = None;
+            for ours in &step.cap.outputs {
+                if media(&ours.media_urn, "output")?.is_equivalent(&taken) {
+                    name = Some(ours.name.clone());
+                }
+            }
+            let name = name.ok_or_else(|| {
+                mismatch(format!("'{alias}' declares no output '{}'", output.output_media_urn))
+            })?;
+            output.output_media_urn = concrete
+                .outputs
+                .iter()
+                .find(|theirs| theirs.name == name)
+                .map(|theirs| theirs.media_urn.clone())
+                .ok_or_else(|| mismatch(format!("has no output '{name}'")))?;
+        }
+        step.outputs = outputs;
+        step.cap_urn = concrete.urn.to_string();
+        step.out_media = concrete.urn.out_spec().to_string();
+        step.cap = concrete;
+        self.note(RunNote::Narrowed {
+            step_token_id: token,
+            alias,
+            cap: concrete_alias,
+            cap_urn: step.cap_urn.clone(),
+            body_index: coordinate.map(|coordinate| coordinate.body_index),
+        });
+        Ok(renamed)
     }
 
     /// Run one scope: start every unit as soon as what it reads is there,
@@ -1714,7 +1956,11 @@ impl Run {
                     .collect());
             }
         }
-        let steps = steps.split_off(first);
+        let mut steps = steps.split_off(first);
+        // A step naming an abstract cap heads its chain: it is narrowed here,
+        // for what it is sent. Not narrowing is the step's failure, never
+        // attempted again nor tolerated: what it is sent will not change.
+        let renamed_args = self.narrow(&mut steps[0], &seen, coordinate.as_ref()).await?;
         let head = &steps[0];
         let last = steps.last().expect("a chain has a step");
 
@@ -1753,11 +1999,26 @@ impl Run {
         // entirely before or entirely after — never between its steps. Every
         // attempt of a step reads what its first one read.
         let step_ids: Vec<&str> = steps.iter().map(|step| step.node.as_str()).collect();
-        let cap_arguments = if body.is_some() {
+        let mut cap_arguments = if body.is_some() {
             self.arguments.dispatch_steps_in_map(&step_ids)
         } else {
             self.arguments.dispatch_steps(&step_ids)
         };
+        // A narrowed head's values are given under the concrete cap's args.
+        if let Some(values) = cap_arguments.get_mut(&head.node) {
+            for (arg_urn, _) in values.iter_mut() {
+                let given = crate::MediaUrn::from_string(arg_urn).map_err(|e| {
+                    ExecutionError::HostError(format!(
+                        "step '{}' is given a value under '{arg_urn}', which is not a media URN: {e}",
+                        head.node
+                    ))
+                    .at_step(&head.token_id)
+                })?;
+                if let Some((_, theirs)) = renamed_args.iter().find(|(ours, _)| ours.is_equivalent(&given)) {
+                    *arg_urn = theirs.clone();
+                }
+            }
+        }
 
         // The steps this chain did not skip report over the rest of its share.
         let skipped_share = first as f32 / total as f32;
@@ -1971,8 +2232,9 @@ impl Run {
         // nothing to run: every step inside it is skipped, and everything it
         // would have produced is absent.
         let mut item_sources: Vec<RegionItemSource> = Vec::with_capacity(sources.len());
-        // What each source's items are: the label of the sequence they are of.
-        let mut item_labels: Vec<crate::MediaUrn> = Vec::with_capacity(sources.len());
+        // What each source's items are: each item's own label where the
+        // sequence knows it, else the label of the sequence they are of.
+        let mut item_labels: Vec<Held> = Vec::with_capacity(sources.len());
         for source in &sources {
             let held = inputs.get(&source.node).ok_or_else(|| {
                 at_step(ExecutionError::HostError(format!(
@@ -1980,8 +2242,8 @@ impl Run {
                     source.node
                 )))
             })?;
-            if let Some(label) = held.label() {
-                item_labels.push(label.clone());
+            if held.label().is_some() {
+                item_labels.push(held.clone());
             }
             let not_a_sequence = || {
                 at_step(ExecutionError::HostError(format!(
@@ -2359,10 +2621,17 @@ impl Run {
                         .iter()
                         .zip(items)
                         .zip(&item_labels)
-                        .map(|((source, item), label)| {
-                            (source.item.clone(), Held::memory(vec![item.bytes], false, label.clone()))
+                        .map(|((source, item), of)| {
+                            let label = of.item_label(index).cloned().ok_or_else(|| {
+                                ExecutionError::HostError(format!(
+                                    "item {index} of '{}' has no label",
+                                    source.node
+                                ))
+                            })?;
+                            Ok((source.item.clone(), Held::memory(vec![item.bytes], false, label)))
                         })
-                        .collect();
+                        .collect::<Result<Values, ExecutionError>>()
+                        .map_err(at_step)?;
                     let env = Env {
                         shared: shared.clone(),
                         given: Arc::new(given),
@@ -2464,11 +2733,18 @@ impl Run {
             let mut items: Vec<Vec<u8>> = Vec::new();
             let mut writers: Vec<WriterResult> = Vec::new();
             let mut labels: Vec<crate::MediaUrn> = Vec::new();
+            // Each item keeps its own label: a run's own items' labels, or the
+            // run's label for each item it gave.
+            let mut item_labels: Vec<crate::MediaUrn> = Vec::new();
             for values in run_values.iter().flatten() {
                 match values.get(node) {
-                    Some(Held::Memory { items: run_items, label, .. }) => {
+                    Some(Held::Memory { items: run_items, label, item_labels: run_item_labels, .. }) => {
                         items.extend(run_items.iter().cloned());
                         labels.push(label.clone());
+                        match run_item_labels {
+                            Some(own) => item_labels.extend(own.iter().cloned()),
+                            None => item_labels.extend(std::iter::repeat(label.clone()).take(run_items.len())),
+                        }
                     }
                     Some(Held::Persisted { writers: run_writers, label, .. }) => {
                         writers.extend(run_writers.iter().cloned());
@@ -2499,7 +2775,12 @@ impl Run {
             collected.insert(
                 node.clone(),
                 if writers.is_empty() {
-                    Held::memory(items, true, label)
+                    Held::Memory {
+                        items: Arc::new(items),
+                        is_sequence: true,
+                        label,
+                        item_labels: Some(Arc::new(item_labels)),
+                    }
                 } else {
                     Held::Persisted {
                         writers,

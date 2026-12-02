@@ -71,6 +71,24 @@ const ALL: &str = "media:all-of;enc=utf8";
 const NOW: &str = r#"cap:in="media:void";now;out="media:enc=utf8;now-out""#;
 const SAY: &str = r#"cap:in="media:void";say;out="media:enc=utf8;say-out""#;
 const SINK: &str = r#"cap:in="media:enc=utf8";sink;out="media:void""#;
+/// A cap that keeps what it is sent and marks it `tagged` (`effect=patch`).
+const TAG: &str = r#"cap:effect=patch;in="media:enc=utf8";tag;out="media:enc=utf8;tagged""#;
+/// An abstract cap over any text, and its specializations: Markdown, CSV and
+/// prose text.
+const DISBIND: &str = r#"cap:disbind;in="media:enc=utf8";out="media:enc=utf8;disbind-out""#;
+const DISBIND_MD: &str = r#"cap:disbind;in="media:enc=utf8;ext=md";out="media:enc=utf8;disbind-out""#;
+const DISBIND_CSV: &str = r#"cap:disbind;in="media:enc=utf8;ext=csv";out="media:enc=utf8;disbind-out""#;
+const DISBIND_PROSE: &str = r#"cap:disbind;in="media:enc=utf8;text=prose";out="media:enc=utf8;disbind-out""#;
+
+/// A cap of `urn` named `op`, taking its input on stdin.
+fn stdin_cap(urn: &str, op: &str) -> Cap {
+    let cap_urn = CapUrn::from_string(urn).unwrap();
+    let (input, out) = (cap_urn.in_spec().to_string(), cap_urn.out_spec().to_string());
+    let mut cap = Cap::new(cap_urn, op.to_string(), vec![op.to_string()]);
+    cap.args.push(CapArg::new(input.clone(), "input", true, vec![ArgSource::Stdin { stdin: input }]));
+    cap.outputs = vec![CapOutput::new(out, "output", "out".to_string())];
+    cap
+}
 
 fn registry() -> Arc<FabricRegistry> {
     let mut split = text_cap("split");
@@ -132,6 +150,15 @@ fn registry() -> Arc<FabricRegistry> {
         void_cap(NOW, "now"),
         say,
         sink,
+        {
+            let mut disbind = stdin_cap(DISBIND, "disbind");
+            disbind.set_abstract(true);
+            disbind
+        },
+        stdin_cap(DISBIND_MD, "disbind-md"),
+        stdin_cap(DISBIND_CSV, "disbind-csv"),
+        stdin_cap(DISBIND_PROSE, "disbind-prose"),
+        stdin_cap(TAG, "tag"),
     ]).expect("the registry cache holds the test caps");
     // A constant is held to its arg's media definition.
     registry.insert_cached_media_def_for_test(crate::fabric::registry::StoredMediaDef {
@@ -160,7 +187,7 @@ fn headers() -> String {
     ] {
         headers.push_str(&format!("[{op} {}]", urn(op)));
     }
-    headers.push_str(&format!("[now {NOW}][say {SAY}][sink {SINK}]"));
+    headers.push_str(&format!("[now {NOW}][say {SAY}][sink {SINK}][disbind {DISBIND}][tag {TAG}]"));
     headers
 }
 
@@ -266,6 +293,8 @@ struct Scripted {
     segments: Mutex<Vec<Vec<String>>>,
     /// What each segment's head was given: `(node, kind)`.
     given: Mutex<Vec<(String, String)>>,
+    /// The labels each segment was given, with the run of its map.
+    labels: Mutex<Vec<(Option<usize>, HashMap<String, crate::MediaUrn>)>>,
     /// The ops whose run was cut short by the run's failure signal.
     cancelled: Mutex<Vec<String>>,
     /// How many times each step has run, per run of its body.
@@ -292,6 +321,7 @@ impl Scripted {
             calls: Mutex::new(Vec::new()),
             segments: Mutex::new(Vec::new()),
             given: Mutex::new(Vec::new()),
+            labels: Mutex::new(Vec::new()),
             cancelled: Mutex::new(Vec::new()),
             attempts: Mutex::new(HashMap::new()),
             taps: std::sync::atomic::AtomicUsize::new(0),
@@ -347,6 +377,7 @@ impl Scripted {
             }
         });
         runtime.on("now", |_| value("T"));
+        runtime.on("tag", |call| value(format!("#{}", call.main())));
         runtime.on("say", |call| {
             let said = call
                 .args
@@ -445,6 +476,10 @@ impl EngineRuntime for Scripted {
             .lock()
             .unwrap()
             .push(graph.steps.iter().map(op_of).collect());
+        self.labels
+            .lock()
+            .unwrap()
+            .push((body_coordinate.as_ref().map(|c| c.body_index), initial_labels.clone()));
 
         // What the segment was given, decoded to items.
         enum Value {
@@ -453,6 +488,10 @@ impl EngineRuntime for Scripted {
             Spooled(std::path::PathBuf),
         }
         let mut held: HashMap<String, Value> = HashMap::new();
+        // What each value is: a step's main output is what the plan types its
+        // node as, except a patch's, which is what the cap gives for what it
+        // was sent, as the real executor labels it.
+        let mut labels: HashMap<String, crate::MediaUrn> = initial_labels.clone();
         let mut nodes: Vec<&String> = initial_inputs.keys().collect();
         nodes.sort();
         for node in nodes {
@@ -463,6 +502,7 @@ impl EngineRuntime for Scripted {
                     crate::orchestrator::stream_io::decode_terminal_output(bytes, Some(true)).unwrap(),
                 ),
                 PlanInput::Bytes(bytes) => ("value", vec![bytes.clone()]),
+                PlanInput::Items { items, .. } => ("items", items.clone()),
                 PlanInput::Spool { path } => (
                     "spool",
                     crate::orchestrator::stream_io::decode_terminal_output(
@@ -547,6 +587,14 @@ impl EngineRuntime for Scripted {
                 }
             }
             let emits = reply.result.map_err(|error| error.at_step(&step.token_id))?;
+            if step.cap.urn.effect() == crate::urn::cap_urn::CapEffect::Patch {
+                let sent = match step.inputs.as_slice() {
+                    [crate::orchestrator::types::StepInput { source: StepSource::Node(node), .. }] => &labels[node],
+                    other => panic!("'{}' is a patch sent one input: {other:?}", op_of(step)),
+                };
+                let given = step.cap.urn.apply_to_runtime_input_media(sent).expect("a patch gives for what it takes");
+                labels.insert(step.node.clone(), given);
+            }
             for (name, emit) in emits {
                 // The main output is stored at the step's node; another at
                 // the node of that output — when something takes it.
@@ -595,8 +643,10 @@ impl EngineRuntime for Scripted {
         };
         let last = graph.steps.last().expect("a segment has a step");
         for node in last.produced_nodes() {
-            // A scripted step gives what the plan types its node as.
-            let label = || crate::MediaUrn::from_string(&graph.nodes[node]).expect("a node's type is a media URN");
+            let label = || match labels.get(node) {
+                Some(label) => label.clone(),
+                None => crate::MediaUrn::from_string(&graph.nodes[node]).expect("a node's type is a media URN"),
+            };
             match held.remove(node) {
                 None => {}
                 Some(Value::Absent) => {
@@ -731,6 +781,8 @@ async fn build(wirings: &str, sequences: &[&str]) -> Built {
 enum Given<'a> {
     One(&'a str),
     Many(&'a [&'a str]),
+    /// A sequence whose items each carry their own label: `(item, label)`.
+    Labelled(&'a [(&'a str, &'a str)]),
 }
 
 async fn run_with(
@@ -755,6 +807,19 @@ async fn run_with(
                     PlanInput::Bytes(
                         crate::orchestrator::cbor_util::wrap_raw_items_as_cbor_sequence(&items).unwrap(),
                     ),
+                );
+                flags.insert(slot, true);
+            }
+            Given::Labelled(items) => {
+                initial_inputs.insert(
+                    slot.clone(),
+                    PlanInput::Items {
+                        items: items.iter().map(|(item, _)| item.as_bytes().to_vec()).collect(),
+                        labels: items
+                            .iter()
+                            .map(|(_, label)| crate::MediaUrn::from_string(label).unwrap())
+                            .collect(),
+                    },
                 );
                 flags.insert(slot, true);
             }
@@ -993,6 +1058,214 @@ async fn test12774_a_map_collects_in_item_order_whatever_finishes_first() {
     // Each run was a segment of its own, inside the map.
     assert!(runtime.runs_of("upper").iter().all(|call| call.body.is_some()));
     assert!(runtime.runs_of("join")[0].body.is_none());
+}
+
+/// The one value of a call's one input, as text.
+fn only_input(call: &Call) -> String {
+    let [(_, items, _)] = call.inputs.as_slice() else {
+        panic!("'{}' is sent one input: {:?}", call.op, call.inputs);
+    };
+    assert_eq!(items.len(), 1, "'{}' is sent one value: {items:?}", call.op);
+    String::from_utf8(items[0].clone()).unwrap()
+}
+
+/// A scripted runtime whose specializations of `disbind` each mark what they
+/// were sent, with the notes of the run it is given to.
+fn disbinding() -> (Arc<Scripted>, Arc<Mutex<Vec<RunNote>>>, RunCallbacks) {
+    let runtime = Scripted::new();
+    for (op, mark) in [("disbind-md", "md"), ("disbind-csv", "csv"), ("disbind-prose", "prose")] {
+        runtime.on(op, move |call| {
+            let (stream, _, _) = &call.inputs[0];
+            assert!(!same_media(stream, TEXT), "'{op}' is sent under its own input, not the abstract cap's");
+            value(format!("{mark}:{}", only_input(call)))
+        });
+    }
+    let notes: Arc<Mutex<Vec<RunNote>>> = Arc::default();
+    let sink = notes.clone();
+    let callbacks = RunCallbacks {
+        note: Some(Arc::new(move |note| sink.lock().unwrap().push(note))),
+        ..Default::default()
+    };
+    (runtime, notes, callbacks)
+}
+
+// TEST8519: a step naming an abstract cap runs, in each run of a map, the one
+// concrete cap that specializes it for that run's item, as the item is
+// labelled: a Markdown file runs the Markdown specialization and a CSV the
+// CSV one, in one run of the machine, each said as "disbind → <cap>" under
+// the step's token and the run of the map. The abstract cap itself is never
+// dispatched.
+#[tokio::test]
+async fn test8519_an_abstract_step_runs_each_items_own_specialization() {
+    let built = build("[doc -> disbind -> d][d -> join -> out]", &["doc"]).await;
+    let (runtime, notes, callbacks) = disbinding();
+    const MD: &str = "media:enc=utf8;ext=md";
+    const CSV: &str = "media:enc=utf8;ext=csv";
+    let result = run_with(
+        &built,
+        &runtime,
+        &[("doc", Given::Labelled(&[("a", MD), ("b", CSV), ("c", MD)]))],
+        callbacks,
+    )
+    .await
+    .unwrap();
+    assert_eq!(produced(&result, &built, "out"), (texts(&["md:a+csv:b+md:c"]), false));
+    assert!(runtime.runs_of("disbind").is_empty(), "the abstract cap is never dispatched");
+
+    let mut said: Vec<(Option<usize>, String, String)> = notes
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|note| match note {
+            RunNote::Narrowed { alias, cap, cap_urn, body_index, .. } => {
+                let ran = CapUrn::from_string(cap_urn).unwrap();
+                let expected = if cap == "disbind-md" { DISBIND_MD } else { DISBIND_CSV };
+                assert!(ran.is_equivalent(&CapUrn::from_string(expected).unwrap()), "{cap}: {cap_urn}");
+                (*body_index, alias.clone(), cap.clone())
+            }
+            other => panic!("only narrowing is said: {other:?}"),
+        })
+        .collect();
+    said.sort();
+    assert_eq!(
+        said,
+        vec![
+            (Some(0), "disbind".to_string(), "disbind-md".to_string()),
+            (Some(1), "disbind".to_string(), "disbind-csv".to_string()),
+            (Some(2), "disbind".to_string(), "disbind-md".to_string()),
+        ]
+    );
+}
+
+// TEST8520: a call no specialization takes, and one two take, fail the step,
+// class input, naming the abstract cap and what it was sent, or the caps that
+// match; nothing is asked, and no cap runs on that item.
+#[tokio::test]
+async fn test8520_an_abstract_step_that_does_not_narrow_fails_naming_why() {
+    let built = build("[doc -> disbind -> d][d -> join -> out]", &["doc"]).await;
+    const TXT: &str = "media:enc=utf8;ext=txt";
+    let (runtime, _, callbacks) = disbinding();
+    let none = run_with(&built, &runtime, &[("doc", Given::Labelled(&[("a", TXT)]))], callbacks)
+        .await
+        .expect_err("no specialization takes plain text");
+    assert_eq!(none.attribution_class(), AttributionClass::Input);
+    let txt = crate::MediaUrn::from_string(TXT).unwrap();
+    assert!(
+        none.to_string().contains(&format!("no concrete cap specializes 'disbind' for input '{txt}'")),
+        "{none}"
+    );
+    assert!(runtime.calls.lock().unwrap().is_empty(), "no cap runs on it");
+
+    const PROSE_MD: &str = "media:enc=utf8;ext=md;text=prose";
+    let (runtime, _, callbacks) = disbinding();
+    let several = run_with(&built, &runtime, &[("doc", Given::Labelled(&[("a", PROSE_MD)]))], callbacks)
+        .await
+        .expect_err("the Markdown and the prose specializations both take Markdown prose");
+    assert_eq!(several.attribution_class(), AttributionClass::Input);
+    assert!(
+        several.to_string().contains(
+            "'disbind' is ambiguous for this input: 2 concrete caps match: disbind-md, disbind-prose. \
+             Name the concrete cap in the machine."
+        ),
+        "{several}"
+    );
+    assert!(runtime.calls.lock().unwrap().is_empty(), "no cap runs on it");
+}
+
+// TEST8521: a sequence given item by item, each with its own label, is held
+// as the join of them; each run of a map over it is given its own item's
+// label, so a step in the run reads the item as what it is, and what the map
+// collects keeps what each run gave, out to the run's result, each item its
+// own label under the join.
+#[tokio::test]
+async fn test8521_each_item_keeps_its_own_label_into_a_map_and_out_of_it() {
+    let built = build("[doc -> tag -> t]", &["doc"]).await;
+    let runtime = Scripted::new();
+    const MD: &str = "media:enc=utf8;ext=md";
+    const CSV: &str = "media:enc=utf8;ext=csv";
+    let result = run(
+        &built,
+        &runtime,
+        &[("doc", Given::Labelled(&[("one", MD), ("two", CSV), ("three", MD)]))],
+    )
+    .await
+    .unwrap();
+    assert_eq!(produced(&result, &built, "t"), (texts(&["#one", "#two", "#three"]), true));
+
+    let media = |text: &str| crate::MediaUrn::from_string(text).unwrap();
+    let mut runs: Vec<(usize, String)> = runtime
+        .labels
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|(run, labels)| {
+            run.map(|run| {
+                assert_eq!(labels.len(), 1, "a run of the map is given its item: {labels:?}");
+                (run, labels.values().next().unwrap().to_string())
+            })
+        })
+        .collect();
+    runs.sort();
+    assert_eq!(
+        runs,
+        vec![(0, media(MD).to_string()), (1, media(CSV).to_string()), (2, media(MD).to_string())],
+        "each run reads its item as what it is, not as the join"
+    );
+
+    let terminal = result.terminal(&built.output("t")).unwrap().produced().unwrap();
+    let tagged = |text: &str| media(&format!("{text};tagged"));
+    let items: Vec<crate::MediaUrn> = terminal.items.iter().map(|item| media(&item.media_urn)).collect();
+    assert!(
+        items[0].is_equivalent(&tagged(MD)) && items[1].is_equivalent(&tagged(CSV)) && items[2].is_equivalent(&tagged(MD)),
+        "each collected item keeps what its run gave: {items:?}"
+    );
+    let join = crate::MediaUrn::least_upper_bound(&[tagged(MD), tagged(CSV)]);
+    assert!(media(&terminal.media_urn).is_equivalent(&join), "the sequence is their join: {}", terminal.media_urn);
+}
+
+// TEST8522: items given one by one are refused when they do not match their
+// labels one to one, or an item is no instance of the slot's type, naming the
+// input.
+#[tokio::test]
+async fn test8522_items_and_labels_are_held_to_each_other_and_to_the_slot() {
+    let built = build("[doc -> upper -> u][u -> join -> out]", &["doc"]).await;
+    let slot = built.slot("doc");
+    let runtime = Scripted::new();
+    let given = |input: PlanInput| {
+        let built = &built;
+        let runtime = runtime.clone();
+        let slot = slot.clone();
+        async move {
+            let ledger = Arc::new(RunArgumentLedger::new(&built.plan, HashMap::new()).expect("ledger"));
+            execute_plan(
+                &built.plan,
+                runtime as Arc<dyn EngineRuntime>,
+                HashMap::from([(slot.clone(), input)]),
+                HashMap::from([(slot, true)]),
+                ledger,
+                RunCallbacks::default(),
+                Arc::new(RunControl::new()),
+            )
+            .await
+        }
+    };
+    let text = |s: &str| crate::MediaUrn::from_string(s).unwrap();
+    let uneven = given(PlanInput::Items {
+        items: vec![b"one".to_vec(), b"two".to_vec()],
+        labels: vec![text(TEXT)],
+    })
+    .await
+    .expect_err("two items with one label");
+    assert!(uneven.to_string().contains("is given 2 items with 1 labels: each item has one"), "{uneven}");
+
+    let stray = given(PlanInput::Items {
+        items: vec![b"one".to_vec()],
+        labels: vec![text("media:image;ext=png")],
+    })
+    .await
+    .expect_err("a PNG is no text");
+    assert!(stray.to_string().contains("is given an item labelled 'media:"), "{stray}");
+    assert!(runtime.calls.lock().unwrap().is_empty(), "nothing runs on a refused input");
 }
 
 // TEST12775: sequences on two args that each take one value are zipped: run

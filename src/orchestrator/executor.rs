@@ -303,6 +303,14 @@ pub enum ExecutionError {
     #[error("Node {node} has no incoming data")]
     NoIncomingData { node: String },
 
+    /// A step names an abstract cap, and what it is sent is taken by no
+    /// concrete cap that specializes it, or by several: a call to an abstract
+    /// cap runs the one specialization for what it is sent, and nothing is
+    /// asked. Attributed Input: the value is one the abstract cap's
+    /// specializations do not tell apart.
+    #[error("{detail}")]
+    AbstractCapNotNarrowed { cap_urn: String, input: String, detail: String },
+
     #[error("IO error: {0}")]
     IoError(#[from] std::io::Error),
 
@@ -374,7 +382,8 @@ impl ExecutionError {
             ExecutionError::StepFailed { source, .. } => source.attribution_class(),
             ExecutionError::CartridgeExecutionFailed { class, .. } => *class,
             ExecutionError::Collateral { class, .. } => *class,
-            ExecutionError::ZipLengthMismatch { .. } => AttributionClass::Input,
+            ExecutionError::ZipLengthMismatch { .. }
+            | ExecutionError::AbstractCapNotNarrowed { .. } => AttributionClass::Input,
             ExecutionError::CartridgeNotFound { .. }
             | ExecutionError::CartridgeDownloadFailed(_)
             | ExecutionError::CartridgeNotChosen { .. }
@@ -691,7 +700,10 @@ pub(crate) fn topological_sort_steps(steps: &[ResolvedStep]) -> Result<Vec<usize
 /// - neither step has a policy — a step that may be attempted again, or
 ///   whose failure is tolerated, runs alone: nothing it emits is forwarded
 ///   before an attempt has ended, and what it is given must be there to give
-///   again (15.2 §Error handling).
+///   again (15.2 §Error handling);
+/// - the step does not name an abstract cap — such a step is narrowed for
+///   what it is sent, so it is sent a value that is there, with its label
+///   (07 §Narrowing).
 ///
 /// Every other step heads a chain, and is fed from materialised values.
 /// Chains are returned in head-topological order, so every chain's head
@@ -735,7 +747,8 @@ pub(crate) fn decompose_step_chains(
                 && !keep.contains(&producer.node)
                 && !producer.cap.main_output().is_some_and(|output| output.optional)
                 && producer.policy.is_default()
-                && step.policy.is_default();
+                && step.policy.is_default()
+                && !step.cap.is_abstract;
             pipelined.then_some(src)
         })
         .collect();
