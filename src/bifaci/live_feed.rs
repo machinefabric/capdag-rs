@@ -278,8 +278,10 @@ impl LiveFeedHandle {
     }
 
     /// Close the tap: the backend's next `push` returns false, the feeder
-    /// drains what was already captured, and the stream ends — the drain
-    /// path of a stopped run.
+    /// takes no item more from the ring, and the stream ends at once — what
+    /// the ring still holds is not delivered, so every reader of the feed
+    /// gets the same items. An overrun failure recorded before the close
+    /// still ends the stream as its error.
     pub fn close(&self) {
         self.shared.close();
     }
@@ -398,10 +400,15 @@ pub fn bridge_feed(
                         let _ = tx.blocking_send(Err(StreamError::Protocol(msg)));
                         return;
                     }
+                    // Closed: no item more is taken; what the ring still
+                    // holds is not delivered, and the stream ends (tx drops).
+                    if feeder_shared.closed.load(Ordering::SeqCst) {
+                        return;
+                    }
                     if let Some(entry) = state.ring.pop_front() {
                         break entry;
                     }
-                    if state.producer_done || feeder_shared.closed.load(Ordering::SeqCst) {
+                    if state.producer_done {
                         return; // drained + done → stream ends (tx drops)
                     }
                     let (next, _timeout) = feeder_shared
@@ -706,4 +713,47 @@ pub async fn stop_feed_requests(
         }
     }
     Ok(outcome)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // TEST7432: closing a feed ends its stream at once: the items the feeder
+    // took before the close are delivered, in order, and none of those its
+    // ring still held, so every reader of the feed gets the same items.
+    #[tokio::test]
+    async fn test7432_a_closed_feed_delivers_nothing_its_ring_still_holds() {
+        const CAPTURED: u64 = 40;
+        let mut kept_sink = None;
+        let mut opened = bridge_feed(LiveFeedSelector::default(), Arc::new(AtomicU64::new(0)), |_, sink| {
+            for index in 0..CAPTURED {
+                assert!(sink.push(LiveFeedItem { payload: vec![index as u8], pts_us: index, capture_ts_us: index }));
+            }
+            // The producer goes on: its feed is ended by the close alone.
+            kept_sink = Some(sink);
+            Ok(None)
+        })
+        .expect("the feed opens");
+        // The reader is held back: the feeder fills the delivery channel and
+        // waits, the rest of what was captured still in the ring.
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        opened.handle.close();
+
+        let mut delivered: Vec<u8> = Vec::new();
+        while let Some(item) = opened.rx.recv().await {
+            match item.expect("a closed feed ends cleanly").0 {
+                ciborium::Value::Bytes(bytes) => delivered.extend(bytes),
+                other => panic!("a captured item is its bytes, got {other:?}"),
+            }
+        }
+        assert!(
+            delivered.len() <= DELIVERY_CHANNEL_CAP + 1,
+            "only what the feeder took before the close is delivered, got {} of {CAPTURED}",
+            delivered.len()
+        );
+        assert_eq!(delivered, (0..delivered.len() as u8).collect::<Vec<_>>(), "in order from the first");
+        assert!(opened.handle.is_closed());
+        drop(kept_sink);
+    }
 }

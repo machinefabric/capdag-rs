@@ -9375,10 +9375,11 @@ mod tests {
 
     // TEST8165: a stop reaches a registered family's feed as it reaches a
     // device's: closing the registered handle (what a CloseStream to the
-    // request does) ends the opener's production, the items already given are
-    // delivered, and the stream ends cleanly — no error, no further items.
+    // request does) ends the opener's production, the items the feeder took
+    // before the close are delivered, and the stream ends cleanly — no error,
+    // no further items.
     #[tokio::test]
-    async fn test8165_closing_a_registered_familys_feed_drains_and_ends_it() {
+    async fn test8165_closing_a_registered_familys_feed_ends_it() {
         let cap = format!("cap:drain-ticks;in=\"{TICK}\";out=\"media:enc=utf8;fmt=json;record\"");
         let (ctx, handles) = ticks_ctx(&cap, TICKS, TICK);
         let (raw_tx, raw_rx) = crossbeam_channel::unbounded();
@@ -9548,10 +9549,11 @@ mod tests {
     }
 
     // TEST8132: stop = close the tap — closing the feed's handle ends the
-    // stream cleanly mid-capture; what was already captured drains, then the
-    // stream ends without error (the drain path of a stopped run).
+    // stream cleanly mid-capture: what the feeder took before the close is
+    // delivered, nothing more is taken from its ring, and the stream ends
+    // without error.
     #[tokio::test]
-    async fn test8132_handle_close_stops_feed_and_drains() {
+    async fn test8132_handle_close_stops_feed() {
         let (ctx, _overruns, handles) = live_feed_ctx(true);
         let (raw_tx, raw_rx) = crossbeam_channel::unbounded();
         let rid = MessageId::new_uuid();
@@ -9569,12 +9571,12 @@ mod tests {
         assert!(matches!(first.0, ciborium::Value::Bytes(_)));
         handles.lock().unwrap()[0].close();
 
-        // The stream must END (not hang, not error) — drain then done.
+        // The stream must END (not hang, not error).
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
             match stream.recv().await {
                 Some(item) => {
-                    item.expect("drained items are clean");
+                    item.expect("delivered items are clean");
                     assert!(
                         std::time::Instant::now() < deadline,
                         "a closed feed must end promptly"
