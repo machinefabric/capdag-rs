@@ -690,7 +690,7 @@
     "Lean.Elab.Structure",
     "Lungo.Attr.Names"
   ],
-  "declarations": 2468,
+  "declarations": 2478,
   "exports": [
     {
       "lean_name": "CapDAG.Bifaci.Credit.Gate.acquire",
@@ -1208,7 +1208,7 @@
       "module": "CapDAG.Exec",
       "rust_path": "exec::routes_in_order",
       "lean_type": "TaggedUrn.Exec.Wf → List (List CapDAG.Exec.WfCap × TaggedUrn.Exec.Wf) → List Nat",
-      "source": "CapDAG/Exec.lean:711:1"
+      "source": "CapDAG/Exec.lean:1000:1"
     },
     {
       "lean_name": "CapDAG.Exec.select",
@@ -1216,6 +1216,13 @@
       "rust_path": "exec::select",
       "lean_type": "List CapDAG.Exec.WfCap → CapDAG.Exec.WfCap → Option CapDAG.Exec.WfCap",
       "source": "CapDAG/Exec.lean:649:1"
+    },
+    {
+      "lean_name": "CapDAG.Exec.selectRoute",
+      "module": "CapDAG.Exec",
+      "rust_path": "exec::select_route",
+      "lean_type": "List CapDAG.Exec.WfCap → CapDAG.Exec.WfCap → Option CapDAG.Exec.WfCap → Option Nat",
+      "source": "CapDAG/Exec.lean:907:1"
     },
     {
       "lean_name": "CapDAG.Exec.specializes",

@@ -4879,12 +4879,150 @@
         "package": "capdagFormal",
         "file": "CapDAG/Exec.lean",
         "start": {
-          "line": 717,
+          "line": 1006,
           "column": 1
         },
         "end": {
-          "line": 727,
+          "line": 1016,
           "column": 32
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Exec.selectRoute_none",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Exec.selectRoute"
+      ],
+      "specifications": [
+        "CapDAG.select"
+      ],
+      "statement": "∀ (candidates : List CapDAG.Exec.WfCap) (request : CapDAG.Exec.WfCap),\n  Option.map CapDAG.Exec.WfCap.toCap✝ ((CapDAG.Exec.selectRoute candidates request none).bind fun i => candidates[i]?) =\n    CapDAG.select (List.map CapDAG.Exec.WfCap.toCap✝ candidates) (CapDAG.Exec.WfCap.toCap✝ request)",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "73e0cb2215e2d043af219cdad03594d1883366c1ec2bba11556f7a707d4bf114",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Exec.lean",
+        "start": {
+          "line": 969,
+          "column": 1
+        },
+        "end": {
+          "line": 977,
+          "column": 23
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Exec.selectRoute_preferred",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Exec.selectRoute"
+      ],
+      "specifications": [
+        "CapDAG.capAccepts"
+      ],
+      "statement": "∀ (candidates : List CapDAG.Exec.WfCap) (request preferred : CapDAG.Exec.WfCap),\n  (∃ c,\n      c ∈ candidates ∧\n        CapDAG.serves (CapDAG.Exec.WfCap.toCap✝ c) (CapDAG.Exec.WfCap.toCap✝ request) ∧\n          CapDAG.capAccepts (CapDAG.Exec.WfCap.toCap✝ c) (CapDAG.Exec.WfCap.toCap✝ preferred) ∧\n            CapDAG.capAccepts (CapDAG.Exec.WfCap.toCap✝ preferred) (CapDAG.Exec.WfCap.toCap✝ c)) →\n    ∃ i c,\n      CapDAG.Exec.selectRoute candidates request (some preferred) = some i ∧\n        candidates[i]? = some c ∧\n          CapDAG.serves (CapDAG.Exec.WfCap.toCap✝ c) (CapDAG.Exec.WfCap.toCap✝ request) ∧\n            CapDAG.capAccepts (CapDAG.Exec.WfCap.toCap✝ c) (CapDAG.Exec.WfCap.toCap✝ preferred) ∧\n              CapDAG.capAccepts (CapDAG.Exec.WfCap.toCap✝ preferred) (CapDAG.Exec.WfCap.toCap✝ c) ∧\n                ∀ (j : Nat) (d : CapDAG.Exec.WfCap),\n                  j < i →\n                    candidates[j]? = some d →\n                      ¬(CapDAG.serves (CapDAG.Exec.WfCap.toCap✝ d) (CapDAG.Exec.WfCap.toCap✝ request) ∧\n                          CapDAG.capAccepts (CapDAG.Exec.WfCap.toCap✝ d) (CapDAG.Exec.WfCap.toCap✝ preferred) ∧\n                            CapDAG.capAccepts (CapDAG.Exec.WfCap.toCap✝ preferred) (CapDAG.Exec.WfCap.toCap✝ d))",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "73ad3f209c86d665c49d3353df46d658bd605b85bf402225ebc7d35e97255a21",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Exec.lean",
+        "start": {
+          "line": 940,
+          "column": 1
+        },
+        "end": {
+          "line": 967,
+          "column": 15
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Exec.selectRoute_serves",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Exec.selectRoute"
+      ],
+      "specifications": [
+        "CapDAG.serves"
+      ],
+      "statement": "∀ (candidates : List CapDAG.Exec.WfCap) (request : CapDAG.Exec.WfCap) (preferred : Option CapDAG.Exec.WfCap) (i : Nat),\n  CapDAG.Exec.selectRoute candidates request preferred = some i →\n    ∃ c, candidates[i]? = some c ∧ CapDAG.serves (CapDAG.Exec.WfCap.toCap✝ c) (CapDAG.Exec.WfCap.toCap✝ request)",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "4133485bca08478d94fe64cd6eb86b18eb1dfc7b183503fd080217f6161c52f6",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Exec.lean",
+        "start": {
+          "line": 918,
+          "column": 1
+        },
+        "end": {
+          "line": 938,
+          "column": 31
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Exec.selectRoute_unmatched",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Exec.selectRoute"
+      ],
+      "specifications": [],
+      "statement": "∀ (candidates : List CapDAG.Exec.WfCap) (request preferred : CapDAG.Exec.WfCap),\n  (∀ (c : CapDAG.Exec.WfCap),\n      c ∈ candidates →\n        ¬(CapDAG.serves (CapDAG.Exec.WfCap.toCap✝ c) (CapDAG.Exec.WfCap.toCap✝ request) ∧\n            CapDAG.capAccepts (CapDAG.Exec.WfCap.toCap✝ c) (CapDAG.Exec.WfCap.toCap✝ preferred) ∧\n              CapDAG.capAccepts (CapDAG.Exec.WfCap.toCap✝ preferred) (CapDAG.Exec.WfCap.toCap✝ c))) →\n    CapDAG.Exec.selectRoute candidates request (some preferred) = CapDAG.Exec.selectRoute candidates request none",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "d37d2086081b1948159e53994dd901909c809fa39dd5c0619d3d60e1058728c9",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Exec.lean",
+        "start": {
+          "line": 979,
+          "column": 1
+        },
+        "end": {
+          "line": 993,
+          "column": 28
         }
       }
     },
@@ -9435,11 +9573,11 @@
         "package": "capdagFormal",
         "file": "CapDAG/Exec.lean",
         "start": {
-          "line": 711,
+          "line": 1000,
           "column": 1
         },
         "end": {
-          "line": 715,
+          "line": 1004,
           "column": 45
         }
       }
@@ -9487,6 +9625,61 @@
         "end": {
           "line": 660,
           "column": 9
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Exec.selectRoute",
+      "module": "CapDAG.Exec",
+      "async": false,
+      "trust": {
+        "axioms": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false,
+        "unsafe_dependencies": [],
+        "partial_dependencies": [],
+        "extern_dependencies": [
+          "lean_array_get_size",
+          "lean_array_mk",
+          "lean_array_push",
+          "lean_array_to_list",
+          "lean_array_uget_borrowed",
+          "lean_mk_empty_array_with_capacity",
+          "lean_nat_add",
+          "lean_nat_dec_eq",
+          "lean_nat_dec_le",
+          "lean_nat_dec_lt",
+          "lean_nat_mul",
+          "lean_nat_sub",
+          "lean_string_dec_eq",
+          "lean_string_dec_lt",
+          "lean_usize_dec_eq",
+          "lean_usize_of_nat",
+          "lean_usize_sub"
+        ]
+      },
+      "claims": [
+        "CapDAG.Exec.selectRoute_none",
+        "CapDAG.Exec.selectRoute_preferred",
+        "CapDAG.Exec.selectRoute_serves",
+        "CapDAG.Exec.selectRoute_unmatched"
+      ],
+      "assumptions": [],
+      "facilities": [],
+      "roles": [],
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Exec.lean",
+        "start": {
+          "line": 907,
+          "column": 1
+        },
+        "end": {
+          "line": 916,
+          "column": 44
         }
       }
     },

@@ -720,6 +720,12 @@
     "renamed": false
   },
   {
+    "lean_name": "CapDAG.Exec.selectRoute",
+    "kind": "function",
+    "rust_path": "exec::select_route",
+    "renamed": true
+  },
+  {
     "lean_name": "CapDAG.Exec.specializes",
     "kind": "function",
     "rust_path": "exec::specializes",

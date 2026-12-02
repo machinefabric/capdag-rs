@@ -870,7 +870,7 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dExec_drankingKey(x_1: Obj, x_2: Obj) -
 }
 
 // Lean: CapDAG.Exec.routesInOrder
-// Source: CapDAG/Exec.lean:711:1
+// Source: CapDAG/Exec.lean:1000:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dExec_droutesInOrder(x_1: Obj, x_2: Obj) -> Obj {
     let x_3: Obj = rt::lean_box(0);
     let x_4: Obj = l_List_dmapTR_dloop_d__at___dCapDAG_dExec_droutesInOrder_dspec__0(x_2, x_3);
@@ -884,6 +884,39 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dselect(x_1: Obj, x_2: Obj) -> Ob
     let x_3: Obj = rt::lean_box(0);
     let x_4: Obj = l_List_dfoldl_d__at___dCapDAG_dExec_dselect_dspec__0(x_2, x_3, x_1);
     return x_4;
+}
+
+// Lean: CapDAG.Exec.selectRoute
+// Source: CapDAG/Exec.lean:907:1
+pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dselectRoute(x_1: Obj, x_2: Obj, x_3: Obj) -> Obj {
+    match rt::lean_obj_tag(x_3) {
+        0 => {
+            let x_4: Obj = l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dselectAt(x_1, x_2);
+            return x_4;
+        }
+        _ => {
+            let x_5: Obj = rt::lean_ctor_get(x_3, 0);
+            rt::lean_inc(x_5);
+            rt::lean_dec_ref(x_3);
+            rt::lean_inc_ref(x_2);
+            let x_6: Obj = rt::lean_alloc_closure(l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dservesAsPreferred_d__boxed as *const (), 3, 2);
+            rt::lean_closure_set(x_6, 0, x_2);
+            rt::lean_closure_set(x_6, 1, x_5);
+            rt::lean_inc(x_1);
+            let x_7: Obj = l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dfirstWhere(x_6, x_1);
+            match rt::lean_obj_tag(x_7) {
+                0 => {
+                    let x_8: Obj = l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dselectAt(x_1, x_2);
+                    return x_8;
+                }
+                _ => {
+                    rt::lean_dec_ref(x_2);
+                    rt::lean_dec(x_1);
+                    return x_7;
+                }
+            }
+        }
+    }
 }
 
 // Lean: CapDAG.Exec.specializes
@@ -1201,6 +1234,36 @@ pub(crate) unsafe extern "C" fn l_List_dfoldl_d__at___dCapDAG_dExec_dselect_dspe
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+// Lean: List.foldl._at_._private.CapDAG.Exec.0.CapDAG.Exec.selectAt.spec_0
+// Compiled from: List.foldl
+// Source: <lean>/Init/Prelude.lean:3102:1
+pub(crate) unsafe extern "C" fn l_List_dfoldl_d__at___d__private_dCapDAG_dExec_d0_dCapDAG_dExec_dselectAt_dspec__0(mut x_1: Obj, mut x_2: Obj, mut x_3: Obj) -> Obj {
+    'tail: loop {
+        match rt::lean_obj_tag(x_3) {
+            0 => {
+                rt::lean_dec_ref(x_1);
+                return x_2;
+            }
+            _ => {
+                let x_4: Obj = rt::lean_ctor_get(x_3, 0);
+                rt::lean_inc(x_4);
+                let x_5: Obj = rt::lean_ctor_get(x_3, 1);
+                rt::lean_inc(x_5);
+                rt::lean_dec_ref(x_3);
+                rt::lean_inc_ref(x_1);
+                let x_6: Obj = l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dselectAtStep(x_1, x_2, x_4);
+                let t_0: Obj = x_1;
+                let t_1: Obj = x_6;
+                let t_2: Obj = x_5;
+                x_1 = t_0;
+                x_2 = t_1;
+                x_3 = t_2;
+                continue 'tail;
             }
         }
     }
@@ -2465,6 +2528,148 @@ pub(crate) unsafe extern "C" fn l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dends
     }
 }
 
+// Lean: _private.CapDAG.Exec.0.CapDAG.Exec.firstWhere
+// Source: CapDAG/Exec.lean:717:1
+pub(crate) unsafe extern "C" fn l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dfirstWhere(x_1: Obj, x_2: Obj) -> Obj {
+    match rt::lean_obj_tag(x_2) {
+        0 => {
+            rt::lean_dec_ref(x_1);
+            let x_3: Obj = rt::lean_box(0);
+            return x_3;
+        }
+        _ => {
+            let x_4: Obj = rt::lean_ctor_get(x_2, 0);
+            rt::lean_inc(x_4);
+            let x_5: Obj = rt::lean_ctor_get(x_2, 1);
+            rt::lean_inc(x_5);
+            rt::lean_dec_ref(x_2);
+            rt::lean_inc_ref(x_1);
+            let x_6: Obj = rt::lean_apply_1(x_1, x_4);
+            let x_7: u8 = rt::lean_unbox(x_6) as u8;
+            match x_7 {
+                0 => {
+                    let x_8: Obj = l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dfirstWhere(x_1, x_5);
+                    match rt::lean_obj_tag(x_8) {
+                        0 => {
+                            return x_8;
+                        }
+                        _ => {
+                            let x_9: Obj = rt::lean_ctor_get(x_8, 0);
+                            let mut x_11: Obj;
+                            let mut x_12: u8;
+                            'b10: {
+                                let x_18: u8 = (!rt::lean_is_exclusive(x_8)) as u8;
+                                match x_18 {
+                                    0 => {
+                                        x_11 = x_8;
+                                        x_12 = x_18;
+                                        break 'b10;
+                                    }
+                                    _ => {
+                                        rt::lean_inc(x_9);
+                                        rt::lean_dec(x_8);
+                                        x_11 = rt::lean_box(0);
+                                        x_12 = x_18;
+                                        break 'b10;
+                                    }
+                                }
+                            }
+                            let x_13: Obj = rt::nat::lean_usize_to_nat(1);
+                            let x_14: Obj = l_Nat_dadd(x_9, x_13);
+                            rt::lean_dec(x_9);
+                            let mut x_16: Obj;
+                            'b15: {
+                                match x_12 {
+                                    0 => {
+                                        rt::lean_ctor_set(x_11, 0, x_14);
+                                        x_16 = x_11;
+                                        break 'b15;
+                                    }
+                                    _ => {
+                                        let x_17: Obj = rt::lean_alloc_ctor(1, 1, 0);
+                                        rt::lean_ctor_set(x_17, 0, x_14);
+                                        x_16 = x_17;
+                                        break 'b15;
+                                    }
+                                }
+                            }
+                            return x_16;
+                        }
+                    }
+                }
+                _ => {
+                    rt::lean_dec(x_5);
+                    rt::lean_dec_ref(x_1);
+                    let x_19: Obj = l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dfirstWhere_d__closed__0();
+                    return x_19;
+                }
+            }
+        }
+    }
+}
+
+// Lean: _private.CapDAG.Exec.0.CapDAG.Exec.firstWhere._closed_0
+// Compiled from: _private.CapDAG.Exec.0.CapDAG.Exec.firstWhere
+// Source: CapDAG/Exec.lean:717:1
+static C_l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dfirstWhere_d__closed__0: rt::LazyObj = rt::LazyObj::new();
+unsafe fn l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dfirstWhere_d__closed__0__init() -> Obj {
+    let x_1: Obj = rt::nat::lean_usize_to_nat(0);
+    let x_2: Obj = rt::lean_alloc_ctor(1, 1, 0);
+    rt::lean_ctor_set(x_2, 0, x_1);
+    return x_2;
+}
+#[inline]
+pub(crate) unsafe fn l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dfirstWhere_d__closed__0() -> Obj {
+    C_l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dfirstWhere_d__closed__0.get(l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dfirstWhere_d__closed__0__init)
+}
+
+// Lean: _private.CapDAG.Exec.0.CapDAG.Exec.firstWhere.match_1.splitter
+// Source: CapDAG/Exec.lean
+pub(crate) unsafe extern "C" fn l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dfirstWhere_dmatch__1_dsplitter(x_1: Obj, x_2: Obj, x_3: Obj, x_4: Obj) -> Obj {
+    match rt::lean_obj_tag(x_2) {
+        0 => {
+            rt::lean_dec(x_4);
+            let x_5: Obj = rt::lean_box(0);
+            let x_6: Obj = rt::lean_apply_1(x_3, x_5);
+            return x_6;
+        }
+        _ => {
+            rt::lean_dec(x_3);
+            let x_7: Obj = rt::lean_ctor_get(x_2, 0);
+            rt::lean_inc(x_7);
+            let x_8: Obj = rt::lean_ctor_get(x_2, 1);
+            rt::lean_inc(x_8);
+            rt::lean_dec_ref(x_2);
+            let x_9: Obj = rt::lean_apply_2(x_4, x_7, x_8);
+            return x_9;
+        }
+    }
+}
+
+// Lean: _private.CapDAG.Exec.0.CapDAG.Exec.firstWhere.match_1.splitter._redArg
+// Compiled from: _private.CapDAG.Exec.0.CapDAG.Exec.firstWhere.match_1.splitter
+// Source: CapDAG/Exec.lean
+pub(crate) unsafe extern "C" fn l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dfirstWhere_dmatch__1_dsplitter_d__redArg(x_1: Obj, x_2: Obj, x_3: Obj) -> Obj {
+    match rt::lean_obj_tag(x_1) {
+        0 => {
+            rt::lean_dec(x_3);
+            let x_4: Obj = rt::lean_box(0);
+            let x_5: Obj = rt::lean_apply_1(x_2, x_4);
+            return x_5;
+        }
+        _ => {
+            rt::lean_dec(x_2);
+            let x_6: Obj = rt::lean_ctor_get(x_1, 0);
+            rt::lean_inc(x_6);
+            let x_7: Obj = rt::lean_ctor_get(x_1, 1);
+            rt::lean_inc(x_7);
+            rt::lean_dec_ref(x_1);
+            let x_8: Obj = rt::lean_apply_2(x_3, x_6, x_7);
+            return x_8;
+        }
+    }
+}
+
 // Lean: _private.CapDAG.Exec.0.CapDAG.Exec.given
 // Source: CapDAG/Exec.lean:324:1
 pub(crate) unsafe extern "C" fn l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dgiven(x_1: Obj, x_2: Obj) -> Obj {
@@ -2858,8 +3063,175 @@ pub(crate) unsafe extern "C" fn l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dsele
     }
 }
 
+// Lean: _private.CapDAG.Exec.0.CapDAG.Exec.selectAt
+// Source: CapDAG/Exec.lean:789:1
+pub(crate) unsafe extern "C" fn l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dselectAt(x_1: Obj, x_2: Obj) -> Obj {
+    let x_3: Obj = rt::lean_box(0);
+    let x_4: Obj = rt::nat::lean_usize_to_nat(0);
+    let x_5: Obj = l_List_dzipIdxTR_d__redArg(x_1, x_4);
+    let x_6: Obj = l_List_dfoldl_d__at___d__private_dCapDAG_dExec_d0_dCapDAG_dExec_dselectAt_dspec__0(x_2, x_3, x_5);
+    match rt::lean_obj_tag(x_6) {
+        0 => {
+            return x_3;
+        }
+        _ => {
+            let x_7: Obj = rt::lean_ctor_get(x_6, 0);
+            let mut x_9: Obj;
+            let mut x_10: u8;
+            'b8: {
+                let x_15: u8 = (!rt::lean_is_exclusive(x_6)) as u8;
+                match x_15 {
+                    0 => {
+                        x_9 = x_6;
+                        x_10 = x_15;
+                        break 'b8;
+                    }
+                    _ => {
+                        rt::lean_inc(x_7);
+                        rt::lean_dec(x_6);
+                        x_9 = rt::lean_box(0);
+                        x_10 = x_15;
+                        break 'b8;
+                    }
+                }
+            }
+            let x_11: Obj = rt::lean_ctor_get(x_7, 1);
+            rt::lean_inc(x_11);
+            rt::lean_dec(x_7);
+            let mut x_13: Obj;
+            'b12: {
+                match x_10 {
+                    0 => {
+                        rt::lean_ctor_set(x_9, 0, x_11);
+                        x_13 = x_9;
+                        break 'b12;
+                    }
+                    _ => {
+                        let x_14: Obj = rt::lean_alloc_ctor(1, 1, 0);
+                        rt::lean_ctor_set(x_14, 0, x_11);
+                        x_13 = x_14;
+                        break 'b12;
+                    }
+                }
+            }
+            return x_13;
+        }
+    }
+}
+
+// Lean: _private.CapDAG.Exec.0.CapDAG.Exec.selectAtStep
+// Source: CapDAG/Exec.lean:778:1
+pub(crate) unsafe extern "C" fn l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dselectAtStep(x_1: Obj, x_2: Obj, x_3: Obj) -> Obj {
+    let x_4: Obj = rt::lean_ctor_get(x_3, 0);
+    rt::lean_inc_ref(x_1);
+    rt::lean_inc(x_4);
+    let x_5: u8 = l_CapDAG_dExec_ddispatch(x_4, x_1);
+    match x_5 {
+        0 => {
+            rt::lean_dec_ref(x_3);
+            rt::lean_dec_ref(x_1);
+            return x_2;
+        }
+        _ => {
+            match rt::lean_obj_tag(x_2) {
+                0 => {
+                    rt::lean_dec_ref(x_1);
+                    let x_6: Obj = rt::lean_alloc_ctor(1, 1, 0);
+                    rt::lean_ctor_set(x_6, 0, x_3);
+                    return x_6;
+                }
+                _ => {
+                    let x_7: Obj = rt::lean_ctor_get(x_2, 0);
+                    let x_8: Obj = rt::lean_ctor_get(x_7, 0);
+                    rt::lean_inc_ref(x_1);
+                    rt::lean_inc(x_4);
+                    let x_9: Obj = l_CapDAG_dExec_drankingKey(x_4, x_1);
+                    rt::lean_inc(x_8);
+                    let x_10: Obj = l_CapDAG_dExec_drankingKey(x_8, x_1);
+                    let x_11: u8 = l_CapDAG_dbetterKey(x_9, x_10);
+                    rt::lean_dec_ref(x_10);
+                    rt::lean_dec_ref(x_9);
+                    match x_11 {
+                        0 => {
+                            rt::lean_dec_ref(x_3);
+                            return x_2;
+                        }
+                        _ => {
+                            let mut x_13: Obj;
+                            let mut x_14: u8;
+                            'b12: {
+                                let x_18: u8 = (!rt::lean_is_exclusive(x_2)) as u8;
+                                match x_18 {
+                                    0 => {
+                                        let x_19: Obj = rt::lean_ctor_get(x_2, 0);
+                                        rt::lean_dec(x_19);
+                                        x_13 = x_2;
+                                        x_14 = x_18;
+                                        break 'b12;
+                                    }
+                                    _ => {
+                                        rt::lean_dec(x_2);
+                                        x_13 = rt::lean_box(0);
+                                        x_14 = x_18;
+                                        break 'b12;
+                                    }
+                                }
+                            }
+                            let mut x_16: Obj;
+                            'b15: {
+                                match x_14 {
+                                    0 => {
+                                        rt::lean_ctor_set(x_13, 0, x_3);
+                                        x_16 = x_13;
+                                        break 'b15;
+                                    }
+                                    _ => {
+                                        let x_17: Obj = rt::lean_alloc_ctor(1, 1, 0);
+                                        rt::lean_ctor_set(x_17, 0, x_3);
+                                        x_16 = x_17;
+                                        break 'b15;
+                                    }
+                                }
+                            }
+                            return x_16;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Lean: _private.CapDAG.Exec.0.CapDAG.Exec.servesAsPreferred
+// Source: CapDAG/Exec.lean:903:1
+pub(crate) unsafe extern "C" fn l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dservesAsPreferred(x_1: Obj, x_2: Obj, x_3: Obj) -> u8 {
+    rt::lean_inc_ref(x_3);
+    let x_4: u8 = l_CapDAG_dExec_ddispatch(x_3, x_1);
+    match x_4 {
+        0 => {
+            rt::lean_dec_ref(x_3);
+            return x_4;
+        }
+        _ => {
+            let x_5: u8 = l_CapDAG_dExec_dequivalent(x_3, x_2);
+            rt::lean_dec_ref(x_3);
+            return x_5;
+        }
+    }
+}
+
+// Lean: _private.CapDAG.Exec.0.CapDAG.Exec.servesAsPreferred._boxed
+// Compiled from: _private.CapDAG.Exec.0.CapDAG.Exec.servesAsPreferred
+// Source: CapDAG/Exec.lean:903:1
+pub(crate) unsafe extern "C" fn l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dservesAsPreferred_d__boxed(x_1: Obj, x_2: Obj, x_3: Obj) -> Obj {
+    let x_4: u8 = l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dservesAsPreferred(x_1, x_2, x_3);
+    rt::lean_dec_ref(x_2);
+    let x_5: Obj = rt::lean_box(x_4 as usize);
+    return x_5;
+}
+
 // Lean: _private.CapDAG.Exec.0.CapDAG.Exec.toRoute
-// Source: CapDAG/Exec.lean:708:1
+// Source: CapDAG/Exec.lean:997:1
 pub(crate) unsafe extern "C" fn l___private_dCapDAG_dExec_d0_dCapDAG_dExec_dtoRoute(x_1: Obj) -> Obj {
     let x_2: Obj = rt::lean_ctor_get(x_1, 0);
     let x_3: Obj = rt::lean_ctor_get(x_1, 1);

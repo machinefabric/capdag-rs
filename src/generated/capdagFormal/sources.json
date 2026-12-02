@@ -4167,11 +4167,11 @@
     "lean_name": "CapDAG.Exec.routesInOrder",
     "file": "CapDAG/Exec.lean",
     "start": [
-      711,
+      1000,
       1
     ],
     "end": [
-      715,
+      1004,
       45
     ]
   },
@@ -4185,6 +4185,18 @@
     "end": [
       660,
       9
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Exec.selectRoute",
+    "file": "CapDAG/Exec.lean",
+    "start": [
+      907,
+      1
+    ],
+    "end": [
+      916,
+      44
     ]
   },
   {
@@ -8934,6 +8946,24 @@
     "end": null
   },
   {
+    "lean_name": "_private.CapDAG.Exec.0.CapDAG.Exec.firstWhere",
+    "file": "CapDAG/Exec.lean",
+    "start": [
+      717,
+      1
+    ],
+    "end": [
+      720,
+      69
+    ]
+  },
+  {
+    "lean_name": "_private.CapDAG.Exec.0.CapDAG.Exec.firstWhere.match_1.splitter",
+    "file": "CapDAG/Exec.lean",
+    "start": null,
+    "end": null
+  },
+  {
     "lean_name": "_private.CapDAG.Exec.0.CapDAG.Exec.given",
     "file": "CapDAG/Exec.lean",
     "start": [
@@ -9036,14 +9066,50 @@
     "end": null
   },
   {
-    "lean_name": "_private.CapDAG.Exec.0.CapDAG.Exec.toRoute",
+    "lean_name": "_private.CapDAG.Exec.0.CapDAG.Exec.selectAt",
     "file": "CapDAG/Exec.lean",
     "start": [
-      708,
+      789,
       1
     ],
     "end": [
-      709,
+      791,
+      69
+    ]
+  },
+  {
+    "lean_name": "_private.CapDAG.Exec.0.CapDAG.Exec.selectAtStep",
+    "file": "CapDAG/Exec.lean",
+    "start": [
+      778,
+      1
+    ],
+    "end": [
+      787,
+      12
+    ]
+  },
+  {
+    "lean_name": "_private.CapDAG.Exec.0.CapDAG.Exec.servesAsPreferred",
+    "file": "CapDAG/Exec.lean",
+    "start": [
+      903,
+      1
+    ],
+    "end": [
+      905,
+      47
+    ]
+  },
+  {
+    "lean_name": "_private.CapDAG.Exec.0.CapDAG.Exec.toRoute",
+    "file": "CapDAG/Exec.lean",
+    "start": [
+      997,
+      1
+    ],
+    "end": [
+      998,
       93
     ]
   },

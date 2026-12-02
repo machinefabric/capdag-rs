@@ -1,12 +1,12 @@
 {
-  "build_key": "818a37bbb12e30abe1dfb12c2ddcdfd07bd18736f0a3d64e08ee98012af1e95e",
+  "build_key": "27a19c6b47e6532bdf735d73c27510050c529da22f5de93288632dedd5afad61",
   "lean_version": "4.34.1",
   "lean_githash": "5045d0056413266e57c625dcd7c365b10e377c52",
   "bir_version": 3,
   "adapter_version": 4,
   "lungo_version": "1.131.83",
   "runtime_abi": 3,
-  "worker_identity": "24c7a1b6fe252fe8cb4c09f86af169d4d784700ecebadef1b55b676bcc409771",
+  "worker_identity": "a561ef74b285bd1c35aebae9b10d738e750893558d6a1ec0003dedec8dc31010",
   "input_digests": {
     "<package:lungo>/Lungo.lean": "907fc01dbbb840d774f0f22e2bf9af390d4ac57af2eca14b664034e2d13aba06",
     "<package:lungo>/Lungo/Async.lean": "5b5187ca9099ae0182b68f25078f48b8ae001497000392d662643e236c71642a",
@@ -22,7 +22,7 @@
     "<package:lungo>/Lungo/Spec/Model.lean": "5082edc39c7d67b908ab470ae61b6f97fa547b910dd0915b6f72b27ee54b90a7",
     "<package:lungo>/Lungo/Spec/State.lean": "a5a5aa8ccb208f06dd45005e5740c4e7096b1a7f8d484f6cc19d4835e816979e",
     "<package:lungo>/Lungo/Trace.lean": "f6f0735df8f533ef42e71cc5f5be73462fcac902c38f56f3d3411b28816a57bf",
-    "<package:lungo>/lakefile.toml": "57abcf8dfaafd1339335d30216342b7f7892b1cecea42ee0a9f4056673f53b73",
+    "<package:lungo>/lakefile.toml": "89c3e2467db3ad22fd266e0f0af07f38aa2c8847f9fe54c85a6e5d1322209734",
     "<package:tagged_urn_formal>/TaggedUrn.lean": "8f1e3db492357da3c6e5b733ad5f010ebdbee77d9efa3a578858e017b017b412",
     "<package:tagged_urn_formal>/TaggedUrn/Constraint.lean": "2b3fbe0cfc8bf88a9f03cc6335f937caf58cda4958090773f1bc8b948af7c6ad",
     "<package:tagged_urn_formal>/TaggedUrn/Exec.lean": "b404ab7ea5d41c4fef79d8ac7787e7d9b8e9da630f8b271bfa56ee7e4fdba97c",
@@ -44,7 +44,7 @@
     "CapDAG/Bifaci/Request.lean": "604c9ab7c41ee1d61431c2a4bcaafd172b8dc8db5d31bda2f47feb226024b674",
     "CapDAG/Cap.lean": "868f89bcb97726027af28ac18bae3409a8ea0244bf32e5133d8ab0b21de63dd6",
     "CapDAG/Detect.lean": "9f80a00da68008eabbace51840959fc95af8c3e05dabf80d1e66ca9152080127",
-    "CapDAG/Exec.lean": "e0ff8d02417b080ef00da651413408fdc5ad77ac9f6f1be830147a4e3651925b",
+    "CapDAG/Exec.lean": "0cfe545d48f5bf939a29b4a24e2d0c01a48b4e4aa76ccb27da3c91831ff45239",
     "CapDAG/Meet.lean": "a1cd6dd8972e48579260f68eb7fdc9e5e45fa0c1c72729faa44919b754d8126d",
     "CapDAG/Query.lean": "d7c06a739ba7150ce1b97f10c00b01404a9c6aa9cd2d97ecc2c2438da6d97748",
     "CapDAG/Ranking.lean": "bc91e49b36aa687a2eaa72164ed4c9040e759b3a31f3a705b57932a584f8abf5",
@@ -61,10 +61,10 @@
   "project": ".",
   "link_directives": [],
   "output_digests": {
-    "assurance.json": "0f770c668e8ab36174b1243a5ec3ae1f5f23a6ec0383892aa2d7753c3484fafc",
-    "capdagFormal.rs": "5a92370945f55f873fa9d213e89702b143cfeb0617ee8e6f4095d2b14655bb07",
+    "assurance.json": "c872f92f1b35c6902d7723a881b200926aec6f13095ac7a31f491989aaf744cf",
+    "capdagFormal.rs": "9ddbe5d8cc00460a19c568b0af85da2e3c25db4f4a746092571720e650bb3324",
     "externs.json": "d0143e47f587e4116a4ba2218ecf58019a3b3ff5e6c2418e6aa2e0e08a3de20b",
-    "manifest.json": "61622003c140fcfe612dec9319987c7db29649b8716d10602224973078bf751a",
+    "manifest.json": "35dfc965e23cda0ab2df93c8073517d2a615b5c8c7b743cf75f716dffc7f135f",
     "modules/CapDAG-Bifaci-Credit.rs": "509dd16935fe684396c3804281cc985dc1e466ed0784c3aa0a30bcdf84a59824",
     "modules/CapDAG-Bifaci-Flow.rs": "5c20191f8f8f116824d971b856a391fcfacd6128327408cfa2b542a4bef2c7b8",
     "modules/CapDAG-Bifaci-Hold.rs": "d3b871c7f1ad0f8364f8dcde065558aac6ff96c6c5902cbef8acacaac16e0e19",
@@ -72,7 +72,7 @@
     "modules/CapDAG-Bifaci-Request.rs": "e0b8906920215b6b4137b17e53a10be8206c9f835b9367f786ad99056064e514",
     "modules/CapDAG-Cap.rs": "bc4a1cfc2075b0d1baf8f2c1a8bf9c5ce82f0643937ab2cc5e6aaba35eb70159",
     "modules/CapDAG-Detect.rs": "68075bb13e4c70f0dce07614731a0117b2f830a39dd5abf54fcc64b5dda97a92",
-    "modules/CapDAG-Exec.rs": "1bdaa4a268fd31c8796a20d419ec6aa60b326e82166a7b67776862f985d7f34e",
+    "modules/CapDAG-Exec.rs": "dff7a040f7ab3671a2e3ec629a4a3d73330e3b9d51b421b470ce1703a8192990",
     "modules/CapDAG-Meet.rs": "676aa893882d4b56c915b90e93a707e2e4e263f6b00bfbe6a673c6d02d2fc457",
     "modules/CapDAG-Query.rs": "210dd5f0faa650372463031a0abf40237d876c036dcc1f9b2b65e9df21f5fdba",
     "modules/CapDAG-Ranking.rs": "6576939a41e7364678ef97aa8b1bec5eab9a6e09d6a552a9b051d3177a31c377",
@@ -121,8 +121,8 @@
     "modules/TaggedUrn-Sorted.rs": "6ca71491718179949e4758f917e3cee5ca5d14bf82aee38d75565c040fdb89fc",
     "modules/TaggedUrn-Split.rs": "2e08d4b7c53e814549b13ce98c91c19d91ce281d38ad7adb7ac0cbb351d039b3",
     "modules/TaggedUrn-Urn.rs": "529a558ce9728ad61ead679e3b473e7316699dabe1f35ac88785755938864355",
-    "names.json": "f23fc0bcff8e909ad8ae8f23ed8eeb2e00a1072d88620591de65958cd1859a6c",
-    "sources.json": "f162fc93ccd42313484fddd352f47ddd9fdfdb601a8bd54fdc3c6c4245de7e20"
+    "names.json": "0209cda790e28f4de30af1941c7d37fa8b94d5870b188a6e8b1f1dcceba8b0bf",
+    "sources.json": "37fcf005bac2e978260f72ab01a1d9c7e541ba62179dedeb7f66337f30f885bc"
   },
   "platform_products": []
 }
