@@ -4468,7 +4468,7 @@ mod tests {
         }
         registry.insert_cached_media_def_for_test(crate::StoredMediaDef {
             media_type: "application/x-live-feed-reference".to_string(),
-            metadata: Some(serde_json::json!({ "content": "media:enc=utf8;fmt=json;market-quote;record" })),
+            metadata: Some(serde_json::json!({ "direction": "in", "content": "media:enc=utf8;fmt=json;market-quote;record" })),
             ..definition("media:live;market-quotes", &[])
         }).expect("the registry cache holds the test media def");
         registry.list_media_in_manifest_for_test("media:live;market-quotes", 1).expect("the test manifest lists the media");

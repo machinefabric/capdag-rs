@@ -5259,7 +5259,7 @@ mod tests {
         let record_file = MediaUrn::from_string("media:enc=utf8;ext=json;fmt=json;record").unwrap();
         let feed = crate::fabric::registry::StoredMediaDef {
             media_type: "application/x-live-feed-reference".to_string(),
-            metadata: Some(serde_json::json!({ "content": "media:enc=utf8;fmt=json;market-quote;record" })),
+            metadata: Some(serde_json::json!({ "direction": "in", "content": "media:enc=utf8;fmt=json;market-quote;record" })),
             ..test_media_def("media:live;market-quotes", "Market Quotes Feed", &[])
         };
         let switch_with = |registry: Arc<FabricRegistry>| async move {

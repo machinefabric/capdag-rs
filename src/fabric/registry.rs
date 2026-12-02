@@ -2104,38 +2104,34 @@ impl FabricRegistry {
         })
     }
 
-    /// Every LIVE-SOURCE definition the pinned MANIFEST declares: media
-    /// defs in the live reference family (`is_live_feed`) with their
-    /// CONTENT pairing from `metadata.content` — the urn a resolved feed of
-    /// that reference delivers, and the urn PLANNING anchors at
-    /// (`is_sequence=true`). Enumerated from the manifest's media listing
-    /// (never the warm cache alone: live reference defs are referenced by
-    /// NO cap, so cap-driven cache warming never loads them — a cache-only
-    /// scan would silently report an empty catalog), through its media index,
-    /// which is read once for the manifest (`media_index`): asking again
-    /// parses none of the manifest's media URNs. Each def is fetched through
+    /// Every LIVE definition the pinned MANIFEST declares: media defs in the
+    /// live reference family (`is_live_feed`), each with the CONTENT its
+    /// feed carries (`metadata.content`) and the way it runs
+    /// (`metadata.direction`): a live source delivers its content, a live
+    /// output takes it (decision 24). Enumerated from the manifest's media
+    /// listing (never the warm cache alone: live reference defs are
+    /// referenced by NO cap, so cap-driven cache warming never loads them),
+    /// through its media index (`media_index`), each def fetched through
     /// `get_media_def`, which caches. Returns `(reference_urn, content_urn,
-    /// title)` triples sorted by reference urn. A live def WITHOUT a content
-    /// pairing is a fabric defect and is reported as an error rather than
-    /// silently skipped, and so is a manifest entry that is no media URN.
-    pub async fn live_source_defs(
-        &self,
-    ) -> Result<Vec<(String, String, String)>, FabricRegistryError> {
+    /// title, direction)` sorted by reference urn. A live def with no content
+    /// pairing, or that says no direction or another than `in` or `out`, is a
+    /// fabric defect and an error naming it, and so is a manifest entry that
+    /// is no media URN.
+    async fn live_defs(&self) -> Result<Vec<(String, String, String, LiveDirection)>, FabricRegistryError> {
         let live_urns: Vec<String> =
             self.media_index()?.live_feeds.iter().map(|(urn, _)| urn.clone()).collect();
         let mut out = Vec::new();
         for urn in live_urns {
             let spec = self.get_media_def(&urn).await?;
-            let content = spec
-                .metadata
-                .as_ref()
+            let metadata = spec.metadata.as_ref();
+            let content = metadata
                 .and_then(|m| m.get("content"))
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| {
                     FabricRegistryError::CacheError(format!(
                         "live media def '{}' declares no metadata.content pairing — a live \
-                         reference is unusable as a machine source without the content urn \
-                         its feed delivers; fix the fabric definition",
+                         reference is unusable without the content urn its feed carries; fix \
+                         the fabric definition",
                         spec.urn
                     ))
                 })?;
@@ -2145,10 +2141,109 @@ impl FabricRegistry {
                     spec.urn, content
                 ))
             })?;
-            out.push((spec.urn.clone(), content.to_string(), spec.title.clone()));
+            let direction = match metadata.and_then(|m| m.get("direction")) {
+                Some(serde_json::Value::String(direction)) if direction == "in" => LiveDirection::In,
+                Some(serde_json::Value::String(direction)) if direction == "out" => LiveDirection::Out,
+                said => {
+                    return Err(FabricRegistryError::CacheError(format!(
+                        "live media def '{}' says no direction its feed runs: metadata.direction is \
+                         {}, where it is 'in' or 'out'",
+                        spec.urn,
+                        match said {
+                            None => "absent".to_string(),
+                            Some(value) => value.to_string(),
+                        }
+                    )))
+                }
+            };
+            out.push((spec.urn.clone(), content.to_string(), spec.title.clone(), direction));
         }
-        out.sort();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
         Ok(out)
+    }
+
+    /// Every LIVE-SOURCE definition the pinned MANIFEST declares ([`live_defs`](Self::live_defs)
+    /// whose direction is `in`): `(reference_urn, content_urn, title)`, the
+    /// content being what a resolved feed of the reference delivers and the
+    /// urn PLANNING anchors at (`is_sequence=true`), sorted by reference urn.
+    pub async fn live_source_defs(
+        &self,
+    ) -> Result<Vec<(String, String, String)>, FabricRegistryError> {
+        Ok(self
+            .live_defs()
+            .await?
+            .into_iter()
+            .filter(|(_, _, _, direction)| *direction == LiveDirection::In)
+            .map(|(reference, content, title, _)| (reference, content, title))
+            .collect())
+    }
+
+    /// Every LIVE-OUTPUT definition the pinned MANIFEST declares ([`live_defs`](Self::live_defs)
+    /// whose direction is `out`): `(reference_urn, content_urn, title)`, the
+    /// content being what the output takes — a route that gives it, as a
+    /// sequence, ends there — sorted by reference urn.
+    pub async fn live_output_defs(
+        &self,
+    ) -> Result<Vec<(String, String, String)>, FabricRegistryError> {
+        Ok(self
+            .live_defs()
+            .await?
+            .into_iter()
+            .filter(|(_, _, _, direction)| *direction == LiveDirection::Out)
+            .map(|(reference, content, title, _)| (reference, content, title))
+            .collect())
+    }
+
+    /// The cap that opens the live output `reference_urn` (`metadata.opened_by`
+    /// on the matching live output definition, by urn equivalence): it takes
+    /// the output's content as a stream on its main input and the reference
+    /// as another argument, and gives `media:void`. `Ok(None)` when no live
+    /// output matches the reference. An output that names no opener, or one
+    /// that is no cap of this fabric, is a fabric defect and an error.
+    pub async fn live_output_opened_by(
+        &self,
+        reference_urn: &crate::MediaUrn,
+    ) -> Result<Option<crate::Cap>, FabricRegistryError> {
+        for (def_urn, _, _) in self.live_output_defs().await? {
+            if !crate::MediaUrn::from_string(&def_urn)
+                .map_err(|e| FabricRegistryError::ParseError(format!("live output '{def_urn}': {e}")))?
+                .is_equivalent(reference_urn)
+            {
+                continue;
+            }
+            return match self.named_opener(&def_urn).await? {
+                Some(cap) => Ok(Some(cap)),
+                None => Err(FabricRegistryError::CacheError(format!(
+                    "live output '{def_urn}' names no cap that opens it (metadata.opened_by)"
+                ))),
+            };
+        }
+        Ok(None)
+    }
+
+    /// The cap the live definition `def_urn` names in `metadata.opened_by`,
+    /// `None` when it names none. One that is no cap URN string, or no cap of
+    /// this fabric, is a fabric defect and an error.
+    async fn named_opener(&self, def_urn: &str) -> Result<Option<crate::Cap>, FabricRegistryError> {
+        let spec = self.get_media_def(def_urn).await?;
+        let Some(opened_by) = spec.metadata.as_ref().and_then(|m| m.get("opened_by")) else {
+            return Ok(None);
+        };
+        let opened_by = opened_by.as_str().ok_or_else(|| {
+            FabricRegistryError::CacheError(format!(
+                "live media def '{}' has a metadata.opened_by that is not a cap URN string: \
+                 {opened_by}",
+                spec.urn
+            ))
+        })?;
+        let cap = self.get_cap(opened_by).await.map_err(|e| {
+            FabricRegistryError::CacheError(format!(
+                "live media def '{}' names '{opened_by}' as the cap that opens it, and the \
+                 fabric has no such cap: {e}",
+                spec.urn
+            ))
+        })?;
+        Ok(Some(cap))
     }
 
     /// The CONTENT urn paired with a live reference (`metadata.content` on
@@ -2180,30 +2275,12 @@ impl FabricRegistry {
     ) -> Result<Option<crate::Cap>, FabricRegistryError> {
         for (def_urn, _, _) in self.live_source_defs().await? {
             let matches = crate::MediaUrn::from_string(&def_urn)
-                .map(|u| u.is_equivalent(reference_urn))
-                .unwrap_or(false);
+                .map_err(|e| FabricRegistryError::ParseError(format!("live source '{def_urn}': {e}")))?
+                .is_equivalent(reference_urn);
             if !matches {
                 continue;
             }
-            let spec = self.get_media_def(&def_urn).await?;
-            let Some(opened_by) = spec.metadata.as_ref().and_then(|m| m.get("opened_by")) else {
-                return Ok(None);
-            };
-            let opened_by = opened_by.as_str().ok_or_else(|| {
-                FabricRegistryError::CacheError(format!(
-                    "live media def '{}' has a metadata.opened_by that is not a cap URN string: \
-                     {opened_by}",
-                    spec.urn
-                ))
-            })?;
-            let cap = self.get_cap(opened_by).await.map_err(|e| {
-                FabricRegistryError::CacheError(format!(
-                    "live media def '{}' names '{opened_by}' as the cap that opens it, and the \
-                     fabric has no such cap: {e}",
-                    spec.urn
-                ))
-            })?;
-            return Ok(Some(cap));
+            return self.named_opener(&def_urn).await;
         }
         Ok(None)
     }
@@ -4069,6 +4146,16 @@ fn settle_background_fetch<T>(
     }
 }
 
+/// Which way a live feed runs (decision 24): a live source delivers its
+/// content into a run; a live output takes what a run gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LiveDirection {
+    /// A live source (`metadata.direction = "in"`).
+    In,
+    /// A live output (`metadata.direction = "out"`).
+    Out,
+}
+
 // =============================================================================
 // ERROR
 // =============================================================================
@@ -5198,7 +5285,7 @@ mod parity_port_tests {
             version: 1,
             media_type: "application/x-live-feed-reference".to_string(),
             title: "Microphone Feed Reference".to_string(),
-            metadata: Some(serde_json::json!({ "content": "media:audio;audio-frames;pcm" })),
+            metadata: Some(serde_json::json!({ "direction": "in", "content": "media:audio;audio-frames;pcm" })),
             ..Default::default()
         }).expect("the registry cache holds the test media def");
         registry.insert_cached_media_def_for_test(StoredMediaDef {
@@ -5245,7 +5332,7 @@ mod parity_port_tests {
             version: 1,
             media_type: "application/x-live-feed-reference".to_string(),
             title: format!("{urn} feed"),
-            metadata: Some(serde_json::json!({ "content": content })),
+            metadata: Some(serde_json::json!({ "direction": "in", "content": content })),
             ..Default::default()
         };
         let content = |urn: &str| StoredMediaDef {
@@ -5275,6 +5362,68 @@ mod parity_port_tests {
             assert_eq!(registry.live_source_defs().await.unwrap().len(), 2, "the new feed is the manifest's");
         }
         assert_eq!(registry.media_index_reads_for_test(), 2, "a manifest whose media changed is read again, once");
+    }
+
+    // TEST7436: every live definition says which way its feed runs: one with
+    // no direction, or another than in or out, is an error naming it; a live
+    // source is listed by live_source_defs and not by live_output_defs, a
+    // live output the other way round, and a live output's opener is the
+    // fabric cap it names.
+    #[tokio::test]
+    async fn test7436_a_live_definition_says_which_way_its_feed_runs() {
+        const RECORD: &str = "media:enc=utf8;fmt=json;record";
+        let opener_urn = format!(r#"cap:in="{RECORD}";send-to-socket;out="media:void""#);
+        let live = |urn: &str, metadata: serde_json::Value| StoredMediaDef {
+            urn: urn.to_string(),
+            version: 1,
+            media_type: "application/x-live-feed-reference".to_string(),
+            title: format!("{urn} feed"),
+            metadata: Some(metadata),
+            ..Default::default()
+        };
+
+        let registry = FabricRegistry::new_for_test();
+        registry
+            .insert_cached_media_def_for_test(live("media:live;quiet", serde_json::json!({ "content": RECORD })))
+            .unwrap();
+        let refused = registry.live_source_defs().await.expect_err("a live definition with no direction is refused");
+        assert!(
+            refused.to_string().contains("live media def 'media:live;quiet' says no direction its feed runs: metadata.direction is absent"),
+            "{refused}"
+        );
+        let registry = FabricRegistry::new_for_test();
+        registry
+            .insert_cached_media_def_for_test(live("media:live;sideways", serde_json::json!({ "direction": "both", "content": RECORD })))
+            .unwrap();
+        let refused = registry.live_output_defs().await.expect_err("another direction is refused");
+        assert!(refused.to_string().contains("metadata.direction is \"both\""), "{refused}");
+
+        let registry = FabricRegistry::new_for_test();
+        let mut opener = crate::Cap::new(
+            crate::CapUrn::from_string(&opener_urn).unwrap(),
+            "Send to a socket".to_string(),
+            vec!["send-to-socket".to_string()],
+        );
+        opener.version = 1;
+        registry.add_caps_to_cache(vec![opener]).unwrap();
+        registry
+            .insert_cached_media_def_for_test(live("media:audio;live;microphone", serde_json::json!({ "direction": "in", "content": "media:audio;audio-frames;pcm" })))
+            .unwrap();
+        registry
+            .insert_cached_media_def_for_test(live("media:live;socket", serde_json::json!({ "direction": "out", "content": RECORD, "opened_by": opener_urn })))
+            .unwrap();
+        let sources: Vec<String> = registry.live_source_defs().await.unwrap().into_iter().map(|(urn, _, _)| urn).collect();
+        let outputs: Vec<(String, String)> =
+            registry.live_output_defs().await.unwrap().into_iter().map(|(urn, content, _)| (urn, content)).collect();
+        assert_eq!(sources, vec!["media:audio;live;microphone".to_string()], "a live output is no source");
+        assert_eq!(outputs, vec![("media:live;socket".to_string(), RECORD.to_string())], "a live source is no output");
+        let socket = crate::MediaUrn::from_string("media:live;socket").unwrap();
+        let named = registry.live_output_opened_by(&socket).await.unwrap().expect("the output names its opener");
+        assert!(named.urn.is_equivalent(&crate::CapUrn::from_string(&opener_urn).unwrap()));
+        assert!(
+            registry.live_source_opened_by(&socket).await.unwrap().is_none(),
+            "a live output is not opened as a source"
+        );
     }
 
     // TEST8140: a live def WITHOUT its metadata.content pairing is a fabric

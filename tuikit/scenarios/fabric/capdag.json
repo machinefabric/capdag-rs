@@ -14389,6 +14389,7 @@
         }
       ],
       "metadata": {
+        "direction": "in",
         "content": "media:audio;audio-frames;pcm"
       }
     },
@@ -23720,6 +23721,7 @@
         }
       ],
       "metadata": {
+        "direction": "in",
         "content": "media:image;video-frame"
       }
     },
@@ -24514,6 +24516,7 @@
       "description": "Reference to an instrument's live quote stream (resolved by the market cartridge into a sequence of market quotes)",
       "documentation": "## Purpose\nA LIVE-FEED REFERENCE of a family the market cartridge resolves itself: the\nvalue is a selector record, and the cartridge opens the instrument's quote\nstream at its source and pipes each quote, as a market-quote record, to the\nconsuming cap's stdin.\n\n## Value\nA JSON selector record: `device` names the instrument (`coinbase/BTC-USD`, or\n`<source>/<symbol>` of a source that declares a stream), `stop` (`duration_ms`\n/ `max_items`, absent means \"until stopped\") and `on_overrun`.\n\n## Notes\nThe feed reaches its source, so the host's network setting applies to it: a\nsetting that refuses the source ends the feed as an environment failure. A\nstop ends it with every quote it gave.",
       "metadata": {
+        "direction": "in",
         "content": "media:enc=utf8;fmt=json;market-quote;record",
         "opened_by": "cap:in=\"media:enc=utf8;fmt=json;market-quote;record\";stream-quotes;out=\"media:enc=utf8;fmt=json;market-quote;record\""
       }
@@ -24527,6 +24530,7 @@
       "description": "Reference to the test cartridge's endless random-number feed (resolved by that cartridge into a sequence of numbers)",
       "documentation": "## Purpose\nA LIVE-FEED REFERENCE of a family the test cartridge resolves itself: no\ndevice and no network. The cartridge opens an endless seeded generator and\npipes its numbers, each 8 bytes big-endian, to the consuming cap's stdin.\n\n## Value\nA JSON selector record: `params.seed` (required) seeds the numbers,\n`params.interval_ms` spaces them (10 when absent), `stop` (`duration_ms` /\n`max_items`, absent means \"until stopped\") and `on_overrun`.\n\n## Notes\nInternal test media type. Used only in test scenarios.",
       "metadata": {
+        "direction": "in",
         "content": "media:random-number",
         "opened_by": "cap:in=\"media:random-number\";test-random-numbers;out=\"media:random-number\""
       }
