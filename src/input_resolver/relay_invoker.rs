@@ -468,14 +468,14 @@ mod tests {
         read_answer(&mut response(frames), "imagecartridge", Path::new("fake.png")).await
     }
 
-    // TEST23477: how a cartridge's answer to adapter selection is read. Its
+    // TEST23480: how a cartridge's answer to adapter selection is read. Its
     // output is optional: an empty END, the output not fired, is no claim,
     // and the one way to say so. An answer that fires names at least one
     // claim: one with no body (empty bytes are no JSON record) and one whose
     // `media_urns` is empty are each an error naming the cartridge, never a
     // claim of nothing. A record of claims is the claims.
     #[tokio::test]
-    async fn test23477_an_answer_that_fires_names_a_claim_and_an_empty_end_is_no_claim() {
+    async fn test23480_an_answer_that_fires_names_a_claim_and_an_empty_end_is_no_claim() {
         let empty_end = vec![Frame::end(MessageId::new_uuid(), None)];
         assert_eq!(read(empty_end).await.expect("an empty END is an answer"), None);
         match read(answered(Some(br#"{"media_urns": []}"#))).await {

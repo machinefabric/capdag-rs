@@ -638,10 +638,10 @@ async fn test7076_pipelined_chain_downstream_consumes_before_upstream_finishes()
 }
 
 // =============================================================================
-// TEST23476 — adapter selection on a cartridge that inspects no file
+// TEST23479 — adapter selection on a cartridge that inspects no file
 // =============================================================================
 
-// TEST23476: a cartridge that inspects no file, asked what a file is the way
+// TEST23479: a cartridge that inspects no file, asked what a file is the way
 // detection asks every cartridge whose adapter covers the file's candidates
 // (`RelaySwitchAdapterInvoker`, targeting the cartridge by id), answers "no
 // match": the test cartridge serves adapter selection by the runtime's default
@@ -649,7 +649,7 @@ async fn test7076_pipelined_chain_downstream_consumes_before_upstream_finishes()
 // error. Detection takes a failure as a cartridge it could not ask, and a host
 // reports it beside the file it could not detect.
 #[tokio::test]
-async fn test23476_a_cartridge_that_inspects_nothing_answers_no_match() {
+async fn test23479_a_cartridge_that_inspects_nothing_answers_no_match() {
     use capdag::CartridgeAdapterInvoker;
 
     let machines = Machines::new(TAG);
