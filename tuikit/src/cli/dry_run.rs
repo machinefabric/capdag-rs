@@ -421,7 +421,7 @@ pub fn target_choice(registry: &FabricRegistry, target: &p::ConvergentTargetInfo
     // shape) is offered once, with the file types it may be, each by its
     // alias or its URN; one that is a file type itself needs no such list.
     let is_its_own_file_type = target.bookends.len() == 1 && target.bookends[0].is_equivalent(&target.media_def);
-    let may_be = if is_its_own_file_type {
+    let may_be = if is_its_own_file_type || target.bookends.is_empty() {
         String::new()
     } else {
         let files = target
@@ -434,10 +434,20 @@ pub fn target_choice(registry: &FabricRegistry, target: &p::ConvergentTargetInfo
             .collect::<CliResult<Vec<String>>>()?;
         format!(" · as {}", files.join(" or "))
     };
+    // A target whose routes feed a live output says which, by its alias or
+    // its URN.
+    let feeds = match &target.output {
+        None => String::new(),
+        Some(output) => {
+            let output_urn = output.to_string();
+            let named = registry.display_alias_for_urn(&output_urn).map_err(registry_failure)?.unwrap_or(output_urn);
+            format!(" · feeds the live output {named}")
+        }
+    };
     Ok(Choice {
         label: value.clone(),
         detail: format!(
-            "{title} · {how} · {} step{}{may_be}",
+            "{title} · {how} · {} step{}{may_be}{feeds}",
             target.min_total_steps,
             if target.min_total_steps == 1 { "" } else { "s" }
         ),

@@ -3089,6 +3089,95 @@ impl Op<()> for IdentityOp {
     }
 }
 
+/// The handler of a live output's `opened_by` cap (13.2 §Live outputs): its
+/// call is given the output's selector record under the output's reference
+/// and the content to write on its main input. The output is opened with the
+/// selector, given each item of the main input as it comes, and the call
+/// gives nothing (`media:void`); an output that fails fails the call, naming
+/// it.
+struct LiveOutputOp {
+    reference: MediaUrn,
+    opener: crate::bifaci::live_feed::LiveOutputOpener,
+}
+
+/// How many items wait for a live output to take them.
+const LIVE_OUTPUT_ITEMS_CAP: usize = 8;
+
+#[async_trait]
+impl Op<()> for LiveOutputOp {
+    async fn perform(&self, _dry: &mut DryContext, wet: &mut WetContext) -> OpResult<()> {
+        let failed = |what: String| OpError::ExecutionFailed(format!("live output '{}': {what}", self.reference));
+        let req: Arc<Request> = wet
+            .get_required(WET_KEY_REQUEST)
+            .map_err(|e| OpError::ExecutionFailed(e.to_string()))?;
+        let mut input = req.take_input().map_err(|e| OpError::ExecutionFailed(e.to_string()))?;
+        // The selector and the content come as two streams, in either order;
+        // the content is held, unread, until the selector has come. The
+        // selector is the stream labelled with a live reference: what a live
+        // output takes is never one.
+        let mut content: Option<InputStream> = None;
+        let mut selector: Option<crate::bifaci::live_feed::LiveFeedSelector> = None;
+        while content.is_none() || selector.is_none() {
+            let stream = input
+                .recv()
+                .await
+                .ok_or_else(|| failed("its call ended before both its selector and its content came".to_string()))?
+                .map_err(|e| failed(e.to_string()))?;
+            let urn = MediaUrn::from_string(stream.media_urn()).map_err(|e| failed(e.to_string()))?;
+            if urn.is_live_feed() {
+                if selector.is_some() {
+                    return Err(failed(format!("its call gives a second selector, under '{urn}'")));
+                }
+                let record = match stream.collect_value().await.map_err(|e| failed(e.to_string()))? {
+                    ciborium::Value::Text(text) => text.into_bytes(),
+                    ciborium::Value::Bytes(bytes) => bytes,
+                    other => return Err(failed(format!("its selector is {other:?}, not a selector record"))),
+                };
+                selector = Some(
+                    crate::bifaci::live_feed::LiveFeedSelector::parse(&record).map_err(|e| failed(e.to_string()))?,
+                );
+            } else if content.is_some() {
+                return Err(failed(format!("its call gives a second content stream, '{urn}'")));
+            } else {
+                content = Some(stream);
+            }
+        }
+        let (mut content, selector) = (content.expect("held above"), selector.expect("held above"));
+        let (tx, rx) = tokio::sync::mpsc::channel(LIVE_OUTPUT_ITEMS_CAP);
+        let opener = Arc::clone(&self.opener);
+        let writing = tokio::task::spawn_blocking(move || {
+            opener(&selector, crate::bifaci::live_feed::LiveOutputItems::new(rx))
+        });
+        while let Some(item) = content.recv_data().await {
+            let bytes = match item.map_err(|e| failed(e.to_string()))? {
+                ciborium::Value::Bytes(bytes) => bytes,
+                ciborium::Value::Text(text) => text.into_bytes(),
+                other => {
+                    let mut encoded = Vec::new();
+                    ciborium::into_writer(&other, &mut encoded).map_err(|e| failed(e.to_string()))?;
+                    encoded
+                }
+            };
+            // An output that stopped taking items has ended: what it came to
+            // is its account.
+            if tx.send(bytes).await.is_err() {
+                break;
+            }
+        }
+        drop(tx);
+        writing
+            .await
+            .map_err(|e| failed(format!("it panicked: {e}")))?
+            .map_err(|e| failed(e.to_string()))
+    }
+
+    fn metadata(&self) -> OpMetadata {
+        OpMetadata::builder("LiveOutputOp")
+            .description("Writes the items a run gives to a live output the cartridge opens")
+            .build()
+    }
+}
+
 /// Standard discard handler — terminal morphism. Drains all input, produces nothing.
 #[derive(Default)]
 pub struct DiscardOp;
@@ -3862,9 +3951,13 @@ impl LiveFeedContext {
         })
     }
 
+    /// Whether a stream labelled `media_urn_str` is a live reference this
+    /// runtime opens as a source: a live reference no registered live output
+    /// covers. A live output's reference is its selector record, which the
+    /// output's opener cap is given as an argument (13.2 §Live outputs).
     fn is_live_feed(&self, media_urn_str: &str) -> bool {
         MediaUrn::from_string(media_urn_str)
-            .map(|u| u.is_live_feed())
+            .map(|u| u.is_live_feed() && !self.families.is_output(&u))
             .unwrap_or(false)
     }
 
@@ -6090,6 +6183,41 @@ impl CartridgeRuntime {
             + 'static,
     {
         Arc::make_mut(&mut self.live_families).register(pattern, content_urn, Arc::new(opener))
+    }
+
+    /// Register a live output this cartridge opens (13.2 §Live outputs):
+    /// every reference `pattern` accepts is a feed that takes `content_urn`,
+    /// written by `opener`, and `opener_cap_urn` — the output's `opened_by`
+    /// cap — is served by handing the opener the selector record its call is
+    /// given as its reference argument and the items of its main input as
+    /// they come. Refused, naming why, for every reason a live family is
+    /// (`register_live_family`), and when a live family or another output
+    /// covers a reference the pattern covers.
+    pub fn register_live_output<F>(
+        &mut self,
+        pattern: &str,
+        content_urn: &str,
+        opener_cap_urn: &str,
+        opener: F,
+    ) -> Result<(), RuntimeError>
+    where
+        F: Fn(
+                &crate::bifaci::live_feed::LiveFeedSelector,
+                crate::bifaci::live_feed::LiveOutputItems,
+            ) -> Result<(), RuntimeError>
+            + Send
+            + Sync
+            + 'static,
+    {
+        let opener: crate::bifaci::live_feed::LiveOutputOpener = Arc::new(opener);
+        Arc::make_mut(&mut self.live_families).register_output(pattern, content_urn, Arc::clone(&opener))?;
+        let reference = MediaUrn::from_string(pattern).map_err(|e| {
+            RuntimeError::Handler(format!("live output '{pattern}' is not a valid media URN: {e}"))
+        })?;
+        self.register_op(opener_cap_urn, move || {
+            Box::new(LiveOutputOp { reference: reference.clone(), opener: Arc::clone(&opener) }) as Box<dyn Op<()>>
+        });
+        Ok(())
     }
 
     /// Register an Op type for a cap URN. The type must implement Op<()> + Default.
@@ -10381,6 +10509,84 @@ mod tests {
         drop(raw_tx);
 
         demux_multi_stream(raw_rx, None, None, None)
+    }
+
+    // TEST7438: a live output's opener cap writes what its call is given to
+    // the output: its selector, given as the output's reference argument
+    // after the content began, opens the output, and each item of its main
+    // input reaches the output, in order, as it comes; an output that fails
+    // fails the call, naming the output.
+    #[tokio::test]
+    async fn test7438_a_live_outputs_call_writes_each_item_to_it_in_order() {
+        const CONTENT: &str = "media:enc=utf8;fmt=json;record";
+        const SOCKET: &str = "media:live;socket";
+        let call = |items: &[&[u8]]| {
+            let (raw_tx, raw_rx) = crossbeam_channel::unbounded();
+            let rid = MessageId::new_uuid();
+            let chunk = |value: ciborium::Value| {
+                let mut cbor = Vec::new();
+                ciborium::into_writer(&value, &mut cbor).unwrap();
+                cbor
+            };
+            raw_tx.send(Frame::stream_start(rid.clone(), "content".to_string(), CONTENT.to_string(), None)).unwrap();
+            for (index, item) in items.iter().enumerate() {
+                let payload = chunk(ciborium::Value::Bytes(item.to_vec()));
+                let checksum = Frame::compute_checksum(&payload);
+                raw_tx
+                    .send(Frame::chunk(rid.clone(), "content".to_string(), index as u64, payload, index as u64, checksum))
+                    .unwrap();
+            }
+            raw_tx.send(Frame::stream_end(rid.clone(), "content".to_string(), items.len() as u64)).unwrap();
+            let selector = chunk(ciborium::Value::Text(r#"{"device":"port-9"}"#.to_string()));
+            let checksum = Frame::compute_checksum(&selector);
+            raw_tx.send(Frame::stream_start(rid.clone(), "socket".to_string(), SOCKET.to_string(), None)).unwrap();
+            raw_tx.send(Frame::chunk(rid.clone(), "socket".to_string(), 0, selector, 0, checksum)).unwrap();
+            raw_tx.send(Frame::stream_end(rid.clone(), "socket".to_string(), 1)).unwrap();
+            raw_tx.send(Frame::end(rid, None)).unwrap();
+            demux_multi_stream(raw_rx, None, None, None)
+        };
+        let reference = MediaUrn::from_string(SOCKET).unwrap();
+        let factory_of = |opener: crate::bifaci::live_feed::LiveOutputOpener| -> OpFactory {
+            let reference = reference.clone();
+            Arc::new(move || {
+                Box::new(LiveOutputOp { reference: reference.clone(), opener: Arc::clone(&opener) }) as Box<dyn Op<()>>
+            })
+        };
+
+        let written: Arc<Mutex<Vec<Vec<u8>>>> = Arc::default();
+        let devices: Arc<Mutex<Vec<Option<String>>>> = Arc::default();
+        let opener: crate::bifaci::live_feed::LiveOutputOpener = {
+            let (written, devices) = (Arc::clone(&written), Arc::clone(&devices));
+            Arc::new(move |selector, items| {
+                devices.lock().unwrap().push(selector.device.clone());
+                for item in items {
+                    written.lock().unwrap().push(item);
+                }
+                Ok(())
+            })
+        };
+        let (output, _frames) = test_output_stream();
+        invoke_op(&factory_of(opener), call(&[b"one", b"two", b"three"]), output)
+            .await
+            .expect("the output takes every item");
+        assert_eq!(*devices.lock().unwrap(), vec![Some("port-9".to_string())], "opened with the call's selector");
+        assert_eq!(
+            *written.lock().unwrap(),
+            vec![b"one".to_vec(), b"two".to_vec(), b"three".to_vec()],
+            "each item, in order"
+        );
+
+        let failing: crate::bifaci::live_feed::LiveOutputOpener =
+            Arc::new(|_, _| Err(RuntimeError::Handler("the socket refused the connection".to_string())));
+        let (output, _frames) = test_output_stream();
+        let refused = invoke_op(&factory_of(failing), call(&[b"one"]), output)
+            .await
+            .expect_err("a failed output fails the call");
+        assert!(
+            refused.to_string().contains("live output 'media:live;socket'")
+                && refused.to_string().contains("the socket refused the connection"),
+            "{refused}"
+        );
     }
 
     /// Create an OutputStream backed by a channel for testing.

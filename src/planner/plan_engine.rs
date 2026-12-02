@@ -720,7 +720,7 @@ impl LiveCapFab {
     ) -> bool {
         if targets
             .iter()
-            .any(|t| self.arrives(&source.media_urn, t))
+            .any(|t| self.arrives(&source.media_urn, source.cardinality.is_sequence(), t))
         {
             return true;
         }
@@ -729,10 +729,10 @@ impl LiveCapFab {
             source.cardinality.is_sequence(),
             max_depth,
         );
-        reach.iter().any(|((media, _), _)| {
+        reach.iter().any(|((media, is_sequence), _)| {
             targets
                 .iter()
-                .any(|t| self.arrives(media, t))
+                .any(|t| self.arrives(media, *is_sequence, t))
         })
     }
 
@@ -1144,7 +1144,8 @@ impl LiveCapFab {
             ConvergenceLocation::AtDepth(k) => a.depth == k,
             ConvergenceLocation::AtTarget => targets
                 .iter()
-                .any(|t| self.arrives(&a.media, t)),
+                // A merge gives one value: it ends a plan on bookends.
+                .any(|t| self.arrives(&a.media, false, t)),
             ConvergenceLocation::Earliest
             | ConvergenceLocation::Latest
             | ConvergenceLocation::Auto => true,
@@ -1556,7 +1557,8 @@ impl LiveCapFab {
             let mut tail_steps = 0usize;
             let mut reached: Vec<MediaUrn> = Vec::new();
             for target in targets {
-                if self.arrives(&merge_out, target) {
+                let merge_gives_sequence = cap.main_output().is_some_and(|output| output.is_sequence);
+                if self.arrives(&merge_out, merge_gives_sequence, target) {
                     reached.push(target.clone());
                     continue;
                 }
@@ -1846,6 +1848,7 @@ impl LiveCapFab {
                 .map(|reach| ConvergentTargetInfo {
                     media_def: reach.info.media_def,
                     bookends: reach.info.bookends,
+                    output: reach.info.output,
                     display_name: reach.info.display_name,
                     min_total_steps: reach.info.min_path_length,
                     apex: None,
@@ -1878,21 +1881,25 @@ impl LiveCapFab {
                 if !is_fold {
                     continue;
                 }
-                let mut cone: Vec<(MediaUrn, i32)> = self
+                let mut cone: Vec<(MediaUrn, i32, Option<MediaUrn>)> = self
                     .reachable_targets(
                         &edge.to_spec,
                         out_seq,
                         max_depth.saturating_sub(apex.depth + 1),
                     )
                     .into_iter()
-                    .map(|t| (t.media_def, t.min_path_length))
+                    .map(|t| (t.media_def, t.min_path_length, t.output))
                     .collect();
                 // The fold's own result is a target when it ends on file
-                // types: one target, however many it may be.
-                if self.is_bookend(&edge.to_spec) && !edge.to_spec.is_equivalent(&apex.media) {
-                    cone.push((edge.to_spec.clone(), 0));
+                // types: one target, however many it may be; or, a sequence,
+                // when it feeds a live output.
+                if !edge.to_spec.is_equivalent(&apex.media) {
+                    let output = if out_seq { self.output_fed(&edge.to_spec).cloned() } else { None };
+                    if self.is_bookend(&edge.to_spec) || output.is_some() {
+                        cone.push((edge.to_spec.clone(), 0, output));
+                    }
                 }
-                for (media, extra) in cone {
+                for (media, extra, output) in cone {
                     let steps = apex.depth as i32 + 1 + extra;
                     let entry =
                         results
@@ -1900,6 +1907,7 @@ impl LiveCapFab {
                             .or_insert_with(|| ConvergentTargetInfo {
                                 media_def: media.clone(),
                                 bookends: self.ends_on(&media).to_vec(),
+                                output: output.clone(),
                                 display_name: media.to_string(),
                                 min_total_steps: steps,
                                 apex: Some(PlanApex {
@@ -1923,30 +1931,40 @@ impl LiveCapFab {
         }
 
         // Independent targets: reachable from EVERY source on its own.
-        let per_source: Vec<HashMap<MediaUrn, i32>> = sources
+        let per_source: Vec<HashMap<MediaUrn, (i32, Option<MediaUrn>)>> = sources
             .iter()
             .map(|s| {
                 self.reachable_targets(&s.media_urn, s.cardinality.is_sequence(), max_depth)
                     .into_iter()
-                    .map(|t| (t.media_def, t.min_path_length))
+                    .map(|t| (t.media_def, (t.min_path_length, t.output)))
                     .collect()
             })
             .collect();
-        for (media, first_steps) in &per_source[0] {
+        for (media, (first_steps, first_output)) in &per_source[0] {
             let mut total = *first_steps;
+            // A target every source reaches feeds an output only when every
+            // source's routes reach it as a sequence inside that output.
+            let mut output = first_output.clone();
             let all = per_source[1..].iter().all(|m| match m.get(media) {
-                Some(steps) => {
+                Some((steps, fed)) => {
                     total += steps;
+                    if fed != &output {
+                        output = None;
+                    }
                     true
                 }
                 None => false,
             });
+            if !self.is_bookend(media) && output.is_none() {
+                continue;
+            }
             if all {
                 results
                     .entry(media.clone())
                     .or_insert_with(|| ConvergentTargetInfo {
                         media_def: media.clone(),
                         bookends: self.ends_on(media).to_vec(),
+                        output,
                         display_name: media.to_string(),
                         min_total_steps: total,
                         apex: None,

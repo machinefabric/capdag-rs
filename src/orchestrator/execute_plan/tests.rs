@@ -79,6 +79,10 @@ const DISBIND: &str = r#"cap:disbind;in="media:enc=utf8";out="media:enc=utf8;dis
 const DISBIND_MD: &str = r#"cap:disbind;in="media:enc=utf8;ext=md";out="media:enc=utf8;disbind-out""#;
 const DISBIND_CSV: &str = r#"cap:disbind;in="media:enc=utf8;ext=csv";out="media:enc=utf8;disbind-out""#;
 const DISBIND_PROSE: &str = r#"cap:disbind;in="media:enc=utf8;text=prose";out="media:enc=utf8;disbind-out""#;
+/// A live output that takes text, and the cap that opens it: its main input
+/// streams, and its other argument is the output's reference.
+const SOCKET: &str = "media:live;socket";
+const SEND: &str = r#"cap:in="media:enc=utf8";send-to-socket;out="media:void""#;
 
 /// A cap of `urn` named `op`, taking its input on stdin.
 fn stdin_cap(urn: &str, op: &str) -> Cap {
@@ -128,8 +132,28 @@ fn registry() -> Arc<FabricRegistry> {
         }],
     ));
 
+    let mut send = Cap::new(
+        CapUrn::from_string(SEND).unwrap(),
+        "send".to_string(),
+        vec!["send-to-socket".to_string()],
+    );
+    send.args.push(
+        CapArg::new(TEXT.to_string(), "input", true, vec![ArgSource::Stdin { stdin: TEXT.to_string() }])
+            .streaming(true),
+    );
+    send.args.push(CapArg::new(
+        SOCKET.to_string(),
+        "socket",
+        true,
+        vec![ArgSource::CliFlag {
+            cli_flag: "--socket".to_string(),
+        }],
+    ));
+    send.args[0].is_sequence = true;
+
     let registry = FabricRegistry::new_for_test();
     registry.add_caps_to_cache(vec![
+        send,
         text_cap("upper"),
         text_cap("exclaim"),
         text_cap("slow"),
@@ -175,6 +199,14 @@ fn registry() -> Arc<FabricRegistry> {
         metadata: None,
         extensions: Vec::new(),
     }).expect("the registry cache holds the test media def");
+    registry.insert_cached_media_def_for_test(crate::fabric::registry::StoredMediaDef {
+        urn: SOCKET.to_string(),
+        version: 1,
+        media_type: "application/x-live-feed-reference".to_string(),
+        title: "Socket".to_string(),
+        metadata: Some(serde_json::json!({ "direction": "out", "content": TEXT, "opened_by": SEND })),
+        ..Default::default()
+    }).expect("the registry cache holds the live output");
     Arc::new(registry)
 }
 
@@ -2126,6 +2158,99 @@ async fn test1454_live_source_drives_a_map_host_side() {
         1,
         "the host must be able to close the feed on a run stop"
     );
+}
+
+// TEST7440: a run's output given a live output is written to it: the output
+// becomes a call of the live output's opener, fed what the output was of as
+// one stream of its items and given the selector record under the output's
+// reference, and the run keeps nothing for it; a binding the fabric's live
+// output cannot take is refused before anything runs, naming the output; a
+// failed output fails the run.
+#[tokio::test]
+async fn test7440_a_runs_output_given_a_live_output_is_written_to_it() {
+    let built = build("[doc -> split -> words]", &[]).await;
+    let runtime = Scripted::new();
+    let written: Arc<Mutex<Vec<(Vec<String>, bool, Vec<(String, Vec<u8>)>)>>> = Arc::default();
+    let sent = written.clone();
+    runtime.on("send", move |call| {
+        let (_, items, is_sequence) = &call.inputs[0];
+        sent.lock().unwrap().push((
+            items.iter().map(|item| String::from_utf8(item.clone()).unwrap()).collect(),
+            *is_sequence,
+            call.args.clone(),
+        ));
+        Reply {
+            after: Duration::ZERO,
+            result: Ok(Vec::new()),
+        }
+    });
+    let socket = |selector: &[u8]| {
+        HashMap::from([(
+            built.output("words"),
+            crate::orchestrator::LiveOutputBinding {
+                reference_urn: SOCKET.to_string(),
+                selector: selector.to_vec(),
+            },
+        )])
+    };
+    let registry = runtime.fabric_registry();
+    let plan = crate::orchestrator::bind_live_outputs(&built.plan, &registry, &socket(br#"{"device":"port-9"}"#))
+        .await
+        .expect("the words are text, which the socket takes");
+    let bound = Built {
+        plan,
+        names: built.names.clone(),
+    };
+    let result = run(&bound, &runtime, &[("doc", Given::One("one two three"))]).await.unwrap();
+    assert_eq!(runtime.segment_ops(), vec![vec!["split".to_string(), "send".to_string()]], "pipelined from the route");
+    let written = written.lock().unwrap().clone();
+    assert_eq!(written.len(), 1, "one call writes the whole stream");
+    assert_eq!(written[0].0, texts(&["one", "two", "three"]), "each item, in order");
+    assert!(written[0].1, "as one stream of items");
+    assert_eq!(written[0].2.len(), 1, "{:?}", written[0].2);
+    assert!(same_media(&written[0].2[0].0, SOCKET), "the selector is given under the reference");
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&written[0].2[0].1).unwrap(),
+        serde_json::json!({ "device": "port-9" })
+    );
+    assert!(result.terminal(&built.output("words")).is_none(), "the run keeps nothing for it");
+
+    let unknown = crate::orchestrator::bind_live_outputs(
+        &built.plan,
+        &registry,
+        &HashMap::from([(
+            built.output("words"),
+            crate::orchestrator::LiveOutputBinding {
+                reference_urn: "media:live;speaker".to_string(),
+                selector: Vec::new(),
+            },
+        )]),
+    )
+    .await
+    .expect_err("no such live output");
+    assert!(
+        unknown.to_string().contains(&format!(
+            "output '{}' cannot be written to live output 'media:live;speaker'",
+            built.output("words")
+        )) && unknown.to_string().contains("the fabric defines no live output of that reference"),
+        "{unknown}"
+    );
+    let unread = crate::orchestrator::bind_live_outputs(&built.plan, &registry, &socket(b"port-9"))
+        .await
+        .expect_err("a selector is a selector record");
+    assert!(unread.to_string().contains("live output 'media:live;socket'"), "{unread}");
+
+    let failing = Scripted::new();
+    failing.on("send", |_| failure(AttributionClass::Environment, "E_SOCKET", "live output 'media:live;socket': refused"));
+    let plan = crate::orchestrator::bind_live_outputs(&built.plan, &registry, &socket(b"")).await.unwrap();
+    let bound = Built {
+        plan,
+        names: built.names.clone(),
+    };
+    let failed = run(&bound, &failing, &[("doc", Given::One("one two"))])
+        .await
+        .expect_err("a failed output fails the run");
+    assert!(failed.to_string().contains("live output 'media:live;socket': refused"), "{failed}");
 }
 
 /// A spool file of three CBOR byte-string items.

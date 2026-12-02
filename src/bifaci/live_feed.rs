@@ -491,6 +491,34 @@ pub type LiveFeedOpener = Arc<
         + Sync,
 >;
 
+/// What a live output a cartridge opens does with what a run gives it (13.2
+/// §Live outputs): handed the selector record naming the feed to open and the
+/// items, as the run gives them, it writes them out, on a thread of its own,
+/// and returns when the items end; an error fails the run, naming the output.
+pub type LiveOutputOpener =
+    Arc<dyn Fn(&LiveFeedSelector, LiveOutputItems) -> Result<(), RuntimeError> + Send + Sync>;
+
+/// The items a run gives a live output, each the item's bytes, in order, as
+/// they are given. The iterator ends when the run's stream to the output ends.
+pub struct LiveOutputItems {
+    rx: tokio::sync::mpsc::Receiver<Vec<u8>>,
+}
+
+impl LiveOutputItems {
+    /// The items `rx` delivers.
+    pub fn new(rx: tokio::sync::mpsc::Receiver<Vec<u8>>) -> Self {
+        Self { rx }
+    }
+}
+
+impl Iterator for LiveOutputItems {
+    type Item = Vec<u8>;
+
+    fn next(&mut self) -> Option<Vec<u8>> {
+        self.rx.blocking_recv()
+    }
+}
+
 /// One live family a cartridge resolves: every reference its pattern accepts is
 /// opened by its opener and delivers its content.
 #[derive(Clone)]
@@ -500,25 +528,68 @@ struct LiveFamily {
     opener: LiveFeedOpener,
 }
 
+/// One live output a cartridge opens: every reference its pattern accepts is
+/// a feed that takes its content.
+#[derive(Clone)]
+struct LiveOutputFamily {
+    pattern: MediaUrn,
+    content_urn: String,
+    opener: LiveOutputOpener,
+}
+
 /// The live families a runtime resolves (13.2 §Reference Media): the families a
-/// cartridge registered, then the built-in device families of `crate::capture`.
-/// A reference neither covers is a hard, named error.
+/// cartridge registered, then the built-in device families of `crate::capture`;
+/// and the live outputs a cartridge opens (13.2 §Live outputs). A reference
+/// none covers is a hard, named error.
 #[derive(Clone, Default)]
 pub struct LiveFamilies {
     families: Vec<LiveFamily>,
+    outputs: Vec<LiveOutputFamily>,
 }
 
 impl LiveFamilies {
     /// Register a family. `pattern` must be a live reference (it carries the
     /// `live` marker) and `content_urn` a media URN that is not one. A family
-    /// that covers a reference a built-in device family or an already registered
-    /// family also covers is refused, naming both: one reference has one opener.
+    /// that covers a reference a built-in device family, an already registered
+    /// family or a registered live output also covers is refused, naming both:
+    /// one reference has one opener.
     pub fn register(
         &mut self,
         pattern: &str,
         content_urn: &str,
         opener: LiveFeedOpener,
     ) -> Result<(), RuntimeError> {
+        let parsed = self.checked_family(pattern, content_urn, "delivers")?;
+        self.families.push(LiveFamily {
+            pattern: parsed,
+            content_urn: content_urn.to_string(),
+            opener,
+        });
+        Ok(())
+    }
+
+    /// Register a live output: every reference `pattern` accepts is a feed
+    /// that takes `content_urn`, written by `opener`. Refused for every reason
+    /// a source family is (`register`), and when a source family or another
+    /// output covers a reference it covers.
+    pub fn register_output(
+        &mut self,
+        pattern: &str,
+        content_urn: &str,
+        opener: LiveOutputOpener,
+    ) -> Result<(), RuntimeError> {
+        let parsed = self.checked_family(pattern, content_urn, "takes")?;
+        self.outputs.push(LiveOutputFamily {
+            pattern: parsed,
+            content_urn: content_urn.to_string(),
+            opener,
+        });
+        Ok(())
+    }
+
+    /// `pattern` parsed, when it may be registered as a family that
+    /// `carries` (delivers or takes) `content_urn`; else why not.
+    fn checked_family(&self, pattern: &str, content_urn: &str, carries: &str) -> Result<MediaUrn, RuntimeError> {
         let parsed = MediaUrn::from_string(pattern).map_err(|e| {
             RuntimeError::Handler(format!("live family '{pattern}' is not a valid media URN: {e}"))
         })?;
@@ -530,13 +601,13 @@ impl LiveFamilies {
         }
         let content = MediaUrn::from_string(content_urn).map_err(|e| {
             RuntimeError::Handler(format!(
-                "live family '{pattern}' delivers '{content_urn}', which is not a valid media URN: {e}"
+                "live family '{pattern}' {carries} '{content_urn}', which is not a valid media URN: {e}"
             ))
         })?;
         if content.is_live_feed() {
             return Err(RuntimeError::Handler(format!(
-                "live family '{pattern}' delivers '{content_urn}', which is itself a live reference: \
-                 a feed delivers content"
+                "live family '{pattern}' {carries} '{content_urn}', which is itself a live reference: \
+                 a feed carries content"
             )));
         }
         let overlaps = |a: &MediaUrn, b: &MediaUrn| a.accepts(b) || b.accepts(a);
@@ -550,25 +621,43 @@ impl LiveFamilies {
                 )));
             }
         }
-        if let Some(existing) = self.families.iter().find(|f| overlaps(&f.pattern, &parsed)) {
-            return Err(RuntimeError::Handler(format!(
-                "live family '{pattern}' covers references '{}', registered already, covers too: \
-                 one reference has one opener",
-                existing.pattern
-            )));
+        let registered = self
+            .families
+            .iter()
+            .map(|f| &f.pattern)
+            .chain(self.outputs.iter().map(|o| &o.pattern));
+        for existing in registered {
+            if overlaps(existing, &parsed) {
+                return Err(RuntimeError::Handler(format!(
+                    "live family '{pattern}' covers references '{existing}', registered already, \
+                     covers too: one reference has one opener"
+                )));
+            }
         }
-        self.families.push(LiveFamily {
-            pattern: parsed,
-            content_urn: content_urn.to_string(),
-            opener,
-        });
-        Ok(())
+        Ok(parsed)
     }
 
     fn find(&self, reference: &MediaUrn) -> Option<&LiveFamily> {
         self.families
             .iter()
             .find(|family| family.pattern.accepts(reference))
+    }
+
+    fn find_output(&self, reference: &MediaUrn) -> Option<&LiveOutputFamily> {
+        self.outputs.iter().find(|output| output.pattern.accepts(reference))
+    }
+
+    /// Whether `reference` is a live output this runtime registered: a run
+    /// writes to it, so it is never opened as a source.
+    pub fn is_output(&self, reference: &MediaUrn) -> bool {
+        self.find_output(reference).is_some()
+    }
+
+    /// The opener of the live output `reference` names, and the content it
+    /// takes; None when no registered output covers it.
+    pub fn output_for(&self, reference: &MediaUrn) -> Option<(LiveOutputOpener, String)> {
+        self.find_output(reference)
+            .map(|output| (Arc::clone(&output.opener), output.content_urn.clone()))
     }
 
     /// The content a reference's feed delivers: a registered family's, else a
@@ -582,7 +671,8 @@ impl LiveFamilies {
 
     /// Open the feed a reference names: through the registered family that
     /// covers it, else through the built-in capture dispatch, which names a
-    /// reference no family covers.
+    /// reference no family covers. A live output is never opened as a source,
+    /// and never given to a device backend.
     pub fn open(
         &self,
         reference_urn: &str,
@@ -594,6 +684,12 @@ impl LiveFamilies {
                 "live-feed reference URN '{reference_urn}' is not a valid media URN: {e}"
             ))
         })?;
+        if self.is_output(&reference) {
+            return Err(RuntimeError::Handler(format!(
+                "live reference '{reference_urn}' is a live output: a run writes to it, and it is \
+                 never opened as a source"
+            )));
+        }
         match self.find(&reference) {
             Some(family) => {
                 let opener = Arc::clone(&family.opener);
@@ -718,6 +814,49 @@ pub async fn stop_feed_requests(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // TEST7437: a live output is registered as a source family is, and apart
+    // from every source: one a source family covers, and a source family an
+    // output covers, are refused, naming both; an output's reference is never
+    // opened as a source; its opener and content are the output's.
+    #[test]
+    fn test7437_a_live_output_is_registered_apart_from_every_source() {
+        const RECORD: &str = "media:enc=utf8;fmt=json;record";
+        let source: LiveFeedOpener = Arc::new(|_, _| Ok(None));
+        let output: LiveOutputOpener = Arc::new(|_, items| {
+            assert_eq!(items.count(), 0);
+            Ok(())
+        });
+        let mut families = LiveFamilies::default();
+        families.register_output("media:live;socket", RECORD, Arc::clone(&output)).expect("an output of its own registers");
+        let refused = families
+            .register("media:live;socket", RECORD, Arc::clone(&source))
+            .expect_err("a source an output covers is refused");
+        assert!(refused.to_string().contains("one reference has one opener"), "{refused}");
+        families.register("media:live;ticks", "media:tick", Arc::clone(&source)).expect("a source of its own registers");
+        let refused = families
+            .register_output("media:live;ticks", RECORD, Arc::clone(&output))
+            .expect_err("an output a source covers is refused");
+        assert!(refused.to_string().contains("one reference has one opener"), "{refused}");
+        let refused = families
+            .register_output("media:live;synthetic", RECORD, Arc::clone(&output))
+            .expect_err("an output a device family covers is refused");
+        assert!(refused.to_string().contains("built-in device family"), "{refused}");
+        let refused = families
+            .register_output("media:socket", RECORD, Arc::clone(&output))
+            .expect_err("an output is a live reference");
+        assert!(refused.to_string().contains("does not carry the `live` marker"), "{refused}");
+
+        let socket = MediaUrn::from_string("media:live;socket").unwrap();
+        assert!(families.is_output(&socket));
+        assert!(!families.is_output(&MediaUrn::from_string("media:live;ticks").unwrap()));
+        let (_, content) = families.output_for(&socket).expect("the output is registered");
+        assert_eq!(content, RECORD);
+        let refused = families
+            .open("media:live;socket", LiveFeedSelector::default(), Arc::new(AtomicU64::new(0)))
+            .expect_err("an output is never opened as a source");
+        assert!(refused.to_string().contains("is a live output"), "{refused}");
+    }
 
     // TEST7432: closing a feed ends its stream at once: the items the feeder
     // took before the close are delivered, in order, and none of those its

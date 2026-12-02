@@ -28,6 +28,7 @@ pub mod cli_writer;
 pub mod execute_plan;
 pub mod executor;
 pub(crate) mod host_feed;
+pub mod live_output;
 pub mod machine_plan;
 pub mod observe;
 pub mod plan_converter;
@@ -43,6 +44,8 @@ pub mod types;
 pub use types::{
     ParseOrchestrationError, ResolvedGraph, ResolvedStep, StepInput, StepOutput, StepSource,
 };
+
+pub use live_output::{bind_live_outputs, LiveOutputBinding};
 
 pub use observe::{RunEvent, RunKey, RunObserver, RunSignal};
 

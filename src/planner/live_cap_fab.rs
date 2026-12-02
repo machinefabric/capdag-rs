@@ -187,6 +187,11 @@ pub struct LiveCapFab {
     /// The registry's account of why they could not be had, when they
     /// could not.
     live_contents: Result<Vec<MediaUrn>, String>,
+    /// Each live output of the fabric, its reference and the content it takes
+    /// (a live output definition's `metadata.content`), in reference order: a
+    /// route whose node is wholly inside one output's content, arriving as a
+    /// sequence, ends there (decision 24, 36).
+    live_outputs: Vec<(MediaUrn, MediaUrn)>,
 }
 
 /// Information about a reachable target from a source media type: a node a
@@ -196,8 +201,12 @@ pub struct ReachableTargetInfo {
     /// The target: the media its routes give
     pub media_def: MediaUrn,
     /// The bookends (file types) the target ends on, in structural order:
-    /// one, or one for each shape it may have
+    /// one, or one for each shape it may have; empty for a target that ends
+    /// on a live output alone
     pub bookends: Vec<MediaUrn>,
+    /// The live output the target feeds, by its reference: a route reaching
+    /// the target as a sequence ends on that output's content
+    pub output: Option<MediaUrn>,
     /// Human-readable display name (from media registry)
     pub display_name: String,
     /// Minimum number of steps to reach this target
@@ -610,6 +619,7 @@ impl LiveCapFab {
             bookend_nodes: HashMap::new(),
             bookends: Ok(Vec::new()),
             live_contents: Ok(Vec::new()),
+            live_outputs: Vec::new(),
         }
     }
 
@@ -623,6 +633,7 @@ impl LiveCapFab {
         self.bookend_nodes.clear();
         self.bookends = Ok(Vec::new());
         self.live_contents = Ok(Vec::new());
+        self.live_outputs.clear();
     }
 
     /// Returns `true` if the given node ends on bookends: every shape it may
@@ -662,14 +673,43 @@ impl LiveCapFab {
         node.satisfies(target)
     }
 
-    /// Whether a route arrives at `target` at `node`: the node is inside the
-    /// target ([`reaches`](Self::reaches)) and ends on bookends
-    /// ([`is_bookend`](Self::is_bookend)). A plan ends on a file type, so a
-    /// node inside the target that ends on none (content no file holds, such
-    /// as JSON a save cap has yet to write) is a step on the way, searched
-    /// past like any other.
-    pub(crate) fn arrives(&self, node: &MediaUrn, target: &MediaUrn) -> bool {
-        Self::reaches(node, target) && self.is_bookend(node)
+    /// Whether a route arrives at `target` at `node`, holding a sequence when
+    /// `is_sequence`: the node is inside the target ([`reaches`](Self::reaches))
+    /// and ends a plan, all one way (decision 36): it ends on bookends
+    /// ([`is_bookend`](Self::is_bookend)), or, arriving as a sequence, it is
+    /// wholly inside one live output's content ([`output_fed`](Self::output_fed)).
+    /// A node inside the target that ends neither way (content no file holds,
+    /// such as JSON a save cap has yet to write) is a step on the way,
+    /// searched past like any other. A target that names a live output's
+    /// reference is that output's content, and only a route ending on that
+    /// output arrives at it (decision 40).
+    pub(crate) fn arrives(&self, node: &MediaUrn, is_sequence: bool, target: &MediaUrn) -> bool {
+        if self.live_outputs.iter().any(|(reference, _)| reference.is_equivalent(target)) {
+            return is_sequence && self.output_fed(node).is_some_and(|fed| fed.is_equivalent(target));
+        }
+        Self::reaches(node, target) && (self.is_bookend(node) || (is_sequence && self.output_fed(node).is_some()))
+    }
+
+    /// The live output a route ending at `node` feeds, by its reference: the
+    /// one live output whose content `node`, read complete, is wholly inside.
+    /// None when no output's content holds it, or when several do: a node
+    /// inside different outputs' contents is a step on the way (decision 36).
+    pub fn output_fed(&self, node: &MediaUrn) -> Option<&MediaUrn> {
+        let mut fed = self.live_outputs.iter().filter(|(_, content)| node.satisfies(content));
+        match (fed.next(), fed.next()) {
+            (Some((reference, _)), None) => Some(reference),
+            _ => None,
+        }
+    }
+
+    /// The fabric's live outputs, each its reference and the content it takes
+    /// ([`FabricRegistry::live_output_defs`]). A route may end on one's
+    /// content as a sequence. A graph knows none until it is told.
+    pub fn set_live_outputs(&mut self, outputs: &[(MediaUrn, MediaUrn)]) {
+        let mut outputs = outputs.to_vec();
+        outputs.sort();
+        outputs.dedup();
+        self.live_outputs = outputs;
     }
 
     /// Rebuild the graph from a list of capabilities.
@@ -1026,7 +1066,30 @@ impl LiveCapFab {
         let bookends = fab.bookends_in(registry).await?;
         fab.refresh_bookends(&bookends);
         fab.set_live_contents(&Self::live_contents_of(registry).await?);
+        fab.set_live_outputs(&Self::live_outputs_of(registry).await?);
         Ok(fab)
+    }
+
+    /// Each live output of `registry`'s fabric, its reference and the content
+    /// it takes ([`FabricRegistry::live_output_defs`]).
+    pub async fn live_outputs_of(
+        registry: &FabricRegistry,
+    ) -> Result<Vec<(MediaUrn, MediaUrn)>, FabricRegistryError> {
+        registry
+            .live_output_defs()
+            .await?
+            .into_iter()
+            .map(|(reference, content, _)| {
+                let parsed = |urn: &str| {
+                    MediaUrn::from_string(urn).map_err(|e| {
+                        FabricRegistryError::ParseError(format!(
+                            "the live output '{reference}' names '{urn}', which is no media URN: {e}"
+                        ))
+                    })
+                };
+                Ok((parsed(&reference)?, parsed(&content)?))
+            })
+            .collect()
     }
 
     /// The content each live feed of `registry`'s fabric delivers
@@ -1364,7 +1427,7 @@ impl LiveCapFab {
         let mut distances: HashMap<SearchState, usize> = HashMap::new();
         let mut backward: VecDeque<SearchState> = VecDeque::new();
         for state in &reached_by_a_step {
-            if !state.2 && self.arrives(&state.0, target) {
+            if !state.2 && self.arrives(&state.0, state.1, target) {
                 distances.insert(state.clone(), 0);
                 backward.push_back(state.clone());
             }
@@ -1496,6 +1559,7 @@ impl LiveCapFab {
                             info: ReachableTargetInfo {
                                 media_def: edge.to_spec.clone(),
                                 bookends: Vec::new(),
+                                output: None,
                                 display_name: edge.to_spec.to_string(),
                                 min_path_length: new_depth as i32,
                                 path_count: 0,
@@ -1542,10 +1606,17 @@ impl LiveCapFab {
             .filter(|reached| !reached.info.media_def.is_equivalent(source))
             .filter_map(|mut reached| {
                 let bookends = self.ends_on(&reached.info.media_def);
-                if bookends.is_empty() {
+                // A route reaching it as a sequence may end on a live output.
+                let output = if reached.reached_sequence {
+                    self.output_fed(&reached.info.media_def).cloned()
+                } else {
+                    None
+                };
+                if bookends.is_empty() && output.is_none() {
                     return None;
                 }
                 reached.info.bookends = bookends.to_vec();
+                reached.info.output = output;
                 Some(reached)
             })
             .collect();
@@ -1855,7 +1926,7 @@ impl LiveCapFab {
             current_path.last().map(|step| &step.step_type),
             Some(StrandStepType::ForEach { .. })
         );
-        if !current_path.is_empty() && !pending_foreach && self.arrives(current, target) {
+        if !current_path.is_empty() && !pending_foreach && self.arrives(current, is_sequence, target) {
             if current_path.len() == depth_limit {
                 let cap_step_count = current_path.iter().filter(|s| s.is_cap()).count() as i32;
 
@@ -2974,6 +3045,56 @@ mod tests {
         assert_eq!(graph.edges.len(), 1);
         assert!(cache_file.is_file(), "the fetched definition is in the cache for the next run: {}", cache_file.display());
         let _ = std::fs::remove_file(&cache_file);
+    }
+
+    // TEST7439: a route ends on a live output's content when what it gives
+    // is wholly inside that content and arrives as a sequence: a CSV file's
+    // JSON records, a sequence, reach the live output taking JSON records,
+    // marked as feeding it, with no file type; JSON that may be anything
+    // (not wholly records) does not; one record, not a sequence, does not.
+    #[test]
+    fn test7439_a_route_ends_on_a_live_outputs_content_as_a_sequence() {
+        const CSV: &str = "media:enc=utf8;ext=csv;fmt=csv;list;record";
+        const RECORD: &str = "media:enc=utf8;fmt=json;record";
+        const ANY_JSON: &str = "media:enc=utf8;fmt=json";
+        const ONE: &str = "media:enc=utf8;fmt=json;one-record;record";
+        let sequence_of = |mut cap: Cap| {
+            cap.outputs = vec![crate::cap::definition::CapOutput::new(cap.urn.out_spec().to_string(), "output", "o".to_string())];
+            cap.outputs[0].is_sequence = true;
+            cap
+        };
+        let mut graph = LiveCapFab::new();
+        graph.add_cap(&sequence_of(make_test_cap(CSV, RECORD, "rows", "Rows")));
+        graph.add_cap(&sequence_of(make_test_cap(CSV, ANY_JSON, "jsonify", "Jsonify")));
+        graph.add_cap(&make_test_cap_with_arg(CSV, ONE, "first-row", "First row"));
+        let csv = MediaUrn::from_string(CSV).unwrap();
+        graph.set_bookends(&HashSet::from([csv.clone()]));
+        let socket = MediaUrn::from_string("media:live;socket").unwrap();
+        graph.set_live_outputs(&[(socket.clone(), MediaUrn::from_string(RECORD).unwrap())]);
+
+        let targets = graph.get_reachable_targets(&csv, false, 4).expect("a CSV file is a source");
+        let fed: Vec<(String, Option<String>, usize)> = targets
+            .iter()
+            .map(|t| (t.media_def.to_string(), t.output.as_ref().map(|o| o.to_string()), t.bookends.len()))
+            .collect();
+        assert_eq!(
+            fed,
+            vec![(MediaUrn::from_string(RECORD).unwrap().to_string(), Some(socket.to_string()), 0)],
+            "only the records, a sequence, end on the output"
+        );
+        assert!(graph.arrives(&MediaUrn::from_string(RECORD).unwrap(), true, &MediaUrn::from_string(RECORD).unwrap()));
+        assert!(
+            !graph.arrives(&MediaUrn::from_string(RECORD).unwrap(), false, &MediaUrn::from_string(RECORD).unwrap()),
+            "one value does not end on a live output"
+        );
+        assert!(!graph.arrives(&MediaUrn::from_string(ANY_JSON).unwrap(), true, &MediaUrn::from_string(ANY_JSON).unwrap()));
+        // A target naming the output is its content, reached only by a route
+        // ending on it.
+        assert!(graph.arrives(&MediaUrn::from_string(RECORD).unwrap(), true, &socket));
+        assert!(!graph.arrives(&MediaUrn::from_string(RECORD).unwrap(), false, &socket));
+        assert!(!graph.arrives(&csv, true, &socket), "a file type is no route to the output");
+        let routes = graph.find_paths_to_exact_target(&csv, &socket, false, 4, 10).expect("a CSV file is a source");
+        assert_eq!(routes.len(), 1, "the records route, and only it, reaches the output");
     }
 
     // TEST790: Tests identity_urn is specific and doesn't match everything

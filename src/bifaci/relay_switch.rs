@@ -1001,6 +1001,17 @@ impl LiveCapFabKeeper {
                 fresh.set_live_contents_unavailable(error.to_string());
             }
         }
+        match LiveCapFab::live_outputs_of(&self.registry).await {
+            Ok(outputs) => fresh.set_live_outputs(&outputs),
+            Err(error) => {
+                tracing::error!(
+                    target: "relay_switch",
+                    reason = reason,
+                    error = %error,
+                    "[RelaySwitch] the fabric's live outputs could not be read; no route ends on one until they can"
+                );
+            }
+        }
         // Said at info, with what it kept: the graph every path search walks
         // is replaced with it, and a rebuild that kept less than the one
         // before it is the difference between a wizard offering thirty paths
