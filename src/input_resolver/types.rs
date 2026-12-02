@@ -3,6 +3,8 @@
 use std::fmt;
 use std::path::PathBuf;
 
+use crate::urn::media_urn::MediaUrn;
+
 /// A single input specification from the user
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InputItem {
@@ -223,6 +225,11 @@ pub enum InputResolverError {
     /// Two of the file's standing candidates are kinds no file is at once:
     /// nothing in its bytes proves either, or its bytes prove both
     TwoKinds { path: PathBuf, first: String, second: String, proven: bool },
+
+    /// A file known only by its extension is the join of the extension's
+    /// kinds, and this join has a shape that is no file type, so no plan
+    /// begins on it: the extension names no source
+    NamesNoSource { extension: String, kinds: Vec<MediaUrn>, join: MediaUrn },
 }
 
 impl fmt::Display for InputResolverError {
@@ -280,6 +287,19 @@ impl fmt::Display for InputResolverError {
                 second,
                 if *proven { "its bytes prove both" } else { "nothing in its bytes proves either" }
             ),
+            InputResolverError::NamesNoSource { extension, kinds, join } => {
+                let named: Vec<String> = kinds.iter().map(|kind| format!("'{kind}'")).collect();
+                let listed = match named.as_slice() {
+                    [one] => one.clone(),
+                    [rest @ .., last] => format!("one of {} and {last}", rest.join(", ")),
+                    [] => unreachable!("an extension the fabric declares names at least one kind"),
+                };
+                write!(
+                    f,
+                    "a .{extension} file names no source: by its extension alone it is {listed}, \
+                     whose join '{join}' has a shape that is no file type"
+                )
+            }
         }
     }
 }

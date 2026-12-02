@@ -410,7 +410,7 @@ pub use orchestrator::{
 
 // InputResolver — unified input resolution with media detection
 pub use input_resolver::{
-    detect_file_media, extension_media, primary_media, resolve_file, resolve_input,
+    detect_file_media, extension_media, extension_type, primary_media, resolve_file, resolve_input,
     resolve_inputs, resolve_paths, AdapterSource, CartridgeAdapterInvoker, ContentStructure,
     Detection, FileMedia, InputItem, InputResolverError, MediaAdapterRegistry, NoAdapters,
     NoInvoker, RelaySwitchAdapterInvoker, ResolvedFile, ResolvedInputSet, ValueAdapter,

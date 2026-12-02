@@ -26,7 +26,13 @@
 //! list of records), never how many values are in transit, which is the
 //! planner's `is_sequence`. What is left is what the file is; more than one
 //! is a genuine alternative a host may offer. [`primary_media`] picks the one
-//! a host that cannot ask uses.
+//! a host that cannot ask uses, of what detection settled.
+//!
+//! Without the bytes (a source named by its extension, a host with no file in
+//! hand) a file is one of the kinds its extension names, and so the least
+//! type that holds them all, their join ([`extension_type`]); an extension
+//! whose join has a shape that is no file type names no source and is
+//! refused, naming its kinds ([`InputResolverError::NamesNoSource`]).
 //!
 //! What this module does itself is the I/O the model is handed: reading the
 //! content, evaluating each definition's rules against it, and asking the
@@ -121,7 +127,8 @@ pub struct FileMedia {
 }
 
 impl FileMedia {
-    /// The one media a host that cannot ask uses ([`primary_media`]).
+    /// The one media a host that cannot ask labels the file with: the
+    /// primary of what detection settled ([`primary_media`]).
     pub fn primary(&self) -> &str {
         primary_media(&self.media)
             .expect("every media of a FileMedia is a media URN it parsed")
@@ -291,9 +298,13 @@ pub fn settle(
         .collect())
 }
 
-/// The one media a host that cannot ask uses: the most specific, the first
-/// of them on a tie (the model's `primary`). `None` only for an empty list;
-/// a member that is no media URN is an error naming it.
+/// The one media a host that cannot ask uses, of what detection settled
+/// ([`FileMedia::media`]): the most specific, the first of them on a tie (the
+/// model's `primary`). It is taken only of what detection settles, never of
+/// the kinds an extension names ([`extension_media`]), which it would choose
+/// among by their order: a file known by its name alone is their join
+/// ([`extension_type`]). `None` only for an empty list; a member that is no
+/// media URN is an error naming it.
 pub fn primary_media(media: &[String]) -> Result<Option<&str>, String> {
     let mut all: Vec<::tagged_urn::FormalUrn> = Vec::with_capacity(media.len());
     for m in media {
@@ -457,13 +468,45 @@ pub async fn detect_file_media(
 /// What a file with this extension may be before its content is read: the
 /// kinds its extension names, in the candidates' order, each read complete.
 /// With no rules read and no cartridge asked, the model's rule keeps every
-/// base (`bases_stand`); a file of the extension is one of them, and their
-/// join is what it is known to be by its name. Hosts that name a file's media
-/// from its name alone use this, and [`primary_media`] when they need one.
+/// base (`bases_stand`). A file of the extension is one of them, and their
+/// join is what it is by its name alone ([`extension_type`]); none of them is
+/// what it is by its name.
 pub async fn extension_media(
     extension: &str,
     registry: &FabricRegistry,
 ) -> Result<Vec<String>, InputResolverError> {
+    Ok(extension_kinds(extension, registry).await?.iter().map(MediaUrn::to_string).collect())
+}
+
+/// What a file is by its extension alone, for a host without its bytes: the
+/// join of the kinds its extension names ([`extension_media`]), the least type
+/// that holds every one of them (`.txt` is
+/// `media:enc=utf8;ext=txt;text=prose|pip-requirements`). A plan begins on it
+/// only when every shape it may have, read complete, is a file type of the
+/// fabric, as the planner admits a source ([`MediaUrn::ends_on`] over
+/// [`FabricRegistry::file_type_bookends`]); an extension whose join has a
+/// shape that is no file type names no source, and is refused naming its
+/// kinds ([`InputResolverError::NamesNoSource`]): `.ts`, TypeScript or a
+/// transport stream, joins to a type one of whose shapes is UTF-8 text with
+/// `ext=ts`. A host with the file in hand detects it
+/// ([`detect_file_media`]) instead.
+pub async fn extension_type(extension: &str, registry: &FabricRegistry) -> Result<MediaUrn, InputResolverError> {
+    let extension = extension.to_lowercase();
+    let kinds = extension_kinds(&extension, registry).await?;
+    let join = MediaUrn::least_upper_bound(&kinds);
+    let bookends = registry.file_type_bookends().await.map_err(|e| InputResolverError::FabricUnavailable {
+        path: PathBuf::from(format!("*.{extension}")),
+        reason: e.to_string(),
+    })?;
+    match join.ends_on(&bookends) {
+        Some(_) => Ok(join),
+        None => Err(InputResolverError::NamesNoSource { extension, kinds, join }),
+    }
+}
+
+/// The kinds an extension names that stand before its content is read
+/// ([`extension_media`]).
+async fn extension_kinds(extension: &str, registry: &FabricRegistry) -> Result<Vec<MediaUrn>, InputResolverError> {
     let path = PathBuf::from(format!("*.{extension}"));
     let candidates = candidates_for(&path, &extension.to_lowercase(), registry).await?;
     let modelled: Vec<model::Candidate> = candidates
@@ -472,10 +515,10 @@ pub async fn extension_media(
         .collect();
     let all: lungo::List<model::Candidate> = modelled.iter().cloned().collect();
     Ok(candidates
-        .iter()
+        .into_iter()
         .zip(modelled)
         .filter(|(_, m)| model::stands(all.clone(), lungo::List::from(Vec::new()), lungo::List::from(Vec::new()), m.clone()))
-        .map(|(c, _)| c.urn.to_string())
+        .map(|(c, _)| c.urn)
         .collect())
 }
 
@@ -632,6 +675,11 @@ mod tests {
     const TRANSPORT_STREAM: &str = "media:ext=ts;video";
 
     fn cached(registry: &FabricRegistry, urn: &str, extension: &str) {
+        cached_with(registry, urn, extension, None);
+    }
+
+    /// `cached`, with the validation rules its definition declares.
+    fn cached_with(registry: &FabricRegistry, urn: &str, extension: &str, validation: Option<MediaValidation>) {
         let def = crate::StoredMediaDef {
             dims: Vec::new(),
             urn: urn.to_string(),
@@ -642,7 +690,7 @@ mod tests {
             schema: None,
             description: None,
             documentation: None,
-            validation: None,
+            validation,
             metadata: None,
             extensions: vec![extension.to_string()],
         };
@@ -745,6 +793,60 @@ mod tests {
         let mut expected = vec![urn(JSON), urn(JSON_LIST), urn(JSON_RECORDS), urn(JSON_RECORD)];
         expected.sort_by(|a, b| a.structural_cmp(b));
         assert_eq!(kinds, expected.iter().map(|u| u.to_string()).collect::<Vec<_>>());
+    }
+
+    const TS_CODE: &str = "media:code;enc=utf8;ext=typescript;typescript";
+    const TS_VIDEO: &str = "media:ext=ts;video";
+
+    // TEST7411: a file known by its name alone is the join of its extension's
+    // kinds, never one of them: a `.txt` that may be prose, which nothing
+    // rules, or pip requirements, which a pattern proves, is either, and so
+    // `text=prose|pip-requirements`, whose every shape is a file type. Of the
+    // two equally specific kinds no order picks one. A single kind is itself.
+    #[tokio::test]
+    async fn test7411_a_file_by_its_extension_alone_is_the_join_of_its_kinds() {
+        let registry = FabricRegistry::new_for_test();
+        cached(&registry, PROSE, "txt");
+        let pip = MediaValidation { pattern: Some(PIP_PATTERN.to_string()), ..Default::default() };
+        cached_with(&registry, PIP, "txt", Some(pip));
+        cached(&registry, JSON, "json");
+
+        let txt = extension_type("TXT", &registry).await.unwrap();
+        assert!(txt.is_equivalent(&urn("media:enc=utf8;ext=txt;text=prose|pip-requirements")), "{txt}");
+        assert!(!txt.is_equivalent(&urn(PROSE)) && !txt.is_equivalent(&urn(PIP)), "neither kind is what it is: {txt}");
+        let json = extension_type("json", &registry).await.unwrap();
+        assert!(json.is_equivalent(&urn(JSON)), "{json}");
+        assert!(matches!(
+            extension_type("zzzz", &registry).await,
+            Err(InputResolverError::UnknownExtension { extension, .. }) if extension == "zzzz"
+        ));
+    }
+
+    // TEST7412: an extension whose kinds join to a type with a shape that is
+    // no file type names no source, and is refused naming its kinds: a `.ts`
+    // is TypeScript or an MPEG transport stream, and their join is open at
+    // every key where the two differ, so one of its shapes is UTF-8 text with
+    // `ext=ts`, which no file type is.
+    #[tokio::test]
+    async fn test7412_an_extension_whose_join_is_no_file_type_names_no_source() {
+        let registry = FabricRegistry::new_for_test();
+        cached(&registry, TS_CODE, "ts");
+        cached(&registry, TS_VIDEO, "ts");
+
+        let refused = extension_type("ts", &registry).await.unwrap_err();
+        let InputResolverError::NamesNoSource { extension, kinds, join } = &refused else {
+            panic!("a .ts file is refused as naming no source: {refused}");
+        };
+        assert_eq!(extension, "ts");
+        assert_eq!(kinds, &vec![urn(TS_CODE), urn(TS_VIDEO)]);
+        assert!(join.is_equivalent(&MediaUrn::least_upper_bound(&[urn(TS_CODE), urn(TS_VIDEO)])), "{join}");
+        assert_eq!(
+            refused.to_string(),
+            format!(
+                "a .ts file names no source: by its extension alone it is one of '{TS_CODE}' and '{TS_VIDEO}', \
+                 whose join '{join}' has a shape that is no file type"
+            )
+        );
     }
 
     const DAT_TEXT: &str = "media:enc=utf8;ext=dat";
