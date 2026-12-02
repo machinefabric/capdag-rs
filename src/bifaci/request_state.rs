@@ -12,6 +12,7 @@
 //! protocol stats snapshots (L8) without retaining routing state.
 
 use crate::bifaci::frame::{CancelReason, Frame, FrameType, MessageId};
+use crate::bifaci::relay_switch::CartridgeAddress;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -25,11 +26,7 @@ pub type RequestKey = (MessageId, MessageId);
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct AdmissionKey {
     pub master_idx: usize,
-    pub registry_url: Option<String>,
-    pub channel: String,
-    pub id: String,
-    pub version: String,
-    pub sha256: String,
+    pub cartridge: CartridgeAddress,
 }
 
 /// How long a queued request waits for an admission target that has gone
@@ -138,7 +135,7 @@ fn chain_of_one_install(chain: &[PoolKey]) -> Result<(AdmissionKey, Vec<String>)
         return Err(format!(
             "admission chain spans two installs ('{}' and '{}') — a dispatch is admitted through \
              one cartridge's pools",
-            head.install.id, other.install.id
+            head.install.cartridge.id, other.install.cartridge.id
         ));
     }
     Ok((
@@ -218,7 +215,7 @@ impl AdmissionController {
             let Some(entry) = inner.installs.get_mut(&install) else {
                 return Err(format!(
                     "cartridge '{}' has no configured admission pool '{}'",
-                    install.id, names[0]
+                    install.cartridge.id, names[0]
                 ));
             };
             // Join the line even while unavailable: the loop below owns the
@@ -232,7 +229,7 @@ impl AdmissionController {
                 model::Arrival::UnknownPool { name } => {
                     return Err(format!(
                         "cartridge '{}' has no configured admission pool '{}'",
-                        install.id, name
+                        install.cartridge.id, name
                     ));
                 }
                 model::Arrival::Admitted { .. } => {
@@ -282,7 +279,7 @@ impl AdmissionController {
                         return Err(format!(
                             "cartridge '{}' was unavailable for longer than {}s while this request \
                              waited for capacity",
-                            install.id,
+                            install.cartridge.id,
                             grace.as_secs()
                         ));
                     }
@@ -406,13 +403,28 @@ impl Drop for AdmissionPermit {
     }
 }
 
-/// Where a request came from and where it is going, as master indices.
+/// A dev cartridge's identity named `id`, for tests that address a request.
+#[cfg(test)]
+pub(crate) fn test_cartridge(id: &str) -> CartridgeAddress {
+    CartridgeAddress {
+        registry_url: None,
+        channel: crate::bifaci::cartridge_repo::CartridgeChannel::Nightly,
+        id: id.to_string(),
+        version: "1.0.0".to_string(),
+        sha256: format!("{id}-sha256"),
+    }
+}
+
+/// Where a request came from and where it is going: the masters, and the
+/// cartridge it is addressed to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RoutingEntry {
     /// Master the request arrived from (None = external caller / engine).
     pub source_master_idx: Option<usize>,
     /// Master the request was dispatched to.
     pub destination_master_idx: usize,
+    /// The cartridge, behind that master, the request is addressed to.
+    pub destination_cartridge: CartridgeAddress,
 }
 
 /// How a request's lifecycle ended.
@@ -1123,11 +1135,13 @@ mod tests {
     fn admission_key() -> AdmissionKey {
         AdmissionKey {
             master_idx: 0,
-            registry_url: Some("https://registry.example".to_string()),
-            channel: "stable".to_string(),
-            id: "candle".to_string(),
-            version: "1.0.0".to_string(),
-            sha256: "abc123".to_string(),
+            cartridge: CartridgeAddress {
+                registry_url: Some("https://registry.example".to_string()),
+                channel: crate::bifaci::cartridge_repo::CartridgeChannel::Release,
+                id: "candle".to_string(),
+                version: "1.0.0".to_string(),
+                sha256: "abc123".to_string(),
+            },
         }
     }
 
@@ -1567,6 +1581,7 @@ mod tests {
             RoutingEntry {
                 source_master_idx: origin,
                 destination_master_idx: dest,
+                destination_cartridge: test_cartridge("test"),
             },
             origin,
             None,

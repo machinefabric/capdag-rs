@@ -127,9 +127,22 @@ mod tests {
         FrameReader<BufReader<crate::bifaci::local_socket::UnixStream>>,
         FrameWriter<BufWriter<crate::bifaci::local_socket::UnixStream>>,
     ) {
+        cartridge_handshake_declaring(from_runtime, to_runtime, manifest, &crate::bifaci::pools::PoolStates::new()).await
+    }
+
+    /// Helper: the cartridge side of the handshake, declaring `pools` in HELLO.
+    async fn cartridge_handshake_declaring(
+        from_runtime: crate::bifaci::local_socket::UnixStream,
+        to_runtime: crate::bifaci::local_socket::UnixStream,
+        manifest: &[u8],
+        pools: &crate::bifaci::pools::PoolStates,
+    ) -> (
+        FrameReader<BufReader<crate::bifaci::local_socket::UnixStream>>,
+        FrameWriter<BufWriter<crate::bifaci::local_socket::UnixStream>>,
+    ) {
         let mut reader = FrameReader::new(BufReader::new(from_runtime));
         let mut writer = FrameWriter::new(BufWriter::new(to_runtime));
-        let limits = handshake_accept(&mut reader, &mut writer, manifest, &crate::bifaci::pools::PoolStates::new())
+        let limits = handshake_accept(&mut reader, &mut writer, manifest, pools)
             .await
             .unwrap();
         reader.set_limits(limits);
@@ -146,8 +159,22 @@ mod tests {
         FrameReader<BufReader<crate::bifaci::local_socket::UnixStream>>,
         FrameWriter<BufWriter<crate::bifaci::local_socket::UnixStream>>,
     ) {
+        cartridge_handshake_with_identity_declaring(from_runtime, to_runtime, manifest, &crate::bifaci::pools::PoolStates::new()).await
+    }
+
+    /// Helper: handshake declaring `pools` in HELLO, then the identity check
+    /// and the host's policy, as `attach_cartridge()` and a running host give them.
+    async fn cartridge_handshake_with_identity_declaring(
+        from_runtime: crate::bifaci::local_socket::UnixStream,
+        to_runtime: crate::bifaci::local_socket::UnixStream,
+        manifest: &[u8],
+        pools: &crate::bifaci::pools::PoolStates,
+    ) -> (
+        FrameReader<BufReader<crate::bifaci::local_socket::UnixStream>>,
+        FrameWriter<BufWriter<crate::bifaci::local_socket::UnixStream>>,
+    ) {
         let (mut reader, mut writer) =
-            cartridge_handshake(from_runtime, to_runtime, manifest).await;
+            cartridge_handshake_declaring(from_runtime, to_runtime, manifest, pools).await;
 
         // Handle identity verification REQ
         let req = reader
@@ -248,6 +275,7 @@ mod tests {
 
         let mut runtime = CartridgeHostRuntime::new();
         runtime.attach_cartridge(c_read, c_write).await.unwrap();
+        let target_0 = runtime.cartridge_address(0);
 
         // Engine task: send request, wait for response, THEN close relay
         let req_id = MessageId::new_uuid();
@@ -261,6 +289,7 @@ mod tests {
             let sid = uuid::Uuid::new_v4().to_string();
             let xid = MessageId::Uint(1);
             let mut req_frame = Frame::req(req_id.clone(), CAP_IDENTITY, vec![], "text/plain");
+            target_0.stamp(&mut req_frame);
             req_frame.routing_id = Some(xid.clone());
             seq.assign(&mut req_frame);
             w.write(&req_frame).await.unwrap();
@@ -350,6 +379,7 @@ mod tests {
 
         let mut runtime = CartridgeHostRuntime::new();
         runtime.attach_cartridge(c_read, c_write).await.unwrap();
+        let target_0 = runtime.cartridge_address(0);
 
         let req_id = MessageId::new_uuid();
         let engine_task = tokio::spawn(async move {
@@ -366,6 +396,7 @@ mod tests {
                 vec![],
                 "text/plain",
             );
+            target_0.stamp(&mut req);
             req.routing_id = Some(xid.clone());
             seq.assign(&mut req);
             w.write(&req).await.unwrap();
@@ -461,6 +492,7 @@ mod tests {
 
         let mut runtime = CartridgeHostRuntime::new();
         runtime.attach_cartridge(c_read, c_write).await.unwrap();
+        let target_0 = runtime.cartridge_address(0);
 
         let req_id = MessageId::new_uuid();
         let engine_task = tokio::spawn(async move {
@@ -478,6 +510,7 @@ mod tests {
                 vec![],
                 "application/octet-stream",
             );
+            target_0.stamp(&mut req);
             req.routing_id = Some(xid.clone());
             seq.assign(&mut req);
             w.write(&req).await.unwrap();
@@ -580,6 +613,7 @@ mod tests {
 
         let mut runtime = CartridgeHostRuntime::new();
         runtime.attach_cartridge(c_read, c_write).await.unwrap();
+        let target_0 = runtime.cartridge_address(0);
 
         let req_id = MessageId::new_uuid();
         let engine_task = tokio::spawn(async move {
@@ -596,6 +630,7 @@ mod tests {
                 vec![],
                 "text/plain",
             );
+            target_0.stamp(&mut req);
             req.routing_id = Some(xid.clone());
             seq.assign(&mut req);
             w.write(&req).await.unwrap();
@@ -738,6 +773,8 @@ mod tests {
         let mut runtime = CartridgeHostRuntime::new();
         runtime.attach_cartridge(ca_read, ca_write).await.unwrap();
         runtime.attach_cartridge(cb_read, cb_write).await.unwrap();
+        let target_0 = runtime.cartridge_address(0);
+        let target_1 = runtime.cartridge_address(1);
 
         let alpha_id = MessageId::new_uuid();
         let beta_id = MessageId::new_uuid();
@@ -759,6 +796,7 @@ mod tests {
                 vec![],
                 "text/plain",
             );
+            target_0.stamp(&mut req_alpha);
             req_alpha.routing_id = Some(xid_alpha.clone());
             seq.assign(&mut req_alpha);
             w.write(&req_alpha).await.unwrap();
@@ -773,6 +811,7 @@ mod tests {
                 vec![],
                 "text/plain",
             );
+            target_1.stamp(&mut req_beta);
             req_beta.routing_id = Some(xid_beta.clone());
             seq.assign(&mut req_beta);
             w.write(&req_beta).await.unwrap();
@@ -827,11 +866,15 @@ mod tests {
         cartridge_b.await.unwrap();
     }
 
-    // TEST901: REQ for unknown cap returns ERR frame (not fatal)
+    // TEST901: a REQ for a cap the addressed cartridge does not serve is
+    // refused by that cartridge, not by the host: the host delivers it as it
+    // delivers every call addressed there, and relays the cartridge's ERR. The
+    // refusal ends the call, not the host.
     #[tokio::test]
     async fn test901_req_for_unknown_cap_returns_err_frame() {
         use crate::bifaci::host_runtime::CartridgeHostRuntime;
 
+        const UNKNOWN: &str = "cap:in=\"media:void\";unknown;out=\"media:void\"";
         let manifest = r#"{"name":"OneCartridge","version":"1.0","channel":"release","registry_url":null,"description":"Known cap cartridge","cap_groups":[{"name":"default","caps":[{"urn":"cap:effect=none","title":"Identity","aliases": ["identity"],"args":[{"media_urn":"media:","name":"input","required":true,"sources":[{"stdin":"media:"}]}],"outputs":[{"media_urn":"media:","name":"output","output_description":"The output"}]},{"urn":"cap:in=\"media:void\";known;out=\"media:void\"","title":"Test","aliases": ["test"],"args":[]}]}]}"#;
 
         let (c_read, c_write, c_from_rt, c_to_rt) = create_cartridge_pair();
@@ -839,34 +882,41 @@ mod tests {
 
         let m = manifest.as_bytes().to_vec();
         let cartridge_handle = tokio::spawn(async move {
-            tracing::info!("[TEST/cartridge] Starting cartridge thread");
-            let (mut reader, _writer) =
-                cartridge_handshake_with_identity(c_from_rt, c_to_rt, &m).await;
-            tracing::info!("[TEST/cartridge] Handshake complete, waiting for EOF...");
-            // Cartridge waits for EOF — no REQ should arrive since cap is unknown
-            match reader.read().await {
-                Ok(None) => {
-                    tracing::info!("[TEST/cartridge] Got EOF, cartridge exiting normally");
+            let (mut reader, mut writer) = cartridge_handshake_with_identity(c_from_rt, c_to_rt, &m).await;
+            // The call reaches the cartridge, which serves no cap for it and
+            // refuses it as a cartridge runtime does.
+            let req = loop {
+                let f = reader.read().await.unwrap().expect("the host delivers the call");
+                if f.frame_type == FrameType::Req {
+                    break f;
                 }
-                Ok(Some(f)) => {
-                    tracing::error!(
-                        "[TEST/cartridge] ERROR: Got frame {:?}, expected EOF!",
-                        f.frame_type
-                    );
-                    panic!(
-                        "Cartridge should not receive frames for unknown cap, got {:?}",
-                        f.frame_type
-                    )
-                }
-                Err(e) => {
-                    tracing::error!("[TEST/cartridge] Got error: {:?}, treating as EOF", e);
+            };
+            assert_eq!(req.cap.as_deref(), Some(UNKNOWN));
+            loop {
+                let f = reader.read().await.unwrap().expect("the call's frames");
+                if f.frame_type == FrameType::End {
+                    break;
                 }
             }
-            tracing::info!("[TEST/cartridge] Cartridge thread completing");
+            let mut err = Frame::err(
+                req.id.clone(),
+                "NO_HANDLER",
+                crate::failure::AttributionClass::Environment,
+                &format!("No handler registered for cap: {UNKNOWN}"),
+                None,
+            );
+            let mut seq = SeqAssigner::new();
+            seq.assign(&mut err);
+            writer.write(&err).await.unwrap();
+            // Nothing else arrives until the host closes.
+            while let Ok(Some(f)) = reader.read().await {
+                panic!("the cartridge is sent nothing more, got {:?}", f.frame_type);
+            }
         });
 
         let mut runtime = CartridgeHostRuntime::new();
         runtime.attach_cartridge(c_read, c_write).await.unwrap();
+        let target_0 = runtime.cartridge_address(0);
 
         let req_id = MessageId::new_uuid();
         let req_id_clone = req_id.clone();
@@ -876,12 +926,8 @@ mod tests {
             w.write(&Frame::policy(&crate::bifaci::policy::HostPolicy::new(crate::bifaci::policy::NetworkPolicy::Full))).await.unwrap();
             let mut seq = SeqAssigner::new();
             let xid = MessageId::Uint(1);
-            let mut req = Frame::req(
-                req_id_clone.clone(),
-                "cap:in=\"media:void\";unknown;out=\"media:void\"",
-                vec![],
-                "text/plain",
-            );
+            let mut req = Frame::req(req_id_clone.clone(), UNKNOWN, vec![], "text/plain");
+            target_0.stamp(&mut req);
             req.routing_id = Some(xid.clone());
             seq.assign(&mut req);
             w.write(&req).await.unwrap();
@@ -943,6 +989,164 @@ mod tests {
         // Host and cartridge are still running. Just drop them - they'll clean up when test ends.
         drop(run_handle);
         drop(cartridge_handle);
+    }
+
+    // TEST8512: one host carries two cartridges that serve one cap. A call
+    // through the switch goes to the cartridge the router chooses, the first
+    // attached, and the host delivers it there: that cartridge answers, and the
+    // other is sent no request.
+    #[tokio::test]
+    async fn test8512_two_cartridges_on_one_host_serve_one_cap_and_the_call_reaches_the_chosen_one() {
+        use crate::bifaci::host_runtime::CartridgeHostRuntime;
+        use crate::bifaci::relay::RelaySlave;
+        use crate::bifaci::relay_switch::RelaySwitch;
+        use crate::bifaci::local_socket::UnixStream;
+        use crate::CapUrn;
+
+        const SERVED: &str = "cap:in=\"media:void\";stamp;out=\"media:void\"";
+
+        fn manifest(name: &str) -> Vec<u8> {
+            serde_json::json!({
+                "name": name,
+                "version": "1.0",
+                "channel": "release",
+                "registry_url": null,
+                "description": "Stamps its name",
+                "cap_groups": [{"name": "default", "caps": [
+                    {"urn": CAP_IDENTITY, "title": "Identity", "aliases": ["identity"],
+                     "args": [{"media_urn": "media:", "name": "input", "required": true, "sources": [{"stdin": "media:"}]}],
+                     "outputs": [{"media_urn": "media:", "name": "output", "output_description": "The output"}]},
+                    {"urn": SERVED, "title": "Stamp", "aliases": ["stamp"], "args": []}
+                ]}]
+            })
+            .to_string()
+            .into_bytes()
+        }
+
+        /// A cartridge that echoes the switch's identity check and answers
+        /// every call for SERVED with its own name, reporting each such call.
+        fn stamper(
+            name: &'static str,
+            from_runtime: UnixStream,
+            to_runtime: UnixStream,
+            seen: tokio::sync::mpsc::UnboundedSender<&'static str>,
+        ) -> tokio::task::JoinHandle<()> {
+            tokio::spawn(async move {
+                let pools = crate::bifaci::pools::PoolDeclarations::default().declared_states(&[
+                    CapUrn::from_string(CAP_IDENTITY).unwrap(),
+                    CapUrn::from_string(SERVED).unwrap(),
+                ]);
+                let (mut reader, mut writer) =
+                    cartridge_handshake_with_identity_declaring(from_runtime, to_runtime, &manifest(name), &pools).await;
+                let identity = CapUrn::from_string(CAP_IDENTITY).unwrap();
+                while let Ok(Some(req)) = reader.read().await {
+                    if req.frame_type != FrameType::Req {
+                        continue;
+                    }
+                    let mut body = Vec::new();
+                    loop {
+                        let f = reader.read().await.unwrap().expect("the request's frames");
+                        match f.frame_type {
+                            FrameType::Chunk => body.extend(f.payload.unwrap_or_default()),
+                            FrameType::End => break,
+                            _ => {}
+                        }
+                    }
+                    let cap = CapUrn::from_string(req.cap.as_deref().expect("a REQ names its cap")).unwrap();
+                    let answer = if cap.is_equivalent(&identity) {
+                        body
+                    } else {
+                        seen.send(name).unwrap();
+                        name.as_bytes().to_vec()
+                    };
+                    // The answer carries the request's XID, as a cartridge
+                    // answering a relayed request does: the host and the
+                    // switch route it back to the caller by it.
+                    let mut seq = SeqAssigner::new();
+                    let sid = "stamp".to_string();
+                    let mut start = Frame::stream_start(req.id.clone(), sid.clone(), "media:".to_string(), None);
+                    let checksum = Frame::compute_checksum(&answer);
+                    let mut chunk = Frame::chunk(req.id.clone(), sid.clone(), 0, answer, 0, checksum);
+                    let mut stream_end = Frame::stream_end(req.id.clone(), sid, 1);
+                    let mut end = Frame::end(req.id.clone(), None);
+                    for frame in [&mut start, &mut chunk, &mut stream_end, &mut end] {
+                        frame.routing_id = req.routing_id.clone();
+                        seq.assign(frame);
+                        writer.write(frame).await.unwrap();
+                    }
+                    seq.remove(&FlowKey::from_frame(&end));
+                }
+            })
+        }
+
+        let (seen_tx, mut seen_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (ca_read, ca_write, ca_from_rt, ca_to_rt) = create_cartridge_pair();
+        let (cb_read, cb_write, cb_from_rt, cb_to_rt) = create_cartridge_pair();
+        let stamper_a = stamper("stamper-a", ca_from_rt, ca_to_rt, seen_tx.clone());
+        let stamper_b = stamper("stamper-b", cb_from_rt, cb_to_rt, seen_tx);
+
+        let mut runtime = CartridgeHostRuntime::new();
+        runtime.attach_cartridge(ca_read, ca_write).await.unwrap();
+        runtime.attach_cartridge(cb_read, cb_write).await.unwrap();
+
+        let (host_sock, slave_local_sock) = UnixStream::pair().unwrap();
+        let (slave_sock, switch_sock) = UnixStream::pair().unwrap();
+        let (host_read, host_write) = host_sock.into_split();
+        let host = tokio::spawn(async move { runtime.run(host_read, host_write, || vec![]).await });
+        let (slave_local_read, slave_local_write) = slave_local_sock.into_split();
+        let slave = RelaySlave::new(slave_local_read, slave_local_write);
+        let (slave_read, slave_write) = slave_sock.into_split();
+        let slave_task = tokio::spawn(async move {
+            slave
+                .run(FrameReader::new(BufReader::new(slave_read)), FrameWriter::new(BufWriter::new(slave_write)), None)
+                .await
+        });
+
+        let switch = std::sync::Arc::new(
+            RelaySwitch::new(
+                vec![("host".to_string(), switch_sock)],
+                std::sync::Arc::new(crate::FabricRegistry::new_for_test()),
+                crate::bifaci::policy::HostPolicy::new(crate::bifaci::policy::NetworkPolicy::Full),
+            )
+            .await
+            .unwrap(),
+        );
+        switch.start_background_pump();
+
+        // The call is the REQ and its END, each carrying the XID the switch
+        // gave it when it chose the cartridge.
+        let rid = MessageId::new_uuid();
+        let (xid, mut rx) = switch.register_external_request(rid.clone(), SERVED, None).await.unwrap();
+        let mut req = Frame::req(rid.clone(), SERVED, vec![], "application/cbor");
+        req.routing_id = Some(xid.clone());
+        switch.send_to_master(req, None).await.unwrap();
+        let mut end = Frame::end(rid.clone(), None);
+        end.routing_id = Some(xid);
+        switch.send_to_master(end, None).await.unwrap();
+        let answer = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            let mut answer = Vec::new();
+            while let Some(frame) = rx.recv().await {
+                assert_eq!(frame.id, rid);
+                match frame.frame_type {
+                    FrameType::Chunk => answer.extend(frame.payload.unwrap_or_default()),
+                    FrameType::End => return answer,
+                    FrameType::Err => panic!("the call failed: {:?}", frame.error_message()),
+                    _ => {}
+                }
+            }
+            panic!("the call's channel closed before its END");
+        })
+        .await
+        .expect("the call is answered");
+        assert_eq!(answer, b"stamper-a", "the first attached cartridge answers");
+        assert_eq!(seen_rx.recv().await, Some("stamper-a"));
+        assert!(seen_rx.try_recv().is_err(), "the other cartridge is sent no request");
+
+        drop(switch);
+        host.abort();
+        slave_task.abort();
+        stamper_a.abort();
+        stamper_b.abort();
     }
 
     // =============================================================================
@@ -1434,6 +1638,7 @@ mod tests {
             .attach_cartridge(c_read_half, c_write_half)
             .await
             .unwrap();
+        let target_0 = runtime.cartridge_address(0);
 
         let (rt_read_half, _) = rt_relay_read.into_split();
         let (_, rt_write_half) = rt_relay_write.into_split();
@@ -1457,6 +1662,7 @@ mod tests {
                 vec![],
                 "text/plain",
             );
+            target_0.stamp(&mut req);
             req.routing_id = Some(xid.clone());
             seq.assign(&mut req);
             w.write(&req).await.unwrap();
@@ -1617,6 +1823,8 @@ mod tests {
             .attach_cartridge(cb_read_half, cb_write_half)
             .await
             .unwrap();
+        let target_0 = runtime.cartridge_address(0);
+        let target_1 = runtime.cartridge_address(1);
 
         let (rt_read_half, _) = rt_relay_read.into_split();
         let (_, rt_write_half) = rt_relay_write.into_split();
@@ -1640,6 +1848,7 @@ mod tests {
                 vec![],
                 "text/plain",
             );
+            target_0.stamp(&mut req);
             req.routing_id = Some(xid.clone());
             seq.assign(&mut req);
             w.write(&req).await.unwrap();
@@ -1689,6 +1898,7 @@ mod tests {
                 vec![],
                 "text/plain",
             );
+            target_1.stamp(&mut req2);
             req2.routing_id = Some(xid2.clone());
             seq.assign(&mut req2);
             w.write(&req2).await.unwrap();

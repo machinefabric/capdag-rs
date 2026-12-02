@@ -404,7 +404,11 @@ fn test12382_request_table_follows_the_model() {
                     .register(
                         key.clone(),
                         RequestState::new(
-                            RoutingEntry { source_master_idx: None, destination_master_idx: 0 },
+                            RoutingEntry {
+                                source_master_idx: None,
+                                destination_master_idx: 0,
+                                destination_cartridge: crate::bifaci::request_state::test_cartridge("test"),
+                            },
                             None,
                             None,
                             false,
@@ -457,7 +461,11 @@ fn test12382_request_table_follows_the_model() {
     for row in rows("ledger") {
         let rid = MessageId::Uint(9);
         let mut state = RequestState::new(
-            RoutingEntry { source_master_idx: None, destination_master_idx: 0 },
+            RoutingEntry {
+                                source_master_idx: None,
+                                destination_master_idx: 0,
+                                destination_cartridge: crate::bifaci::request_state::test_cartridge("test"),
+                            },
             None,
             None,
             false,

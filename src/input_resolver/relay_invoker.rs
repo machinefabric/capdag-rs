@@ -4,9 +4,9 @@
 //!
 //! Drives a cartridge's adapter-selection cap (`CAP_ADAPTER_SELECTION`,
 //! `cap:in="media:";out="media:adapter-selection;enc=utf8;fmt=json;record"`)
-//! handler over the bifaci relay, targeting a specific cartridge by id
-//! (via `target_cartridge` REQ meta) so adapter selection never lands
-//! on the wrong cartridge when multiple register the cap. Returns the
+//! handler over the bifaci relay, addressed to a specific cartridge by id
+//! (`register_external_request_for_cartridge`) so adapter selection never
+//! lands on the wrong cartridge when multiple register the cap. Returns the
 //! cartridge's verdict — a list of media URN strings — to the caller.
 //!
 //! Each invocation:
@@ -15,9 +15,9 @@
 //! 2. Builds a REQ + STREAM_START + CHUNK + STREAM_END + END frame
 //!    sequence carrying the file path in stream meta and the bytes as
 //!    the stream's only chunk.
-//! 3. Stamps `target_cartridge` on the REQ meta so the relay's
-//!    `register_external_request_for_cartridge` path skips cap-table
-//!    routing and goes directly to the named cartridge.
+//! 3. Registers the request with the relay's
+//!    `register_external_request_for_cartridge`, which addresses it to the
+//!    named cartridge instead of routing it by its cap.
 //! 4. Drains the response frames and decodes the answer's
 //!    `{"media_urns": [...]}` JSON record. The output is optional: an
 //!    empty END (no stream) means "this cartridge claims nothing of this
@@ -99,29 +99,16 @@ impl CartridgeAdapterInvoker for RelaySwitchAdapterInvoker {
             content.truncate(bytes_read);
         }
 
-        // Build the frame sequence by hand so we can stamp
-        // `target_cartridge` on the REQ meta. The standard
-        // `CapArgumentValue::build_request_frames` doesn't take meta,
-        // and adapter selection is the one place where the meta is
-        // load-bearing.
+        // The frame sequence is built by hand: the file path rides in the
+        // stream's meta, which `CapArgumentValue::build_request_frames`
+        // does not carry.
         let rid = MessageId::new_uuid();
-
-        // Construct REQ with `target_cartridge` meta. The relay's
-        // `send_to_master` path consults this meta and skips
-        // cap-based dispatch in favour of direct cartridge routing.
         let mut req = Frame::req(
             rid.clone(),
             CAP_ADAPTER_SELECTION,
             Vec::new(),
             "application/cbor",
         );
-        let mut req_meta: std::collections::BTreeMap<String, ciborium::Value> =
-            std::collections::BTreeMap::new();
-        req_meta.insert(
-            "target_cartridge".to_string(),
-            ciborium::Value::Text(cartridge_id.to_string()),
-        );
-        req.meta = Some(req_meta);
 
         // STREAM_START — adapter-selection takes a single `media:`
         // wildcard input. The file path goes in stream meta so the

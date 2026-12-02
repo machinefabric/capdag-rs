@@ -553,9 +553,9 @@ struct ManagedCartridge {
     /// Cap groups this cartridge handles. Single source of truth for
     /// what caps this cartridge claims — populated at registration
     /// time (probe HELLO at discovery) and refreshed on each
-    /// spawn/HELLO. The flat cap-URN list is derived from these on
-    /// demand via `cap_urns()`; we don't carry a parallel
-    /// `known_caps` field that could drift.
+    /// spawn/HELLO. The host advertises them in the cartridge's
+    /// installed record; no parallel flat cap list is carried that
+    /// could drift.
     cap_groups: Vec<crate::bifaci::manifest::CapGroup>,
     /// Installed cartridge identity derived from the registered binary path.
     installed_identity: Option<InstalledCartridgeRecord>,
@@ -865,30 +865,45 @@ impl ManagedCartridge {
         self.installed_identity.clone()
     }
 
-    /// True for a cartridge registered from a version directory (the lazily-
-    /// spawned, dir-backed kind). Distinguishes roster-managed installs from
-    /// attached/internal cartridges during a `SyncRoster`.
-    fn is_registered_dir(&self) -> bool {
-        self.cartridge_dir.is_some()
+    /// Whether the host left this cartridge unattached as a twin of another
+    /// artifact of its identity.
+    fn is_duplicate(&self) -> bool {
+        self.installed_identity
+            .as_ref()
+            .and_then(|identity| identity.attachment_error.as_ref())
+            .is_some_and(|error| error.kind == CartridgeAttachmentErrorKind::Duplicate)
     }
 
-    /// Flat de-duplicated cap-URN view derived from `cap_groups`.
-    /// Order is the cartridge's manifest declaration order, with
-    /// duplicates dropped on the second appearance. Computed each
-    /// call so the host never carries a parallel representation that
-    /// could drift from the structural source.
-    fn cap_urns(&self) -> Vec<String> {
-        let mut seen: HashSet<String> = HashSet::new();
-        let mut out: Vec<String> = Vec::new();
-        for group in &self.cap_groups {
-            for cap in &group.caps {
-                let urn = cap.urn.to_string();
-                if seen.insert(urn.clone()) {
-                    out.push(urn);
-                }
-            }
+    /// What a call addressed to this cartridge is told when the cartridge
+    /// cannot serve it (`namedRefusal`), or `None` when it can. One whose
+    /// handshake failed, or that cannot be started at all, is
+    /// `CARTRIDGE_UNAVAILABLE`; one the host refused — a twin of another
+    /// artifact of its identity, a failed identity check, a misplaced or
+    /// changed install — is `CARTRIDGE_REFUSED` with the refusal's words.
+    fn named_refusal(&self, target: &crate::bifaci::relay_switch::CartridgeAddress) -> Option<(&'static str, String)> {
+        if !self.hello_failed {
+            return None;
         }
-        out
+        let refused = self
+            .installed_identity
+            .as_ref()
+            .and_then(|identity| identity.attachment_error.as_ref())
+            .filter(|error| {
+                !matches!(
+                    error.kind,
+                    CartridgeAttachmentErrorKind::HandshakeFailed
+                        | CartridgeAttachmentErrorKind::ManifestInvalid
+                        | CartridgeAttachmentErrorKind::Incompatible
+                        | CartridgeAttachmentErrorKind::EntryPointMissing
+                )
+            });
+        Some(match refused {
+            Some(error) => ("CARTRIDGE_REFUSED", error.message.clone()),
+            None => (
+                "CARTRIDGE_UNAVAILABLE",
+                format!("Cartridge '{target}' failed handshake and cannot be spawned"),
+            ),
+        })
     }
 
     /// Record an attachment failure for this cartridge.
@@ -1021,8 +1036,6 @@ pub struct CartridgeHostRuntime {
     /// tells directly. Sent to each cartridge before anything is routed to
     /// it; None until the first one, and no routed request is served then.
     policy: Option<crate::bifaci::policy::HostPolicy>,
-    /// Routing: cap_urn → cartridge index (for finding which cartridge handles a cap).
-    cap_table: Vec<(String, usize)>,
     /// List 1: OUTGOING_RIDS - tracks peer requests sent by cartridges (RID → cartridge_idx).
     /// Used only to detect same-cartridge peer calls (not for routing).
     /// Bounded by `ROUTING_TABLE_HARD_CAP`; the GC evicts the
@@ -1383,7 +1396,6 @@ impl CartridgeHostRuntime {
         Self {
             cartridges: Vec::new(),
             policy: None,
-            cap_table: Vec::new(),
             outgoing_rids: HashMap::new(),
             outgoing_rids_touched: HashMap::new(),
             incoming_rxids: HashMap::new(),
@@ -1477,7 +1489,6 @@ impl CartridgeHostRuntime {
         registry_url: Option<&str>,
         cap_groups: &[crate::bifaci::manifest::CapGroup],
     ) {
-        let cartridge_idx = self.cartridges.len();
         let groups_owned = cap_groups.to_vec();
         let cartridge = ManagedCartridge::new_registered_binary(
             path.to_path_buf(),
@@ -1487,10 +1498,79 @@ impl CartridgeHostRuntime {
             registry_url.map(|s| s.to_string()),
             groups_owned,
         );
-        let urns = cartridge.cap_urns();
         self.cartridges.push(cartridge);
-        for cap in urns {
-            self.cap_table.push((cap, cartridge_idx));
+        self.refuse_duplicates();
+    }
+
+    /// Leave unattached every cartridge another artifact of whose full
+    /// identity (registry, channel, id, version and directory SHA-256) is on
+    /// this host. A call is addressed to a cartridge by its identity, so two
+    /// of one identity cannot be addressed apart: each carries the attachment
+    /// error `Duplicate`, naming the identity and where each is, and none of
+    /// their caps is advertised. One that is running drains its calls and is
+    /// shut down, as a retired cartridge is. A cartridge whose twin has gone
+    /// is attached again. Run after every change to the cartridges.
+    fn refuse_duplicates(&mut self) {
+        let addresses: Vec<Option<crate::bifaci::relay_switch::CartridgeAddress>> = self
+            .cartridges
+            .iter()
+            .map(|c| match c.removed {
+                true => None,
+                false => c.installed_identity.as_ref().map(crate::bifaci::relay_switch::CartridgeAddress::of),
+            })
+            .collect();
+        for idx in 0..self.cartridges.len() {
+            let Some(address) = &addresses[idx] else {
+                continue;
+            };
+            let twins: Vec<usize> = addresses
+                .iter()
+                .enumerate()
+                .filter(|(_, other)| other.as_ref() == Some(address))
+                .map(|(twin, _)| twin)
+                .collect();
+            if twins.len() == 1 {
+                if self.cartridges[idx].is_duplicate() {
+                    let cartridge = &mut self.cartridges[idx];
+                    if let Some(identity) = cartridge.installed_identity.as_mut() {
+                        identity.attachment_error = None;
+                    }
+                    cartridge.hello_failed = false;
+                    cartridge.retiring_since = None;
+                }
+                continue;
+            }
+            let places: Vec<String> = twins.iter().map(|twin| self.cartridge_location(*twin)).collect();
+            let message = format!(
+                "cartridge {address} is on this host {} times ({}): a call is addressed to a cartridge \
+                 by its identity, so none of them is attached; remove all but one",
+                twins.len(),
+                places.join(", ")
+            );
+            let recorded = self.cartridges[idx]
+                .installed_identity
+                .as_ref()
+                .and_then(|identity| identity.attachment_error.as_ref())
+                .is_some_and(|error| error.kind == CartridgeAttachmentErrorKind::Duplicate && error.message == message);
+            let cartridge = &mut self.cartridges[idx];
+            if !recorded {
+                cartridge.record_attachment_error(CartridgeAttachmentErrorKind::Duplicate, message);
+            }
+            cartridge.hello_failed = true;
+            if cartridge.running && cartridge.retiring_since.is_none() {
+                cartridge.retiring_since = Some(tokio::time::Instant::now());
+            }
+        }
+    }
+
+    /// Where the cartridge at `idx` is, as a refusal names it: its version
+    /// directory, else its binary, else its attached connection.
+    fn cartridge_location(&self, idx: usize) -> String {
+        let cartridge = &self.cartridges[idx];
+        match &cartridge.cartridge_dir {
+            Some(dir) => dir.display().to_string(),
+            None if !cartridge.path.as_os_str().is_empty() => cartridge.path.display().to_string(),
+            None => format!("attached connection {idx}"),
         }
     }
 
@@ -1517,7 +1597,6 @@ impl CartridgeHostRuntime {
         cap_groups: &[crate::bifaci::manifest::CapGroup],
         bundle_sha256: Option<&str>,
     ) {
-        let cartridge_idx = self.cartridges.len();
         let cartridge = ManagedCartridge::new_registered_dir(
             entry_point.to_path_buf(),
             version_dir.to_path_buf(),
@@ -1528,11 +1607,8 @@ impl CartridgeHostRuntime {
             cap_groups.to_vec(),
             bundle_sha256.map(str::to_string),
         );
-        let urns = cartridge.cap_urns();
         self.cartridges.push(cartridge);
-        for cap in urns {
-            self.cap_table.push((cap, cartridge_idx));
-        }
+        self.refuse_duplicates();
     }
 
     /// Attach a pre-connected cartridge (already running, e.g., pre-spawned or in tests).
@@ -1593,10 +1669,10 @@ impl CartridgeHostRuntime {
         cartridge.writer_handle = Some(wh);
 
         self.cartridges.push(cartridge);
+        self.refuse_duplicates();
         // The identity check above is the only request a cartridge serves
         // before its policy; it is given the policy before anything is routed.
         self.give_policy(cartridge_idx)?;
-        self.update_cap_table();
         self.rebuild_capabilities(None); // No relay during initialization
 
         Ok(cartridge_idx)
@@ -1608,6 +1684,18 @@ impl CartridgeHostRuntime {
     /// Identical to the structure carried in `RelayNotify` payloads.
     pub fn aggregate_installed_cartridges(&self) -> Vec<InstalledCartridgeRecord> {
         self.build_installed_cartridge_identities()
+    }
+
+    /// The address of the cartridge at `idx`, as a switch names it in a
+    /// REQ, for tests that play the switch.
+    #[cfg(test)]
+    pub(crate) fn cartridge_address(&self, idx: usize) -> crate::bifaci::relay_switch::CartridgeAddress {
+        crate::bifaci::relay_switch::CartridgeAddress::of(
+            self.cartridges[idx]
+                .installed_identity
+                .as_ref()
+                .expect("an attached or registered cartridge has an identity"),
+        )
     }
 
     /// Main run loop — reads from relay, routes to cartridges; reads from cartridges,
@@ -1832,95 +1920,66 @@ impl CartridgeHostRuntime {
                     return Ok(());
                 }
 
-                // Check for target_cartridge in meta — if present, route directly
-                // to that cartridge instead of using cap-based dispatch
-                let target_cartridge_id = frame.meta.as_ref().and_then(|m| {
-                    m.get("target_cartridge").and_then(|v| {
-                        if let ciborium::Value::Text(s) = v {
-                            Some(s.clone())
-                        } else {
-                            None
-                        }
-                    })
-                });
-
-                let cartridge_idx = if let Some(ref target_id) = target_cartridge_id {
-                    // Direct routing by cartridge identity
-                    let found = self.cartridges.iter().position(|c| {
-                        c.installed_identity
-                            .as_ref()
-                            .map_or(false, |identity| identity.id == *target_id)
-                    });
-                    match found {
-                        Some(idx) => {
-                            // Check if cartridge is usable
-                            if self.cartridges[idx].hello_failed {
-                                // Handshake failure is a broken runtime
-                                // deployment — Environment.
-                                let mut err = Frame::err(
-                                    frame.id.clone(),
-                                    "CARTRIDGE_UNAVAILABLE",
-                                    crate::failure::AttributionClass::Environment,
-                                    &format!(
-                                        "Cartridge '{}' failed handshake and cannot be spawned",
-                                        target_id
-                                    ),
-                                    None,
-                                );
-                                err.routing_id = frame.routing_id.clone();
-                                outbound_tx
-                                    .send(err)
-                                    .map_err(|_| AsyncHostError::SendError)?;
-                                return Ok(());
-                            }
-                            idx
-                        }
-                        None => {
-                            // Missing cartridge on this host is a deployment
-                            // problem — Environment.
-                            let mut err = Frame::err(
-                                frame.id.clone(),
-                                "CARTRIDGE_NOT_FOUND",
-                                crate::failure::AttributionClass::Environment,
-                                &format!("Cartridge '{}' not found on this host", target_id),
-                                None,
-                            );
-                            err.routing_id = frame.routing_id.clone();
-                            outbound_tx
-                                .send(err)
-                                .map_err(|_| AsyncHostError::SendError)?;
-                            return Ok(());
-                        }
-                    }
-                } else {
-                    // Standard cap-based dispatch
-                    match self.find_cartridge_for_cap(&cap_urn) {
-                        Some(idx) => idx,
-                        None => {
-                            tracing::error!(
-                                target: "host_runtime",
-                                cap_urn = %cap_urn,
-                                cap_table_size = self.cap_table.len(),
-                                cap_table_sample = ?self.cap_table.iter().take(5).map(|(c, i)| (c.as_str(), *i)).collect::<Vec<_>>(),
-                                "[CartridgeHostRuntime] NO_HANDLER for incoming REQ — no cartridge in cap_table is dispatchable"
-                            );
-                            // No dispatchable cartridge for a planned cap is a
-                            // deployment/manifest mismatch — Environment.
-                            let mut err = Frame::err(
-                                frame.id.clone(),
-                                "NO_HANDLER",
-                                crate::failure::AttributionClass::Environment,
-                                &format!("no cartridge handles cap: {}", cap_urn),
-                                None,
-                            );
-                            err.routing_id = frame.routing_id.clone();
-                            outbound_tx
-                                .send(err)
-                                .map_err(|_| AsyncHostError::SendError)?;
-                            return Ok(());
-                        }
+                // The switch names the cartridge every call is addressed to,
+                // by its full identity, the identity probe included; the host
+                // delivers the call there and chooses nothing of its own. A
+                // REQ naming none, or naming one in words that are not an
+                // address, did not come from a switch: it is refused and
+                // routed nowhere.
+                let mut frame = frame;
+                let named = frame
+                    .meta
+                    .as_mut()
+                    .and_then(|meta| meta.remove(crate::bifaci::relay_switch::TARGET_CARTRIDGE_META));
+                if frame.meta.as_ref().is_some_and(|meta| meta.is_empty()) {
+                    frame.meta = None;
+                }
+                let target = match named.map(|value| crate::bifaci::relay_switch::CartridgeAddress::from_meta(&value)) {
+                    Some(Ok(target)) => target,
+                    unaddressed => {
+                        let why = match unaddressed {
+                            Some(Err(e)) => e,
+                            _ => format!(
+                                "names no cartridge ('{}')",
+                                crate::bifaci::relay_switch::TARGET_CARTRIDGE_META
+                            ),
+                        };
+                        let mut err = Frame::err(
+                            frame.id.clone(),
+                            "PROTOCOL_VIOLATION",
+                            crate::failure::AttributionClass::Internal,
+                            &format!("request for '{cap_urn}' {why}: the switch addresses every call to its cartridge"),
+                            None,
+                        );
+                        err.routing_id = frame.routing_id.clone();
+                        outbound_tx.send(err).map_err(|_| AsyncHostError::SendError)?;
+                        return Ok(());
                     }
                 };
+
+                // What a call naming a cartridge that cannot serve it is told
+                // (`namedRefusal`). Two artifacts of one identity are both
+                // refused (`Duplicate`), so a name matches one cartridge at most.
+                let named = self.cartridges.iter().position(|c| {
+                    !c.removed && c.installed_identity.as_ref().is_some_and(|identity| target.names(identity))
+                });
+                let refuse = |code: &str, message: &str| -> Result<(), AsyncHostError> {
+                    let mut err = Frame::err(
+                        frame.id.clone(),
+                        code,
+                        crate::failure::AttributionClass::Environment,
+                        message,
+                        None,
+                    );
+                    err.routing_id = frame.routing_id.clone();
+                    outbound_tx.send(err).map_err(|_| AsyncHostError::SendError)
+                };
+                let Some(cartridge_idx) = named else {
+                    return refuse("CARTRIDGE_NOT_FOUND", &format!("Cartridge '{target}' not found on this host"));
+                };
+                if let Some((code, message)) = self.cartridges[cartridge_idx].named_refusal(&target) {
+                    return refuse(code, &message);
+                }
 
                 // Spawn on demand if not running
                 if !self.cartridges[cartridge_idx].running {
@@ -2863,7 +2922,6 @@ impl CartridgeHostRuntime {
         }
 
         // Rebuild cap table for on-demand respawn routing
-        self.update_cap_table();
         self.rebuild_capabilities(Some(outbound_tx));
         self.update_process_snapshot();
 
@@ -2929,18 +2987,17 @@ impl CartridgeHostRuntime {
     /// re-publish RelayNotify. Mirrors the macOS XPC `syncDiscoveryOutcomes`:
     /// the engine's cap inventory updates in place, with no reconnect.
     ///
-    /// Identity is the `(registry_url, channel, id, version)` 4-tuple (the same
-    /// key the daemon/engine use everywhere). For each desired spec not already
+    /// An install is keyed by its `(registry_url, channel, id, version)` and
+    /// its version directory. For each desired spec not already
     /// present we append a registered-dir cartridge (lazily spawned on first
     /// REQ, exactly like initial registration). For each currently-present
     /// registered-dir cartridge absent from the desired set we retire it: a
     /// running one is killed (its death cleanup runs as usual) and it is marked
     /// `hello_failed` so it drops out of the cap table and the RelayNotify
     /// inventory. We never physically remove entries from `self.cartridges`,
-    /// because `cap_table` and the in-flight request maps are index-keyed and a
-    /// shift would corrupt routing; marking `hello_failed` + rebuilding the cap
-    /// table is the established "remove from inventory" mechanism (see
-    /// `update_cap_table`).
+    /// because the in-flight request maps are index-keyed and a shift would
+    /// corrupt routing; marking `hello_failed` is the established "remove from
+    /// inventory" mechanism.
     /// Requests this cartridge is currently serving or awaiting a peer response
     /// for. Both directions count: killing mid-peer-call strands the caller just
     /// as surely as killing mid-request.
@@ -3006,47 +3063,51 @@ impl CartridgeHostRuntime {
         static_records: Vec<InstalledCartridgeRecord>,
         outbound_tx: &mpsc::UnboundedSender<Frame>,
     ) -> Result<(), AsyncHostError> {
-        fn identity(
-            rec: &InstalledCartridgeRecord,
-        ) -> (
+        type RosterKey = (
             Option<String>,
             crate::bifaci::cartridge_repo::CartridgeChannel,
             String,
             String,
-        ) {
+            PathBuf,
+        );
+        // A registered install is keyed by its identity and its version
+        // directory: two directories may hold one identity, and each is
+        // its own install (a host attaches neither of two that are twins).
+        fn identity(rec: &InstalledCartridgeRecord, dir: &Path) -> RosterKey {
             (
                 rec.registry_url.clone(),
                 rec.channel,
                 rec.id.clone(),
                 rec.version.clone(),
+                dir.to_path_buf(),
             )
         }
-        let desired_keys: std::collections::HashSet<_> = desired
-            .iter()
-            .map(|s| {
-                (
-                    s.registry_url.clone(),
-                    s.channel,
-                    s.id.clone(),
-                    s.version.clone(),
-                )
-            })
-            .collect();
+        fn spec_key(s: &RegisteredDirSpec) -> RosterKey {
+            (
+                s.registry_url.clone(),
+                s.channel,
+                s.id.clone(),
+                s.version.clone(),
+                s.version_dir.clone(),
+            )
+        }
+        let roster_key = |c: &ManagedCartridge| -> Option<RosterKey> {
+            Some(identity(&c.installed_cartridge_record()?, c.cartridge_dir.as_deref()?))
+        };
+        let desired_keys: std::collections::HashSet<RosterKey> = desired.iter().map(spec_key).collect();
 
         // Retire registered-dir cartridges no longer desired.
         for idx in 0..self.cartridges.len() {
             if self.cartridges[idx].removed {
                 continue;
             }
-            let Some(rec) = self.cartridges[idx].installed_cartridge_record() else {
-                continue; // no resolvable identity (e.g. internal cartridge) — leave it
-            };
-            // Only retire dir-registered cartridges (those carry a version_dir);
-            // attached/internal cartridges are not part of a dir roster sync.
-            if !self.cartridges[idx].is_registered_dir() {
+            // Only retire dir-registered cartridges with a resolvable
+            // identity; attached/internal cartridges are not part of a dir
+            // roster sync.
+            let Some(key) = roster_key(&self.cartridges[idx]) else {
                 continue;
-            }
-            if desired_keys.contains(&identity(&rec)) {
+            };
+            if desired_keys.contains(&key) {
                 continue; // still desired — keep, preserving any live process
             }
             // Retire = stop giving it NEW work. Dropping it from the cap table
@@ -3082,10 +3143,10 @@ impl CartridgeHostRuntime {
             if self.cartridges[idx].retiring_since.is_none() {
                 continue;
             }
-            let Some(rec) = self.cartridges[idx].installed_cartridge_record() else {
+            let Some(key) = roster_key(&self.cartridges[idx]) else {
                 continue;
             };
-            if !desired_keys.contains(&identity(&rec)) {
+            if !desired_keys.contains(&key) {
                 continue;
             }
             self.cartridges[idx].retiring_since = None;
@@ -3098,22 +3159,26 @@ impl CartridgeHostRuntime {
             );
         }
 
-        // Add newly-desired specs not already registered.
-        let present_keys: std::collections::HashSet<_> = self
+        // Add newly-desired specs not already registered. A registered
+        // install that failed is registered afresh, so a repaired one is tried
+        // again; the failed slot leaves the inventory. Twins stay registered,
+        // each refused, until one of them leaves the roster.
+        let present_keys: std::collections::HashSet<RosterKey> = self
             .cartridges
             .iter()
-            .filter(|c| !c.hello_failed)
-            .filter_map(|c| c.installed_cartridge_record().map(|r| identity(&r)))
+            .filter(|c| !c.removed && (!c.hello_failed || c.is_duplicate()))
+            .filter_map(|c| roster_key(c))
             .collect();
         for spec in desired {
-            let key = (
-                spec.registry_url.clone(),
-                spec.channel,
-                spec.id.clone(),
-                spec.version.clone(),
-            );
+            let key = spec_key(&spec);
             if present_keys.contains(&key) {
                 continue;
+            }
+            for idx in 0..self.cartridges.len() {
+                let failed = !self.cartridges[idx].removed && self.cartridges[idx].hello_failed;
+                if failed && roster_key(&self.cartridges[idx]).as_ref() == Some(&key) {
+                    self.cartridges[idx].removed = true;
+                }
             }
             self.register_cartridge_dir(
                 &spec.entry_point,
@@ -3126,6 +3191,7 @@ impl CartridgeHostRuntime {
                 spec.bundle_sha256.as_deref(),
             );
         }
+        self.refuse_duplicates();
 
         // The rejected-install half of the same discovery pass. Replaced
         // wholesale, exactly like the attachable half above: a cartridge that
@@ -3134,7 +3200,6 @@ impl CartridgeHostRuntime {
         // failure reason for a cartridge that is serving requests.
         self.static_inventory_records = static_records;
 
-        self.update_cap_table();
         self.rebuild_capabilities(Some(outbound_tx));
         self.update_process_snapshot();
         Ok(())
@@ -3429,7 +3494,6 @@ impl CartridgeHostRuntime {
             .map(|c| c.urn.to_string())
             .collect();
 
-        self.update_cap_table();
         self.update_process_snapshot();
 
         // Notify lifecycle observer (e.g., XPC reverse-callback bridge).
@@ -3482,60 +3546,6 @@ impl CartridgeHostRuntime {
             ))
         })?;
         writer_tx.send(frame).map_err(|_| AsyncHostError::SendError)
-    }
-
-    /// Find which cartridge handles a given cap URN.
-    ///
-    /// Uses `is_dispatchable(candidate, request)` to find cartridges that can
-    /// legally handle the request, then ranks by specificity.
-    ///
-    /// Ranking prefers:
-    /// 1. Equivalent matches (distance 0)
-    /// 2. More specific candidates (positive distance) - refinements
-    /// 3. More generic candidates (negative distance) - fallbacks
-    fn find_cartridge_for_cap(&self, cap_urn: &str) -> Option<usize> {
-        let request_urn = match crate::CapUrn::from_string(cap_urn) {
-            Ok(u) => u,
-            Err(_) => return None,
-        };
-
-        let request_specificity = request_urn.specificity();
-
-        // Collect ALL dispatchable cartridges with their specificity scores
-        let mut matches: Vec<(usize, isize)> = Vec::new(); // (cartridge_idx, signed_distance)
-
-        for (registered_cap, cartridge_idx) in &self.cap_table {
-            if let Ok(registered_urn) = crate::CapUrn::from_string(registered_cap) {
-                // Use is_dispatchable: can this candidate handle this request?
-                if registered_urn.is_dispatchable(&request_urn) {
-                    let specificity = registered_urn.specificity();
-                    let signed_distance = specificity as isize - request_specificity as isize;
-                    matches.push((*cartridge_idx, signed_distance));
-                }
-            }
-        }
-
-        if matches.is_empty() {
-            return None;
-        }
-
-        // Ranking: prefer equivalent (0), then more specific (+), then more generic (-)
-        matches.sort_by(|a, b| {
-            let (_, dist_a) = a;
-            let (_, dist_b) = b;
-
-            // First: non-negative distances before negative
-            match (dist_a >= &0, dist_b >= &0) {
-                (true, false) => std::cmp::Ordering::Less,
-                (false, true) => std::cmp::Ordering::Greater,
-                _ => {
-                    // Same sign: prefer smaller absolute distance
-                    dist_a.unsigned_abs().cmp(&dist_b.unsigned_abs())
-                }
-            }
-        });
-
-        matches.first().map(|(idx, _)| *idx)
     }
 
     // =========================================================================
@@ -3593,7 +3603,6 @@ impl CartridgeHostRuntime {
         }
 
         // Rebuild after potential cap changes
-        self.update_cap_table();
         self.rebuild_capabilities(Some(outbound_tx)); // Send RelayNotify to relay
         Ok(())
     }
@@ -3662,23 +3671,6 @@ impl CartridgeHostRuntime {
     // =========================================================================
     // INTERNAL HELPERS
     // =========================================================================
-
-    /// Rebuild the cap_table from all cartridges (running or registered).
-    /// Failed cartridges contribute no caps. The flat URN view comes
-    /// from each cartridge's `cap_urns()` over its `cap_groups` (the
-    /// single source of truth — populated at registration time so the
-    /// table is correct even before the cartridge has been spawned).
-    fn update_cap_table(&mut self) {
-        self.cap_table.clear();
-        for (idx, cartridge) in self.cartridges.iter().enumerate() {
-            if cartridge.hello_failed {
-                continue; // Permanently removed
-            }
-            for cap_urn in cartridge.cap_urns() {
-                self.cap_table.push((cap_urn, idx));
-            }
-        }
-    }
 
     /// Build the `installed_cartridges` list for a RelayNotify payload,
     /// injecting live runtime stats derived from the routing tables and
@@ -4056,8 +4048,7 @@ mod tests {
     /// Build a single synthetic CapGroup whose `caps` list mirrors the
     /// given flat cap-URN slice. Tests use this to satisfy the
     /// `cap_groups`-shaped registration API without restating the
-    /// structural hierarchy each time. The cartridge's flat URN view
-    /// is derived from the returned groups via `cap_urns()`.
+    /// structural hierarchy each time.
     fn cap_groups_from_urns(urns: &[&str]) -> Vec<crate::bifaci::manifest::CapGroup> {
         use crate::cap::definition::Cap as CapDefinition;
         let caps: Vec<CapDefinition> = urns
@@ -4079,6 +4070,9 @@ mod tests {
     /// into the union of cap-URN strings it advertises. Tests use this to
     /// reason about advertised caps without re-implementing the
     /// `installed_cartridges[*].cap_groups[*].caps[*].urn` walk.
+    /// The identity the switch addresses the cartridge `runtime` carries at
+    /// `idx` by.
+
     fn host_advertised_cap_urns(runtime: &CartridgeHostRuntime) -> Vec<String> {
         let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut out: Vec<String> = Vec::new();
@@ -4677,14 +4671,11 @@ mod tests {
         );
     }
 
-    // TEST413: Register cartridge adds entries to cap_table.
-    //
-    // The cap_table stores canonical URN strings (alphabetical tag order,
-    // no unnecessary quotes around single-tag media URNs). The input
-    // forms below get canonicalized at parse-time and the table reads
-    // back as the canonical form.
+    // TEST413: A registered cartridge carries its caps in canonical form
+    // (alphabetical tag order, no unnecessary quotes around single-tag media
+    // URNs), in the order declared, before it is ever spawned.
     #[test]
-    fn test413_register_cartridge_adds_to_cap_table() {
+    fn test413_register_cartridge_records_its_caps() {
         let mut runtime = policed_host();
         runtime.register_cartridge(
             Path::new("/usr/bin/test-cartridge"),
@@ -4698,18 +4689,19 @@ mod tests {
             ]),
         );
 
-        assert_eq!(runtime.cap_table.len(), 2);
-        assert_eq!(
-            runtime.cap_table[0].0,
-            "cap:convert;in=media:void;out=media:void"
-        );
-        assert_eq!(runtime.cap_table[0].1, 0);
-        assert_eq!(
-            runtime.cap_table[1].0,
-            "cap:analyze;in=media:void;out=media:void"
-        );
-        assert_eq!(runtime.cap_table[1].1, 0);
         assert_eq!(runtime.cartridges.len(), 1);
+        let recorded: Vec<String> = runtime.cartridges[0]
+            .cap_groups
+            .iter()
+            .flat_map(|group| group.caps.iter().map(|cap| cap.urn.to_string()))
+            .collect();
+        assert_eq!(
+            recorded,
+            vec![
+                "cap:convert;in=media:void;out=media:void".to_string(),
+                "cap:analyze;in=media:void;out=media:void".to_string(),
+            ]
+        );
         assert!(!runtime.cartridges[0].running);
     }
 
@@ -4782,6 +4774,7 @@ mod tests {
         let (_, engine_write_half) = engine_write_stream.into_split();
 
         // Send a REQ through the relay (must have XID since it's from relay)
+        let target_0 = runtime.cartridge_address(0);
         let send_handle = tokio::spawn(async move {
             let mut seq = SeqAssigner::new();
             let mut writer = FrameWriter::new(engine_write_half);
@@ -4791,6 +4784,7 @@ mod tests {
                 vec![],
                 "text/plain",
             );
+            target_0.stamp(&mut req);
             req.routing_id = Some(MessageId::Uint(1)); // XID from RelaySwitch
             seq.assign(&mut req);
             writer.write(&req).await.unwrap();
@@ -4867,11 +4861,13 @@ mod tests {
         let req_id = MessageId::new_uuid();
         let engine = {
             let req_id = req_id.clone();
+            let target_0 = runtime.cartridge_address(0);
             tokio::spawn(async move {
                 let mut seq = SeqAssigner::new();
                 let mut writer = FrameWriter::new(eng_write_half);
                 let mut reader = FrameReader::new(eng_read_half);
                 let mut req = Frame::req(req_id.clone(), "cap:in=\"media:void\";test;out=\"media:void\"", vec![], "text/plain");
+                target_0.stamp(&mut req);
                 req.routing_id = Some(MessageId::Uint(1));
                 seq.assign(&mut req);
                 writer.write(&req).await.unwrap();
@@ -4984,23 +4980,21 @@ mod tests {
                 .any(|c| c.urn.is_equivalent(&identity_urn)),
             "Cartridge must have identity cap"
         );
-        // Cap routing table is populated from the cartridge's
-        // cap_groups regardless of identity. The identity-filtered
-        // inventory is a separate concern — it gates *advertisement*
-        // to the engine, not in-process routing.
+        // The attached cartridge is advertised with its identity cap: the
+        // switch routes only among what hosts advertise.
         assert!(
-            runtime.cap_table.iter().any(|(urn, _)| {
+            host_advertised_cap_urns(&runtime).iter().any(|urn| {
                 crate::CapUrn::from_string(urn)
                     .map(|u| u.is_equivalent(&identity_urn))
                     .unwrap_or(false)
             }),
-            "Cap table must include the identity cap for routing"
+            "The host must advertise the identity cap"
         );
 
         cartridge_handle.await.unwrap();
     }
 
-    // TEST417: Route REQ to correct cartridge by cap_urn (with two attached cartridges)
+    // TEST417: A REQ is delivered to the cartridge the switch addressed it to (with two attached cartridges)
     #[tokio::test]
     async fn test417_route_req_to_correct_cartridge() {
         let manifest_a = r#"{"name":"CartridgeA","version":"1.0","channel":"release","registry_url":null,"description":"Cartridge A","cap_groups":[{"name":"default","caps":[{"urn":"cap:effect=none","title":"Identity","aliases": ["identity"],"args":[{"media_urn":"media:","name":"input","required":true,"sources":[{"stdin":"media:"}]}],"outputs":[{"media_urn":"media:","name":"output","output_description":"The output"}]},{"urn":"cap:in=\"media:void\";convert;out=\"media:void\"","title":"Test","aliases": ["test"],"args":[]}],"adapter_urns":[]}]}"#;
@@ -5085,6 +5079,7 @@ mod tests {
 
         // Engine: send REQ, read response, THEN close relay
         let req_id = MessageId::new_uuid();
+        let target_0 = runtime.cartridge_address(0);
         let engine_task = tokio::spawn(async move {
             let mut seq = SeqAssigner::new();
             let mut w = FrameWriter::new(eng_write_half);
@@ -5098,6 +5093,7 @@ mod tests {
                 vec![],
                 "text/plain",
             );
+            target_0.stamp(&mut req);
             req.routing_id = Some(xid.clone());
             seq.assign(&mut req);
             w.write(&req).await.unwrap();
@@ -5361,6 +5357,7 @@ mod tests {
 
         // Engine: send REQ, read response (keep relay open until response received)
         let req_id_send = req_id.clone();
+        let target_0 = runtime.cartridge_address(0);
         let engine_task = tokio::spawn(async move {
             let mut seq = SeqAssigner::new();
             let mut w = FrameWriter::new(eng_write_half);
@@ -5374,6 +5371,7 @@ mod tests {
                 vec![],
                 "text/plain",
             );
+            target_0.stamp(&mut req);
             req.routing_id = Some(xid.clone());
             seq.assign(&mut req);
             w.write(&req).await.unwrap();
@@ -5535,6 +5533,7 @@ mod tests {
         let (eng_read_half, _) = relay_eng_read.into_split();
 
         let req_id = MessageId::new_uuid();
+        let target_0 = runtime.cartridge_address(0);
         let engine_task = tokio::spawn(async move {
             let mut seq = SeqAssigner::new();
             let mut w = FrameWriter::new(eng_write_half);
@@ -5548,6 +5547,7 @@ mod tests {
                 vec![],
                 "text/plain",
             );
+            target_0.stamp(&mut req);
             req.routing_id = Some(xid.clone());
             seq.assign(&mut req);
             w.write(&req).await.unwrap();
@@ -5628,26 +5628,21 @@ mod tests {
         let mut runtime = policed_host();
         runtime.attach_cartridge(p_read, p_write).await.unwrap();
 
-        // Before death: cap_table is the routing source of truth — it
-        // must include the cartridge's caps so on-demand spawn /
-        // respawn can dispatch to them. (Inventory advertisement to
-        // the engine goes through `aggregate_installed_cartridges()`
-        // and is identity-gated; an attached cartridge with no
-        // on-disk anchor has no identity and is therefore not
-        // advertised, but is still locally routable.)
+        // Before death: the host advertises the cartridge's caps (its
+        // identity comes from the manifest it sent at HELLO), so the switch
+        // can address a call to it.
         let expected_urn = CapUrn::from_string("cap:in=\"media:void\";die;out=\"media:void\"")
             .expect("Expected URN should parse");
-        let cap_table_urns: Vec<String> =
-            runtime.cap_table.iter().map(|(u, _)| u.clone()).collect();
-        let found = cap_table_urns.iter().any(|urn_str| {
+        let advertised: Vec<String> = host_advertised_cap_urns(&runtime);
+        let found = advertised.iter().any(|urn_str| {
             CapUrn::from_string(urn_str)
                 .map(|u| expected_urn.is_comparable(&u))
                 .unwrap_or(false)
         });
         assert!(
             found,
-            "cap_table should contain cartridge's cap. Expected URN with die marker, got: {:?}",
-            cap_table_urns
+            "the host should advertise the cartridge's cap. Expected URN with die marker, got: {:?}",
+            advertised
         );
 
         // Relay (close immediately to let runtime exit after processing death) - tokio sockets
@@ -5662,21 +5657,19 @@ mod tests {
 
         let _ = runtime.run(rt_read_half, rt_write_half, || vec![]).await;
 
-        // After death: cap_table should STILL include the cartridge's
-        // caps (derived from its `cap_groups`, which survive the
-        // process). Dead cartridges keep their routing entries so
-        // on-demand spawn can dispatch a fresh REQ to them.
-        let cap_table_urns_after: Vec<String> =
-            runtime.cap_table.iter().map(|(u, _)| u.clone()).collect();
-        let found_after = cap_table_urns_after.iter().any(|urn_str| {
+        // After death: the host STILL advertises the cartridge's caps
+        // (derived from its `cap_groups`, which survive the process), so a
+        // fresh REQ addressed to it spawns it on demand.
+        let advertised_after: Vec<String> = host_advertised_cap_urns(&runtime);
+        let found_after = advertised_after.iter().any(|urn_str| {
             CapUrn::from_string(urn_str)
                 .map(|u| expected_urn.is_comparable(&u))
                 .unwrap_or(false)
         });
         assert!(
             found_after,
-            "Dead cartridge's caps (from cap_groups) should still be in cap_table for on-demand respawn. Expected URN with die marker, got: {:?}",
-            cap_table_urns_after
+            "Dead cartridge's caps (from cap_groups) should still be advertised for on-demand respawn. Expected URN with die marker, got: {:?}",
+            advertised_after
         );
 
         cartridge_handle.await.unwrap();
@@ -5728,6 +5721,7 @@ mod tests {
         let (eng_read_half, _) = relay_eng_read.into_split();
 
         let req_id = MessageId::new_uuid();
+        let target_0 = runtime.cartridge_address(0);
         let engine_task = tokio::spawn(async move {
             let mut seq = SeqAssigner::new();
             let mut w = FrameWriter::new(eng_write_half);
@@ -5740,6 +5734,7 @@ mod tests {
                 vec![],
                 "text/plain",
             );
+            target_0.stamp(&mut req);
             req.routing_id = Some(xid.clone());
             seq.assign(&mut req);
             w.write(&req).await.unwrap();
@@ -5773,7 +5768,7 @@ mod tests {
         cartridge_handle.await.unwrap();
     }
 
-    // TEST423: Multiple cartridges registered with distinct caps route independently
+    // TEST423: Requests addressed to two cartridges with distinct caps are each delivered to their own
     #[tokio::test]
     async fn test423_multiple_cartridges_route_independently() {
         let manifest_a = r#"{"name":"PA","version":"1.0","channel":"release","registry_url":null,"description":"Cartridge A","cap_groups":[{"name":"default","caps":[{"urn":"cap:effect=none","title":"Identity","aliases": ["identity"],"args":[{"media_urn":"media:","name":"input","required":true,"sources":[{"stdin":"media:"}]}],"outputs":[{"media_urn":"media:","name":"output","output_description":"The output"}]},{"urn":"cap:in=\"media:void\";alpha;out=\"media:void\"","title":"Test","aliases": ["test"],"args":[]}],"adapter_urns":[]}]}"#;
@@ -5884,6 +5879,8 @@ mod tests {
         let alpha_c = alpha_id.clone();
         let beta_c = beta_id.clone();
 
+        let target_0 = runtime.cartridge_address(0);
+        let target_1 = runtime.cartridge_address(1);
         let engine_task = tokio::spawn(async move {
             let mut seq = SeqAssigner::new();
             let mut w = FrameWriter::new(eng_write_half);
@@ -5898,6 +5895,7 @@ mod tests {
                 vec![],
                 "text/plain",
             );
+            target_0.stamp(&mut req_alpha);
             req_alpha.routing_id = Some(xid_alpha.clone());
             seq.assign(&mut req_alpha);
             w.write(&req_alpha).await.unwrap();
@@ -5915,6 +5913,7 @@ mod tests {
                 vec![],
                 "text/plain",
             );
+            target_1.stamp(&mut req_beta);
             req_beta.routing_id = Some(xid_beta.clone());
             seq.assign(&mut req_beta);
             w.write(&req_beta).await.unwrap();
@@ -5964,6 +5963,393 @@ mod tests {
 
         pa_handle.await.unwrap();
         pb_handle.await.unwrap();
+    }
+
+    // TEST7421: a host carrying two cartridges that serve one cap delivers a
+    // call to the cartridge the switch addressed it to, the second attached
+    // here; the first, which serves the cap too, is sent nothing of it. A
+    // later call addressed to the first is the first call it sees, so the
+    // first call never reached it.
+    #[tokio::test]
+    async fn test7421_a_call_is_delivered_to_the_addressed_one_of_two_cartridges_serving_its_cap() {
+        const SERVED: &str = "cap:in=\"media:void\";stamp;out=\"media:void\"";
+        fn manifest(name: &str) -> Vec<u8> {
+            serde_json::json!({
+                "name": name,
+                "version": "1.0",
+                "channel": "release",
+                "registry_url": null,
+                "description": "Stamps its name",
+                "cap_groups": [{"name": "default", "caps": [
+                    {"urn": "cap:effect=none", "title": "Identity", "aliases": ["identity"],
+                     "args": [{"media_urn": "media:", "name": "input", "required": true, "sources": [{"stdin": "media:"}]}],
+                     "outputs": [{"media_urn": "media:", "name": "output", "output_description": "The output"}]},
+                    {"urn": SERVED, "title": "Stamp", "aliases": ["stamp"], "args": []}
+                ], "adapter_urns": []}]
+            })
+            .to_string()
+            .into_bytes()
+        }
+        /// Answers each call with its own name, reporting the call.
+        fn stamper(
+            name: &'static str,
+            from_runtime: UnixStream,
+            to_runtime: UnixStream,
+            seen: tokio::sync::mpsc::UnboundedSender<(&'static str, MessageId)>,
+        ) -> tokio::task::JoinHandle<()> {
+            tokio::spawn(async move {
+                let (mut r, mut w) = cartridge_handshake_with_identity(from_runtime, to_runtime, &manifest(name)).await;
+                while let Ok(Some(req)) = r.read().await {
+                    if req.frame_type != FrameType::Req {
+                        continue;
+                    }
+                    seen.send((name, req.id.clone())).unwrap();
+                    loop {
+                        let f = r.read().await.unwrap().expect("the request's frames");
+                        if f.frame_type == FrameType::End {
+                            break;
+                        }
+                    }
+                    let mut seq = SeqAssigner::new();
+                    let sid = "stamp".to_string();
+                    let mut ss = Frame::stream_start(req.id.clone(), sid.clone(), "media:".to_string(), None);
+                    seq.assign(&mut ss);
+                    w.write(&ss).await.unwrap();
+                    let payload = name.as_bytes().to_vec();
+                    let checksum = Frame::compute_checksum(&payload);
+                    let mut chunk = Frame::chunk(req.id.clone(), sid.clone(), 0, payload, 0, checksum);
+                    seq.assign(&mut chunk);
+                    w.write(&chunk).await.unwrap();
+                    let mut se = Frame::stream_end(req.id.clone(), sid, 1);
+                    seq.assign(&mut se);
+                    w.write(&se).await.unwrap();
+                    let mut end = Frame::end(req.id.clone(), None);
+                    seq.assign(&mut end);
+                    w.write(&end).await.unwrap();
+                    seq.remove(&FlowKey { rid: req.id.clone(), xid: None });
+                }
+            })
+        }
+
+        let (seen_tx, mut seen_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (pa_to_rt, rt_from_pa) = UnixStream::pair().unwrap();
+        let (rt_to_pa, pa_from_rt) = UnixStream::pair().unwrap();
+        let (pa_read, _) = rt_from_pa.into_split();
+        let (_, pa_write) = rt_to_pa.into_split();
+        let (pb_to_rt, rt_from_pb) = UnixStream::pair().unwrap();
+        let (rt_to_pb, pb_from_rt) = UnixStream::pair().unwrap();
+        let (pb_read, _) = rt_from_pb.into_split();
+        let (_, pb_write) = rt_to_pb.into_split();
+        let stamper_a = stamper("stamper-a", pa_from_rt, pa_to_rt, seen_tx.clone());
+        let stamper_b = stamper("stamper-b", pb_from_rt, pb_to_rt, seen_tx);
+
+        let mut runtime = policed_host();
+        runtime.attach_cartridge(pa_read, pa_write).await.unwrap();
+        runtime.attach_cartridge(pb_read, pb_write).await.unwrap();
+        let first = runtime.cartridge_address(0);
+        let second = runtime.cartridge_address(1);
+
+        let (relay_rt_read, relay_eng_write) = UnixStream::pair().unwrap();
+        let (relay_eng_read, relay_rt_write) = UnixStream::pair().unwrap();
+        let (rt_read_half, _) = relay_rt_read.into_split();
+        let (_, rt_write_half) = relay_rt_write.into_split();
+        let (_, eng_write_half) = relay_eng_write.into_split();
+        let (eng_read_half, _) = relay_eng_read.into_split();
+        let host = tokio::spawn(async move { runtime.run(rt_read_half, rt_write_half, || vec![]).await });
+
+        let mut seq = SeqAssigner::new();
+        let mut w = FrameWriter::new(eng_write_half);
+        let mut r = FrameReader::new(eng_read_half);
+        let mut calls = Vec::new();
+        for (n, target) in [second, first].into_iter().enumerate() {
+            let rid = MessageId::new_uuid();
+            let xid = MessageId::Uint(n as u64 + 1);
+            let mut req = Frame::req(rid.clone(), SERVED, vec![], "text/plain");
+            target.stamp(&mut req);
+            req.routing_id = Some(xid.clone());
+            seq.assign(&mut req);
+            w.write(&req).await.unwrap();
+            let mut end = Frame::end(rid.clone(), None);
+            end.routing_id = Some(xid.clone());
+            seq.assign(&mut end);
+            w.write(&end).await.unwrap();
+            seq.remove(&FlowKey { rid: rid.clone(), xid: Some(xid) });
+
+            let mut answer = Vec::new();
+            loop {
+                let f = r.read().await.unwrap().expect("the host answers the call");
+                if f.id != rid {
+                    continue;
+                }
+                match f.frame_type {
+                    FrameType::Chunk => answer.extend(f.payload.unwrap_or_default()),
+                    FrameType::End => break,
+                    FrameType::Err => panic!("the call failed: {:?}", f.error_message()),
+                    _ => {}
+                }
+            }
+            calls.push((rid, answer));
+        }
+
+        assert_eq!(calls[0].1, b"stamper-b", "the addressed cartridge answers");
+        assert_eq!(calls[1].1, b"stamper-a", "the other cartridge answers a call addressed to it");
+        assert_eq!(seen_rx.recv().await, Some(("stamper-b", calls[0].0.clone())));
+        assert_eq!(
+            seen_rx.recv().await,
+            Some(("stamper-a", calls[1].0.clone())),
+            "the first call addressed to the other cartridge is the first it sees"
+        );
+
+        // The host ends once its relay is closed and its cartridges are gone.
+        drop(w);
+        stamper_a.abort();
+        stamper_b.abort();
+        tokio::time::timeout(std::time::Duration::from_secs(10), host)
+            .await
+            .expect("the host ends when its relay and its cartridges are gone")
+            .unwrap()
+            .expect("the host serves without error");
+    }
+
+    // TEST7423: a host delivers only calls addressed to a cartridge it
+    // carries. A REQ addressed to one it does not carry is answered
+    // CARTRIDGE_NOT_FOUND naming it; a REQ naming no cartridge, or naming one
+    // in words that are no address, did not come from a switch and is
+    // answered PROTOCOL_VIOLATION (internal). None of them reaches the
+    // cartridge, and the host serves on.
+    #[tokio::test]
+    async fn test7423_a_host_refuses_a_call_addressed_to_no_cartridge_it_carries() {
+        const SERVED: &str = "cap:in=\"media:void\";stamp;out=\"media:void\"";
+        let manifest = serde_json::json!({
+            "name": "stamper",
+            "version": "1.0",
+            "channel": "release",
+            "registry_url": null,
+            "description": "Stamps its name",
+            "cap_groups": [{"name": "default", "caps": [
+                {"urn": "cap:effect=none", "title": "Identity", "aliases": ["identity"],
+                 "args": [{"media_urn": "media:", "name": "input", "required": true, "sources": [{"stdin": "media:"}]}],
+                 "outputs": [{"media_urn": "media:", "name": "output", "output_description": "The output"}]},
+                {"urn": SERVED, "title": "Stamp", "aliases": ["stamp"], "args": []}
+            ], "adapter_urns": []}]
+        })
+        .to_string()
+        .into_bytes();
+
+        let (p_to_rt, rt_from_p) = UnixStream::pair().unwrap();
+        let (rt_to_p, p_from_rt) = UnixStream::pair().unwrap();
+        let (p_read, _) = rt_from_p.into_split();
+        let (_, p_write) = rt_to_p.into_split();
+        let (delivered_tx, mut delivered_rx) = tokio::sync::mpsc::unbounded_channel::<Frame>();
+        let cartridge = tokio::spawn(async move {
+            let (mut r, _w) = cartridge_handshake_with_identity(p_from_rt, p_to_rt, &manifest).await;
+            while let Ok(Some(frame)) = r.read().await {
+                if frame.frame_type == FrameType::Req {
+                    let _ = delivered_tx.send(frame);
+                }
+            }
+        });
+
+        let mut runtime = policed_host();
+        runtime.attach_cartridge(p_read, p_write).await.unwrap();
+        let carried = runtime.cartridge_address(0);
+        let elsewhere = crate::bifaci::relay_switch::CartridgeAddress {
+            sha256: "f".repeat(64),
+            ..carried.clone()
+        };
+
+        let (relay_rt_read, relay_eng_write) = UnixStream::pair().unwrap();
+        let (relay_eng_read, relay_rt_write) = UnixStream::pair().unwrap();
+        let (rt_read_half, _) = relay_rt_read.into_split();
+        let (_, rt_write_half) = relay_rt_write.into_split();
+        let (_, eng_write_half) = relay_eng_write.into_split();
+        let (eng_read_half, _) = relay_eng_read.into_split();
+        let host = tokio::spawn(async move { runtime.run(rt_read_half, rt_write_half, || vec![]).await });
+
+        let mut w = FrameWriter::new(eng_write_half);
+        let mut r = FrameReader::new(eng_read_half);
+        let misaddressed = MessageId::new_uuid();
+        let mut req = Frame::req(misaddressed.clone(), SERVED, vec![], "text/plain");
+        elsewhere.stamp(&mut req);
+        req.routing_id = Some(MessageId::Uint(1));
+        w.write(&req).await.unwrap();
+        let err = loop {
+            let f = r.read().await.unwrap().expect("the host answers");
+            if f.frame_type == FrameType::Err {
+                break f;
+            }
+        };
+        assert_eq!(err.id, misaddressed);
+        assert_eq!(err.error_code(), Some("CARTRIDGE_NOT_FOUND"));
+        let message = err.error_message().unwrap();
+        assert!(message.contains(&"f".repeat(64)), "the refusal names the address: {message}");
+
+        let unaddressed = MessageId::new_uuid();
+        let mut req = Frame::req(unaddressed.clone(), SERVED, vec![], "text/plain");
+        req.routing_id = Some(MessageId::Uint(2));
+        let malformed = MessageId::new_uuid();
+        let mut bad = Frame::req(malformed.clone(), SERVED, vec![], "text/plain");
+        bad.meta = Some(std::collections::BTreeMap::from([(
+            crate::bifaci::relay_switch::TARGET_CARTRIDGE_META.to_string(),
+            ciborium::Value::Text("stamper".to_string()),
+        )]));
+        bad.routing_id = Some(MessageId::Uint(3));
+        for (rid, req, why) in [(unaddressed, req, "names no cartridge"), (malformed, bad, "is not a map")] {
+            w.write(&req).await.unwrap();
+            let err = loop {
+                let f = r.read().await.unwrap().expect("the host answers and serves on");
+                if f.frame_type == FrameType::Err {
+                    break f;
+                }
+            };
+            assert_eq!(err.id, rid);
+            assert_eq!(err.error_code(), Some("PROTOCOL_VIOLATION"));
+            assert_eq!(err.attribution_class(), Ok(crate::failure::AttributionClass::Internal));
+            let message = err.error_message().unwrap();
+            assert!(message.contains(why), "{message}");
+        }
+
+        // A call addressed to the cartridge reaches it, and is the first that
+        // does: the host delivers in order, so none of the refused calls
+        // reached it before.
+        let addressed = MessageId::new_uuid();
+        let mut req = Frame::req(addressed.clone(), SERVED, vec![], "text/plain");
+        carried.stamp(&mut req);
+        req.routing_id = Some(MessageId::Uint(4));
+        w.write(&req).await.unwrap();
+        let delivered = tokio::time::timeout(std::time::Duration::from_secs(5), delivered_rx.recv())
+            .await
+            .expect("the addressed call is delivered")
+            .expect("the cartridge reports what it is sent");
+        assert_eq!(delivered.id, addressed, "no refused call reached the cartridge");
+
+        // The host ends once its relay is closed and its cartridge is gone.
+        drop(w);
+        cartridge.abort();
+        tokio::time::timeout(std::time::Duration::from_secs(10), host)
+            .await
+            .expect("the host ends when its relay and its cartridge are gone")
+            .unwrap()
+            .expect("no refusal ended the host");
+    }
+
+    // TEST7425: two artifacts of one identity on one host cannot be addressed
+    // apart, so the host attaches neither: each carries the attachment error
+    // Duplicate, naming the identity and where each is, and neither's caps
+    // are advertised. A call addressed to that identity is refused
+    // CARTRIDGE_REFUSED with those words and reaches neither. When one of
+    // them leaves, the other is attached again.
+    #[tokio::test]
+    async fn test7425_two_artifacts_of_one_identity_on_a_host_are_both_left_unattached() {
+        let caps = cap_groups_from_urns(&[crate::standard::caps::CAP_IDENTITY]);
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        for dir in [&first, &second] {
+            std::fs::write(dir.path().join("twin"), b"one artifact").unwrap();
+        }
+        std::fs::write(other.path().join("other"), b"another artifact").unwrap();
+
+        let mut runtime = policed_host();
+        runtime.register_cartridge_dir(
+            &first.path().join("twin"),
+            first.path(),
+            "twin",
+            crate::bifaci::cartridge_repo::CartridgeChannel::Release,
+            None,
+            "1.0.0",
+            &caps,
+            None,
+        );
+        runtime.register_cartridge_dir(
+            &other.path().join("other"),
+            other.path(),
+            "other",
+            crate::bifaci::cartridge_repo::CartridgeChannel::Release,
+            None,
+            "1.0.0",
+            &caps,
+            None,
+        );
+        assert!(
+            runtime.aggregate_installed_cartridges().iter().all(|c| c.attachment_error.is_none()),
+            "one artifact of an identity is attached"
+        );
+        runtime.register_cartridge_dir(
+            &second.path().join("twin"),
+            second.path(),
+            "twin",
+            crate::bifaci::cartridge_repo::CartridgeChannel::Release,
+            None,
+            "1.0.0",
+            &caps,
+            None,
+        );
+
+        let inventory = runtime.aggregate_installed_cartridges();
+        let twins: Vec<_> = inventory.iter().filter(|c| c.id == "twin").collect();
+        assert_eq!(twins.len(), 2, "both artifacts stay in the inventory");
+        let address = crate::bifaci::relay_switch::CartridgeAddress::of(twins[0]);
+        for twin in &twins {
+            let error = twin.attachment_error.as_ref().expect("a twin is not attached");
+            assert_eq!(error.kind, CartridgeAttachmentErrorKind::Duplicate);
+            assert!(error.message.contains(&address.to_string()), "{}", error.message);
+            for dir in [&first, &second] {
+                assert!(error.message.contains(&dir.path().display().to_string()), "{}", error.message);
+            }
+            assert!(twin.cap_groups.is_empty(), "a twin advertises no caps");
+        }
+        let other_record = inventory.iter().find(|c| c.id == "other").unwrap();
+        assert!(other_record.attachment_error.is_none(), "a cartridge of another identity is attached");
+        let refusal = twins[0].attachment_error.as_ref().unwrap().message.clone();
+
+        let (relay_rt_read, relay_eng_write) = UnixStream::pair().unwrap();
+        let (relay_eng_read, relay_rt_write) = UnixStream::pair().unwrap();
+        let (rt_read_half, _) = relay_rt_read.into_split();
+        let (_, rt_write_half) = relay_rt_write.into_split();
+        let (_, eng_write_half) = relay_eng_write.into_split();
+        let (eng_read_half, _) = relay_eng_read.into_split();
+        let host = tokio::spawn(async move {
+            let served = runtime.run(rt_read_half, rt_write_half, || vec![]).await;
+            served.map(|()| runtime)
+        });
+
+        let mut w = FrameWriter::new(eng_write_half);
+        let mut r = FrameReader::new(eng_read_half);
+        let rid = MessageId::new_uuid();
+        let mut req = Frame::req(rid.clone(), crate::standard::caps::CAP_IDENTITY, vec![], "text/plain");
+        address.stamp(&mut req);
+        req.routing_id = Some(MessageId::Uint(1));
+        w.write(&req).await.unwrap();
+        let err = loop {
+            let f = r.read().await.unwrap().expect("the host answers");
+            if f.frame_type == FrameType::Err {
+                break f;
+            }
+        };
+        assert_eq!(err.id, rid);
+        assert_eq!(err.error_code(), Some("CARTRIDGE_REFUSED"));
+        assert_eq!(err.error_message(), Some(refusal.as_str()));
+        drop(w);
+        let mut runtime = tokio::time::timeout(std::time::Duration::from_secs(5), host)
+            .await
+            .expect("the host ends when its relay closes")
+            .unwrap()
+            .expect("the refusal did not end the host");
+
+        // One leaves: the other is attached again.
+        let leaving = runtime
+            .cartridges
+            .iter()
+            .position(|c| c.cartridge_dir.as_deref() == Some(second.path()))
+            .unwrap();
+        runtime.cartridges[leaving].removed = true;
+        runtime.refuse_duplicates();
+        let inventory = runtime.aggregate_installed_cartridges();
+        let twins: Vec<_> = inventory.iter().filter(|c| c.id == "twin").collect();
+        assert_eq!(twins.len(), 1);
+        assert!(twins[0].attachment_error.is_none(), "the one left is attached");
+        assert!(!twins[0].cap_groups.is_empty(), "and advertises its caps");
     }
 
     // TEST424: Concurrent requests to the same cartridge are handled independently
@@ -6045,6 +6431,7 @@ mod tests {
         let r0 = req_id_0.clone();
         let r1 = req_id_1.clone();
 
+        let target_0 = runtime.cartridge_address(0);
         let engine_task = tokio::spawn(async move {
             let mut seq = SeqAssigner::new();
             let mut w = FrameWriter::new(eng_write_half);
@@ -6059,6 +6446,7 @@ mod tests {
                 vec![],
                 "text/plain",
             );
+            target_0.stamp(&mut req_0);
             req_0.routing_id = Some(xid_0.clone());
             seq.assign(&mut req_0);
             w.write(&req_0).await.unwrap();
@@ -6076,6 +6464,7 @@ mod tests {
                 vec![],
                 "text/plain",
             );
+            target_0.stamp(&mut req_1);
             req_1.routing_id = Some(xid_1.clone());
             seq.assign(&mut req_1);
             w.write(&req_1).await.unwrap();
@@ -6124,26 +6513,6 @@ mod tests {
         assert_eq!(data_1, b"response-1", "Second concurrent request response");
 
         cartridge_handle.await.unwrap();
-    }
-
-    // TEST425: find_cartridge_for_cap returns None for unregistered cap
-    #[test]
-    fn test425_find_cartridge_for_cap_unknown() {
-        let mut runtime = policed_host();
-        runtime.register_cartridge(
-            Path::new("/test"),
-            "test",
-            "0.0.0",
-            crate::bifaci::cartridge_repo::CartridgeChannel::Release,
-            None,
-            &cap_groups_from_urns(&["cap:in=\"media:void\";known;out=\"media:void\""]),
-        );
-        assert!(runtime
-            .find_cartridge_for_cap("cap:in=\"media:void\";known;out=\"media:void\"")
-            .is_some());
-        assert!(runtime
-            .find_cartridge_for_cap("cap:in=\"media:void\";unknown;out=\"media:void\"")
-            .is_none());
     }
 
     // =========================================================================
@@ -6272,14 +6641,6 @@ mod tests {
             &cap_groups,
         );
 
-        // cap_table is the routing source of truth.
-        assert_eq!(runtime.cap_table.len(), 2);
-        assert_eq!(runtime.cap_table[0].0, CAP_IDENTITY);
-        assert_eq!(
-            runtime.cap_table[1].0,
-            "cap:in=\"media:document;ext=pdf\";out=\"media:ext=png;image\";thumbnail"
-        );
-
         // Build capabilities (no outbound_tx, so no RelayNotify sent).
         runtime.rebuild_capabilities(None);
 
@@ -6385,19 +6746,6 @@ mod tests {
         // Manually mark it as hello_failed (simulating HELLO handshake failure)
         runtime.cartridges[0].hello_failed = true;
 
-        // update_cap_table should exclude hello_failed cartridges
-        runtime.update_cap_table();
-
-        // cap_table is empty: hello_failed cartridges are not routable.
-        let found_broken = runtime
-            .cap_table
-            .iter()
-            .any(|(urn, _)| urn.contains("broken"));
-        assert!(
-            !found_broken,
-            "hello_failed cartridge caps should not be in cap_table"
-        );
-
         // The host-level inventory likewise excludes hello_failed
         // cartridges — even though their identity record exists.
         runtime.rebuild_capabilities(None);
@@ -6459,27 +6807,25 @@ mod tests {
         // This simulates what happens when a registered cartridge spawns
         let _cartridge_idx = runtime.attach_cartridge(p_read, p_write).await.unwrap();
 
-        // cap_table is the routing source of truth and includes both
-        // the registered cartridge (with identity) AND the attached
-        // cartridge (without identity). The running cartridge's
-        // manifest caps (uppercase) must be routable.
-        let cap_table_urns: Vec<String> =
-            runtime.cap_table.iter().map(|(u, _)| u.clone()).collect();
+        // The host advertises the attached cartridge's manifest caps
+        // (uppercase), so the switch can address a call to it.
+        let advertised = host_advertised_cap_urns(&runtime);
         assert!(
-            cap_table_urns.iter().any(|s| s.contains("uppercase")),
-            "Running cartridge's manifest cap must be in cap_table. Got: {:?}",
-            cap_table_urns
+            advertised.iter().any(|s| s.contains("uppercase")),
+            "Running cartridge's manifest cap must be advertised. Got: {:?}",
+            advertised
         );
 
         cartridge_handle.await.unwrap();
     }
 
-    // TEST665: Cap table aggregates caps from every healthy cartridge —
+    // TEST665: A host advertises the caps of every healthy cartridge —
     // attached/running cartridges contribute their post-HELLO cap_groups,
     // registered-but-not-yet-spawned cartridges contribute their
-    // probe-time cap_groups. Both flow through the same `cap_urns()` view.
+    // probe-time cap_groups. Both are advertised from the cartridge's
+    // installed record.
     #[tokio::test]
-    async fn test665_cap_table_mixed_running_and_non_running() {
+    async fn test665_advertised_caps_mixed_running_and_non_running() {
         // Set up a running cartridge
         let manifest = r#"{"name":"Running","version":"1.0","channel":"release","registry_url":null,"description":"Running cartridge","cap_groups":[{"name":"default","caps":[{"urn":"cap:effect=none","title":"Identity","aliases": ["identity"],"args":[{"media_urn":"media:","name":"input","required":true,"sources":[{"stdin":"media:"}]}],"outputs":[{"media_urn":"media:","name":"output","output_description":"The output"}]},{"urn":"cap:in=\"media:text\";running-op;out=\"media:text\"","title":"RunningOp","aliases": ["running"],"args":[{"media_urn":"media:text","name":"input","required":true,"sources":[{"stdin":"media:text"}]}],"outputs":[{"media_urn":"media:text","name":"output","output_description":"The output"}]}],"adapter_urns":[]}]}"#;
 
@@ -6509,8 +6855,13 @@ mod tests {
             CAP_IDENTITY,
             "cap:in=\"media:document;ext=pdf\";not-running-op;out=\"media:text\"",
         ]);
+        // A real file, so the dormant cartridge has an identity to be
+        // advertised and addressed by.
+        let bin_dir = tempfile::tempdir().expect("create temp dir");
+        let dormant_bin = bin_dir.path().join("not-running");
+        std::fs::write(&dormant_bin, b"#!/bin/false\n").expect("write binary");
         runtime.register_cartridge(
-            std::path::Path::new("/fake/not-running"),
+            &dormant_bin,
             "not-running",
             "0.0.0",
             crate::bifaci::cartridge_repo::CartridgeChannel::Release,
@@ -6518,28 +6869,17 @@ mod tests {
             &dormant_groups,
         );
 
-        // Update cap table
-        runtime.update_cap_table();
-
-        // Cap table should have:
+        // Advertised:
         // - Running cartridge's manifest caps (running-op)
         // - Non-running cartridge's probe-time caps (not-running-op)
-        let has_running_op = runtime
-            .cap_table
-            .iter()
-            .any(|(urn, _)| urn.contains("running-op"));
-        let has_not_running_op = runtime
-            .cap_table
-            .iter()
-            .any(|(urn, _)| urn.contains("not-running-op"));
-
+        let advertised = host_advertised_cap_urns(&runtime);
         assert!(
-            has_running_op,
-            "Cap table should have running cartridge's manifest caps"
+            advertised.iter().any(|urn| urn.contains("running-op") && !urn.contains("not-running-op")),
+            "the host should advertise the running cartridge's manifest caps, got {advertised:?}"
         );
         assert!(
-            has_not_running_op,
-            "Cap table should have non-running cartridge's probe-time caps"
+            advertised.iter().any(|urn| urn.contains("not-running-op")),
+            "the host should advertise the non-running cartridge's probe-time caps, got {advertised:?}"
         );
 
         cartridge_handle.await.unwrap();
@@ -6679,6 +7019,7 @@ mod tests {
 
         let req_id = MessageId::new_uuid();
         let req_id_clone = req_id.clone();
+        let target_0 = runtime.cartridge_address(0);
         let engine_task = tokio::spawn(async move {
             let mut seq = SeqAssigner::new();
             let mut w = FrameWriter::new(eng_write_half);
@@ -6692,6 +7033,7 @@ mod tests {
                 vec![],
                 "text/plain",
             );
+            target_0.stamp(&mut req);
             req.routing_id = Some(xid.clone());
             seq.assign(&mut req);
             w.write(&req).await.unwrap();
@@ -6802,6 +7144,7 @@ mod tests {
 
         let req_id = MessageId::new_uuid();
         let req_id_clone = req_id.clone();
+        let target_0 = runtime.cartridge_address(0);
         let engine_task = tokio::spawn(async move {
             let mut seq = SeqAssigner::new();
             let mut w = FrameWriter::new(eng_write_half);
@@ -6814,6 +7157,7 @@ mod tests {
                 vec![],
                 "text/plain",
             );
+            target_0.stamp(&mut req);
             req.routing_id = Some(xid.clone());
             seq.assign(&mut req);
             w.write(&req).await.unwrap();
