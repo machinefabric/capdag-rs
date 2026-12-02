@@ -412,7 +412,7 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
                 match ask::value(ctx, &ask::ValueQuestion::stdin_type()).await? {
                     Answered::Declined => return Err(ask::declined()),
                     Answered::Given(text) => match line::from_type(&world.registry, &text).await? {
-                        Some(from) if world.begins_on(&from.media).await? => break text,
+                        Some(from) if world.from_begins_on(&from).await? => break text,
                         Some(from) => ask::say_retry(
                             ctx,
                             &format!("{}: {}", line::from_no_source(&text, &from), line::NO_SOURCE_HINT),

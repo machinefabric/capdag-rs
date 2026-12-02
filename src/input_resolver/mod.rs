@@ -35,7 +35,7 @@ pub use types::{ContentStructure, InputItem, InputResolverError, ResolvedFile, R
 pub use adapter::{CartridgeAdapterInvoker, MAX_CONTENT_INSPECTION_BYTES};
 
 pub use detection::{
-    detect_file_media, extension_media, primary_media, AdapterSource, FileMedia, NoAdapters,
+    detect_file_media, extension_media, extension_type, primary_media, AdapterSource, FileMedia, NoAdapters,
     NoInvoker,
 };
 

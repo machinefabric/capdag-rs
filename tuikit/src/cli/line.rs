@@ -402,11 +402,11 @@ impl PlanningFlags {
 }
 
 /// What a type token names: text holding `:` is a media URN; otherwise a
-/// media alias; otherwise an extension, by the file types of the fabric that
-/// list it.
+/// media alias; otherwise an extension, which some file types of the fabric
+/// list.
 enum Named {
     Type(MediaUrn),
-    Extension(Vec<MediaUrn>),
+    Extension,
 }
 
 /// What `token` names, or `None` when it names none.
@@ -422,20 +422,7 @@ async fn named_type(registry: &FabricRegistry, token: &str) -> CliResult<Option<
         Err(e) => ctx::nothing_by_that_name(e)?,
     }
     let defined = registry.file_media_for_extension(token).await.map_err(ctx::registry_failure)?;
-    if defined.is_empty() {
-        return Ok(None);
-    }
-    let kinds = defined
-        .iter()
-        .map(|def| {
-            MediaUrn::from_string(&def.urn).map_err(|e| {
-                CliError::failed(format!("the fabric's file type '{}' is not a media URN", def.urn))
-                    .context(e.to_string())
-                    .hint("report it: the fabric publishes only media URNs")
-            })
-        })
-        .collect::<CliResult<Vec<MediaUrn>>>()?;
-    Ok(Some(Named::Extension(kinds)))
+    Ok((!defined.is_empty()).then_some(Named::Extension))
 }
 
 /// A type a line names to search by (`--to`, `--in`, `--out`): a media alias,
@@ -445,47 +432,70 @@ pub async fn media_type(registry: &FabricRegistry, token: &str) -> CliResult<Opt
     Ok(match named_type(registry, token).await? {
         None => None,
         Some(Named::Type(media)) => Some(media),
-        Some(Named::Extension(_)) => MediaUrn::from_string(&format!("media:ext={token}")).ok(),
+        Some(Named::Extension) => MediaUrn::from_string(&format!("media:ext={token}")).ok(),
     })
 }
 
 /// What `--from` says `-` holds.
 #[derive(Debug, Clone, PartialEq)]
-pub struct FromType {
+pub enum FromType {
+    /// A media alias or a media URN: the type it names, a source when the
+    /// planner admits it.
+    Type(MediaUrn),
+    /// An extension: what a file known only by it is, the join of its kinds
+    /// ([`capdag::extension_type`]), a source.
+    Extension(MediaUrn),
+    /// An extension whose kinds join to a type with a shape that is no file
+    /// type, which [`capdag::extension_type`] refuses: the join, and the
+    /// kinds it names.
+    NoSource { join: MediaUrn, kinds: Vec<MediaUrn> },
+}
+
+impl FromType {
     /// The type `-` is taken as.
-    pub media: MediaUrn,
-    /// When `--from` named an extension: the file types that list it, the
-    /// kinds a file known only by that extension may be, whose join `media`
-    /// is.
-    pub kinds: Option<Vec<MediaUrn>>,
+    pub fn media(&self) -> &MediaUrn {
+        match self {
+            FromType::Type(media) | FromType::Extension(media) => media,
+            FromType::NoSource { join, .. } => join,
+        }
+    }
 }
 
 /// What `--from` names: a media alias or a media URN, as `--to` names one; or
-/// an extension, which is what a file known only by that extension is, the
-/// join of its kinds: the least type that holds every file type listing it.
-/// `None` when it names none.
+/// an extension, which is what a file known only by that extension is
+/// ([`capdag::extension_type`]): the join of its kinds, or the refusal naming
+/// them when the join is no source. `None` when it names none.
 pub async fn from_type(registry: &FabricRegistry, token: &str) -> CliResult<Option<FromType>> {
     Ok(match named_type(registry, token).await? {
         None => None,
-        Some(Named::Type(media)) => Some(FromType { media, kinds: None }),
-        Some(Named::Extension(kinds)) => {
-            Some(FromType { media: MediaUrn::least_upper_bound(&kinds), kinds: Some(kinds) })
-        }
+        Some(Named::Type(media)) => Some(FromType::Type(media)),
+        Some(Named::Extension) => match capdag::extension_type(token, registry).await {
+            Ok(join) => Some(FromType::Extension(join)),
+            Err(capdag::InputResolverError::NamesNoSource { kinds, join, .. }) => Some(FromType::NoSource { join, kinds }),
+            Err(capdag::InputResolverError::UnknownExtension { .. }) => None,
+            Err(e) => {
+                return Err(CliError::failed(format!("what a .{token} file is by its name could not be known"))
+                    .context(e.to_string())
+                    .hint("run the command again; if it keeps failing, report it"))
+            }
+        },
     })
 }
 
 /// What a line is told when what `--from` names is no source a plan begins
 /// on: an extension by its kinds, any other type by what it is.
 pub fn from_no_source(token: &str, from: &FromType) -> String {
-    match &from.kinds {
-        Some(kinds) => {
+    match from {
+        FromType::NoSource { kinds, .. } => {
             let kinds: Vec<String> = kinds.iter().map(|kind| kind.to_string()).collect();
             format!(
                 "--from {token} names no source: a .{token} file is one of {}, and not knowing which is no file type",
                 kinds.join(", ")
             )
         }
-        None => format!("--from {token} is {}, which is {}", from.media, f::refusal::says(f::Refusal::FromNoSource)),
+        FromType::Type(media) | FromType::Extension(media) => {
+            format!("--from {token} is {media}, which is {}", f::refusal::says(f::Refusal::FromNoSource))
+        }
     }
 }
 
@@ -710,7 +720,18 @@ impl<'a> World<'a> {
 
     /// The type `-` is taken as, when `--from` names one.
     fn from_media(&self) -> Option<MediaUrn> {
-        self.from_type.as_ref().map(|from| from.media.clone())
+        self.from_type.as_ref().map(|from| from.media().clone())
+    }
+
+    /// Whether a plan begins on what `--from` names: a type, as the planner
+    /// admits it ([`begins_on`](Self::begins_on)); an extension, as
+    /// [`capdag::extension_type`] decided it.
+    pub async fn from_begins_on(&mut self, from: &FromType) -> CliResult<bool> {
+        match from {
+            FromType::Type(media) => self.begins_on(media).await,
+            FromType::Extension(_) => Ok(true),
+            FromType::NoSource { .. } => Ok(false),
+        }
     }
 
     /// The graph of the whole fabric, read once for the command.
@@ -941,10 +962,11 @@ impl<'a> World<'a> {
                 Ok(())
             }
             Want::FromSource => {
-                let media = self
-                    .from_media()
+                let from = self
+                    .from_type
+                    .clone()
                     .expect("whether a plan begins on what --from names is asked only of a --from that names a type");
-                self.from_source = Some(self.begins_on(&media).await?);
+                self.from_source = Some(self.from_begins_on(&from).await?);
                 Ok(())
             }
             Want::Plan => {
@@ -1600,7 +1622,7 @@ async fn describe(registry: &Arc<FabricRegistry>, bundled: &[CapUrn], candidate:
 
 #[cfg(test)]
 mod tests {
-    use super::{from_no_source, from_type, media_type};
+    use super::{from_no_source, from_type, media_type, FromType};
     use capdag::{FabricRegistry, MediaUrn, StoredMediaDef};
 
     fn file_type(registry: &FabricRegistry, urn: &str, extensions: &[&str]) {
@@ -1648,14 +1670,15 @@ mod tests {
         file_type(&registry, "media:ext=ts;video", &["ts"]);
 
         let yml = from_type(&registry, "yml").await.unwrap().expect("yml is an extension of the fabric");
-        assert!(yml.media.is_equivalent(&urn("media:enc=utf8;ext=yaml;fmt=yaml;?list;?record")), "{}", yml.media);
+        let FromType::Extension(join) = &yml else { panic!("a YAML file by its name is a source: {yml:?}") };
+        assert!(join.is_equivalent(&urn("media:enc=utf8;ext=yaml;fmt=yaml;?list;?record")), "{join}");
         let bookends: Vec<MediaUrn> = yaml.iter().map(|kind| urn(kind)).collect();
-        assert!(yml.media.ends_on(&bookends).is_some(), "every shape of a YAML file is a file type");
-        assert_eq!(yml.kinds.as_ref().map(Vec::len), Some(4));
+        assert!(join.ends_on(&bookends).is_some(), "every shape of a YAML file is a file type");
 
         let ts = from_type(&registry, "ts").await.unwrap().expect("ts is an extension of the fabric");
-        let kinds = ts.kinds.clone().expect("named by an extension");
-        assert!(ts.media.ends_on(&kinds).is_none(), "not knowing which a .ts file is, is no file type");
+        let FromType::NoSource { join, kinds } = &ts else { panic!("a .ts file by its name is no source: {ts:?}") };
+        assert_eq!(kinds, &vec![urn("media:code;enc=utf8;ext=typescript;typescript"), urn("media:ext=ts;video")]);
+        assert!(join.ends_on(kinds).is_none(), "not knowing which a .ts file is, is no file type");
         assert_eq!(
             from_no_source("ts", &ts),
             "--from ts names no source: a .ts file is one of media:code;enc=utf8;ext=typescript;typescript, \
