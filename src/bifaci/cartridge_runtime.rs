@@ -3747,11 +3747,11 @@ impl PeerInvoker for PeerInvokerImpl {
 struct FilePathContext {
     file_path_pattern: MediaUrn,
     cap_urn: String,
-    manifest: Option<CapManifest>,
+    manifest: CapManifest,
 }
 
 impl FilePathContext {
-    fn new(cap_urn: &str, manifest: Option<CapManifest>) -> Result<Self, RuntimeError> {
+    fn new(cap_urn: &str, manifest: CapManifest) -> Result<Self, RuntimeError> {
         Ok(Self {
             file_path_pattern: MediaUrn::from_string("media:file-path").map_err(|e| {
                 RuntimeError::Handler(format!("Failed to create file-path pattern: {}", e))
@@ -3773,8 +3773,8 @@ impl FilePathContext {
     /// Uses `MediaUrn::is_equivalent` (tag-set equality) rather than string
     /// comparison so order-normalization and whitespace don't matter.
     fn find_arg<'a>(&'a self, incoming: &MediaUrn) -> Option<&'a CapArg> {
-        let manifest = self.manifest.as_ref()?;
-        let cap_def = manifest
+        let cap_def = self
+            .manifest
             .all_caps()
             .into_iter()
             .find(|c| c.urn.to_string() == self.cap_urn)?;
@@ -3822,7 +3822,7 @@ impl FilePathContext {
 /// let the run drain (15.2 §Runs Stop).
 pub(crate) struct LiveFeedContext {
     cap_urn: String,
-    manifest: Option<CapManifest>,
+    manifest: CapManifest,
     /// The families this runtime resolves: the cartridge's own, then the
     /// built-in devices.
     families: Arc<crate::bifaci::live_feed::LiveFamilies>,
@@ -3837,7 +3837,7 @@ pub(crate) struct LiveFeedContext {
 impl LiveFeedContext {
     fn new(
         cap_urn: &str,
-        manifest: Option<CapManifest>,
+        manifest: CapManifest,
         families: Arc<crate::bifaci::live_feed::LiveFamilies>,
         overruns_total: Arc<std::sync::atomic::AtomicU64>,
         handles: Arc<Mutex<Vec<crate::bifaci::live_feed::LiveFeedHandle>>>,
@@ -3869,8 +3869,8 @@ impl LiveFeedContext {
     }
 
     fn find_arg<'a>(&'a self, incoming: &MediaUrn) -> Option<&'a CapArg> {
-        let manifest = self.manifest.as_ref()?;
-        let cap_def = manifest
+        let cap_def = self
+            .manifest
             .all_caps()
             .into_iter()
             .find(|c| c.urn.to_string() == self.cap_urn)?;
@@ -3885,8 +3885,8 @@ impl LiveFeedContext {
     /// via the encapsulated `CapArg::is_main_input` predicate) — the arg a
     /// transport-blind cap consumes a live feed's CONTENT through.
     fn find_main_input_arg(&self) -> Option<&CapArg> {
-        let manifest = self.manifest.as_ref()?;
-        let cap_def = manifest
+        let cap_def = self
+            .manifest
             .all_caps()
             .into_iter()
             .find(|c| c.urn.to_string() == self.cap_urn)?;
@@ -5271,8 +5271,9 @@ pub struct CartridgeRuntime {
     /// This is REQUIRED - cartridges must provide their manifest.
     manifest_data: Vec<u8>,
 
-    /// Parsed manifest for CLI mode processing
-    manifest: Option<CapManifest>,
+    /// The parsed manifest: never absent. A runtime is refused at
+    /// construction when its manifest does not parse or is invalid.
+    manifest: CapManifest,
 
     /// Negotiated protocol limits
     limits: Limits,
@@ -5508,7 +5509,7 @@ fn spawn_handler(
     routing_id: Option<MessageId>,
     output_tx: &tokio::sync::mpsc::UnboundedSender<Frame>,
     pending_peer_requests: &Arc<Mutex<HashMap<MessageId, PendingPeerRequest>>>,
-    manifest: &Option<CapManifest>,
+    manifest: &CapManifest,
     live_families: &Arc<crate::bifaci::live_feed::LiveFamilies>,
     max_chunk: usize,
     handler_done_tx: &tokio::sync::mpsc::UnboundedSender<MessageId>,
@@ -5525,9 +5526,9 @@ fn spawn_handler(
     // (`find_handler_with_pattern`): the one its outputs are made from.
     let definition = CapUrn::from_string(pattern)
         .ok()
-        .and_then(|chosen| definition_for(manifest.as_ref(), &chosen))
+        .and_then(|chosen| definition_for(manifest, &chosen))
         .expect("a handler is chosen only for a cap with a definition");
-    let implementation = implementation_name(manifest.as_ref());
+    let implementation = implementation_name(manifest);
     let output_tx_clone = output_tx.clone();
     let pending_clone = Arc::clone(pending_peer_requests);
     let manifest_clone = manifest.clone();
@@ -5699,24 +5700,40 @@ fn runtime_definitions() -> &'static [Cap] {
 /// The definition `cap` is served with: the runtime's own for one of its
 /// built-in caps, else the manifest's. `None` for a cap with neither, which no
 /// handler serves.
-fn definition_for(manifest: Option<&CapManifest>, cap: &CapUrn) -> Option<Cap> {
+fn definition_for(manifest: &CapManifest, cap: &CapUrn) -> Option<Cap> {
     runtime_definitions()
         .iter()
         .find(|definition| definition.urn.is_equivalent(cap))
         .cloned()
         .or_else(|| {
-            manifest.and_then(|m| {
-                m.all_caps()
-                    .into_iter()
-                    .find(|definition| definition.urn.is_equivalent(cap))
-                    .cloned()
-            })
+            manifest
+                .all_caps()
+                .into_iter()
+                .find(|definition| definition.urn.is_equivalent(cap))
+                .cloned()
         })
 }
 
 /// What a failure names the cartridge by: its manifest's name.
-fn implementation_name(manifest: Option<&CapManifest>) -> String {
-    manifest.map_or_else(|| "the cartridge".to_string(), |m| m.name.clone())
+fn implementation_name(manifest: &CapManifest) -> String {
+    manifest.name.clone()
+}
+
+/// Refuse a manifest the runtime cannot be built with, naming the fault.
+fn refuse_invalid_manifest(reason: impl std::fmt::Display) -> ! {
+    panic!("the cartridge's manifest is invalid: {reason}")
+}
+
+/// Validate a parsed manifest and serialize it for HELLO, refusing one that
+/// is invalid or cannot be serialized.
+fn checked_manifest(manifest: CapManifest) -> (Vec<u8>, CapManifest) {
+    manifest
+        .validate()
+        .unwrap_or_else(|reason| refuse_invalid_manifest(reason));
+    refuse_another_built_in_contract(&manifest);
+    let data = serde_json::to_vec(&manifest)
+        .unwrap_or_else(|e| refuse_invalid_manifest(format!("it cannot be serialized: {e}")));
+    (data, manifest)
 }
 
 /// An output's contract, as a person reads it.
@@ -5798,28 +5815,18 @@ impl CartridgeRuntime {
     /// **Cartridges MUST provide a manifest - there is no fallback.**
     ///
     /// Auto-registers standard handlers (identity, discard).
-    /// **PANICS** if manifest is missing CAP_IDENTITY - cartridges must declare it explicitly.
+    /// **PANICS**, before anything is sent, with "the cartridge's manifest is
+    /// invalid: <reason>" when the manifest does not parse, lacks a required
+    /// field, or is invalid (CAP_IDENTITY missing among them).
     pub fn new(manifest: &[u8]) -> Self {
-        // Try to parse the manifest for CLI mode support
-        let parsed_manifest = serde_json::from_slice::<CapManifest>(manifest).ok();
-
-        // Validate manifest if parseable
-        let (manifest_data, parsed_manifest) = match parsed_manifest {
-            Some(m) => {
-                // FAIL HARD if manifest doesn't have CAP_IDENTITY
-                m.validate()
-                    .expect("Manifest validation failed - cartridge MUST declare CAP_IDENTITY");
-                refuse_another_built_in_contract(&m);
-                let data = serde_json::to_vec(&m).unwrap_or_else(|_| manifest.to_vec());
-                (data, Some(m))
-            }
-            None => (manifest.to_vec(), None),
-        };
+        let parsed = serde_json::from_slice::<CapManifest>(manifest)
+            .unwrap_or_else(|e| refuse_invalid_manifest(e));
+        let (manifest_data, manifest) = checked_manifest(parsed);
 
         let mut rt = Self {
             handlers: Vec::new(),
             manifest_data,
-            manifest: parsed_manifest,
+            manifest,
             limits: Limits::default(),
             pools: Arc::new(Mutex::new(None)),
             pools_changed: Arc::new(tokio::sync::Notify::new()),
@@ -5837,19 +5844,15 @@ impl CartridgeRuntime {
     /// This is the preferred method as it ensures the manifest is valid.
     ///
     /// Auto-registers standard handlers (identity, discard).
-    /// **PANICS** if manifest is missing CAP_IDENTITY - cartridges must declare it explicitly.
+    /// **PANICS** with "the cartridge's manifest is invalid: <reason>" when the
+    /// manifest is invalid (CAP_IDENTITY missing among them) or cannot be
+    /// serialized.
     pub fn with_manifest(manifest: CapManifest) -> Self {
-        // FAIL HARD if manifest doesn't have CAP_IDENTITY
-        manifest
-            .validate()
-            .expect("Manifest validation failed - cartridge MUST declare CAP_IDENTITY");
-        refuse_another_built_in_contract(&manifest);
-
-        let manifest_data = serde_json::to_vec(&manifest).unwrap_or_default();
+        let (manifest_data, manifest) = checked_manifest(manifest);
         let mut rt = Self {
             handlers: Vec::new(),
             manifest_data,
-            manifest: Some(manifest),
+            manifest,
             limits: Limits::default(),
             pools: Arc::new(Mutex::new(None)),
             pools_changed: Arc::new(tokio::sync::Notify::new()),
@@ -5865,8 +5868,9 @@ impl CartridgeRuntime {
 
     /// Create a new cartridge runtime with manifest JSON string.
     ///
-    /// Auto-registers standard handlers (identity, discard) and ensures
-    /// CAP_IDENTITY is present in the manifest.
+    /// Auto-registers standard handlers (identity, discard). **PANICS** as
+    /// [`CartridgeRuntime::new`] does on a manifest that does not parse or is
+    /// invalid.
     pub fn with_manifest_json(manifest_json: &str) -> Self {
         Self::new(manifest_json.as_bytes())
     }
@@ -6033,7 +6037,7 @@ impl CartridgeRuntime {
         let served: Vec<&(CapUrn, OpFactory)> = self
             .handlers
             .iter()
-            .filter(|(cap, _)| definition_for(self.manifest.as_ref(), cap).is_some())
+            .filter(|(cap, _)| definition_for(&self.manifest, cap).is_some())
             .collect();
         let caps: Vec<CapUrn> = served.iter().map(|(cap, _)| cap.clone()).collect();
         Ok(CapUrn::select(&caps, &request).map(|i| {
@@ -6096,9 +6100,7 @@ impl CartridgeRuntime {
     /// All modes converge: CLI args and stdin data are sent as CBOR frame streams
     /// through InputPackage, so handlers see the same API regardless of mode.
     async fn run_cli_mode(&self, args: &[String]) -> Result<(), RuntimeError> {
-        let manifest = self.manifest.as_ref().ok_or_else(|| {
-            RuntimeError::Manifest("Failed to parse manifest for CLI mode".to_string())
-        })?;
+        let manifest = &self.manifest;
 
         // Handle --help at top level
         if args.len() == 2 && (args[1] == "--help" || args[1] == "-h") {
@@ -6314,7 +6316,7 @@ impl CartridgeRuntime {
         // Same derived response label as the wire path (spawn_handler): the
         // CLI mode is a debugging surface for the same contract, not a
         // wildcard-labeled side channel.
-        let outputs = ResponseOutputs::for_cap(&cap.urn_string(), cap, &implementation_name(self.manifest.as_ref()), |label| {
+        let outputs = ResponseOutputs::for_cap(&cap.urn_string(), cap, &implementation_name(&self.manifest), |label| {
             OutputStream::new(
                 cli_sender.clone(),
                 uuid::Uuid::new_v4().to_string(),
@@ -6797,11 +6799,7 @@ impl CartridgeRuntime {
         let initial_pool_states = {
             let handler_patterns: Vec<String> =
                 self.handlers.iter().map(|(cap, _)| cap.to_string()).collect();
-            let declarations = self
-                .manifest
-                .as_ref()
-                .map(|m| m.pool_declarations.clone())
-                .unwrap_or_default();
+            let declarations = self.manifest.pool_declarations.clone();
             let pools = RuntimePools::init(&handler_patterns, &declarations)
                 .map_err(RuntimeError::Serialize)?;
             let snapshot = pools.snapshot();
@@ -9064,7 +9062,7 @@ mod tests {
             Arc::new(Mutex::new(Vec::new()));
         let ctx = LiveFeedContext::new(
             "cap:drain;in=\"media:feed-frames\";out=\"media:enc=utf8;fmt=json;record\"",
-            Some(manifest),
+            manifest,
             Arc::new(crate::bifaci::live_feed::LiveFamilies::default()),
             Arc::clone(&overruns),
             Arc::clone(&handles),
@@ -9167,7 +9165,7 @@ mod tests {
             Arc::new(Mutex::new(Vec::new()));
         let ctx = LiveFeedContext::new(
             &cap_urn,
-            Some(manifest),
+            manifest,
             Arc::new(crate::bifaci::live_feed::LiveFamilies::default()),
             Arc::clone(&overruns),
             Arc::clone(&handles),
@@ -9284,7 +9282,7 @@ mod tests {
             Arc::new(Mutex::new(Vec::new()));
         let ctx = LiveFeedContext::new(
             cap_urn,
-            Some(manifest),
+            manifest,
             ticks_family(),
             Arc::new(std::sync::atomic::AtomicU64::new(0)),
             Arc::clone(&handles),
@@ -10714,13 +10712,8 @@ mod tests {
         // "cap:test" has no in/out tags; CapUrn defaults both to media: (wildcard).
         let runtime_basic = CartridgeRuntime::with_manifest_json(TEST_MANIFEST);
         assert!(!runtime_basic.manifest_data.is_empty());
-        assert!(
-            runtime_basic.manifest.is_some(),
-            "TEST_MANIFEST must parse: cap:in=media:;out=media:;test is valid (in/out default to media:)"
-        );
-        let manifest = runtime_basic.manifest.unwrap();
         assert_eq!(
-            manifest.all_caps().len(),
+            runtime_basic.manifest.all_caps().len(),
             2,
             "Two caps declared: identity + test"
         );
@@ -10728,20 +10721,59 @@ mod tests {
         // VALID_MANIFEST has proper in/out specs
         let runtime_valid = CartridgeRuntime::with_manifest_json(VALID_MANIFEST);
         assert!(!runtime_valid.manifest_data.is_empty());
+        assert_eq!(runtime_valid.manifest.name, "TestCartridge");
+    }
+
+    /// The message a refused construction panicked with.
+    fn construction_refusal(build: impl FnOnce() -> CartridgeRuntime + std::panic::UnwindSafe) -> String {
+        let payload = std::panic::catch_unwind(build)
+            .err()
+            .expect("the runtime must refuse the manifest at construction");
+        payload
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
+            .expect("the refusal is a message")
+    }
+
+    // TEST257: A runtime built from a manifest that is not JSON is refused at
+    // construction, naming the parse fault; no runtime exists to send HELLO
+    #[test]
+    fn test257_new_with_invalid_json() {
+        let message = construction_refusal(|| CartridgeRuntime::new(b"not json"));
         assert!(
-            runtime_valid.manifest.is_some(),
-            "VALID_MANIFEST must parse into CapManifest"
+            message.starts_with("the cartridge's manifest is invalid: "),
+            "the refusal names the manifest: {message}"
+        );
+        assert!(
+            message.contains("expected"),
+            "the refusal carries the parser's reason: {message}"
         );
     }
 
-    // TEST257: Test CartridgeRuntime::new with invalid JSON still creates runtime (manifest is None)
+    // TEST7426: A runtime built from a manifest lacking a required field is
+    // refused at construction, naming the field
     #[test]
-    fn test257_new_with_invalid_json() {
-        let runtime = CartridgeRuntime::new(b"not json");
-        assert!(!runtime.manifest_data.is_empty());
+    fn test7426_manifest_missing_required_field_refused() {
+        let without_registry_url = VALID_MANIFEST.replace("\"registry_url\":null,", "");
+        assert_ne!(without_registry_url, VALID_MANIFEST, "the field was taken out");
+        let message =
+            construction_refusal(move || CartridgeRuntime::with_manifest_json(&without_registry_url));
         assert!(
-            runtime.manifest.is_none(),
-            "invalid JSON should leave manifest as None"
+            message.starts_with("the cartridge's manifest is invalid: "),
+            "the refusal names the manifest: {message}"
+        );
+        assert!(
+            message.contains("registry_url"),
+            "the refusal names the missing field: {message}"
+        );
+
+        let without_identity = r#"{"name":"TestCartridge","version":"1.0.0","channel":"release","registry_url":null,"description":"Test cartridge","cap_groups":[{"name":"default","caps":[{"urn":"cap:in=media:void;test;out=media:void","title":"Test","aliases": ["test"]}],"adapter_urns":[]}]}"#;
+        let message = construction_refusal(|| CartridgeRuntime::with_manifest_json(without_identity));
+        assert!(
+            message.starts_with("the cartridge's manifest is invalid: ")
+                && message.contains("CAP_IDENTITY"),
+            "a manifest without the identity cap is refused the same way: {message}"
         );
     }
 
@@ -10752,7 +10784,7 @@ mod tests {
             serde_json::from_str(VALID_MANIFEST).unwrap();
         let runtime = CartridgeRuntime::with_manifest(manifest);
         assert!(!runtime.manifest_data.is_empty());
-        assert!(runtime.manifest.is_some());
+        assert_eq!(runtime.manifest.name, "TestCartridge");
     }
 
     // TEST259: Test extract_effective_payload with non-CBOR content_type returns raw payload unchanged
@@ -11241,7 +11273,7 @@ mod tests {
 
         // Simulate CLI invocation: cartridge process /path/to/file.pdf
         let cli_args = vec![test_file.to_string_lossy().to_string()];
-        let cap = runtime.manifest.as_ref().unwrap().all_caps()[0].clone();
+        let cap = runtime.manifest.all_caps()[0].clone();
         let raw_payload = runtime.build_payload_from_cli(&cap, &cli_args, &mut || Ok(None)).unwrap();
 
         // Extract effective payload (simulates what run_cli_mode does)
@@ -11296,7 +11328,7 @@ mod tests {
         let runtime = CartridgeRuntime::with_manifest(manifest);
 
         let cli_args = vec![test_file.to_string_lossy().to_string()];
-        let cap = runtime.manifest.as_ref().unwrap().all_caps()[0].clone();
+        let cap = runtime.manifest.all_caps()[0].clone();
         let result = runtime
             .extract_arg_value(&cap.args[0], &cli_args, &mut || Ok(None))
             .unwrap();
@@ -11498,7 +11530,7 @@ mod tests {
 
         let cli_args = vec![test_file.to_string_lossy().to_string()];
         let stdin_data = b"stdin content 341";
-        let cap = runtime.manifest.as_ref().unwrap().all_caps()[0].clone();
+        let cap = runtime.manifest.all_caps()[0].clone();
 
         let (result, _) = runtime
             .extract_arg_value(&cap.args[0], &cli_args, &mut || {
@@ -11578,7 +11610,7 @@ mod tests {
         let runtime = CartridgeRuntime::with_manifest(manifest);
 
         let cli_args = vec!["mlx-community/Llama-3.2-3B-Instruct-4bit".to_string()];
-        let cap = runtime.manifest.as_ref().unwrap().all_caps()[0].clone();
+        let cap = runtime.manifest.all_caps()[0].clone();
         let (result, _) = runtime
             .extract_arg_value(&cap.args[0], &cli_args, &mut || Ok(None))
             .unwrap();
@@ -11821,7 +11853,7 @@ mod tests {
         let runtime = CartridgeRuntime::with_manifest(manifest);
 
         let cli_args = vec![test_file.to_string_lossy().to_string()];
-        let cap = runtime.manifest.as_ref().unwrap().all_caps()[0].clone();
+        let cap = runtime.manifest.all_caps()[0].clone();
 
         // Use helper to properly test file-path conversion
         let result = test_filepath_conversion(&cap, &cli_args, &runtime);
@@ -11867,7 +11899,7 @@ mod tests {
 
         let manifest = create_test_manifest("TestCartridge", "1.0.0", "Test", vec![cap]);
         let runtime = CartridgeRuntime::with_manifest(manifest);
-        let cap = runtime.manifest.as_ref().unwrap().all_caps()[0].clone();
+        let cap = runtime.manifest.all_caps()[0].clone();
 
         // No --file flag: the first source yields nothing and the second is
         // consulted, exactly once.
@@ -11943,7 +11975,7 @@ mod tests {
 
         // Simulate full CLI invocation
         let cli_args = vec![test_file.to_string_lossy().to_string()];
-        let cap = runtime.manifest.as_ref().unwrap().all_caps()[0].clone();
+        let cap = runtime.manifest.all_caps()[0].clone();
         let raw_payload = runtime.build_payload_from_cli(&cap, &cli_args, &mut || Ok(None)).unwrap();
 
         // Extract effective payload (what run_cli_mode does)
@@ -12084,7 +12116,7 @@ mod tests {
         let runtime = CartridgeRuntime::with_manifest(manifest);
 
         let cli_args = vec![test_file.to_string_lossy().to_string()];
-        let cap = runtime.manifest.as_ref().unwrap().all_caps()[0].clone();
+        let cap = runtime.manifest.all_caps()[0].clone();
 
         // Build full CBOR payload and attempt file-path conversion
         let (raw_value, _) = runtime
@@ -12143,7 +12175,7 @@ mod tests {
         let runtime = CartridgeRuntime::with_manifest(manifest);
 
         let cli_args = vec!["test value".to_string()];
-        let cap = runtime.manifest.as_ref().unwrap().all_caps()[0].clone();
+        let cap = runtime.manifest.all_caps()[0].clone();
         let payload = runtime.build_payload_from_cli(&cap, &cli_args, &mut || Ok(None)).unwrap();
 
         // Decode CBOR payload
@@ -12288,7 +12320,7 @@ mod tests {
         // Glob that matches both file and directory
         let pattern = format!("{}/*", temp_dir.display());
         let cli_args = vec![pattern]; // NOT JSON - just the glob pattern
-        let cap = runtime.manifest.as_ref().unwrap().all_caps()[0].clone();
+        let cap = runtime.manifest.all_caps()[0].clone();
 
         // Use helper to test file-path array conversion
         let files_array = test_filepath_array_conversion(&cap, &cli_args, &runtime);
@@ -12360,7 +12392,7 @@ mod tests {
         let mut payload = Vec::new();
         ciborium::into_writer(&args, &mut payload).unwrap();
 
-        let cap = runtime.manifest.as_ref().unwrap().all_caps()[0].clone();
+        let cap = runtime.manifest.all_caps()[0].clone();
 
         // Do file-path conversion with is_cli_mode=false (CBOR mode allows Arrays)
         let result =
@@ -12442,7 +12474,7 @@ mod tests {
         let runtime = CartridgeRuntime::with_manifest(manifest);
 
         let cli_args = vec![link_file.to_string_lossy().to_string()];
-        let cap = runtime.manifest.as_ref().unwrap().all_caps()[0].clone();
+        let cap = runtime.manifest.all_caps()[0].clone();
 
         // Use helper to test file-path conversion
         let result = test_filepath_conversion(&cap, &cli_args, &runtime);
@@ -12535,7 +12567,7 @@ mod tests {
         let mut payload = Vec::new();
         ciborium::into_writer(&args, &mut payload).unwrap();
 
-        let cap = runtime.manifest.as_ref().unwrap().all_caps()[0].clone();
+        let cap = runtime.manifest.all_caps()[0].clone();
 
         // Try file-path conversion with invalid glob - should fail
         let result = extract_effective_payload(&payload, Some("application/cbor"), &cap, true);
@@ -12579,7 +12611,7 @@ mod tests {
         let runtime = CartridgeRuntime::with_manifest(manifest);
 
         let cli_args = vec![test_file.to_string_lossy().to_string()];
-        let cap = runtime.manifest.as_ref().unwrap().all_caps()[0].clone();
+        let cap = runtime.manifest.all_caps()[0].clone();
 
         // Build CBOR payload (what build_payload_from_cli does)
         let raw_payload = runtime.build_payload_from_cli(&cap, &cli_args, &mut || Ok(None)).unwrap();
@@ -12675,7 +12707,7 @@ mod tests {
 
         // CLI mode: pass file path as positional argument
         let cli_args = vec![test_file.to_string_lossy().to_string()];
-        let cap = runtime.manifest.as_ref().unwrap().all_caps()[0].clone();
+        let cap = runtime.manifest.all_caps()[0].clone();
         let payload = runtime.build_payload_from_cli(&cap, &cli_args, &mut || Ok(None)).unwrap();
 
         // Verify payload is CBOR array with file-path argument
@@ -13707,7 +13739,7 @@ mod tests {
     /// send.
     fn recorded_outputs(
         cap_urn: &str,
-        manifest: Option<&CapManifest>,
+        manifest: &CapManifest,
     ) -> (ResponseOutputs, Arc<Mutex<Vec<Frame>>>) {
         let (sender, frames) = MockFrameSender::new();
         let sender: Arc<dyn FrameSender> = Arc::new(sender);
@@ -13787,7 +13819,7 @@ mod tests {
     async fn test12719_a_request_answers_on_every_declared_output() {
         let cap = regress_cap();
         let manifest = create_test_manifest("Regress", "1.0.0", "Test", vec![cap.clone()]);
-        let (outputs, frames) = recorded_outputs(&cap.urn_string(), Some(&manifest));
+        let (outputs, frames) = recorded_outputs(&cap.urn_string(), &manifest);
         let (input_tx, input_rx) = crossbeam_channel::unbounded();
         drop(input_tx);
         let req = Request::with_outputs(
@@ -13893,7 +13925,7 @@ mod tests {
         let yaml = MediaUrn::from_string("media:enc=utf8;fmt=yaml").unwrap();
 
         // Inside the declared output: the stream opens with the stated label.
-        let (outputs, frames) = recorded_outputs(&save, Some(&defined(&save)));
+        let (outputs, frames) = recorded_outputs(&save, &defined(&save));
         outputs.main().label(&list_of_records).unwrap();
         outputs.main().start(false, None).unwrap();
         assert_eq!(starts(&frames)[0].1, list_of_records.to_string());
@@ -13903,12 +13935,12 @@ mod tests {
         assert!(after.contains(&list_of_records.to_string()), "{after}");
 
         // Unstated, the stream opens with its default: the declared output.
-        let (outputs, frames) = recorded_outputs(&save, Some(&defined(&save)));
+        let (outputs, frames) = recorded_outputs(&save, &defined(&save));
         outputs.main().start(false, None).unwrap();
         assert_eq!(starts(&frames)[0].1, declared_out.to_string());
 
         // Outside the declared output: refused, naming both, and nothing sent.
-        let (outputs, frames) = recorded_outputs(&save, Some(&defined(&save)));
+        let (outputs, frames) = recorded_outputs(&save, &defined(&save));
         let outside = refused_label(outputs.main().label(&yaml));
         assert!(outside.contains(&yaml.to_string()) && outside.contains(&declared_out.to_string()), "{outside}");
         // A tag the declared output does not say, read complete, is outside it.
@@ -13919,7 +13951,7 @@ mod tests {
 
         // The main output of an effect=none cap is what it was sent.
         let tidy = r#"cap:effect=none;in="media:enc=utf8;fmt=json";tidy;out="media:enc=utf8;fmt=json""#;
-        let (outputs, _) = recorded_outputs(tidy, Some(&defined(tidy)));
+        let (outputs, _) = recorded_outputs(tidy, &defined(tidy));
         let fixed = refused_label(outputs.main().label(&list_of_records));
         assert!(fixed.contains("fixed by its input"), "{fixed}");
         assert!(fixed.contains(&list_of_records.to_string()) && fixed.contains("media:enc=utf8;fmt=json"), "{fixed}");
@@ -13929,7 +13961,7 @@ mod tests {
         // the input takes none.
         let cap = regress_cap();
         let manifest = create_test_manifest("Regress", "1.0.0", "Test", vec![cap.clone()]);
-        let (outputs, frames) = recorded_outputs(&cap.urn_string(), Some(&manifest));
+        let (outputs, frames) = recorded_outputs(&cap.urn_string(), &manifest);
         let note_urn = MediaUrn::from_string("media:note;enc=utf8").unwrap();
         let short_note = MediaUrn::from_string("media:enc=utf8;note;short").unwrap();
         let note = outputs.stream_for(NOTE).unwrap();
@@ -13970,7 +14002,7 @@ mod tests {
             cap.add_output(CapOutput::new(data, "data", "What it read"));
             crate::cap::validation::validate_cap_definition(&cap).expect("the fixture is a valid definition");
             let manifest = create_test_manifest("Summarize", "1.0.0", "Test", vec![cap.clone()]);
-            recorded_outputs(&cap.urn_string(), Some(&manifest))
+            recorded_outputs(&cap.urn_string(), &manifest)
         };
 
         let (outputs, frames) = summarize("media:enc=utf8;fmt=json");
@@ -14082,7 +14114,7 @@ mod tests {
 
         // The fit written, nothing else: the residuals are an empty sequence,
         // the optional outputs are not sent.
-        let (outputs, frames) = recorded_outputs(&cap.urn_string(), Some(&manifest));
+        let (outputs, frames) = recorded_outputs(&cap.urn_string(), &manifest);
         dispatch_op(Box::new(MainOnlyOp), empty_input(), outputs, no_peer(), full_network())
             .await
             .expect("every required single value was written");
@@ -14102,7 +14134,7 @@ mod tests {
         assert_eq!(all.iter().filter(|f| f.frame_type == FrameType::StreamEnd).count(), 2);
 
         // Nothing written: the fit is missing, and the request fails.
-        let (outputs, frames) = recorded_outputs(&cap.urn_string(), Some(&manifest));
+        let (outputs, frames) = recorded_outputs(&cap.urn_string(), &manifest);
         let failure = dispatch_op(Box::new(Silent), empty_input(), outputs, no_peer(), full_network())
             .await
             .expect_err("the fit is required as one value");
@@ -14139,7 +14171,7 @@ mod tests {
                 runtime.find_handler(CAP_ADAPTER_SELECTION).unwrap().is_some(),
                 "with the cap {how} the manifest, the runtime serves adapter selection"
             );
-            let (outputs, frames) = recorded_outputs(CAP_ADAPTER_SELECTION, Some(manifest));
+            let (outputs, frames) = recorded_outputs(CAP_ADAPTER_SELECTION, manifest);
             let content = test_input_package(&[("media:", b"this is not a png at all")]);
             if let Err(failure) =
                 dispatch_op(Box::new(AdapterSelectionOp), content, outputs, no_peer(), full_network()).await
@@ -14214,7 +14246,7 @@ mod tests {
 
         // The residuals written, the fit not: the request fails naming the
         // fit, and the residuals' stream is not closed for it.
-        let (outputs, frames) = recorded_outputs(&cap.urn_string(), Some(&manifest));
+        let (outputs, frames) = recorded_outputs(&cap.urn_string(), &manifest);
         let failure = dispatch_op(Box::new(ResidualsOnlyOp { fail: false }), empty_input(), outputs, no_peer(), full_network())
             .await
             .expect_err("the fit is required as one value");
@@ -14226,7 +14258,7 @@ mod tests {
 
         // A failed handler: only what it wrote itself, and that left open —
         // the request ends with ERR, not with outputs made up for it.
-        let (outputs, frames) = recorded_outputs(&cap.urn_string(), Some(&manifest));
+        let (outputs, frames) = recorded_outputs(&cap.urn_string(), &manifest);
         let failure = dispatch_op(Box::new(ResidualsOnlyOp { fail: true }), empty_input(), outputs, no_peer(), full_network())
             .await
             .expect_err("the handler failed");
@@ -14238,7 +14270,7 @@ mod tests {
 
         // A cap whose `out=` is void has no output: nothing is opened for it.
         let sink = r#"cap:in="media:enc=utf8";sink;out=media:void"#;
-        let (outputs, frames) = recorded_outputs(sink, Some(&defined(sink)));
+        let (outputs, frames) = recorded_outputs(sink, &defined(sink));
         dispatch_op(Box::new(Silent), empty_input(), outputs, no_peer(), full_network()).await.unwrap();
         assert!(frames.lock().unwrap().is_empty());
 
@@ -14246,7 +14278,7 @@ mod tests {
         // name: a cap that passes its input through labels the stream with the
         // input's type and names the output its `out=`.
         let pass = r#"cap:effect=none;in="media:enc=utf8;line";out="media:enc=utf8";pass"#;
-        let (outputs, frames) = recorded_outputs(pass, Some(&defined(pass)));
+        let (outputs, frames) = recorded_outputs(pass, &defined(pass));
         dispatch_op(Box::new(MainOnlyOp), empty_input(), outputs, no_peer(), full_network()).await.unwrap();
         let sent = starts(&frames);
         assert_eq!(sent.len(), 1);
@@ -14275,7 +14307,7 @@ mod tests {
             output.is_sequence = true;
             output
         });
-        let (outputs, frames) = recorded_outputs(&listing.urn_string(), Some(&manifest));
+        let (outputs, frames) = recorded_outputs(&listing.urn_string(), &manifest);
         dispatch_op(Box::new(Silent), empty_input(), outputs, no_peer(), full_network()).await.unwrap();
         let sent = starts(&frames);
         assert_eq!(sent.len(), 1, "{sent:?}");
@@ -14283,7 +14315,7 @@ mod tests {
         // A main output its definition declares optional is not sent when
         // nobody wrote to it.
         let (maybe, manifest) = one_output(r#"cap:in="media:enc=utf8";maybe;out="media:integer""#, "maybe", &|output| output.optional(true));
-        let (outputs, frames) = recorded_outputs(&maybe.urn_string(), Some(&manifest));
+        let (outputs, frames) = recorded_outputs(&maybe.urn_string(), &manifest);
         dispatch_op(Box::new(Silent), empty_input(), outputs, no_peer(), full_network()).await.unwrap();
         assert!(frames.lock().unwrap().is_empty());
 
@@ -14613,7 +14645,7 @@ mod tests {
         mismatch(feed_frames(broken()).collect_bytes().await.map(|_| ()));
         mismatch(feed_frames(broken()).collect_value().await.map(|_| ()));
         let count = r#"cap:in="media:enc=utf8";count;out="media:integer""#;
-        let (forward_to, _) = recorded_outputs(count, Some(&defined(count)));
+        let (forward_to, _) = recorded_outputs(count, &defined(count));
         mismatch(
             feed_frames(broken())
                 .collect_bytes_forwarding(forward_to.main(), 0.0, 1.0)
