@@ -1749,7 +1749,7 @@ impl CartridgeRepoServer {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// The fabric URL every test fixture declares and every test
@@ -1758,7 +1758,7 @@ mod tests {
     const TEST_FABRIC_URL: &str = "https://fabric.test";
 
     /// Charter roots for a repo these tests never sync against the network.
-    fn test_charter_trust() -> mg_srel::CharterTrust {
+    pub(crate) fn test_charter_trust() -> mg_srel::CharterTrust {
         crate::bifaci::trust::charter_trust_from(&[
             include_str!("../../tests/fixtures/nocommit/signing/root_a.pubkey"),
             include_str!("../../tests/fixtures/nocommit/signing/root_b.pubkey"),
@@ -1793,7 +1793,7 @@ mod tests {
 
     /// A whole definition of `urn`: its input on stdin unless it is void, and
     /// the output its URN states unless that is void.
-    fn build_cap(urn: &str, title: &str, command: &str) -> Cap {
+    pub(crate) fn build_cap(urn: &str, title: &str, command: &str) -> Cap {
         use crate::cap::definition::{ArgSource, CapArg, CapOutput};
         let urn = crate::urn::cap_urn::CapUrn::from_string(urn).expect("a test cap URN");
         let (input, output) = (urn.in_spec().to_string(), urn.out_spec().to_string());
@@ -1807,7 +1807,7 @@ mod tests {
         cap
     }
 
-    fn build_cap_group(
+    pub(crate) fn build_cap_group(
         name: &str,
         caps: Vec<Cap>,
         adapter_urns: Vec<String>,
@@ -1819,7 +1819,7 @@ mod tests {
         }
     }
 
-    fn build_cartridge_info(
+    pub(crate) fn build_cartridge_info(
         id: &str,
         name: &str,
         cap_groups: Vec<CapGroup>,
@@ -3264,8 +3264,25 @@ mod tests {
         assert_eq!(http.http_status, Some(404));
     }
 
+    /// Hold `registry` as the synced cartridges of `registry_url`, under a
+    /// charter that verified naming `slug`: the repo as a sync that
+    /// succeeded leaves it.
+    pub(crate) async fn hold_synced(
+        repo: &CartridgeRepo,
+        registry_url: &str,
+        slug: &str,
+        registry: CartridgeRegistryResponse,
+    ) {
+        let mut caches = repo.caches.write().await;
+        CartridgeRepo::update_cache(&mut caches, registry_url, registry).expect("a well-formed registry");
+        drop(caches);
+        repo.admit_charter(registry_url, verified_charter(registry_url, slug))
+            .await
+            .expect("no other registry holds the slug");
+    }
+
     /// A cartridges charter for `anchor` naming `slug`, as one that verified.
-    fn verified_charter(anchor: &str, slug: &str) -> mg_srel::VerifiedCharter {
+    pub(crate) fn verified_charter(anchor: &str, slug: &str) -> mg_srel::VerifiedCharter {
         mg_srel::VerifiedCharter {
             charter: mg_srel::Charter {
                 format: crate::bifaci::trust::CHARTER_FORMAT.to_string(),

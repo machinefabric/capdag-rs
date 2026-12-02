@@ -234,6 +234,13 @@ pub enum CartridgeAttachmentErrorKind {
     /// is fundamentally unsafe (cap and media definitions may have
     /// changed shape across manifest versions).
     FabricManifestVersionMismatch,
+    /// Another artifact of this cartridge's full identity (registry,
+    /// channel, id, version and directory SHA-256) is on the same host.
+    /// A call is addressed to a cartridge by its identity, so two of one
+    /// identity cannot be addressed apart, and the host attaches neither:
+    /// each carries this error, naming the identity and where both are.
+    /// Recovery is "remove one of them".
+    Duplicate,
 }
 
 /// In-progress lifecycle phases that run BEFORE a cartridge becomes
@@ -466,6 +473,140 @@ pub struct InstalledCartridgeRecord {
     pub lifecycle: CartridgeLifecycle,
 }
 
+/// The REQ meta key the switch names the cartridge a call is addressed to
+/// under ([`CartridgeAddress::to_meta`]). Only the switch writes it, and the
+/// host that receives the REQ delivers it to that cartridge.
+pub const TARGET_CARTRIDGE_META: &str = "target_cartridge";
+
+/// The full identity a cartridge is addressed by: its registry (`None` for a
+/// dev cartridge), channel, id, version and the SHA-256 of its directory. The
+/// switch chooses a cartridge, not a host, and names it to the host by this
+/// identity; an id alone can name several installs.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct CartridgeAddress {
+    pub registry_url: Option<String>,
+    pub channel: crate::bifaci::cartridge_repo::CartridgeChannel,
+    pub id: String,
+    pub version: String,
+    pub sha256: String,
+}
+
+impl CartridgeAddress {
+    /// The identity of an installed cartridge's record.
+    pub fn of(record: &InstalledCartridgeRecord) -> Self {
+        Self {
+            registry_url: record.registry_url.clone(),
+            channel: record.channel,
+            id: record.id.clone(),
+            version: record.version.clone(),
+            sha256: record.sha256.clone(),
+        }
+    }
+
+    /// Whether `record` is the cartridge this identity names.
+    pub fn names(&self, record: &InstalledCartridgeRecord) -> bool {
+        self.registry_url == record.registry_url
+            && self.channel == record.channel
+            && self.id == record.id
+            && self.version == record.version
+            && self.sha256 == record.sha256
+    }
+
+    /// The identity as the REQ meta value under [`TARGET_CARTRIDGE_META`]: a
+    /// map of its five fields, `registry_url` null for a dev cartridge.
+    pub fn to_meta(&self) -> ciborium::Value {
+        use ciborium::Value;
+        Value::Map(vec![
+            (
+                Value::Text("registry_url".to_string()),
+                match &self.registry_url {
+                    Some(url) => Value::Text(url.clone()),
+                    None => Value::Null,
+                },
+            ),
+            (Value::Text("channel".to_string()), Value::Text(self.channel.as_str().to_string())),
+            (Value::Text("id".to_string()), Value::Text(self.id.clone())),
+            (Value::Text("version".to_string()), Value::Text(self.version.clone())),
+            (Value::Text("sha256".to_string()), Value::Text(self.sha256.clone())),
+        ])
+    }
+
+    /// Address `req` to this cartridge: its meta names it under
+    /// [`TARGET_CARTRIDGE_META`].
+    pub fn stamp(&self, req: &mut Frame) {
+        req.meta
+            .get_or_insert_with(Default::default)
+            .insert(TARGET_CARTRIDGE_META.to_string(), self.to_meta());
+    }
+
+    /// The identity a REQ meta value under [`TARGET_CARTRIDGE_META`] names.
+    /// Anything but a map of exactly the five fields, each of its type, is
+    /// refused, naming what is wrong.
+    pub fn from_meta(value: &ciborium::Value) -> Result<Self, String> {
+        use ciborium::Value;
+        let Value::Map(entries) = value else {
+            return Err(format!("'{TARGET_CARTRIDGE_META}' is not a map: {value:?}"));
+        };
+        let mut registry_url: Option<Option<String>> = None;
+        let mut channel: Option<crate::bifaci::cartridge_repo::CartridgeChannel> = None;
+        let mut id: Option<String> = None;
+        let mut version: Option<String> = None;
+        let mut sha256: Option<String> = None;
+        for (key, field) in entries {
+            let Value::Text(key) = key else {
+                return Err(format!("'{TARGET_CARTRIDGE_META}' has a key that is not text: {key:?}"));
+            };
+            let text = |field: &Value| match field {
+                Value::Text(text) => Ok(text.clone()),
+                other => Err(format!("'{TARGET_CARTRIDGE_META}.{key}' is not text: {other:?}")),
+            };
+            let seen = match key.as_str() {
+                "registry_url" => registry_url
+                    .replace(match field {
+                        Value::Null => None,
+                        other => Some(text(other)?),
+                    })
+                    .is_some(),
+                "channel" => {
+                    let name = text(field)?;
+                    let parsed = crate::bifaci::cartridge_repo::CartridgeChannel::parse(&name)
+                        .map_err(|e| format!("'{TARGET_CARTRIDGE_META}.channel': {e}"))?;
+                    channel.replace(parsed).is_some()
+                }
+                "id" => id.replace(text(field)?).is_some(),
+                "version" => version.replace(text(field)?).is_some(),
+                "sha256" => sha256.replace(text(field)?).is_some(),
+                other => return Err(format!("'{TARGET_CARTRIDGE_META}' has an unknown field '{other}'")),
+            };
+            if seen {
+                return Err(format!("'{TARGET_CARTRIDGE_META}' names '{key}' twice"));
+            }
+        }
+        let missing = |name: &str| format!("'{TARGET_CARTRIDGE_META}' has no '{name}'");
+        Ok(Self {
+            registry_url: registry_url.ok_or_else(|| missing("registry_url"))?,
+            channel: channel.ok_or_else(|| missing("channel"))?,
+            id: id.ok_or_else(|| missing("id"))?,
+            version: version.ok_or_else(|| missing("version"))?,
+            sha256: sha256.ok_or_else(|| missing("sha256"))?,
+        })
+    }
+}
+
+impl std::fmt::Display for CartridgeAddress {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} {} ({}, {}, sha256 {})",
+            self.id,
+            self.version,
+            self.channel.as_str(),
+            self.registry_url.as_deref().unwrap_or("dev"),
+            self.sha256
+        )
+    }
+}
+
 impl InstalledCartridgeRecord {
     /// Order key for inventory sort/dedup. Only the five fields that
     /// uniquely identify an install participate in the lexicographic
@@ -559,6 +700,48 @@ impl RelayNotifyCapabilitiesPayload {
         }
         out
     }
+}
+
+/// The cartridge a master's identity probe is addressed to: the first of its
+/// attached cartridges, in attach order. Every cartridge serves identity, and
+/// a cartridge the host refused (twins of one identity among them) is not
+/// attached. `None` when the master has no attached cartridge: it is probed
+/// as a master advertising no caps is, which is not at all.
+fn identity_probe_target(cartridges: &[InstalledCartridgeRecord]) -> Option<CartridgeAddress> {
+    cartridges
+        .iter()
+        .find(|cartridge| cartridge.attachment_error.is_none())
+        .map(CartridgeAddress::of)
+}
+
+/// The identity probe's frames ([`identity_probe_frames`]), its REQ naming
+/// the cartridge it is addressed to.
+fn addressed_identity_probe_frames(
+    rid: &MessageId,
+    xid: &MessageId,
+    target: &CartridgeAddress,
+) -> Vec<Frame> {
+    let mut frames = identity_probe_frames(rid, xid);
+    target.stamp(&mut frames[0]);
+    frames
+}
+
+/// One cap of one attached cartridge in the switch's cap table: the cap, the
+/// master that reaches the cartridge, and the cartridge's identity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RouteEntry {
+    cap: String,
+    master_idx: usize,
+    cartridge: CartridgeAddress,
+}
+
+/// Where a call goes: the cartridge chosen for it, the cap of that cartridge
+/// that serves it, and the master that reaches the cartridge.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Route {
+    pub master_idx: usize,
+    pub cap: String,
+    pub cartridge: CartridgeAddress,
 }
 
 /// Connection to a single RelayMaster with its socket I/O.
@@ -697,8 +880,9 @@ impl std::fmt::Debug for MasterConnection {
 pub struct RelaySwitch {
     /// Managed relay master connections
     masters: RwLock<Vec<MasterConnection>>,
-    /// Routing: cap_urn → master index
-    cap_table: RwLock<Vec<(String, usize)>>,
+    /// Routing: every cap of every attached cartridge of every healthy
+    /// master, in attach order ([`RouteEntry`]).
+    cap_table: RwLock<Vec<RouteEntry>>,
     /// Unified per-request state (L7): routing, origin, peer markers,
     /// cancel-cascade children, external response channel, per-stream flow
     /// stats, and the rid→xid index — one entry, one registration, one
@@ -798,8 +982,8 @@ pub struct RelaySwitch {
     /// the switch goes away. Empty until `start_background_pump` is
     /// called exactly once after the switch is Arc-wrapped.
     background_pump_handle: std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>,
-    /// Queue of master indexes whose advertised cap set transitioned
-    /// from empty to non-empty since the last identity probe. The
+    /// Queue of master indexes that went from no attached cartridge to
+    /// one since the last identity probe. The
     /// background pump drains this queue and runs end-to-end identity
     /// probes against each named master, gating cap-table publication
     /// on probe success — the runtime counterpart to the synchronous
@@ -974,17 +1158,16 @@ impl RelaySwitch {
 
             let mut seq_assigner = SeqAssigner::new();
 
-            // End-to-end identity verification. The probe only makes sense
-            // when the host has at least one advertised cap — an empty cap
-            // list means "no cartridges attached successfully" and there is
-            // no handler chain to test. The master still joins so its
+            // End-to-end identity verification, addressed to the first
+            // attached cartridge. A host with none attached has no handler
+            // chain to test and is not probed. The master still joins so its
             // `installed_cartridges` attachment errors reach the engine.
-            if !caps.is_empty() {
+            if let Some(target) = identity_probe_target(&payload.installed_cartridges) {
                 let xid_val = xid_counter.fetch_add(1, Ordering::SeqCst) + 1;
                 let xid = MessageId::Uint(xid_val);
 
                 let req_id = MessageId::new_uuid();
-                for mut frame in identity_probe_frames(&req_id, &xid) {
+                for mut frame in addressed_identity_probe_frames(&req_id, &xid, &target) {
                     seq_assigner.assign(&mut frame);
                     socket_writer.write(&frame).await.map_err(|e| {
                         RelaySwitchError::Protocol(format!(
@@ -1274,7 +1457,7 @@ impl RelaySwitch {
 
     /// Spawn the runtime identity-probe driver. It owns the
     /// `pending_identity_probes_rx` receiver (taken once) and serially
-    /// probes each master that flipped from empty caps to non-empty caps
+    /// probes each master that went from no attached cartridge to one
     /// in the last RelayNotify update; on success it flips the master
     /// healthy and rebuilds the cap table so its caps become routable, on
     /// failure it keeps the master unhealthy and stamps `last_error`.
@@ -1318,8 +1501,8 @@ impl RelaySwitch {
                     Ok(()) => {
                         // Probe passed — flip the master back to healthy and
                         // rebuild the cap table so its caps become routable.
-                        // We held the master unhealthy from the moment caps
-                        // went non-empty until verification completed; this
+                        // We held the master unhealthy from the moment it
+                        // attached a cartridge until verification completed; this
                         // is the natural reverse.
                         let masters = switch.masters.read().await;
                         if let Some(master) = masters.get(master_idx) {
@@ -1834,11 +2017,7 @@ impl RelaySwitch {
     fn admission_key(master_idx: usize, cartridge: &InstalledCartridgeRecord) -> AdmissionKey {
         AdmissionKey {
             master_idx,
-            registry_url: cartridge.registry_url.clone(),
-            channel: cartridge.channel.as_str().to_string(),
-            id: cartridge.id.clone(),
-            version: cartridge.version.clone(),
-            sha256: cartridge.sha256.clone(),
+            cartridge: CartridgeAddress::of(cartridge),
         }
     }
 
@@ -1855,10 +2034,9 @@ impl RelaySwitch {
             // its admission — one broken cartridge.json on disk would
             // otherwise refuse the ENTIRE relay, taking every healthy
             // cartridge on it down with it (exactly the cascade a surfaced
-            // incompatible exists to prevent). Cap routing already excludes
-            // these records (`cap_admission_target` filters on
-            // `attachment_error.is_none()`), so skipping them here admits
-            // nothing that could be dispatched to.
+            // incompatible exists to prevent). The cap table already leaves
+            // these records out (`rebuild_cap_table`), so skipping them here
+            // admits nothing a call could be addressed to.
             if cartridge.attachment_error.is_some() {
                 continue;
             }
@@ -1869,15 +2047,17 @@ impl RelaySwitch {
                 )));
             };
             let key = Self::admission_key(master_idx, cartridge);
-            // A host may expose several process instances of the same logical
-            // install (the interop multi-cartridge topology does this). They
-            // share one admission identity. Preserve the first host-ordered
-            // record, matching host dispatch, rather than letting a later
-            // duplicate overwrite its effective capacity.
-            if available.insert(key.clone()) {
-                self.admission
-                    .configure_pools(key, &Self::pool_capacities(stats, &cartridge.id)?);
+            // Two artifacts of one identity on a master are refused by its
+            // host when they attach, so each key here is one cartridge.
+            if !available.insert(key.clone()) {
+                return Err(RelaySwitchError::Protocol(format!(
+                    "master {master_idx} advertises cartridge {} attached twice: a host refuses \
+                     two artifacts of one identity",
+                    key.cartridge
+                )));
             }
+            self.admission
+                .configure_pools(key, &Self::pool_capacities(stats, &cartridge.id)?);
         }
         self.admission.reconcile_master(master_idx, &available);
         Ok(())
@@ -1930,12 +2110,15 @@ impl RelaySwitch {
         })
     }
 
+    /// The pool chain a call routed by `route` is admitted against: the
+    /// chosen cartridge's, for the cap of it that serves the call.
     async fn cap_admission_target(
         &self,
-        master_idx: usize,
-        registered_cap: &str,
+        route: &Route,
     ) -> Result<Vec<(crate::bifaci::request_state::PoolKey, usize)>, RelaySwitchError> {
-        let cartridges = {
+        let master_idx = route.master_idx;
+        let registered_cap = route.cap.as_str();
+        let cartridge = {
             let masters = self.masters.read().await;
             let master = masters.get(master_idx).ok_or_else(|| {
                 RelaySwitchError::Protocol(format!(
@@ -1943,29 +2126,20 @@ impl RelaySwitch {
                     master_idx
                 ))
             })?;
-            let cartridges = master.installed_cartridges.read().await.clone();
+            let cartridges = master.installed_cartridges.read().await;
             cartridges
+                .iter()
+                .find(|cartridge| cartridge.attachment_error.is_none() && route.cartridge.names(cartridge))
+                .cloned()
+                .ok_or_else(|| {
+                    RelaySwitchError::Protocol(format!(
+                        "master {} no longer carries cartridge {}, chosen for cap '{}'",
+                        master_idx, route.cartridge, registered_cap
+                    ))
+                })?
         };
-        let mut matches = cartridges.iter().filter(|cartridge| {
-            cartridge.attachment_error.is_none()
-                && cartridge
-                    .cap_urns()
-                    .iter()
-                    .any(|candidate| candidate == registered_cap)
-        });
-        let cartridge = matches.next().ok_or_else(|| {
-            RelaySwitchError::Protocol(format!(
-                "master {} advertises cap '{}' without an installed-cartridge owner",
-                master_idx, registered_cap
-            ))
-        })?;
+        let cartridge = &cartridge;
         let key = Self::admission_key(master_idx, cartridge);
-        if matches.any(|candidate| Self::admission_key(master_idx, candidate) != key) {
-            return Err(RelaySwitchError::Protocol(format!(
-                "master {} has multiple distinct installed cartridges claiming cap '{}'; routing is ambiguous",
-                master_idx, registered_cap
-            )));
-        }
         let stats = cartridge.runtime_stats.as_ref().ok_or_else(|| {
             RelaySwitchError::Protocol(format!(
                 "cartridge '{}' on master {} is missing mandatory runtime_stats",
@@ -2033,14 +2207,8 @@ impl RelaySwitch {
         Ok(chain)
     }
 
-    async fn acquire_cap_admission(
-        &self,
-        master_idx: usize,
-        registered_cap: &str,
-    ) -> Result<AdmissionPermit, RelaySwitchError> {
-        let chain = self
-            .cap_admission_target(master_idx, registered_cap)
-            .await?;
+    async fn acquire_cap_admission(&self, route: &Route) -> Result<AdmissionPermit, RelaySwitchError> {
+        let chain = self.cap_admission_target(route).await?;
         self.admission
             .acquire(chain.into_iter().map(|(key, _)| key).collect())
             .await
@@ -2077,42 +2245,20 @@ impl RelaySwitch {
         &self,
         cap_urn: &str,
     ) -> Result<Vec<(crate::bifaci::request_state::PoolKey, usize)>, RelaySwitchError> {
-        let (master_idx, registered_cap) = self
+        let route = self
             .find_route_for_cap(cap_urn, None)
             .await
             .ok_or_else(|| RelaySwitchError::NoHandler(cap_urn.to_string()))?;
-        self.cap_admission_target(master_idx, &registered_cap).await
+        self.cap_admission_target(&route).await
     }
 
+    /// Admission for a call addressed to `cartridge` on master `master_idx`:
+    /// that cartridge's `all` pool.
     async fn acquire_cartridge_admission(
         &self,
         master_idx: usize,
-        cartridge_id: &str,
+        cartridge: &InstalledCartridgeRecord,
     ) -> Result<AdmissionPermit, RelaySwitchError> {
-        let cartridge = {
-            let masters = self.masters.read().await;
-            let master = masters.get(master_idx).ok_or_else(|| {
-                RelaySwitchError::Protocol(format!(
-                    "selected master index {} no longer exists",
-                    master_idx
-                ))
-            })?;
-            let cartridges = master.installed_cartridges.read().await;
-            let mut matches = cartridges.iter().filter(|record| record.id == cartridge_id);
-            let cartridge = matches.next().cloned().ok_or_else(|| {
-                RelaySwitchError::Protocol(format!(
-                    "cartridge '{}' is not installed on master {}",
-                    cartridge_id, master_idx
-                ))
-            })?;
-            if matches.next().is_some() {
-                return Err(RelaySwitchError::Protocol(format!(
-                    "cartridge id '{}' is ambiguous on master {}; use the full install identity",
-                    cartridge_id, master_idx
-                )));
-            }
-            cartridge
-        };
         let stats = cartridge.runtime_stats.as_ref().ok_or_else(|| {
             RelaySwitchError::Protocol(format!(
                 "cartridge '{}' on master {} is missing mandatory runtime_stats",
@@ -2150,7 +2296,7 @@ impl RelaySwitch {
         &self,
         cap_urn: &str,
     ) -> Result<(String, Vec<(String, crate::bifaci::pools::PoolState)>), RelaySwitchError> {
-        let (master_idx, registered_cap) = self
+        let Route { master_idx, cap: registered_cap, cartridge } = self
             .find_route_for_cap(cap_urn, None)
             .await
             .ok_or_else(|| RelaySwitchError::NoHandler(cap_urn.to_string()))?;
@@ -2163,16 +2309,10 @@ impl RelaySwitch {
         let cartridges = master.installed_cartridges.read().await;
         let record = cartridges
             .iter()
-            .find(|record| {
-                record.attachment_error.is_none()
-                    && record
-                        .cap_urns()
-                        .iter()
-                        .any(|candidate| candidate == &registered_cap)
-            })
+            .find(|record| record.attachment_error.is_none() && cartridge.names(record))
             .ok_or_else(|| {
                 RelaySwitchError::Protocol(format!(
-                    "master {master_idx} advertises cap '{registered_cap}' without an installed-cartridge owner"
+                    "master {master_idx} no longer carries cartridge {cartridge}, chosen for cap '{registered_cap}'"
                 ))
             })?;
         let stats = record.runtime_stats.as_ref().ok_or_else(|| {
@@ -2276,6 +2416,7 @@ impl RelaySwitch {
         &self,
         key: (MessageId, MessageId),
         dest_idx: usize,
+        cartridge: CartridgeAddress,
         tx: mpsc::UnboundedSender<Frame>,
         cap_urn: Option<String>,
         permit: Option<AdmissionPermit>,
@@ -2285,6 +2426,7 @@ impl RelaySwitch {
             RoutingEntry {
                 source_master_idx: None,
                 destination_master_idx: dest_idx,
+                destination_cartridge: cartridge,
             },
             None,
             Some(tx),
@@ -2302,16 +2444,31 @@ impl RelaySwitch {
             .map_err(RelaySwitchError::Protocol)
     }
 
-    /// Forward the first REQ after registration. If the write fails there can
-    /// be no terminal response, so remove that exact request immediately;
-    /// dropping its state also releases its admission permit.
+    /// Forward the first REQ after registration, to the master and naming
+    /// the cartridge its registration was routed to: the switch addresses
+    /// every call to a cartridge, and the host delivers it there. If the
+    /// write fails there can be no terminal response, so remove that exact
+    /// request immediately; dropping its state also releases its admission
+    /// permit.
     async fn write_initial_request(
         &self,
         key: &(MessageId, MessageId),
-        dest_idx: usize,
         frame: &mut Frame,
     ) -> Result<(), RelaySwitchError> {
-        match self.write_to_master_idx(dest_idx, frame).await {
+        let routing = self
+            .requests
+            .read()
+            .await
+            .get(key)
+            .map(|state| state.routing.clone())
+            .ok_or_else(|| {
+                RelaySwitchError::Protocol(format!(
+                    "REQ ({:?}, {:?}) is forwarded without a registration",
+                    key.0, key.1
+                ))
+            })?;
+        routing.destination_cartridge.stamp(frame);
+        match self.write_to_master_idx(routing.destination_master_idx, frame).await {
             Ok(()) => Ok(()),
             Err(error) => {
                 self.requests
@@ -2338,14 +2495,12 @@ impl RelaySwitch {
         // Create response channel
         let (tx, rx) = mpsc::unbounded_channel();
 
-        // Find master that can handle this cap (no preference for internal requests)
-        let (dest_idx, registered_cap) = self
+        // The cartridge that serves this cap (no preference for internal requests)
+        let route = self
             .find_route_for_cap(cap_urn, None)
             .await
             .ok_or_else(|| RelaySwitchError::NoHandler(cap_urn.to_string()))?;
-        let permit = self
-            .acquire_cap_admission(dest_idx, &registered_cap)
-            .await?;
+        let permit = self.acquire_cap_admission(&route).await?;
 
         // Assign XID
         let xid = MessageId::Uint(self.xid_counter.fetch_add(1, Ordering::SeqCst) + 1);
@@ -2354,7 +2509,8 @@ impl RelaySwitch {
         // Register response channel + routing + rid index BEFORE sending (L7)
         self.register_external(
             key.clone(),
-            dest_idx,
+            route.master_idx,
+            route.cartridge,
             tx,
             Some(cap_urn.to_string()),
             Some(permit),
@@ -2366,8 +2522,7 @@ impl RelaySwitch {
         frame_with_xid.routing_id = Some(xid);
 
         // Forward to destination
-        self.write_initial_request(&key, dest_idx, &mut frame_with_xid)
-            .await?;
+        self.write_initial_request(&key, &mut frame_with_xid).await?;
 
         Ok((rid, rx))
     }
@@ -2389,14 +2544,12 @@ impl RelaySwitch {
         cap_urn: &str,
         preferred_cap: Option<&str>,
     ) -> Result<(MessageId, mpsc::UnboundedReceiver<Frame>), RelaySwitchError> {
-        // Find master that can handle this cap
-        let (dest_idx, registered_cap) = self
+        // The cartridge that serves this cap
+        let route = self
             .find_route_for_cap(cap_urn, preferred_cap)
             .await
             .ok_or_else(|| RelaySwitchError::NoHandler(cap_urn.to_string()))?;
-        let permit = self
-            .acquire_cap_admission(dest_idx, &registered_cap)
-            .await?;
+        let permit = self.acquire_cap_admission(&route).await?;
 
         // Assign XID
         let xid = MessageId::Uint(self.xid_counter.fetch_add(1, Ordering::SeqCst) + 1);
@@ -2408,7 +2561,8 @@ impl RelaySwitch {
         // Register response channel + routing + rid index BEFORE sending (L7)
         self.register_external(
             key.clone(),
-            dest_idx,
+            route.master_idx,
+            route.cartridge,
             tx,
             Some(cap_urn.to_string()),
             Some(permit),
@@ -2418,17 +2572,16 @@ impl RelaySwitch {
         Ok((xid, rx))
     }
 
-    /// Register an external request targeting a specific cartridge by ID.
-    ///
-    /// Instead of dispatching by cap URN, this finds the master that owns
-    /// the specified cartridge and routes directly to it. The REQ frame's
-    /// meta map gets a `target_cartridge` field so the CartridgeHostRuntime
-    /// on the receiving end routes to the correct cartridge process.
+    /// Register an external request addressed to the attached cartridge
+    /// whose id is `cartridge_id`, instead of routing it by its cap. Like
+    /// every call, its REQ reaches the cartridge's master naming the
+    /// cartridge by its full identity, and the host delivers it there.
     ///
     /// Returns `(xid, response_receiver)` — same as `register_external_request`.
     ///
     /// Fails descriptively if:
-    /// - The cartridge ID is not known to any master
+    /// - No master reports a cartridge with this id
+    /// - Several attached cartridges have this id
     /// - The master owning the cartridge is unhealthy
     pub async fn register_external_request_for_cartridge(
         &self,
@@ -2436,37 +2589,51 @@ impl RelaySwitch {
         cap_urn: &str,
         cartridge_id: &str,
     ) -> Result<(MessageId, mpsc::UnboundedReceiver<Frame>), RelaySwitchError> {
-        // Find which master owns this cartridge
-        let masters = self.masters.read().await;
-        let mut dest_idx: Option<usize> = None;
-
-        for (idx, master) in masters.iter().enumerate() {
-            let cartridges = master.installed_cartridges.read().await;
-            if cartridges.iter().any(|c| c.id == cartridge_id) {
-                dest_idx = Some(idx);
-                break;
+        // The one attached cartridge with this id, on whichever master.
+        let (dest_idx, cartridge) = {
+            let masters = self.masters.read().await;
+            let mut found: Vec<(usize, InstalledCartridgeRecord)> = Vec::new();
+            for (idx, master) in masters.iter().enumerate() {
+                let cartridges = master.installed_cartridges.read().await;
+                found.extend(
+                    cartridges
+                        .iter()
+                        .filter(|c| c.attachment_error.is_none() && c.id == cartridge_id)
+                        .map(|c| (idx, c.clone())),
+                );
             }
-        }
-
-        let dest_idx = dest_idx.ok_or_else(|| {
-            RelaySwitchError::Protocol(format!(
-                "Unknown cartridge '{}': not reported by any master. \
-                 Cannot route adapter-selection request.",
-                cartridge_id
-            ))
-        })?;
-
-        // Check master health
-        if !masters[dest_idx].healthy.load(Ordering::SeqCst) {
-            let last_error = masters[dest_idx].last_error.read().await;
-            return Err(RelaySwitchError::Protocol(format!(
-                "Master for cartridge '{}' is unhealthy: {}",
-                cartridge_id,
-                last_error.as_deref().unwrap_or("unknown error")
-            )));
-        }
-
-        drop(masters); // Release read lock before taking write locks
+            let (dest_idx, cartridge) = match found.len() {
+                0 => {
+                    return Err(RelaySwitchError::Protocol(format!(
+                        "Unknown cartridge '{}': not reported by any master. \
+                         Cannot route adapter-selection request.",
+                        cartridge_id
+                    )))
+                }
+                1 => found.remove(0),
+                _ => {
+                    let installs: Vec<String> = found
+                        .iter()
+                        .map(|(idx, c)| format!("{} on master '{}'", CartridgeAddress::of(c), masters[*idx].id))
+                        .collect();
+                    return Err(RelaySwitchError::Protocol(format!(
+                        "cartridge id '{}' names {} attached cartridges ({}); addressing is ambiguous",
+                        cartridge_id,
+                        found.len(),
+                        installs.join("; ")
+                    )));
+                }
+            };
+            if !masters[dest_idx].healthy.load(Ordering::SeqCst) {
+                let last_error = masters[dest_idx].last_error.read().await;
+                return Err(RelaySwitchError::Protocol(format!(
+                    "Master for cartridge '{}' is unhealthy: {}",
+                    cartridge_id,
+                    last_error.as_deref().unwrap_or("unknown error")
+                )));
+            }
+            (dest_idx, cartridge)
+        };
 
         // Assign XID
         let xid = MessageId::Uint(self.xid_counter.fetch_add(1, Ordering::SeqCst) + 1);
@@ -2477,11 +2644,12 @@ impl RelaySwitch {
 
         // Register response channel + routing + rid index BEFORE sending (L7)
         let permit = self
-            .acquire_cartridge_admission(dest_idx, cartridge_id)
+            .acquire_cartridge_admission(dest_idx, &cartridge)
             .await?;
         self.register_external(
             key.clone(),
             dest_idx,
+            CartridgeAddress::of(&cartridge),
             tx,
             Some(cap_urn.to_string()),
             Some(permit),
@@ -2498,11 +2666,13 @@ impl RelaySwitch {
     ///
     /// This is the post-registration counterpart to the synchronous
     /// probe `add_master` runs at handshake time. It is required for
-    /// any RelayNotify update that transitions a master's cap set
-    /// from empty to non-empty: `add_master` skipped the probe at the
-    /// initial empty advertisement, so the runtime path must not let
-    /// the master start serving caps without proving its handler
-    /// chain answers identity end-to-end.
+    /// any RelayNotify update that takes a master from no attached
+    /// cartridge to one: `add_master` skipped the probe while none was
+    /// attached, so the runtime path must not let the master start
+    /// serving caps without proving its handler chain answers identity
+    /// end-to-end. The probe is addressed to the master's first attached
+    /// cartridge; a master whose cartridges were all detached again
+    /// before the probe ran has nothing to probe and nothing to route.
     ///
     /// On success returns `Ok(())`. On failure returns a typed error
     /// string suitable for `MasterConnection.last_error`.
@@ -2519,10 +2689,23 @@ impl RelaySwitch {
         let rid = MessageId::new_uuid();
         let key = (xid.clone(), rid.clone());
 
+        let target = {
+            let masters = self.masters.read().await;
+            let master = masters
+                .get(master_idx)
+                .ok_or_else(|| format!("identity probe: master index {master_idx} no longer exists"))?;
+            let cartridges = master.installed_cartridges.read().await;
+            identity_probe_target(&cartridges)
+        };
+        let Some(target) = target else {
+            return Ok(());
+        };
+
         let (tx, mut rx) = mpsc::unbounded_channel::<Frame>();
         self.register_external(
             key.clone(),
             master_idx,
+            target.clone(),
             tx,
             Some(CAP_IDENTITY.to_string()),
             None,
@@ -2537,7 +2720,7 @@ impl RelaySwitch {
         let probe_outcome = async {
             // Send the probe frames. All five carry the same (xid, rid)
             // so the master returns its echo on the same flow.
-            for mut frame in identity_probe_frames(&rid, &xid) {
+            for mut frame in addressed_identity_probe_frames(&rid, &xid, &target) {
                 self.write_to_master_idx(master_idx, &mut frame)
                     .await
                     .map_err(|e| format!("identity probe send failed: {}", e))?;
@@ -2975,7 +3158,7 @@ impl RelaySwitch {
         // not hidden.
         const IDENTITY_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
         let mut identity_failure: Option<String> = None;
-        if !caps.is_empty() {
+        if let Some(target) = identity_probe_target(&payload.installed_cartridges) {
             let probe_started_at = std::time::Instant::now();
             let xid = MessageId::Uint(self.xid_counter.fetch_add(1, Ordering::SeqCst) + 1);
 
@@ -2988,7 +3171,7 @@ impl RelaySwitch {
             // still joins so its installed_cartridges are visible to the
             // inventory aggregate.
             let probe_result: Result<(), String> = async {
-                for mut frame in identity_probe_frames(&req_id, &xid) {
+                for mut frame in addressed_identity_probe_frames(&req_id, &xid, &target) {
                     seq_assigner.assign(&mut frame);
                     socket_writer
                         .write(&frame)
@@ -3226,99 +3409,62 @@ impl RelaySwitch {
     ) -> Result<(), RelaySwitchError> {
         match frame.frame_type {
             FrameType::Req => {
-                let cap_urn = frame.cap.as_ref().ok_or_else(|| {
+                let cap_urn = frame.cap.clone().ok_or_else(|| {
                     RelaySwitchError::Protocol("REQ frame missing cap URN".to_string())
                 })?;
+                let cap_urn = &cap_urn;
 
-                // Check for target_cartridge in meta — if present, route to that
-                // cartridge's master directly instead of using cap-based dispatch
-                let target_cartridge_id = frame.meta.as_ref().and_then(|m| {
-                    m.get("target_cartridge").and_then(|v| {
-                        if let ciborium::Value::Text(s) = v {
-                            Some(s.clone())
-                        } else {
-                            None
-                        }
-                    })
-                });
-
-                let (dest_idx, admission_cap, admission_cartridge) =
-                    if let Some(ref cartridge_id) = target_cartridge_id {
-                        // Direct routing by cartridge ID
-                        let masters = self.masters.read().await;
-                        let mut found = None;
-                        for (idx, master) in masters.iter().enumerate() {
-                            let cartridges = master.installed_cartridges.read().await;
-                            if cartridges.iter().any(|c| &c.id == cartridge_id) {
-                                found = Some(idx);
-                                break;
-                            }
-                        }
-                        let dest = found.ok_or_else(|| {
-                            RelaySwitchError::Protocol(format!(
-                                "Unknown cartridge '{}': not reported by any master",
-                                cartridge_id
-                            ))
-                        })?;
-                        (dest, None, Some(cartridge_id.clone()))
-                    } else {
-                        // Standard cap-based dispatch
-                        let (dest, registered_cap) = self
-                            .find_route_for_cap(cap_urn, preferred_cap)
-                            .await
-                            .ok_or_else(|| RelaySwitchError::NoHandler(cap_urn.clone()))?;
-                        (dest, Some(registered_cap), None)
-                    };
+                // The switch alone names the cartridge a call goes to. A
+                // caller addresses one through
+                // `register_external_request_for_cartridge`, never in the
+                // REQ it gives.
+                if frame
+                    .meta
+                    .as_ref()
+                    .is_some_and(|meta| meta.contains_key(TARGET_CARTRIDGE_META))
+                {
+                    return Err(RelaySwitchError::Protocol(format!(
+                        "REQ for '{cap_urn}' names its cartridge ('{TARGET_CARTRIDGE_META}'): the switch \
+                         addresses every call itself; address a cartridge with \
+                         register_external_request_for_cartridge"
+                    )));
+                }
 
                 // A REQ arriving WITH an XID is the pre-registered path:
                 // the caller obtained the XID (and its response channel) from
                 // `register_external_request*` and is now sending the frames
                 // itself. The request is already in the table — registering
-                // again would violate L7's register-once. Route to the
-                // REGISTERED destination (the registration's dispatch
+                // again would violate L7's register-once. It goes where its
+                // registration routed it (the registration's dispatch
                 // decision is authoritative). An XID-stamped REQ with no
                 // registration is a caller bug and fails hard.
                 if let Some(existing_xid) = frame.routing_id.clone() {
                     let key = (existing_xid, frame.id.clone());
-                    let registered_dest = self
-                        .requests
-                        .read()
-                        .await
-                        .get(&key)
-                        .map(|state| state.routing.destination_master_idx);
-                    let Some(dest) = registered_dest else {
+                    if self.requests.read().await.get(&key).is_none() {
                         return Err(RelaySwitchError::Protocol(format!(
-                            "REQ ({}, {}) carries an XID but was never registered —                              obtain the XID from register_external_request (L7)",
+                            "REQ ({}, {}) carries an XID but was never registered — \
+                             obtain the XID from register_external_request (L7)",
                             key.0, key.1
                         )));
-                    };
-                    self.write_initial_request(&key, dest, &mut frame).await?;
+                    }
+                    self.write_initial_request(&key, &mut frame).await?;
                     return Ok(());
                 }
 
-                // No XID: first arrival at the RelaySwitch — assign and
-                // register (origin None = external caller via send_to_master,
-                // no response channel; responses return via
+                // No XID: first arrival at the RelaySwitch — route, admit,
+                // assign and register (origin None = external caller via
+                // send_to_master, no response channel; responses return via
                 // read_from_masters), then forward (L7).
+                let route = self
+                    .find_route_for_cap(cap_urn, preferred_cap)
+                    .await
+                    .ok_or_else(|| RelaySwitchError::NoHandler(cap_urn.clone()))?;
                 let xid = MessageId::Uint(self.xid_counter.fetch_add(1, Ordering::SeqCst) + 1);
                 frame.routing_id = Some(xid.clone());
                 let key = (xid, frame.id.clone());
-                let permit = match (admission_cap.as_deref(), admission_cartridge.as_deref()) {
-                    (Some(registered_cap), None) => {
-                        self.acquire_cap_admission(dest_idx, registered_cap).await?
-                    }
-                    (None, Some(cartridge_id)) => {
-                        self.acquire_cartridge_admission(dest_idx, cartridge_id)
-                            .await?
-                    }
-                    _ => {
-                        return Err(RelaySwitchError::Protocol(
-                            "request has an invalid admission target".to_string(),
-                        ))
-                    }
-                };
+                let permit = self.acquire_cap_admission(&route).await?;
 
-                let initial_credit = self.master_initial_credit(dest_idx).await;
+                let initial_credit = self.master_initial_credit(route.master_idx).await;
                 self.requests
                     .write()
                     .await
@@ -3327,7 +3473,8 @@ impl RelaySwitch {
                         RequestState::new(
                             RoutingEntry {
                                 source_master_idx: None,
-                                destination_master_idx: dest_idx,
+                                destination_master_idx: route.master_idx,
+                                destination_cartridge: route.cartridge,
                             },
                             None,
                             None,
@@ -3340,8 +3487,7 @@ impl RelaySwitch {
                     .map_err(RelaySwitchError::Protocol)?;
 
                 // Forward to destination with XID
-                self.write_initial_request(&key, dest_idx, &mut frame)
-                    .await?;
+                self.write_initial_request(&key, &mut frame).await?;
                 Ok(())
             }
 
@@ -3574,26 +3720,8 @@ impl RelaySwitch {
     // INTERNAL ROUTING
     // =========================================================================
 
-    /// Find which master handles a given cap URN.
-    ///
-    /// ## Routing semantics
-    ///
-    /// Uses `is_dispatchable(candidate, request)` to find all masters that can
-    /// legally handle the request. A candidate is dispatchable if:
-    /// - Its input handling is compatible with the request's input
-    /// - Its output guarantees meet the request's output requirements
-    /// - Its cap-tags satisfy all explicit request constraints
-    ///
-    /// Among dispatchable matches, ranking prefers:
-    /// 1. Equivalent matches (distance 0)
-    /// 2. More specific candidates (positive distance) - refinements
-    /// 3. More generic candidates (negative distance) - fallbacks
-    ///
-    /// ## With preference (`preferred_cap = Some(cap_urn)`)
-    ///
-    /// Among dispatchable matches, the master whose registered cap is
-    /// equivalent to the preferred cap wins. If no equivalent match, falls
-    /// back to specificity-based ranking.
+    /// The master of the cartridge a cap's call is routed to
+    /// ([`Self::find_route_for_cap`]), or `None` when nothing serves it.
     async fn find_master_for_cap(
         &self,
         cap_urn: &str,
@@ -3601,14 +3729,26 @@ impl RelaySwitch {
     ) -> Option<usize> {
         self.find_route_for_cap(cap_urn, preferred_cap)
             .await
-            .map(|(master_idx, _)| master_idx)
+            .map(|route| route.master_idx)
     }
 
-    async fn find_route_for_cap(
-        &self,
-        cap_urn: &str,
-        preferred_cap: Option<&str>,
-    ) -> Option<(usize, String)> {
+    /// The cartridge a call for `cap_urn` is routed to, among every cap of
+    /// every attached cartridge of every healthy master, in the order they
+    /// were attached (docs 14.2, Choosing the host). The switch chooses a
+    /// cartridge, not a host: two cartridges serving one cap are two entries,
+    /// whichever masters hold them, and neither refuses the call.
+    ///
+    /// A candidate serves the request when `is_dispatchable(candidate,
+    /// request)`. Among those, the first equivalent to `preferred_cap` when
+    /// the caller names one; otherwise the ranking's first: equivalent
+    /// (distance 0), then more specific, then more generic, and of equals the
+    /// first attached.
+    ///
+    /// `None` when nothing serves the call. A route names the master and the
+    /// cartridge, so one identity attached on two masters is addressed apart;
+    /// two artifacts of one identity on one host are refused by that host
+    /// when they attach and are never in the table.
+    async fn find_route_for_cap(&self, cap_urn: &str, preferred_cap: Option<&str>) -> Option<Route> {
         let request_urn = match crate::CapUrn::from_string(cap_urn) {
             Ok(u) => u,
             Err(_) => return None,
@@ -3619,60 +3759,48 @@ impl RelaySwitch {
         // Parse preferred cap URN if provided
         let preferred_urn = preferred_cap.and_then(|p| crate::CapUrn::from_string(p).ok());
 
-        // Collect ALL dispatchable masters with their specificity scores.
-        let mut matches: Vec<(usize, String, isize, bool)> = Vec::new();
+        // Every serving entry, with its distance and whether it is preferred.
+        let mut matches: Vec<(&RouteEntry, isize, bool)> = Vec::new();
 
         let cap_table = self.cap_table.read().await;
-        for (registered_cap, master_idx) in cap_table.iter() {
-            if let Ok(registered_urn) = crate::CapUrn::from_string(registered_cap) {
-                let dispatchable = registered_urn.is_dispatchable(&request_urn);
-                // Use is_dispatchable: can this candidate handle this request?
-                if dispatchable {
+        for entry in cap_table.iter() {
+            if let Ok(registered_urn) = crate::CapUrn::from_string(&entry.cap) {
+                if registered_urn.is_dispatchable(&request_urn) {
                     let specificity = registered_urn.specificity();
                     let signed_distance = specificity as isize - request_specificity as isize;
-                    // Check if this registered cap is equivalent to the preferred cap
                     let is_preferred = preferred_urn
                         .as_ref()
                         .map_or(false, |pref| pref.is_equivalent(&registered_urn));
-                    matches.push((
-                        *master_idx,
-                        registered_cap.clone(),
-                        signed_distance,
-                        is_preferred,
-                    ));
+                    matches.push((entry, signed_distance, is_preferred));
                 }
             }
         }
 
-        if matches.is_empty() {
-            return None;
-        }
-
-        // If any match is preferred, pick the first preferred match.
-        if let Some((idx, registered_cap, _, _)) = matches.iter().find(|(_, _, _, pref)| *pref) {
-            return Some((*idx, registered_cap.clone()));
-        }
-
-        // Ranking: prefer equivalent (0), then more specific (+), then more generic (-)
-        // Sort by: (is_negative, abs_distance) so positives come before negatives at same abs
-        matches.sort_by(|a, b| {
-            let (_, _, dist_a, _) = a;
-            let (_, _, dist_b, _) = b;
-
-            // First: non-negative distances before negative
-            match (dist_a >= &0, dist_b >= &0) {
-                (true, false) => std::cmp::Ordering::Less,
-                (false, true) => std::cmp::Ordering::Greater,
-                _ => {
-                    // Same sign: prefer smaller absolute distance
-                    dist_a.unsigned_abs().cmp(&dist_b.unsigned_abs())
+        let chosen = match matches.iter().find(|(_, _, preferred)| *preferred) {
+            Some((entry, _, _)) => *entry,
+            None => {
+                // Ranking: prefer equivalent (0), then more specific (+), then
+                // more generic (-). The sort is stable, so of equals the first
+                // attached comes first.
+                matches.sort_by(|(_, dist_a, _), (_, dist_b, _)| {
+                    match (dist_a >= &0, dist_b >= &0) {
+                        (true, false) => std::cmp::Ordering::Less,
+                        (false, true) => std::cmp::Ordering::Greater,
+                        _ => dist_a.unsigned_abs().cmp(&dist_b.unsigned_abs()),
+                    }
+                });
+                match matches.first() {
+                    Some((entry, _, _)) => *entry,
+                    None => return None,
                 }
             }
-        });
+        };
 
-        matches
-            .first()
-            .map(|(idx, registered_cap, _, _)| (*idx, registered_cap.clone()))
+        Some(Route {
+            master_idx: chosen.master_idx,
+            cap: chosen.cap.clone(),
+            cartridge: chosen.cartridge.clone(),
+        })
     }
 
     /// Bring a provider for the peer requests no master serves, holding each
@@ -3840,7 +3968,7 @@ impl RelaySwitch {
             .clone()
             .expect("a peer REQ is given its routing id before it is routed");
 
-        // Find destination master (no preference for peer requests)
+        // The cartridge that serves it (no preference for peer requests).
         let route = self.find_route_for_cap(cap_urn, None).await;
         if route.is_none() {
             if let Some(providing) = self.peer_providing.get() {
@@ -3881,7 +4009,8 @@ impl RelaySwitch {
                 .await;
             return Ok(None);
         }
-        let (dest_idx, _registered_cap) = route.unwrap();
+        let route = route.expect("a route that is none returned above");
+        let dest_idx = route.master_idx;
 
         let rid = frame.id.clone();
         let key = (xid.clone(), rid.clone());
@@ -3900,6 +4029,7 @@ impl RelaySwitch {
                         RoutingEntry {
                             source_master_idx: Some(source_idx),
                             destination_master_idx: dest_idx,
+                            destination_cartridge: route.cartridge,
                         },
                         Some(source_idx),
                         None,
@@ -3937,8 +4067,7 @@ impl RelaySwitch {
         }
 
         // Forward to destination with XID
-        self.write_initial_request(&key, dest_idx, &mut frame)
-            .await?;
+        self.write_initial_request(&key, &mut frame).await?;
 
         // Do NOT return to engine (internal routing)
         Ok(None)
@@ -4223,24 +4352,24 @@ impl RelaySwitch {
                 let new_caps = payload.cap_urns();
                 self.configure_master_admission(source_idx, &payload.installed_cartridges)?;
 
-                // Detect transition from empty → non-empty caps. The
-                // initial RelayNotify (during `add_master`) skipped
-                // the identity probe when caps were empty; if the
-                // host now advertises a real handler chain we must
-                // probe it end-to-end before letting the new caps
-                // become routable. The master is held unhealthy
-                // until the probe driver task confirms identity.
+                // Detect the transition from no attached cartridge to
+                // one. The initial RelayNotify (during `add_master`)
+                // skipped the identity probe when the host had none
+                // attached; if the host now attaches one we must probe
+                // it end-to-end before letting the new caps become
+                // routable. The master is held unhealthy until the
+                // probe driver task confirms identity.
                 let probe_required = {
                     let masters = self.masters.read().await;
-                    let prior_caps_empty = if let Some(master) = masters.get(source_idx) {
-                        master.caps.read().await.is_empty()
+                    let prior_unattached = if let Some(master) = masters.get(source_idx) {
+                        identity_probe_target(&master.installed_cartridges.read().await).is_none()
                     } else {
                         // No master at this index — drop the update
                         // silently, the master's reader will exit on
                         // its own.
                         return Ok(Some(frame));
                     };
-                    prior_caps_empty && !new_caps.is_empty()
+                    prior_unattached && identity_probe_target(&payload.installed_cartridges).is_some()
                 };
 
                 // Apply the update. We always write the new
@@ -4508,15 +4637,24 @@ impl RelaySwitch {
     // TABLE MANAGEMENT
     // =========================================================================
 
-    /// Rebuild cap_table from all healthy masters.
+    /// Rebuild cap_table from all healthy masters: one entry per cap of every
+    /// attached cartridge (none with an attachment error), in the order the
+    /// masters and their cartridges were attached.
     async fn rebuild_cap_table(&self) {
         let mut new_cap_table = Vec::new();
         let masters = self.masters.read().await;
         for (idx, master) in masters.iter().enumerate() {
             if master.healthy.load(Ordering::SeqCst) {
-                let caps = master.caps.read().await;
-                for cap in caps.iter() {
-                    new_cap_table.push((cap.clone(), idx));
+                let cartridges = master.installed_cartridges.read().await;
+                for cartridge in cartridges.iter().filter(|c| c.attachment_error.is_none()) {
+                    let address = CartridgeAddress::of(cartridge);
+                    for cap in cartridge.cap_urns() {
+                        new_cap_table.push(RouteEntry {
+                            cap,
+                            master_idx: idx,
+                            cartridge: address.clone(),
+                        });
+                    }
                 }
             }
         }
@@ -4865,6 +5003,14 @@ fn parse_relay_notify_payload(
 
 #[cfg(test)]
 mod tests {
+    /// A directory hash no other mock cartridge of this test binary has: each
+    /// mock master advertises a cartridge of its own identity, as distinct
+    /// installs do. A host refuses two artifacts of one identity.
+    fn unique_test_sha256() -> String {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        format!("{:064x}", NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst))
+    }
+
     use super::*;
     use crate::bifaci::frame::{Frame, SeqAssigner};
     use crate::bifaci::local_socket::UnixStream;
@@ -5261,7 +5407,7 @@ mod tests {
                     "channel": "release",
                     "id": "test-cartridge",
                     "version": "0.0.0",
-                    "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                    "sha256": unique_test_sha256(),
                     "runtime_stats": {
                         "running": true,
                         "pools": test_pool_states_json(
@@ -5673,6 +5819,156 @@ mod tests {
         caller.abort();
     }
 
+    // TEST7420: one master carries two cartridges that serve one cap. Each
+    // call is addressed to the cartridge the router chooses, the first
+    // attached, by its full identity, and admitted against that cartridge's
+    // pools: with its `all` pool of one held, a second call waits, though the
+    // other cartridge's pool is free.
+    #[tokio::test]
+    async fn test7420_two_cartridges_on_one_master_serve_one_cap_and_each_call_is_addressed_and_admitted_on_the_chosen_one() {
+        const SERVED: &str = "cap:in=\"media:void\";stamp;out=\"media:void\"";
+        fn cartridge(id: &str, sha256: &str, all: u64) -> serde_json::Value {
+            serde_json::json!({
+                "registry_url": null,
+                "channel": "release",
+                "id": id,
+                "version": "1.0.0",
+                "sha256": sha256,
+                "runtime_stats": {
+                    "running": true,
+                    "pools": test_pool_states_json(&["cap:effect=none", SERVED], all, 0),
+                    "active_request_count": 0,
+                    "peer_request_count": 0,
+                    "memory_footprint_mb": 0,
+                    "memory_rss_mb": 0,
+                    "restart_count": 0
+                },
+                "cap_groups": [{
+                    "name": "stamp",
+                    "caps": [
+                        {"urn": "cap:effect=none", "title": "identity", "aliases": ["identity"], "args": []},
+                        {"urn": SERVED, "title": "stamp", "aliases": ["stamp"], "args": []}
+                    ],
+                    "adapter_urns": []
+                }]
+            })
+        }
+        let first_sha = "a".repeat(64);
+        let second_sha = "b".repeat(64);
+
+        let (engine_sock, slave_sock) = UnixStream::pair().unwrap();
+        let (req_tx, mut req_rx) = tokio::sync::mpsc::unbounded_channel::<Frame>();
+        let master = tokio::spawn({
+            let roster = serde_json::json!({
+                "installed_cartridges": [
+                    cartridge("stamper-a", &first_sha, 1),
+                    cartridge("stamper-b", &second_sha, 8),
+                ]
+            });
+            async move {
+                let (mut reader, mut writer) = slave_notify_with_identity(
+                    slave_sock,
+                    &serde_json::json!(["cap:effect=none"]),
+                    &Limits::default(),
+                )
+                .await;
+                writer
+                    .write(&Frame::relay_notify(&serde_json::to_vec(&roster).unwrap(), &Limits::default()))
+                    .await
+                    .unwrap();
+                while let Ok(Some(frame)) = reader.read().await {
+                    if frame.frame_type == FrameType::Req {
+                        let _ = req_tx.send(frame);
+                    }
+                }
+            }
+        });
+
+        let switch = Arc::new(
+            RelaySwitch::new(wrap_with_test_ids(vec![engine_sock]), test_fabric_registry(), test_policy())
+                .await
+                .unwrap(),
+        );
+        // Consume the two-cartridge roster before the engine calls.
+        switch.read_from_masters().await.unwrap();
+
+        let (_first, _first_rx) = switch.execute_cap(SERVED, vec![], "application/cbor").await.unwrap();
+        let req = tokio::time::timeout(std::time::Duration::from_secs(2), req_rx.recv())
+            .await
+            .expect("the first call reaches the master")
+            .expect("the master is connected");
+        let named = req
+            .meta
+            .as_ref()
+            .and_then(|meta| meta.get(TARGET_CARTRIDGE_META))
+            .expect("the switch names the cartridge the call is addressed to");
+        assert_eq!(
+            CartridgeAddress::from_meta(named).unwrap(),
+            CartridgeAddress {
+                registry_url: None,
+                channel: crate::bifaci::cartridge_repo::CartridgeChannel::Release,
+                id: "stamper-a".to_string(),
+                version: "1.0.0".to_string(),
+                sha256: first_sha.clone(),
+            },
+            "the call is addressed to the first attached cartridge"
+        );
+
+        let queued_switch = switch.clone();
+        let second_call =
+            tokio::spawn(async move { queued_switch.execute_cap(SERVED, vec![], "application/cbor").await });
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert!(
+            !second_call.is_finished(),
+            "the second call waits for the chosen cartridge's one permit, though the other cartridge is free"
+        );
+        assert!(req_rx.try_recv().is_err(), "no second call reaches the master");
+
+        second_call.abort();
+        drop(switch);
+        master.abort();
+    }
+
+    // TEST7424: a master's identity probe is addressed to its first attached
+    // cartridge in attach order. A cartridge its host refused — a twin of
+    // another artifact of one identity among them — is not attached and is
+    // passed over; a master with no attached cartridge is not probed.
+    #[test]
+    fn test7424_the_identity_probe_is_addressed_to_the_first_attached_cartridge() {
+        fn record(id: &str, sha256: &str, refused: Option<CartridgeAttachmentErrorKind>) -> InstalledCartridgeRecord {
+            let mut record: InstalledCartridgeRecord = serde_json::from_value(serde_json::json!({
+                "registry_url": null,
+                "channel": "release",
+                "id": id,
+                "version": "1.0.0",
+                "sha256": sha256,
+                "cap_groups": []
+            }))
+            .expect("the record parses");
+            record.attachment_error = refused.map(|kind| CartridgeAttachmentError {
+                kind,
+                message: format!("{id} is refused"),
+                detected_at_unix_seconds: 0,
+            });
+            record
+        }
+        let twin = record("twin", &"a".repeat(64), Some(CartridgeAttachmentErrorKind::Duplicate));
+        let first = record("first", &"b".repeat(64), None);
+        let second = record("second", &"c".repeat(64), None);
+
+        assert_eq!(
+            identity_probe_target(&[twin.clone(), twin.clone(), first.clone(), second.clone()]),
+            Some(CartridgeAddress::of(&first)),
+            "the first attached cartridge is probed, past the refused twins"
+        );
+        assert_eq!(
+            identity_probe_target(&[second.clone(), first]),
+            Some(CartridgeAddress::of(&second)),
+            "attach order decides, not the identity"
+        );
+        assert_eq!(identity_probe_target(&[twin.clone(), twin]), None, "nothing attached is probed");
+    }
+
     // TEST7113: a capacity-one cartridge owns only the active body. If that
     // invocation dies, its ERR releases the slot and the next queued body is
     // dispatched; the queued body is not failed as pending work of the dead
@@ -5698,7 +5994,7 @@ mod tests {
                     "channel": "release",
                     "id": "test-cartridge",
                     "version": "0.0.0",
-                    "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                    "sha256": unique_test_sha256(),
                     "runtime_stats": {
                         "running": true,
                         "pools": test_pool_states_json(&["cap:effect=none"], 1, 1),
@@ -5885,7 +6181,7 @@ mod tests {
                     "channel": "release",
                     "id": "test-cartridge",
                     "version": "0.0.0",
-                    "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                    "sha256": unique_test_sha256(),
                     "runtime_stats": {
                         "running": true,
                         "pools": test_pool_states_json(
@@ -6909,7 +7205,7 @@ mod tests {
                         "channel": "release",
                         "id": "broken-cartridge",
                         "version": "0.0.0",
-                        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                        "sha256": unique_test_sha256(),
                     "runtime_stats": {
                         "running": true,
                         "pools": test_pool_states_json(&["cap:effect=none"], 0, 0),
@@ -7019,7 +7315,7 @@ mod tests {
                         "channel": "release",
                         "id": "test-cartridge",
                         "version": "0.0.0",
-                        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                        "sha256": unique_test_sha256(),
                     "runtime_stats": {
                         "running": true,
                         "pools": test_pool_states_json(&["cap:effect=none", "cap:in=\"media:void\";test;out=\"media:void\""], 0, 0),
@@ -7124,7 +7420,7 @@ mod tests {
         // the relay refuses to route to this master.
         let cap_table = switch.cap_table.read().await;
         assert!(
-            !cap_table.iter().any(|(urn, _)| urn.contains("test")),
+            !cap_table.iter().any(|entry| entry.cap.contains("test")),
             "unverified master's caps must be excluded from cap_table, got: {:?}",
             *cap_table
         );
@@ -8451,6 +8747,7 @@ mod tests {
                 CartridgeAttachmentErrorKind::FabricManifestVersionMismatch,
                 "fabric_manifest_version_mismatch",
             ),
+            (CartridgeAttachmentErrorKind::Duplicate, "duplicate"),
         ];
         for (variant, expected) in cases {
             let json = serde_json::to_string(&variant).expect("variant must serialize");
@@ -8475,7 +8772,7 @@ mod tests {
     #[test]
     fn test1721_kind_decodes_wire_format_into_expected_variants() {
         use super::CartridgeAttachmentErrorKind;
-        let cases: [(&str, CartridgeAttachmentErrorKind); 11] = [
+        let cases: [(&str, CartridgeAttachmentErrorKind); 12] = [
             ("incompatible", CartridgeAttachmentErrorKind::Incompatible),
             (
                 "manifest_invalid",
@@ -8505,6 +8802,7 @@ mod tests {
                 "fabric_manifest_version_mismatch",
                 CartridgeAttachmentErrorKind::FabricManifestVersionMismatch,
             ),
+            ("duplicate", CartridgeAttachmentErrorKind::Duplicate),
         ];
         for (raw, expected_variant) in cases {
             let json = format!("\"{}\"", raw);
@@ -8889,7 +9187,7 @@ mod tests {
                         "channel": "release",
                         "id": "test-cartridge",
                         "version": "0.0.0",
-                        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                        "sha256": unique_test_sha256(),
                     "runtime_stats": {
                         "running": true,
                         "pools": test_pool_states_json(&["cap:effect=none"], 0, 0),
@@ -9035,6 +9333,7 @@ mod tests {
                     RoutingEntry {
                         source_master_idx: None,
                         destination_master_idx: 0,
+                        destination_cartridge: crate::bifaci::request_state::test_cartridge("test"),
                     },
                     None,
                     Some(tx),
@@ -9115,6 +9414,7 @@ mod tests {
                     RoutingEntry {
                         source_master_idx: None,
                         destination_master_idx: 0,
+                        destination_cartridge: crate::bifaci::request_state::test_cartridge("test"),
                     },
                     None,
                     Some(tx),
@@ -9186,6 +9486,7 @@ mod tests {
                         RoutingEntry {
                             source_master_idx: None,
                             destination_master_idx: 0,
+                            destination_cartridge: crate::bifaci::request_state::test_cartridge("test"),
                         },
                         None,
                         Some(ptx),
@@ -9201,6 +9502,7 @@ mod tests {
                         RoutingEntry {
                             source_master_idx: Some(0),
                             destination_master_idx: 0,
+                            destination_cartridge: crate::bifaci::request_state::test_cartridge("test"),
                         },
                         Some(0),
                         None,
@@ -9281,6 +9583,7 @@ mod tests {
                         RoutingEntry {
                             source_master_idx: None,
                             destination_master_idx: 0,
+                            destination_cartridge: crate::bifaci::request_state::test_cartridge("test"),
                         },
                         None,
                         Some(ptx),
@@ -9296,6 +9599,7 @@ mod tests {
                         RoutingEntry {
                             source_master_idx: Some(0),
                             destination_master_idx: 0,
+                            destination_cartridge: crate::bifaci::request_state::test_cartridge("test"),
                         },
                         Some(0),
                         None,
@@ -9393,6 +9697,7 @@ mod tests {
                     RoutingEntry {
                         source_master_idx: None,
                         destination_master_idx: 0,
+                        destination_cartridge: crate::bifaci::request_state::test_cartridge("test"),
                     },
                     None,
                     Some(tx),
@@ -9488,6 +9793,7 @@ mod tests {
                             RoutingEntry {
                                 source_master_idx: None,
                                 destination_master_idx: 0,
+                                destination_cartridge: crate::bifaci::request_state::test_cartridge("test"),
                             },
                             None,
                             Some(tx),
@@ -9603,6 +9909,7 @@ mod tests {
                     RoutingEntry {
                         source_master_idx: None,
                         destination_master_idx: 0,
+                        destination_cartridge: crate::bifaci::request_state::test_cartridge("test"),
                     },
                     None,
                     Some(tx),
@@ -9687,6 +9994,7 @@ mod tests {
                     RoutingEntry {
                         source_master_idx: None,
                         destination_master_idx: 0,
+                        destination_cartridge: crate::bifaci::request_state::test_cartridge("test"),
                     },
                     None,
                     Some(tx),
@@ -9872,6 +10180,7 @@ mod tests {
                     RoutingEntry {
                         source_master_idx: None,
                         destination_master_idx: 0,
+                        destination_cartridge: crate::bifaci::request_state::test_cartridge("test"),
                     },
                     None,
                     Some(tx),
@@ -9972,6 +10281,7 @@ mod tests {
                     RoutingEntry {
                         source_master_idx: None,
                         destination_master_idx: 0,
+                        destination_cartridge: crate::bifaci::request_state::test_cartridge("test"),
                     },
                     None,
                     None,

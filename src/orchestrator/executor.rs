@@ -25,7 +25,7 @@ use crate::{
     Frame, FrameReader, FrameType, FrameWriter, Limits, MessageId, RelayNotifyCapabilitiesPayload,
     RelaySlave, RelaySwitch, DEFAULT_MAX_CHUNK,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -218,12 +218,12 @@ pub enum ExecutionError {
     #[error("Cartridge not found for cap: {cap_urn}")]
     CartridgeNotFound { cap_urn: String },
 
-    /// Several of the registry's cartridges provide a cap, and which one runs
-    /// it was not chosen: none of them is installed, or several are. Which
-    /// one is the person's to say — by installing it — and is never taken
-    /// for them.
-    #[error("several cartridges provide {cap_urn} ({}), and {}", providers.join(", "), if *installed { "several of them are installed" } else { "none of them is installed" })]
-    CartridgeNotChosen { cap_urn: String, providers: Vec<String>, installed: bool },
+    /// Several of the registry's cartridges provide a cap and none of them
+    /// is installed. Which one to install is the person's to say, and is
+    /// never chosen for them. Several installed ones are each attached, and
+    /// the router chooses among them for every call.
+    #[error("several cartridges provide {cap_urn} ({}), and none of them is installed: install the one to use", providers.join(", "))]
+    CartridgeNotChosen { cap_urn: String, providers: Vec<String> },
 
     #[error("Cartridge download failed: {0}")]
     CartridgeDownloadFailed(String),
@@ -1107,12 +1107,15 @@ impl CartridgeManager {
         &self,
         cap_urns: &[&str],
     ) -> Result<Vec<HostableCartridge>, ExecutionError> {
-        // The cartridges the DAG needs, each once, by entry point.
-        let mut cartridges: HashMap<PathBuf, CartridgeRef> = HashMap::new();
+        // The cartridges the DAG needs, each once, by entry point: in that
+        // order they are attached, and the router takes the first attached
+        // of equal providers.
+        let mut cartridges: BTreeMap<PathBuf, CartridgeRef> = BTreeMap::new();
 
         for &cap_urn in cap_urns {
-            let cartridge = self.find_cartridge(cap_urn).await?;
-            cartridges.insert(cartridge.entry_point().to_path_buf(), cartridge);
+            for cartridge in self.find_cartridges(cap_urn).await? {
+                cartridges.insert(cartridge.entry_point().to_path_buf(), cartridge);
+            }
         }
 
         // Also include ALL dev cartridges — they may be needed for peer request
@@ -1130,9 +1133,9 @@ impl CartridgeManager {
         // runs, and it may be older than the registry's latest. These were a
         // placeholder group holding only the identity cap, on the expectation
         // that the switch's identity probe would start the cartridge and its
-        // HELLO would bring the real caps. The probe goes to the host, which
-        // hands it to the first cartridge serving identity — and every
-        // cartridge serves identity. So only the first cartridge hosted was
+        // HELLO would bring the real caps. The switch addresses the probe to
+        // the first cartridge serving identity — and every cartridge serves
+        // identity. So only the first cartridge hosted was
         // ever started that way: with a bundled cartridge ahead of it, or a
         // second registry cartridge after it, a registry cap waited 15 s for
         // an advertisement that never came.
@@ -1245,9 +1248,13 @@ impl CartridgeManager {
             .await
     }
 
-    /// The cartridge that provides a cap URN: a dev cartridge this manager
-    /// was given, else its registry's, installed when it is not.
-    async fn find_cartridge(&self, cap_urn: &str) -> Result<CartridgeRef, ExecutionError> {
+    /// The cartridges that provide a cap URN: a dev cartridge this manager
+    /// was given, else its registry's. Of the registry's, the one that
+    /// provides it, installed when it is not; of several, every one that is
+    /// installed, each to be attached so the router chooses among them for
+    /// every call. Several and none installed is refused, naming them:
+    /// which to install is the person's to say.
+    async fn find_cartridges(&self, cap_urn: &str) -> Result<Vec<CartridgeRef>, ExecutionError> {
         let requested_urn =
             CapUrn::from_string(cap_urn).map_err(|e| ExecutionError::CartridgeNotFound {
                 cap_urn: format!("Invalid URN: {}: {}", cap_urn, e),
@@ -1267,48 +1274,38 @@ impl CartridgeManager {
                 // cap.urn is the declared candidate cap; requested_urn is the
                 // resolved cap we must run.
                 if cap.urn.is_equivalent(&requested_urn) {
-                    return Ok(CartridgeRef::Dev(bin_path.clone()));
+                    return Ok(vec![CartridgeRef::Dev(bin_path.clone())]);
                 }
             }
         }
 
         // Else the registry's: the one cartridge that provides it, installed
-        // when it is not; or, of several, the one installed.
+        // when it is not; or, of several, every one installed.
         let suggestions = self.cartridge_repo.get_suggestions_for_cap(cap_urn).await;
-        let cartridge_id = match suggestions.as_slice() {
-            [] => {
-                return Err(ExecutionError::CartridgeNotFound {
-                    cap_urn: cap_urn.to_string(),
-                })
-            }
-            [only] => only.cartridge_id.clone(),
+        match suggestions.as_slice() {
+            [] => Err(ExecutionError::CartridgeNotFound {
+                cap_urn: cap_urn.to_string(),
+            }),
+            [only] => Ok(vec![CartridgeRef::Installed(
+                self.installed_cartridge(&only.cartridge_id).await?,
+            )]),
             several => {
                 let mut installed = Vec::new();
                 for suggestion in several {
                     if self.installed_path(&suggestion.cartridge_id).await?.is_some() {
-                        installed.push(suggestion.cartridge_id.clone());
+                        installed.push(CartridgeRef::Installed(
+                            self.installed_cartridge(&suggestion.cartridge_id).await?,
+                        ));
                     }
                 }
-                match installed.as_slice() {
-                    [one] => one.clone(),
-                    [] => {
-                        return Err(ExecutionError::CartridgeNotChosen {
-                            cap_urn: cap_urn.to_string(),
-                            providers: several.iter().map(|s| s.cartridge_id.clone()).collect(),
-                            installed: false,
-                        })
-                    }
-                    _ => {
-                        return Err(ExecutionError::CartridgeNotChosen {
-                            cap_urn: cap_urn.to_string(),
-                            providers: installed,
-                            installed: true,
-                        })
-                    }
+                if installed.is_empty() {
+                    let mut providers: Vec<String> = several.iter().map(|s| s.cartridge_id.clone()).collect();
+                    providers.sort();
+                    return Err(ExecutionError::CartridgeNotChosen { cap_urn: cap_urn.to_string(), providers });
                 }
+                Ok(installed)
             }
-        };
-        Ok(CartridgeRef::Installed(self.installed_cartridge(&cartridge_id).await?))
+        }
     }
 
     /// Cartridge `cartridge_id`'s installed version from this manager's
@@ -4592,6 +4589,68 @@ pub async fn bundled_cartridge_adapter_groups(
 
 #[cfg(test)]
 mod tests {
+    // TEST8513: a step whose cap several of the registry's cartridges provide,
+    // none of them installed, is refused naming each of them: which one to
+    // install is the person's to say, and none is chosen for them.
+    #[tokio::test]
+    async fn test8513_several_registry_providers_and_none_installed_is_refused_naming_them() {
+        use crate::bifaci::cartridge_repo::tests::{
+            build_cap, build_cap_group, build_cartridge_info, hold_synced, test_charter_trust,
+        };
+        const REGISTRY: &str = "https://example.com/cartridges";
+        const SERVED: &str = "cap:in=\"media:void\";stamp;out=\"media:void\"";
+        let stamper = |id: &str| {
+            build_cartridge_info(
+                id,
+                id,
+                vec![build_cap_group(
+                    "stamp",
+                    vec![
+                        build_cap(crate::standard::caps::CAP_IDENTITY, "Identity", "identity"),
+                        build_cap(SERVED, "Stamp", "stamp"),
+                    ],
+                    vec![],
+                )],
+            )
+        };
+
+        let cartridges = tempfile::tempdir().unwrap();
+        let manager = super::CartridgeManager::new(
+            cartridges.path().to_path_buf(),
+            Some(REGISTRY.to_string()),
+            crate::bifaci::cartridge_repo::CartridgeChannel::Release,
+            1,
+            Vec::new(),
+            None,
+            "https://fabric.example".to_string(),
+            test_charter_trust(),
+        );
+        hold_synced(
+            &manager.cartridge_repo,
+            REGISTRY,
+            "stamp",
+            crate::bifaci::cartridge_repo::CartridgeRegistryResponse {
+                cartridges: vec![stamper("stamper-b"), stamper("stamper-a")],
+            },
+        )
+        .await;
+
+        let refusal = manager
+            .resolve_cartridges(&[SERVED])
+            .await
+            .err()
+            .expect("a step no installed cartridge provides, and several could, is refused");
+        let message = refusal.to_string();
+        match refusal {
+            super::ExecutionError::CartridgeNotChosen { cap_urn, providers } => {
+                assert_eq!(cap_urn, SERVED);
+                assert_eq!(providers, vec!["stamper-a".to_string(), "stamper-b".to_string()]);
+            }
+            other => panic!("expected CartridgeNotChosen, got {other}"),
+        }
+        assert!(message.contains("stamper-a, stamper-b"), "{message}");
+    }
+
     // TEST1448: chains split ONLY at the permit-deadlock boundary — two
     // adjacent groups whose admission chains SHARE a bounded pool (the
     // pool behind the cartridge behind the master, never the master

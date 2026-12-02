@@ -608,6 +608,18 @@ pub struct InProcessHostIdentity {
 }
 
 impl InProcessHostIdentity {
+    /// The identity the switch addresses this host's calls to: an
+    /// in-process host is one cartridge.
+    pub fn address(&self) -> crate::bifaci::relay_switch::CartridgeAddress {
+        crate::bifaci::relay_switch::CartridgeAddress {
+            registry_url: self.registry_url.clone(),
+            channel: self.channel,
+            id: self.id.clone(),
+            version: self.version.clone(),
+            sha256: self.sha256.clone(),
+        }
+    }
+
     /// Identity values for unit/integration tests. Carries a
     /// fixed-bytes sha256 so the engine's non-empty-hash assertion
     /// passes; channel and version are stable test defaults. Tests
@@ -861,6 +873,9 @@ impl InProcessCartridgeHost {
             .send(notify)
             .map_err(|_| CborError::Protocol("writer channel closed on startup".into()))?;
 
+        // The one cartridge this host is, as the switch addresses it.
+        let address = self.identity.address();
+
         // Move handlers to Arc for sharing with handler tasks
         let handlers = Arc::new(self.handlers);
         let (registered_caps, owners) = Self::registered_caps(&handlers);
@@ -953,6 +968,53 @@ impl InProcessCartridgeHost {
                             continue;
                         }
                     };
+
+                    // The switch addresses every call to a cartridge, the
+                    // identity probe included; this host is one, and serves
+                    // only calls addressed to it. A REQ naming none, or naming
+                    // one in words that are no address, did not come from a
+                    // switch.
+                    let mut frame = frame;
+                    let named = frame
+                        .meta
+                        .as_mut()
+                        .and_then(|meta| meta.remove(crate::bifaci::relay_switch::TARGET_CARTRIDGE_META));
+                    if frame.meta.as_ref().is_some_and(|meta| meta.is_empty()) {
+                        frame.meta = None;
+                    }
+                    let refusal = match named
+                        .as_ref()
+                        .map(crate::bifaci::relay_switch::CartridgeAddress::from_meta)
+                    {
+                        None => Some((
+                            "PROTOCOL_VIOLATION",
+                            format!(
+                                "request for '{cap_urn}' names no cartridge ('{}'): the switch addresses \
+                                 every call to its cartridge",
+                                crate::bifaci::relay_switch::TARGET_CARTRIDGE_META
+                            ),
+                        )),
+                        Some(Err(e)) => Some((
+                            "PROTOCOL_VIOLATION",
+                            format!("request for '{cap_urn}' {e}: the switch addresses every call to its cartridge"),
+                        )),
+                        Some(Ok(target)) if target != address => Some((
+                            "CARTRIDGE_NOT_FOUND",
+                            format!("Cartridge '{target}' not found on this host"),
+                        )),
+                        Some(Ok(_)) => None,
+                    };
+                    if let Some((code, message)) = refusal {
+                        let class = if code == "CARTRIDGE_NOT_FOUND" {
+                            crate::failure::AttributionClass::Environment
+                        } else {
+                            crate::failure::AttributionClass::Internal
+                        };
+                        let mut err = Frame::err(rid, code, class, &message, None);
+                        err.routing_id = xid;
+                        let _ = write_tx.send(err);
+                        continue;
+                    }
 
                     // The identity cap, by equivalence.
                     let is_identity = parsed_cap.is_equivalent(&identity_urn());
@@ -1275,6 +1337,12 @@ mod tests {
     use crate::Cap;
     use tokio::io::{BufReader, BufWriter};
 
+    /// Address a REQ to the in-process host built with
+    /// `InProcessHostIdentity::for_test(id)`, as the switch does.
+    fn address_to(req: &mut Frame, id: &str) {
+        InProcessHostIdentity::for_test(id).address().stamp(req);
+    }
+
     /// Echo handler: accumulates input, echoes raw bytes back.
     #[derive(Debug)]
     struct EchoHandler;
@@ -1432,6 +1500,7 @@ mod tests {
         }
         let open = |rid: &MessageId| {
             let mut req = Frame::req(rid.clone(), cap_urn, vec![], "application/cbor");
+            address_to(&mut req, "in-process-test");
             req.routing_id = Some(MessageId::Uint(1));
             [req, Frame::stream_start(rid.clone(), "arg0".into(), "media:text".into(), None)]
         };
@@ -1561,6 +1630,7 @@ mod tests {
         // Send a REQ + STREAM_START + CHUNK (CBOR-encoded) + STREAM_END + END
         let rid = MessageId::new_uuid();
         let mut req = Frame::req(rid.clone(), cap_urn, vec![], "application/cbor");
+        address_to(&mut req, "in-process-test");
         req.routing_id = Some(MessageId::Uint(1));
         writer.write(&req).await.unwrap();
 
@@ -1636,6 +1706,7 @@ mod tests {
         ] {
             let rid = MessageId::new_uuid();
             let mut req = Frame::req(rid.clone(), cap, vec![], "application/cbor");
+            address_to(&mut req, "in-process-test");
             req.routing_id = Some(MessageId::Uint(xid));
             writer.write(&req).await.unwrap();
             writer.write(&Frame::stream_start(rid.clone(), stream.to_string(), media.to_string(), None)).await.unwrap();
@@ -1714,6 +1785,7 @@ mod tests {
 
             let rid = MessageId::new_uuid();
             let mut req = Frame::req(rid.clone(), cap_urn, vec![], "application/cbor");
+            address_to(&mut req, "in-process-test");
             req.routing_id = Some(MessageId::Uint(1));
             writer.write(&req).await.unwrap();
             writer.write(&Frame::stream_start(rid.clone(), "arg0".into(), "media:enc=utf8;fmt=json".into(), None)).await.unwrap();
@@ -1799,6 +1871,7 @@ mod tests {
             // the handler is active when the control frame arrives.
             let rid = MessageId::new_uuid();
             let mut req = Frame::req(rid.clone(), cap_urn, vec![], "application/cbor");
+            address_to(&mut req, "in-process-test");
             req.routing_id = Some(MessageId::Uint(1));
             writer.write(&req).await.unwrap();
             let ss = Frame::stream_start(
@@ -1897,6 +1970,7 @@ mod tests {
         // Send identity verification
         let rid = MessageId::new_uuid();
         let mut req = Frame::req(rid.clone(), CAP_IDENTITY, vec![], "application/cbor");
+        address_to(&mut req, "in-process-test");
         req.routing_id = Some(MessageId::Uint(0));
         writer.write(&req).await.unwrap();
 
@@ -1973,6 +2047,7 @@ mod tests {
             vec![],
             "application/cbor",
         );
+        address_to(&mut req, "in-process-test");
         req.routing_id = Some(MessageId::Uint(0));
         writer.write(&req).await.unwrap();
         let nonce = crate::bifaci::io::identity_nonce();
@@ -2057,6 +2132,7 @@ mod tests {
             vec![],
             "application/cbor",
         );
+        address_to(&mut req, "in-process-test");
         req.routing_id = Some(MessageId::Uint(1));
         writer.write(&req).await.unwrap();
 
@@ -2065,6 +2141,52 @@ mod tests {
         assert_eq!(err_frame.frame_type, FrameType::Err);
         assert_eq!(err_frame.id, rid);
         assert_eq!(err_frame.error_code(), Some("NO_HANDLER"));
+
+        drop(writer);
+        drop(reader);
+        host_task.await.unwrap().unwrap();
+    }
+
+    // TEST7422: an in-process host serves only calls addressed to it. A REQ
+    // addressed to another cartridge is answered CARTRIDGE_NOT_FOUND naming
+    // it, and one that names no cartridge PROTOCOL_VIOLATION (internal);
+    // neither reaches a handler, and the host keeps serving.
+    #[tokio::test]
+    async fn test7422_an_in_process_host_refuses_a_call_not_addressed_to_it() {
+        let host =
+            InProcessCartridgeHost::new(InProcessHostIdentity::for_test("in-process-test"), vec![]);
+
+        let (host_sock, test_sock) = UnixStream::pair().unwrap();
+        let (host_read, host_write) = host_sock.into_split();
+        let (test_read, test_write) = test_sock.into_split();
+        let host_task = tokio::spawn(async move { host.run(host_read, host_write).await });
+
+        let mut reader = FrameReader::new(BufReader::new(test_read));
+        let mut writer = FrameWriter::new(BufWriter::new(test_write));
+        writer.write(&Frame::policy(&crate::bifaci::policy::HostPolicy::new(crate::bifaci::policy::NetworkPolicy::Full))).await.unwrap();
+        let _notify = reader.read().await.unwrap().unwrap();
+
+        let elsewhere = MessageId::new_uuid();
+        let mut req = Frame::req(elsewhere.clone(), CAP_IDENTITY, vec![], "application/cbor");
+        address_to(&mut req, "another-cartridge");
+        req.routing_id = Some(MessageId::Uint(1));
+        writer.write(&req).await.unwrap();
+        let err = reader.read().await.unwrap().unwrap();
+        assert_eq!(err.frame_type, FrameType::Err);
+        assert_eq!(err.id, elsewhere);
+        assert_eq!(err.error_code(), Some("CARTRIDGE_NOT_FOUND"));
+        let message = err.error_message().unwrap();
+        assert!(message.contains("another-cartridge"), "{message}");
+
+        let unaddressed = MessageId::new_uuid();
+        let mut req = Frame::req(unaddressed.clone(), CAP_IDENTITY, vec![], "application/cbor");
+        req.routing_id = Some(MessageId::Uint(2));
+        writer.write(&req).await.unwrap();
+        let err = reader.read().await.unwrap().unwrap();
+        assert_eq!(err.frame_type, FrameType::Err);
+        assert_eq!(err.id, unaddressed);
+        assert_eq!(err.error_code(), Some("PROTOCOL_VIOLATION"));
+        assert_eq!(err.attribution_class(), Ok(crate::failure::AttributionClass::Internal));
 
         drop(writer);
         drop(reader);
@@ -2214,6 +2336,7 @@ mod tests {
         // Send REQ + END (no streams, void input)
         let rid = MessageId::new_uuid();
         let mut req = Frame::req(rid.clone(), cap_urn, vec![], "application/cbor");
+        address_to(&mut req, "fail-host");
         req.routing_id = Some(MessageId::Uint(1));
         writer.write(&req).await.unwrap();
 

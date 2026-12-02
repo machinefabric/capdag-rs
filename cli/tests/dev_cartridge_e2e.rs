@@ -363,6 +363,58 @@ fn test8510_a_dev_install_whose_entry_is_under_its_build_directory_is_found_with
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
+// TEST8511: a run whose step two installed cartridges serve runs to the end:
+// both are attached and the router chooses one for each call. Two dev-installed
+// cartridges serve the same cap, `stamp-test`, and each stamps its own name on
+// what it is given, so the output says which one ran.
+#[test]
+fn test8511_a_step_two_installed_cartridges_serve_runs_on_the_one_the_router_chooses() {
+    assert!(
+        python_runtime_available(),
+        "this e2e requires the interpreter the runtime launches cartridges with to have \
+         capdag, tagged-urn, cbor2 and ops installed: install the workspace's \
+         requirements.txt with it (`python -m pip install -r requirements.txt`)"
+    );
+    let tmp = std::env::temp_dir().join(format!("capdag-several-e2e-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let home = tmp.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+
+    let fixture = std::fs::read_to_string(crate_dir().join("tests/fixtures/stamper/cartridge.py")).unwrap();
+    for name in ["stamper-a", "stamper-b"] {
+        // The project directory is named for the cartridge, as `dev install` reads it.
+        let project = tmp.join(name);
+        std::fs::create_dir_all(&project).unwrap();
+        let entry = project.join("cartridge.py");
+        let source = fixture.replace("__STAMPER_NAME__", name);
+        assert_ne!(source, fixture, "the fixture no longer carries the name anchor `__STAMPER_NAME__`");
+        std::fs::write(&entry, source).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&entry, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let (_, ok, err) = run_capdag(&home, &["dev", "install", project.to_str().unwrap()], None);
+        assert!(ok, "`dev install` of {name} failed: {err}");
+    }
+
+    let mut ran_on = Vec::new();
+    for text in ["one", "two", "three"] {
+        let (out, ok, err) = run_capdag(&home, &["run", "[in -> stamp-test -> out]", "-"], Some(text));
+        assert!(ok, "the run of a cap two installed cartridges serve failed: {err}");
+        let (name, stamped) = out
+            .split_once(':')
+            .unwrap_or_else(|| panic!("the output is not `<name>:<text>`: {out:?}; stderr:\n{err}"));
+        assert_eq!(stamped, text, "the step's output is its input, stamped; stderr:\n{err}");
+        ran_on.push(name.to_string());
+    }
+    // The router's rule chooses the first attached of equal providers, and
+    // the run attaches its cartridges in the order of their entry points.
+    assert_eq!(ran_on, ["stamper-a", "stamper-a", "stamper-a"], "every call goes to the provider the router's rule picks");
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
 /// The `bundle.json` under a bundled-cartridges root.
 fn read_bundle_manifest(root: &Path) -> serde_json::Value {
     let bytes = std::fs::read(root.join("bundle.json")).expect("bundle.json was written");
