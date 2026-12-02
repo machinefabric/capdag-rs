@@ -19,7 +19,7 @@ exit: 0
 {"alias":"test-edge7","gives":"enc=utf8;node6","takes":"enc=utf8;node3","title":"Test Edge 7 (Uppercase Transform)","type":"cap","urn":"cap:in=\"media:enc=utf8;node3\";out=\"media:enc=utf8;node6\";test-edge7"}
 {"alias":"test-edge8","gives":"enc=utf8;node7","takes":"enc=utf8;node6","title":"Test Edge 8 (Reverse Transform)","type":"cap","urn":"cap:in=\"media:enc=utf8;node6\";out=\"media:enc=utf8;node7\";test-edge8"}
 {"alias":"test-edge9","gives":"enc=utf8;node8","takes":"enc=utf8;node7","title":"Test Edge 9 (Wrap Transform)","type":"cap","urn":"cap:in=\"media:enc=utf8;node7\";out=\"media:enc=utf8;node8\";test-edge9"}
-{"alias":"test-large","gives":"media:","takes":"void","title":"Test Large Payload","type":"cap","urn":"cap:in=media:void;test-large"}
+{"alias":"test-large","gives":"Any Media","takes":"void","title":"Test Large Payload","type":"cap","urn":"cap:in=media:void;test-large"}
 {"alias":"test-memory-hog","gives":"enc=utf8","takes":"void","title":"Test Memory Hog","type":"cap","urn":"cap:in=media:void;out=\"media:enc=utf8\";test-memory-hog"}
 {"alias":"test-peer","gives":"enc=utf8;node5","takes":"enc=utf8;node1","title":"Test Peer Invoker","type":"cap","urn":"cap:in=\"media:enc=utf8;node1\";out=\"media:enc=utf8;node5\";test-peer"}
 {"alias":"test-random-numbers","gives":"random-number","takes":"random-number","title":"Test DAG (test-random-numbers)","type":"cap","urn":"cap:in=media:random-number;out=media:random-number;test-random-numbers"}

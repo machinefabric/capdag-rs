@@ -19,7 +19,7 @@ test-edge6             Test Edge 6 (Single to List) (enc=utf8;node1 → enc=utf8
 test-edge7             Test Edge 7 (Uppercase Transform) (enc=utf8;node3 → enc=utf8;node6)
 test-edge8             Test Edge 8 (Reverse Transform) (enc=utf8;node6 → enc=utf8;node7)
 test-edge9             Test Edge 9 (Wrap Transform) (enc=utf8;node7 → enc=utf8;node8)
-test-large             Test Large Payload (void → media:)
+test-large             Test Large Payload (void → Any Media)
 test-memory-hog        Test Memory Hog (void → enc=utf8)
 test-peer              Test Peer Invoker (enc=utf8;node1 → enc=utf8;node5)
 test-random-numbers    Test DAG (test-random-numbers) (random-number → random-number)
