@@ -686,6 +686,167 @@ impl std::fmt::Debug for MasterConnection {
     }
 }
 
+/// The switch's LiveCapFab, and the rebuilds that keep it the graph of the
+/// caps the switch advertises (its routable aggregate).
+///
+/// A rebuild reads every advertised cap's definition, the fabric's file types
+/// and its live feeds from the registry, which may fetch what it does not
+/// hold, so nothing a master or a dispatch waits on ever waits on one: asking
+/// for a rebuild ([`request`](Self::request)) counts the request and starts a
+/// task, and returns. The tasks take turns, and each builds from the caps
+/// advertised when its turn comes, so the graph is that of the last caps
+/// advertised, and the requests made while one was building are answered by
+/// the next build. A search ([`graph`](Self::graph)) waits until the graph is
+/// built from every request made before it, so it never reads a graph of caps
+/// the switch no longer advertises, nor one that misses a cap it advertises.
+struct LiveCapFabKeeper {
+    /// The graph every search walks, replaced whole by each rebuild.
+    graph: RwLock<LiveCapFab>,
+    /// The switch's routable caps, a JSON array of cap URNs: what a rebuild
+    /// builds from (the switch's `aggregate_capabilities`).
+    advertised: Arc<RwLock<Vec<u8>>>,
+    /// Where a rebuild reads the caps' definitions, the fabric's file types,
+    /// the bookends of the graph and the live feeds' content from. They are
+    /// kept inside the LiveCapFab, and no traversal reads the registry.
+    registry: Arc<FabricRegistry>,
+    /// Held by the task whose turn it is to rebuild.
+    turn: Mutex<()>,
+    /// How many rebuilds have been asked for.
+    requested: AtomicU64,
+    /// The request the graph is built from, and why the last rebuild left no
+    /// graph, when it did.
+    built: tokio::sync::watch::Sender<LiveCapFabBuilt>,
+}
+
+/// What the last rebuild of a [`LiveCapFabKeeper`]'s graph came to.
+#[derive(Debug, Clone)]
+struct LiveCapFabBuilt {
+    /// The number of the last request the rebuild answered: the graph is
+    /// built from the caps advertised when that request was made, or later.
+    request: u64,
+    /// Why the rebuild ended without a graph, when it did: the graph in place
+    /// is not that of the caps advertised.
+    failure: Option<String>,
+}
+
+impl LiveCapFabKeeper {
+    fn new(advertised: Arc<RwLock<Vec<u8>>>, registry: Arc<FabricRegistry>) -> Self {
+        let (built, _) = tokio::sync::watch::channel(LiveCapFabBuilt { request: 0, failure: None });
+        Self {
+            graph: RwLock::new(LiveCapFab::new()),
+            advertised,
+            registry,
+            turn: Mutex::new(()),
+            requested: AtomicU64::new(0),
+            built,
+        }
+    }
+
+    /// Ask for the graph to be rebuilt from the caps advertised now, for
+    /// `reason`. Returns at once: the rebuild runs in a task of its own.
+    fn request(self: &Arc<Self>, reason: &'static str) {
+        self.requested.fetch_add(1, Ordering::SeqCst);
+        let keeper = Arc::clone(self);
+        tokio::spawn(async move { keeper.rebuild(reason).await });
+    }
+
+    /// One rebuild's turn: when no rebuild since answered the requests made
+    /// so far, build the graph from the caps advertised now and put it in
+    /// place. The graph is built in a task of its own, so a build that
+    /// panics leaves its account here for every search that waits on it,
+    /// and the next request builds again.
+    async fn rebuild(self: Arc<Self>, reason: &'static str) {
+        let _turn = self.turn.lock().await;
+        let request = self.requested.load(Ordering::SeqCst);
+        if self.built.borrow().request >= request {
+            return;
+        }
+        let keeper = Arc::clone(&self);
+        match tokio::spawn(async move { keeper.build(reason).await }).await {
+            Ok(fresh) => {
+                *self.graph.write().await = fresh;
+                self.built.send_replace(LiveCapFabBuilt { request, failure: None });
+            }
+            Err(ended) => {
+                let failure = format!(
+                    "the cap graph could not be rebuilt from the advertised caps ({reason}): \
+                     its rebuild ended without one: {ended}"
+                );
+                tracing::error!(target: "relay_switch", reason = reason, "[RelaySwitch] {failure}");
+                self.built.send_replace(LiveCapFabBuilt { request, failure: Some(failure) });
+            }
+        }
+    }
+
+    /// The graph of the caps advertised now, built apart. Its caps and
+    /// bookends are read from the registry, which may fetch definitions the
+    /// cache does not hold (a file type no cap has named yet, the live media
+    /// definitions, which no cap names). A registry that cannot give the file
+    /// types or the live feeds is kept as such in the graph, and a plan is
+    /// refused with its account, never from a graph taken to know no file
+    /// type or no feed.
+    async fn build(&self, reason: &'static str) -> LiveCapFab {
+        let all_caps: Vec<String> = {
+            let advertised = self.advertised.read().await;
+            serde_json::from_slice(&advertised)
+                .expect("aggregate_capabilities must be a JSON array of cap URNs")
+        };
+        let mut fresh = LiveCapFab::new();
+        let outcome = fresh.sync_from_cap_urns(&all_caps, &self.registry).await;
+        if let Some(error) = &outcome.file_types_unavailable {
+            tracing::error!(
+                target: "relay_switch",
+                reason = reason,
+                error = %error,
+                "[RelaySwitch] the fabric's file types could not be read; every plan is refused until they can"
+            );
+        }
+        match LiveCapFab::live_contents_of(&self.registry).await {
+            Ok(contents) => fresh.set_live_contents(&contents),
+            Err(error) => {
+                tracing::error!(
+                    target: "relay_switch",
+                    reason = reason,
+                    error = %error,
+                    "[RelaySwitch] the fabric's live feeds could not be read; a plan from content is refused until they can"
+                );
+                fresh.set_live_contents_unavailable(error.to_string());
+            }
+        }
+        // Said at info, with what it kept: the graph every path search walks
+        // is replaced with it, and a rebuild that kept less than the one
+        // before it is the difference between a wizard offering thirty paths
+        // and one.
+        tracing::info!(
+            target: "relay_switch",
+            reason = reason,
+            advertised = outcome.advertised,
+            in_the_graph = outcome.in_the_graph,
+            identity = outcome.identity,
+            dropped = outcome.dropped,
+            "[RelaySwitch] LiveCapFab rebuilt from current capabilities"
+        );
+        fresh
+    }
+
+    /// The graph, once it is built from every rebuild asked for before this
+    /// call. When the rebuild that answers them ended without a graph, its
+    /// account.
+    async fn graph(&self) -> Result<tokio::sync::RwLockReadGuard<'_, LiveCapFab>, String> {
+        let request = self.requested.load(Ordering::SeqCst);
+        let mut built = self.built.subscribe();
+        let answered = built
+            .wait_for(|built| built.request >= request)
+            .await
+            .expect("the keeper holds the sender of its own rebuilds")
+            .clone();
+        if let Some(failure) = answered.failure {
+            return Err(failure);
+        }
+        Ok(self.graph.read().await)
+    }
+}
+
 /// RelaySwitch — Cap-aware routing multiplexer for multiple RelayMasters.
 ///
 /// Aggregates capabilities from multiple RelayMasters and routes requests
@@ -716,8 +877,9 @@ pub struct RelaySwitch {
     /// racing END). Counted per frame type and indicated as benign in every
     /// stats surface — NOT drops, nothing went wrong.
     stragglers: Arc<crate::bifaci::stats::StragglerCounters>,
-    /// Aggregate capabilities (union of all masters)
-    aggregate_capabilities: RwLock<Vec<u8>>,
+    /// Aggregate capabilities (union of all masters), which the LiveCapFab is
+    /// rebuilt from.
+    aggregate_capabilities: Arc<RwLock<Vec<u8>>>,
     /// Aggregate installed cartridge identities (union of all healthy masters).
     /// Includes both attached-successfully and attachment-failed cartridges;
     /// failed ones carry `attachment_error`.
@@ -748,18 +910,11 @@ pub struct RelaySwitch {
     frame_tx: mpsc::UnboundedSender<Inbound>,
     /// XID counter for assigning unique routing IDs (RelaySwitch assigns on first arrival)
     xid_counter: AtomicU64,
-    /// Precomputed capability graph for path finding and reachability queries
-    live_cap_fab: RwLock<LiveCapFab>,
-    /// Held for the whole of a rebuild of `live_cap_fab`, from reading the
-    /// advertised caps to putting the new graph in place, so rebuilds follow
-    /// one another and the last caps advertised are the graph's; searches
-    /// read the graph in place meanwhile.
-    live_cap_fab_rebuild: Mutex<()>,
-    /// Unified registry. Read at every rebuild of the LiveCapFab for the
-    /// caps' definitions, the fabric's file types and the media definitions
-    /// of the graph's nodes that list file extensions (its bookends), and
-    /// the live feeds' content. They are kept inside the LiveCapFab, and no
-    /// traversal hits the registry.
+    /// Precomputed capability graph for path finding and reachability
+    /// queries, rebuilt apart from everything a master or a dispatch waits on
+    /// ([`LiveCapFabKeeper`]).
+    live_cap_fab: Arc<LiveCapFabKeeper>,
+    /// Unified registry, which the LiveCapFab is rebuilt from.
     fabric_registry: Arc<FabricRegistry>,
     /// Number of masters this engine intends to register at startup.
     /// `all_masters_ready` only returns true once `masters.len() >=
@@ -1086,6 +1241,13 @@ impl RelaySwitch {
                 .expect("empty capability snapshot must serialize"),
         );
         let (probes_tx, probes_rx) = mpsc::unbounded_channel::<usize>();
+        let aggregate_capabilities = Arc::new(RwLock::new(
+            serde_json::to_vec(&Vec::<String>::new()).expect("empty capability snapshot must serialize"),
+        ));
+        let live_cap_fab = Arc::new(LiveCapFabKeeper::new(
+            Arc::clone(&aggregate_capabilities),
+            Arc::clone(&fabric_registry),
+        ));
         let switch = Self {
             masters: RwLock::new(masters),
             cap_table: RwLock::new(Vec::new()),
@@ -1093,10 +1255,7 @@ impl RelaySwitch {
             admission: AdmissionController::default(),
             drops: Arc::new(DropCounters::new()),
             stragglers: Arc::new(crate::bifaci::stats::StragglerCounters::new()),
-            aggregate_capabilities: RwLock::new(
-                serde_json::to_vec(&Vec::<String>::new())
-                    .expect("empty capability snapshot must serialize"),
-            ),
+            aggregate_capabilities,
             aggregate_installed_cartridges: RwLock::new(Vec::new()),
             aggregate_installed_cartridges_tx,
             aggregate_capabilities_tx,
@@ -1104,8 +1263,7 @@ impl RelaySwitch {
             frame_rx: Mutex::new(frame_rx),
             frame_tx,
             xid_counter,
-            live_cap_fab: RwLock::new(LiveCapFab::new()),
-            live_cap_fab_rebuild: Mutex::new(()),
+            live_cap_fab,
             fabric_registry,
             // Default 0 — readiness predicate returns false until
             // the engine calls `set_expected_master_count` after
@@ -1264,9 +1422,7 @@ impl RelaySwitch {
                 let Some(switch) = weak_registry.upgrade() else {
                     break;
                 };
-                switch
-                    .rebuild_live_cap_fab_from_current_capabilities("registry_cache_revision")
-                    .await;
+                switch.live_cap_fab.request("registry_cache_revision");
             }
         });
         guard.push(registry_handle);
@@ -1378,7 +1534,7 @@ impl RelaySwitch {
         is_sequence: bool,
         max_depth: usize,
     ) -> Result<Vec<ReachableTargetInfo>, PlanError> {
-        let graph = self.live_cap_fab.read().await;
+        let graph = self.live_cap_fab.graph().await.map_err(PlanError::Internal)?;
         graph.get_reachable_targets(source, is_sequence, max_depth)
     }
 
@@ -1386,7 +1542,7 @@ impl RelaySwitch {
     /// begin on and end on (`LiveCapFab::bookends`), in structural order. The
     /// registry's account of why they could not be had, when they could not.
     pub async fn bookends(&self) -> Result<Vec<MediaUrn>, String> {
-        let graph = self.live_cap_fab.read().await;
+        let graph = self.live_cap_fab.graph().await?;
         graph.bookends().map(<[MediaUrn]>::to_vec).map_err(str::to_string)
     }
 
@@ -1422,7 +1578,7 @@ impl RelaySwitch {
         max_paths: usize,
         step_title_query: Option<&str>,
     ) -> Result<Vec<Strand>, PlanError> {
-        let graph = self.live_cap_fab.read().await;
+        let graph = self.live_cap_fab.graph().await.map_err(PlanError::Internal)?;
         graph.find_paths_to_exact_target_with_step_title_query(
             source,
             target,
@@ -1442,7 +1598,7 @@ impl RelaySwitch {
         &self,
         request: &crate::planner::PlanRequest,
     ) -> Result<crate::planner::PlanOutcome, crate::planner::PlanError> {
-        let graph = self.live_cap_fab.read().await;
+        let graph = self.live_cap_fab.graph().await.map_err(PlanError::Internal)?;
         graph.plan(request, &self.fabric_registry)
     }
 
@@ -1458,7 +1614,7 @@ impl RelaySwitch {
     where
         F: FnMut(&crate::planner::PlanCandidate),
     {
-        let graph = self.live_cap_fab.read().await;
+        let graph = self.live_cap_fab.graph().await.map_err(PlanError::Internal)?;
         graph.plan_with_observer(request, &self.fabric_registry, on_candidate)
     }
 
@@ -1471,7 +1627,7 @@ impl RelaySwitch {
         sources: &[crate::planner::SourceSpec],
         max_depth: usize,
     ) -> Result<crate::planner::ConvergentTargets, crate::planner::PlanError> {
-        let graph = self.live_cap_fab.read().await;
+        let graph = self.live_cap_fab.graph().await.map_err(PlanError::Internal)?;
         graph.discover_convergent_targets(sources, max_depth)
     }
 
@@ -1517,7 +1673,7 @@ impl RelaySwitch {
     where
         F: FnMut(crate::planner::PathFindingEvent),
     {
-        let graph = self.live_cap_fab.read().await;
+        let graph = self.live_cap_fab.graph().await.map_err(PlanError::Internal)?;
         graph.find_paths_streaming_with_step_title_query(
             source,
             target,
@@ -4632,61 +4788,8 @@ impl RelaySwitch {
                 "[RelaySwitch] Capabilities changed"
             );
 
-            self.rebuild_live_cap_fab_from_current_capabilities("capabilities_changed")
-                .await;
+            self.live_cap_fab.request("capabilities_changed");
         }
-    }
-
-    async fn rebuild_live_cap_fab_from_current_capabilities(&self, reason: &'static str) {
-        let _rebuilding = self.live_cap_fab_rebuild.lock().await;
-        let all_caps: Vec<String> = {
-            let aggregate = self.aggregate_capabilities.read().await;
-            serde_json::from_slice(&aggregate)
-                .expect("aggregate_capabilities must be a JSON array of cap URNs")
-        };
-
-        // The graph is built apart and put in place whole: its caps and
-        // bookends are read from the registry, which may fetch definitions
-        // the cache does not hold (a file type no cap has named yet, the
-        // live media definitions, which no cap names), and no search waits
-        // on that. A registry that cannot give the file types or the live
-        // feeds is kept as such, and a plan is refused with its account,
-        // never from a graph taken to know no file type or no feed.
-        let mut fresh = LiveCapFab::new();
-        let outcome = fresh.sync_from_cap_urns(&all_caps, &self.fabric_registry).await;
-        if let Some(error) = &outcome.file_types_unavailable {
-            tracing::error!(
-                target: "relay_switch",
-                reason = reason,
-                error = %error,
-                "[RelaySwitch] the fabric's file types could not be read; every plan is refused until they can"
-            );
-        }
-        match LiveCapFab::live_contents_of(&self.fabric_registry).await {
-            Ok(contents) => fresh.set_live_contents(&contents),
-            Err(error) => {
-                tracing::error!(
-                    target: "relay_switch",
-                    reason = reason,
-                    error = %error,
-                    "[RelaySwitch] the fabric's live feeds could not be read; a plan from content is refused until they can"
-                );
-                fresh.set_live_contents_unavailable(error.to_string());
-            }
-        }
-        *self.live_cap_fab.write().await = fresh;
-        // Said at info, with what it kept: the graph every path search walks
-        // is replaced here, and a rebuild that kept less than the one before
-        // it is the difference between a wizard offering thirty paths and one.
-        tracing::info!(
-            target: "relay_switch",
-            reason = reason,
-            advertised = outcome.advertised,
-            in_the_graph = outcome.in_the_graph,
-            identity = outcome.identity,
-            dropped = outcome.dropped,
-            "[RelaySwitch] LiveCapFab rebuilt from current capabilities"
-        );
     }
 
     /// The destination master's negotiated initial credit — the ledger seed
@@ -4947,7 +5050,7 @@ mod tests {
             let switch = RelaySwitch::new(wrap_with_test_ids(vec![]), registry, test_policy())
                 .await
                 .expect("empty relay switch must construct");
-            switch.rebuild_live_cap_fab_from_current_capabilities("test: the feeds are read").await;
+            switch.live_cap_fab.request("test: the feeds are read");
             switch
         };
 
@@ -5046,7 +5149,7 @@ mod tests {
                     .expect("empty relay switch must construct");
                 *switch.aggregate_capabilities.write().await =
                     serde_json::to_vec(&vec![CAP_IDENTITY.to_string(), cap_urn]).unwrap();
-                switch.rebuild_live_cap_fab_from_current_capabilities("test: the cap is advertised").await;
+                switch.live_cap_fab.request("test: the cap is advertised");
                 (switch, stub)
             }
         };
@@ -5118,9 +5221,7 @@ mod tests {
             .expect("test source media URN must parse");
         let target = MediaUrn::from_string("media:enc=utf8;ext=txt;test-output;text=prose")
             .expect("test target media URN must parse");
-        switch
-            .rebuild_live_cap_fab_from_current_capabilities("test: the cap is advertised")
-            .await;
+        switch.live_cap_fab.request("test: the cap is advertised");
         assert!(
             switch
                 .find_paths_to_exact_target(&source, &target, false, 2, 8)
@@ -5852,22 +5953,16 @@ mod tests {
         limits: &Limits,
         succeed: bool,
     ) {
-        let (read_half, write_half) = socket.into_split();
-        let mut reader = FrameReader::new(BufReader::new(read_half));
-        let mut writer = FrameWriter::new(BufWriter::new(write_half));
+        if let Some((mut reader, _writer)) =
+            slave_deferred_identity_until_probed(socket, caps_json, limits, succeed).await
+        {
+            hold_until_hangup(&mut reader).await;
+        }
+    }
 
-        // 1. Empty initial RelayNotify — new() skips the synchronous probe.
-        let empty = serde_json::json!({ "installed_cartridges": [] });
-        writer
-            .write(&Frame::relay_notify(
-                &serde_json::to_vec(&empty).unwrap(),
-                limits,
-            ))
-            .await
-            .unwrap();
-        expect_policy(&mut reader).await;
-
-        // 2. Populated RelayNotify — the empty→non-empty transition.
+    /// The RelayNotify payload of a host with one cartridge whose one cap
+    /// group carries `caps_json` (a JSON array of cap URN strings).
+    fn one_cartridge_notify_payload(caps_json: &serde_json::Value) -> serde_json::Value {
         let cap_urns_array = caps_json
             .as_array()
             .expect("caps_json must be a JSON array of cap URN strings");
@@ -5878,7 +5973,7 @@ mod tests {
                 serde_json::json!({ "urn": urn, "title": "test", "aliases": ["test"], "args": [] })
             })
             .collect();
-        let notify_payload = serde_json::json!({
+        serde_json::json!({
             "installed_cartridges": [
                 {
                     "registry_url": null,
@@ -5907,7 +6002,38 @@ mod tests {
                     ],
                 }
             ],
-        });
+        })
+    }
+
+    /// `slave_deferred_identity` up to its answer to the identity probe: the
+    /// host's reader and writer once it has echoed the probe (`succeed`), so
+    /// a test can go on as the host; `None` once it has refused it.
+    async fn slave_deferred_identity_until_probed(
+        socket: UnixStream,
+        caps_json: &serde_json::Value,
+        limits: &Limits,
+        succeed: bool,
+    ) -> Option<(
+        FrameReader<BufReader<crate::bifaci::local_socket::OwnedReadHalf>>,
+        FrameWriter<BufWriter<crate::bifaci::local_socket::OwnedWriteHalf>>,
+    )> {
+        let (read_half, write_half) = socket.into_split();
+        let mut reader = FrameReader::new(BufReader::new(read_half));
+        let mut writer = FrameWriter::new(BufWriter::new(write_half));
+
+        // 1. Empty initial RelayNotify — new() skips the synchronous probe.
+        let empty = serde_json::json!({ "installed_cartridges": [] });
+        writer
+            .write(&Frame::relay_notify(
+                &serde_json::to_vec(&empty).unwrap(),
+                limits,
+            ))
+            .await
+            .unwrap();
+        expect_policy(&mut reader).await;
+
+        // 2. Populated RelayNotify — the empty→non-empty transition.
+        let notify_payload = one_cartridge_notify_payload(caps_json);
         writer
             .write(&Frame::relay_notify(
                 &serde_json::to_vec(&notify_payload).unwrap(),
@@ -5923,7 +6049,7 @@ mod tests {
         loop {
             let f = match reader.read().await {
                 Ok(Some(f)) => f,
-                _ => return,
+                _ => return None,
             };
             match f.frame_type {
                 FrameType::Req => {
@@ -5941,7 +6067,7 @@ mod tests {
                         err.routing_id = f.routing_id.clone();
                         let _ = writer.write(&err).await;
                         hold_until_hangup(&mut reader).await;
-                        return;
+                        return None;
                     }
                 }
                 FrameType::Chunk => nonce.extend(f.payload.unwrap_or_default()),
@@ -5973,8 +6099,7 @@ mod tests {
                     for fr in [ss, chunk, se, end] {
                         writer.write(&fr).await.unwrap();
                     }
-                    hold_until_hangup(&mut reader).await;
-                    return;
+                    return Some((reader, writer));
                 }
                 _ => {}
             }
@@ -7188,6 +7313,138 @@ mod tests {
             masters[0].healthy.load(Ordering::SeqCst),
             "master must be marked healthy after a successful runtime identity probe"
         );
+    }
+
+    // TEST8438: a rebuild of the switch's cap graph holds no master back. Two
+    // masters attach their cartridges after connecting, and the graph's
+    // rebuild for the first caps is held on a registry fetch of the fabric's
+    // file types. While it is held, each master's identity probe runs, each
+    // master turns healthy and its caps dispatchable, and a later RelayNotify
+    // of the first master is read and its new cap made dispatchable: no
+    // master's frames, probe, health or dispatch wait on the rebuild. Once
+    // the fetch is answered, a search of the graph sees the file type, and
+    // the manifest's media were read once for every rebuild.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn test8438_a_held_cap_graph_rebuild_holds_no_master_back() {
+        use crate::fabric::stub_registry::{Answer, StubRegistry};
+        const NOTES: &str = "media:enc=utf8;ext=tnote;test-notes";
+        const CAP_A: &str = "cap:in=\"media:void\";test-a;out=\"media:void\"";
+        const CAP_A_LATER: &str = "cap:in=\"media:void\";test-a-later;out=\"media:void\"";
+        const CAP_B: &str = "cap:in=\"media:void\";test-b;out=\"media:void\"";
+        let notes = MediaUrn::from_string(NOTES).unwrap();
+        let notes_path = {
+            let url = crate::fabric::registry::layout_locations("http://stub").definition(
+                "media",
+                &crate::fabric::cache::key_hash(&notes.to_string()),
+                1,
+            );
+            url.strip_prefix("http://stub").unwrap().to_string()
+        };
+        let notes_def = serde_json::to_vec(&crate::fabric::registry::StoredMediaDef {
+            version: 1,
+            ..test_media_def(&notes.to_string(), "Test Notes", &["tnote"])
+        })
+        .unwrap();
+
+        // The registry's manifest names the notes, a file type the cache does
+        // not hold: the first rebuild fetches it, and the stub holds that
+        // fetch until the test releases it.
+        let (release, released) = tokio::sync::watch::channel(false);
+        let stub = {
+            let notes_path = notes_path.clone();
+            StubRegistry::start(move |path| match path == notes_path {
+                true => Answer::After(released.clone(), Box::new(Answer::Body(notes_def.clone()))),
+                false => Answer::Status(404),
+            })
+            .await
+        };
+        let registry = Arc::new(FabricRegistry::new_for_test_with_config(
+            crate::fabric::registry::RegistryConfig::new().with_anchor(stub.anchor.clone()),
+        ));
+        registry.list_media_in_manifest_for_test(NOTES, 1).expect("the test manifest lists the media");
+
+        let (engine_a, host_a) = UnixStream::pair().unwrap();
+        let (engine_b, host_b) = UnixStream::pair().unwrap();
+        let (later, later_rx) = tokio::sync::oneshot::channel::<()>();
+        tokio::spawn(async move {
+            let caps = serde_json::json!([CAP_IDENTITY, CAP_A]);
+            let Some((mut reader, mut writer)) =
+                slave_deferred_identity_until_probed(host_a, &caps, &Limits::default(), true).await
+            else {
+                return;
+            };
+            if later_rx.await.is_err() {
+                return;
+            }
+            let more = one_cartridge_notify_payload(&serde_json::json!([CAP_IDENTITY, CAP_A, CAP_A_LATER]));
+            writer
+                .write(&Frame::relay_notify(&serde_json::to_vec(&more).unwrap(), &Limits::default()))
+                .await
+                .unwrap();
+            hold_until_hangup(&mut reader).await;
+        });
+        tokio::spawn(async move {
+            slave_deferred_identity(host_b, &serde_json::json!([CAP_IDENTITY, CAP_B]), &Limits::default(), true)
+                .await;
+        });
+
+        let switch = Arc::new(
+            RelaySwitch::new(wrap_with_test_ids(vec![engine_a, engine_b]), Arc::clone(&registry), test_policy())
+                .await
+                .expect("RelaySwitch construction must succeed for empty-cap initial notifies"),
+        );
+        switch.start_background_pump();
+
+        let within = |what: &'static str| {
+            let switch = Arc::clone(&switch);
+            async move {
+                tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                    loop {
+                        let dispatchable = match what {
+                            "a" => switch.find_master_for_cap(CAP_A, None).await == Some(0),
+                            "a later" => switch.find_master_for_cap(CAP_A_LATER, None).await == Some(0),
+                            "b" => switch.find_master_for_cap(CAP_B, None).await == Some(1),
+                            _ => unreachable!("the test names a, a later and b"),
+                        };
+                        if dispatchable {
+                            return;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                    }
+                })
+                .await
+                .unwrap_or_else(|_| panic!("{what}'s cap was not dispatchable within 5 s while the rebuild was held"))
+            }
+        };
+        within("a").await;
+        within("b").await;
+        later.send(()).expect("the first host waits to advertise its later cap");
+        within("a later").await;
+
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while stub.requests_for(&notes_path) == 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("a rebuild fetches the fabric's file types");
+        assert_eq!(
+            switch.live_cap_fab.built.borrow().request,
+            0,
+            "no rebuild has finished: every master was served while the first was held"
+        );
+        {
+            let masters = switch.masters.read().await;
+            assert!(masters.iter().all(|m| m.healthy.load(Ordering::SeqCst)), "both masters are healthy");
+        }
+
+        release.send(true).expect("the stub holds the fetch");
+        let bookends = tokio::time::timeout(std::time::Duration::from_secs(10), switch.bookends())
+            .await
+            .expect("the graph is rebuilt once the fetch is answered")
+            .expect("the fabric's file types are had");
+        assert!(bookends.iter().any(|b| b.is_equivalent(&notes)), "{bookends:?}");
+        assert_eq!(registry.media_index_reads_for_test(), 1, "the manifest's media were read once for every rebuild");
     }
 
     // TEST1897: the installed-cartridge INVENTORY is NOT health-filtered. A
