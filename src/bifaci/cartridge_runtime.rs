@@ -2783,7 +2783,7 @@ struct ResponseOutput {
     /// the main one — what its STREAM_START names.
     urn: MediaUrn,
     /// What a failure names the output by: its declared `name`, or its media
-    /// URN for a cap served without a definition.
+    /// URN for the void `out=` of a cap that declares no output.
     name: String,
     /// Whether the cap requires this output. When the handler returns without
     /// writing to it, a required sequence is sent empty (a sequence of no
@@ -2809,7 +2809,11 @@ pub struct ResponseOutputs {
 }
 
 impl ResponseOutputs {
-    /// The outputs of `cap_urn` as `manifest` defines it.
+    /// The outputs of `cap_urn` as `definition` declares them: the
+    /// definition the runtime serves the request's cap with
+    /// ([`definition_for`]), the runtime's own for its built-in caps and the
+    /// manifest's for every other. `implementation` is what a failure names
+    /// the cartridge by.
     ///
     /// `open` builds one stream from the default label its STREAM_START
     /// carries. The main output's default is the label the cap URN's effect
@@ -2818,12 +2822,13 @@ impl ResponseOutputs {
     /// it `carries = "input"`, and its stream names itself. Each stream holds
     /// what its handler states of it to its [`LabelRule`]: the main output of
     /// a declared cap, inside the declared `out=`; another output, inside its
-    /// URN read complete; an output whose type its input fixes, nothing. A cap served
-    /// without a definition in the manifest (a built-in the cartridge did not
-    /// advertise) answers on the one output its URN states.
+    /// URN read complete; an output whose type its input fixes, nothing. A cap
+    /// whose `out=` is void has no output: its main stream exists for progress
+    /// and logs, and is never opened on the handler's behalf.
     pub(crate) fn for_cap(
         cap_urn: &str,
-        manifest: Option<&CapManifest>,
+        definition: &Cap,
+        implementation: &str,
         open: impl Fn(String) -> OutputStream,
     ) -> Result<Self, RuntimeError> {
         let cap = CapUrn::from_string(cap_urn)
@@ -2836,26 +2841,39 @@ impl ResponseOutputs {
                 ))
             })
         };
-        let definition = manifest.and_then(|m| m.all_caps().into_iter().find(|c| c.urn == cap));
-        let declared_main = definition.and_then(|d| d.main_output());
+        let declared_main = definition.main_output();
         let out_spec = cap.out_spec().to_string();
         let out_is_void = parse(&out_spec)?
             .is_equivalent(&parse(crate::urn::media_urn::MEDIA_VOID)?);
+        let stream = open(derive_response_media(cap_urn)?)
+            .with_label_rule(LabelRule::for_main_output(&cap));
 
-        let main_urn = declared_main.map_or(out_spec, |o| o.media_urn.clone());
-        let main = ResponseOutput {
-            urn: parse(&main_urn)?,
-            name: declared_main.map_or_else(|| main_urn.clone(), |o| o.name.clone()),
-            // A cap whose `out=` is void has no output: its stream exists for
-            // progress and logs, and is never opened on the handler's behalf.
-            required: !out_is_void && !declared_main.map_or(false, |o| o.optional),
-            is_sequence: declared_main.map_or(false, |o| o.is_sequence),
-            stream: open(derive_response_media(cap_urn)?)
-                .with_label_rule(LabelRule::for_main_output(&cap)),
+        let main = match declared_main {
+            Some(output) => ResponseOutput {
+                urn: parse(&output.media_urn)?,
+                name: output.name.clone(),
+                required: !output.optional,
+                is_sequence: output.is_sequence,
+                stream,
+            },
+            None if out_is_void => ResponseOutput {
+                urn: parse(&out_spec)?,
+                name: out_spec.clone(),
+                required: false,
+                is_sequence: false,
+                stream,
+            },
+            None => {
+                return Err(RuntimeError::Handler(format!(
+                    "the definition of cap '{}' declares no output for its out= '{}'",
+                    definition.urn_string(),
+                    out_spec
+                )))
+            }
         };
 
         let mut others = Vec::new();
-        for output in definition.into_iter().flat_map(|d| d.get_outputs().iter()) {
+        for output in definition.get_outputs() {
             if declared_main.map_or(false, |main| std::ptr::eq(main, output)) {
                 continue;
             }
@@ -2878,7 +2896,7 @@ impl ResponseOutputs {
         }
         Ok(Self {
             cap_urn: cap_urn.to_string(),
-            implementation: manifest.map_or_else(|| "the cartridge".to_string(), |m| m.name.clone()),
+            implementation: implementation.to_string(),
             main,
             others,
         })
@@ -3102,15 +3120,17 @@ impl Op<()> for DiscardOp {
     }
 }
 
-/// Default adapter selection handler — returns empty END (no match).
+/// Default adapter selection handler — claims nothing, and ends with an empty
+/// END.
 ///
 /// This is the standard default for cartridges that do not inspect file content.
 /// Cartridges that provide content inspection override this by registering their
 /// own handler for `CAP_ADAPTER_SELECTION`.
 ///
-/// The empty END frame (exit code 0, no stream output) is the ONLY valid "no match"
-/// response. The orchestrator treats any stream output that isn't valid
-/// `{"media_urns": [...]}` as a runtime error.
+/// The cap's output is optional, and an empty END (the output not fired) is the
+/// one way to say "no claim". An answer that fires names at least one claim:
+/// a stream with no body, `{"media_urns": []}`, or anything that is not
+/// `{"media_urns": [...]}` holding strings is an error to the host.
 #[derive(Default)]
 pub struct AdapterSelectionOp;
 
@@ -3134,13 +3154,14 @@ impl Op<()> for AdapterSelectionOp {
                 })?;
             }
         }
-        // Return Ok(()) without starting output — produces empty END frame
+        // No claim: the optional output does not fire, and the request ends
+        // with an empty END.
         Ok(())
     }
 
     fn metadata(&self) -> OpMetadata {
         OpMetadata::builder("AdapterSelectionOp")
-            .description("Default adapter selection — returns empty END (no match)")
+            .description("Default adapter selection — claims nothing, ending with an empty END")
             .build()
     }
 }
@@ -5482,6 +5503,7 @@ fn spawn_handler(
     raw_rx: crossbeam_channel::Receiver<Frame>,
     factory: OpFactory,
     cap_urn: String,
+    pattern: &str,
     request_id: MessageId,
     routing_id: Option<MessageId>,
     output_tx: &tokio::sync::mpsc::UnboundedSender<Frame>,
@@ -5499,6 +5521,13 @@ fn spawn_handler(
     policy: &Arc<LivePolicy>,
 ) -> JoinHandle<()> {
     let network = NetworkAccess::new(Arc::clone(policy));
+    // The handler was chosen for a cap with a definition
+    // (`find_handler_with_pattern`): the one its outputs are made from.
+    let definition = CapUrn::from_string(pattern)
+        .ok()
+        .and_then(|chosen| definition_for(manifest.as_ref(), &chosen))
+        .expect("a handler is chosen only for a cap with a definition");
+    let implementation = implementation_name(manifest.as_ref());
     let output_tx_clone = output_tx.clone();
     let pending_clone = Arc::clone(pending_peer_requests);
     let manifest_clone = manifest.clone();
@@ -5510,7 +5539,6 @@ fn spawn_handler(
     let live_families = Arc::clone(live_families);
 
     tokio::spawn(async move {
-        let manifest_for_outputs = manifest_clone.clone();
         let fp_ctx = FilePathContext::new(&cap_urn, manifest_clone.clone()).ok();
         let lf_ctx = LiveFeedContext::new(
             &cap_urn,
@@ -5543,7 +5571,7 @@ fn spawn_handler(
         // declared output, so a lib-runtime cartridge's response keeps the
         // engine's effect audit. An underivable label is a broken cap
         // declaration: fail the request, never fall back.
-        let outputs = ResponseOutputs::for_cap(&cap_urn, manifest_for_outputs.as_ref(), |label| {
+        let outputs = ResponseOutputs::for_cap(&cap_urn, &definition, &implementation, |label| {
             OutputStream::new(
                 Arc::clone(&sender),
                 uuid::Uuid::new_v4().to_string(),
@@ -5654,6 +5682,109 @@ fn spawn_handler(
     })
 }
 
+/// The definitions of the caps the runtime serves itself — identity, discard
+/// and adapter selection — which it holds whether or not a manifest declares
+/// them.
+fn runtime_definitions() -> &'static [Cap] {
+    static DEFINITIONS: std::sync::OnceLock<Vec<Cap>> = std::sync::OnceLock::new();
+    DEFINITIONS.get_or_init(|| {
+        vec![
+            crate::standard::caps::identity_cap(),
+            crate::standard::caps::discard_cap(),
+            crate::standard::caps::adapter_selection_cap(),
+        ]
+    })
+}
+
+/// The definition `cap` is served with: the runtime's own for one of its
+/// built-in caps, else the manifest's. `None` for a cap with neither, which no
+/// handler serves.
+fn definition_for(manifest: Option<&CapManifest>, cap: &CapUrn) -> Option<Cap> {
+    runtime_definitions()
+        .iter()
+        .find(|definition| definition.urn.is_equivalent(cap))
+        .cloned()
+        .or_else(|| {
+            manifest.and_then(|m| {
+                m.all_caps()
+                    .into_iter()
+                    .find(|definition| definition.urn.is_equivalent(cap))
+                    .cloned()
+            })
+        })
+}
+
+/// What a failure names the cartridge by: its manifest's name.
+fn implementation_name(manifest: Option<&CapManifest>) -> String {
+    manifest.map_or_else(|| "the cartridge".to_string(), |m| m.name.clone())
+}
+
+/// An output's contract, as a person reads it.
+fn output_contract(output: &crate::cap::definition::CapOutput) -> String {
+    format!(
+        "'{}' ({}), {} {}{}",
+        output.name,
+        output.media_urn,
+        if output.optional { "optional" } else { "required" },
+        if output.is_sequence { "as a sequence" } else { "as one value" },
+        match output.carries {
+            Some(crate::cap::definition::OutputCarries::Input) => ", carrying the input",
+            None => "",
+        }
+    )
+}
+
+/// Why `declared`, a manifest's definition of one of the runtime's built-in
+/// caps, does not have the output contract of `own`, the runtime's: `None`
+/// when it does.
+fn another_output_contract(own: &Cap, declared: &Cap) -> Option<String> {
+    let same_urn = |a: &str, b: &str| match (MediaUrn::from_string(a), MediaUrn::from_string(b)) {
+        (Ok(a), Ok(b)) => a.is_equivalent(&b),
+        _ => false,
+    };
+    for output in own.get_outputs() {
+        match declared.get_outputs().iter().find(|d| same_urn(&d.media_urn, &output.media_urn)) {
+            None => {
+                return Some(format!("without the output {}", output_contract(output)));
+            }
+            Some(d) if d.optional != output.optional
+                || d.is_sequence != output.is_sequence
+                || d.carries != output.carries =>
+            {
+                return Some(format!(
+                    "with the output {}, where the runtime serves it as {}",
+                    output_contract(d),
+                    output_contract(output)
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    declared
+        .get_outputs()
+        .iter()
+        .find(|d| !own.get_outputs().iter().any(|o| same_urn(&o.media_urn, &d.media_urn)))
+        .map(|extra| format!("with the output {}, which the runtime's definition does not have", output_contract(extra)))
+}
+
+/// Refuse a manifest that declares one of the runtime's built-in caps with
+/// another output contract than the runtime serves it with, naming the cap
+/// and the output.
+fn refuse_another_built_in_contract(manifest: &CapManifest) {
+    for own in runtime_definitions() {
+        for declared in manifest.all_caps().into_iter().filter(|c| c.urn.is_equivalent(&own.urn)) {
+            if let Some(why) = another_output_contract(own, declared) {
+                panic!(
+                    "the manifest of '{}' declares the runtime's cap '{}' {}; the runtime serves it with its own definition",
+                    manifest.name,
+                    own.urn_string(),
+                    why
+                );
+            }
+        }
+    }
+}
+
 impl CartridgeRuntime {
     /// Create a new cartridge runtime with the required manifest.
     ///
@@ -5678,6 +5809,7 @@ impl CartridgeRuntime {
                 // FAIL HARD if manifest doesn't have CAP_IDENTITY
                 m.validate()
                     .expect("Manifest validation failed - cartridge MUST declare CAP_IDENTITY");
+                refuse_another_built_in_contract(&m);
                 let data = serde_json::to_vec(&m).unwrap_or_else(|_| manifest.to_vec());
                 (data, Some(m))
             }
@@ -5711,6 +5843,7 @@ impl CartridgeRuntime {
         manifest
             .validate()
             .expect("Manifest validation failed - cartridge MUST declare CAP_IDENTITY");
+        refuse_another_built_in_contract(&manifest);
 
         let manifest_data = serde_json::to_vec(&manifest).unwrap_or_default();
         let mut rt = Self {
@@ -5759,8 +5892,11 @@ impl CartridgeRuntime {
             .load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    /// Register the standard identity and discard handlers.
-    /// Cartridge authors can override either by calling register_op() after construction.
+    /// Register the runtime's handlers for its built-in caps: identity,
+    /// discard and adapter selection, each served with the library's own
+    /// definition ([`runtime_definitions`]) whether or not the manifest
+    /// declares it. Cartridge authors can override any of them by calling
+    /// register_op() after construction.
     fn register_standard_caps(&mut self) {
         if !self.has_standard_handler(CAP_IDENTITY) {
             self.register_op_type::<IdentityOp>(CAP_IDENTITY);
@@ -5885,15 +6021,23 @@ impl CartridgeRuntime {
     ///
     /// The proved ranking chooses ([`CapUrn::select`]) among the registered
     /// caps that serve the request; of handlers that rank alike, the first
-    /// registered serves.
+    /// registered serves. Only a cap with a definition is served — the
+    /// runtime's own for its built-in caps, the manifest's for every other
+    /// ([`definition_for`]): a handler registered for a cap with neither is
+    /// never chosen, and a request only it would serve has no handler.
     pub fn find_handler_with_pattern(
         &self,
         cap_urn: &str,
     ) -> Result<Option<(String, OpFactory)>, CapUrnError> {
         let request = CapUrn::from_string(cap_urn)?;
-        let caps: Vec<CapUrn> = self.handlers.iter().map(|(cap, _)| cap.clone()).collect();
+        let served: Vec<&(CapUrn, OpFactory)> = self
+            .handlers
+            .iter()
+            .filter(|(cap, _)| definition_for(self.manifest.as_ref(), cap).is_some())
+            .collect();
+        let caps: Vec<CapUrn> = served.iter().map(|(cap, _)| cap.clone()).collect();
         Ok(CapUrn::select(&caps, &request).map(|i| {
-            let (cap, handler) = &self.handlers[i];
+            let (cap, handler) = served[i];
             (cap.to_string(), Arc::clone(handler))
         }))
     }
@@ -6170,7 +6314,7 @@ impl CartridgeRuntime {
         // Same derived response label as the wire path (spawn_handler): the
         // CLI mode is a debugging surface for the same contract, not a
         // wildcard-labeled side channel.
-        let outputs = ResponseOutputs::for_cap(&cap.urn_string(), self.manifest.as_ref(), |label| {
+        let outputs = ResponseOutputs::for_cap(&cap.urn_string(), cap, &implementation_name(self.manifest.as_ref()), |label| {
             OutputStream::new(
                 cli_sender.clone(),
                 uuid::Uuid::new_v4().to_string(),
@@ -6861,6 +7005,7 @@ impl CartridgeRuntime {
                     queued.raw_rx,
                     queued.factory,
                     queued.cap_urn,
+                    &queued.pattern,
                     queued.request_id,
                     queued.routing_id,
                     &output_tx,
@@ -7080,11 +7225,12 @@ impl CartridgeRuntime {
                             > = Arc::new(Mutex::new(Vec::new()));
                             live_feed_handles_by_rid
                                 .insert(handler_rid.clone(), Arc::clone(&feed_handles));
-                            handler_patterns.insert(handler_rid.clone(), pattern);
+                            handler_patterns.insert(handler_rid.clone(), pattern.clone());
                             let handle = spawn_handler(
                                 admitted.raw_rx,
                                 admitted.factory,
                                 admitted.cap_urn,
+                                &pattern,
                                 request_id,
                                 routing_id,
                                 &output_tx,
@@ -10347,7 +10493,7 @@ mod tests {
     // TEST249: Test register_op handler echoes bytes directly
     #[tokio::test]
     async fn test249_raw_handler() {
-        let mut runtime = CartridgeRuntime::new(TEST_MANIFEST.as_bytes());
+        let mut runtime = CartridgeRuntime::with_manifest(defined_caps(&["cap:raw"]));
         let received: Arc<Mutex<Vec<u8>>> = Arc::new(Mutex::new(Vec::new()));
         let received_clone = Arc::clone(&received);
 
@@ -10480,7 +10626,7 @@ mod tests {
     // TEST253: Test OpFactory can be cloned via Arc and sent across tasks (Send + Sync)
     #[tokio::test]
     async fn test253_handler_is_send_sync() {
-        let mut runtime = CartridgeRuntime::new(TEST_MANIFEST.as_bytes());
+        let mut runtime = CartridgeRuntime::with_manifest(defined_caps(&["cap:threaded"]));
         let received = Arc::new(Mutex::new(Vec::new()));
         let received_clone = Arc::clone(&received);
 
@@ -10802,7 +10948,7 @@ mod tests {
     // TEST270: Test registering multiple Op handlers for different caps and finding each independently
     #[tokio::test]
     async fn test270_multiple_handlers() {
-        let mut runtime = CartridgeRuntime::new(TEST_MANIFEST.as_bytes());
+        let mut runtime = CartridgeRuntime::with_manifest(defined_caps(&["cap:alpha", "cap:beta", "cap:gamma"]));
 
         runtime.register_op("cap:alpha", || Box::new(EchoTagOp { tag: b"a".to_vec() }));
         runtime.register_op("cap:beta", || Box::new(EchoTagOp { tag: b"b".to_vec() }));
@@ -13189,7 +13335,7 @@ mod tests {
 
         for (first, second) in [(&x, &y), (&y, &x)] {
             for _ in 0..64 {
-                let mut runtime = CartridgeRuntime::new(TEST_MANIFEST.as_bytes());
+                let mut runtime = CartridgeRuntime::with_manifest(defined_caps(&[first, second]));
                 runtime.register_op(first, noop);
                 runtime.register_op(second, noop);
                 let (pattern, _) = runtime
@@ -13556,7 +13702,9 @@ mod tests {
         cap
     }
 
-    /// The outputs of `cap_urn` on streams that record every frame they send.
+    /// The outputs of `cap_urn`, served with the definition the runtime
+    /// serves it with for `manifest`, on streams that record every frame they
+    /// send.
     fn recorded_outputs(
         cap_urn: &str,
         manifest: Option<&CapManifest>,
@@ -13564,7 +13712,9 @@ mod tests {
         let (sender, frames) = MockFrameSender::new();
         let sender: Arc<dyn FrameSender> = Arc::new(sender);
         let rid = MessageId::new_uuid();
-        let outputs = ResponseOutputs::for_cap(cap_urn, manifest, |label| {
+        let definition = definition_for(manifest, &CapUrn::from_string(cap_urn).unwrap())
+            .unwrap_or_else(|| panic!("'{cap_urn}' has a definition to be served with"));
+        let outputs = ResponseOutputs::for_cap(cap_urn, &definition, &implementation_name(manifest), |label| {
             OutputStream::new(
                 Arc::clone(&sender),
                 uuid::Uuid::new_v4().to_string(),
@@ -13576,6 +13726,36 @@ mod tests {
         })
         .expect("the cap's outputs");
         (outputs, frames)
+    }
+
+    /// A manifest whose one cap besides identity is `cap_urn`: see
+    /// [`defined_caps`].
+    fn defined(cap_urn: &str) -> CapManifest {
+        defined_caps(&[cap_urn])
+    }
+
+    /// A manifest whose caps besides identity are `cap_urns`, each taking its
+    /// `in=` and declaring its `out=` as one required value (no output when
+    /// `out=` is void).
+    fn defined_caps(cap_urns: &[&str]) -> CapManifest {
+        let void = MediaUrn::from_string(crate::urn::media_urn::MEDIA_VOID).unwrap();
+        let caps = cap_urns
+            .iter()
+            .enumerate()
+            .map(|(i, cap_urn)| {
+                let urn = CapUrn::from_string(cap_urn).unwrap();
+                let (input, out) = (urn.in_spec().to_string(), urn.out_spec().to_string());
+                let mut cap = Cap::new(urn, format!("Defined {i}"), vec![format!("defined-{i}")]);
+                if !MediaUrn::from_string(&input).unwrap().is_equivalent(&void) {
+                    cap.add_arg(CapArg::new(&input, "input", true, vec![ArgSource::Stdin { stdin: input.clone() }]));
+                }
+                if !MediaUrn::from_string(&out).unwrap().is_equivalent(&void) {
+                    cap.add_output(crate::cap::definition::CapOutput::new(&out, "output", "What it makes"));
+                }
+                cap
+            })
+            .collect();
+        create_test_manifest("Defined", "1.0.0", "Test", caps)
     }
 
     /// (output named, media label, is_sequence, stream id) of every STREAM_START sent.
@@ -13713,7 +13893,7 @@ mod tests {
         let yaml = MediaUrn::from_string("media:enc=utf8;fmt=yaml").unwrap();
 
         // Inside the declared output: the stream opens with the stated label.
-        let (outputs, frames) = recorded_outputs(&save, None);
+        let (outputs, frames) = recorded_outputs(&save, Some(&defined(&save)));
         outputs.main().label(&list_of_records).unwrap();
         outputs.main().start(false, None).unwrap();
         assert_eq!(starts(&frames)[0].1, list_of_records.to_string());
@@ -13723,12 +13903,12 @@ mod tests {
         assert!(after.contains(&list_of_records.to_string()), "{after}");
 
         // Unstated, the stream opens with its default: the declared output.
-        let (outputs, frames) = recorded_outputs(&save, None);
+        let (outputs, frames) = recorded_outputs(&save, Some(&defined(&save)));
         outputs.main().start(false, None).unwrap();
         assert_eq!(starts(&frames)[0].1, declared_out.to_string());
 
         // Outside the declared output: refused, naming both, and nothing sent.
-        let (outputs, frames) = recorded_outputs(&save, None);
+        let (outputs, frames) = recorded_outputs(&save, Some(&defined(&save)));
         let outside = refused_label(outputs.main().label(&yaml));
         assert!(outside.contains(&yaml.to_string()) && outside.contains(&declared_out.to_string()), "{outside}");
         // A tag the declared output does not say, read complete, is outside it.
@@ -13739,7 +13919,7 @@ mod tests {
 
         // The main output of an effect=none cap is what it was sent.
         let tidy = r#"cap:effect=none;in="media:enc=utf8;fmt=json";tidy;out="media:enc=utf8;fmt=json""#;
-        let (outputs, _) = recorded_outputs(tidy, None);
+        let (outputs, _) = recorded_outputs(tidy, Some(&defined(tidy)));
         let fixed = refused_label(outputs.main().label(&list_of_records));
         assert!(fixed.contains("fixed by its input"), "{fixed}");
         assert!(fixed.contains(&list_of_records.to_string()) && fixed.contains("media:enc=utf8;fmt=json"), "{fixed}");
@@ -13865,6 +14045,7 @@ mod tests {
     }
 
     /// An op that writes nothing.
+    #[derive(Default)]
     struct Silent;
 
     #[async_trait]
@@ -13937,14 +14118,95 @@ mod tests {
         assert!(frames.lock().unwrap().is_empty(), "nothing is sent for a request that failed");
     }
 
+    // TEST7358: a cartridge that inspects no file answers adapter selection
+    // with no claim: the runtime serves the cap with its own definition, whose
+    // output is optional, whether or not the manifest declares it, and its
+    // default handler drains the content it is given and ends the request
+    // with END and no stream, never ERR. A manifest that declares the cap as
+    // the library defines it is served the same way.
+    #[tokio::test]
+    async fn test7358_the_default_adapter_selection_ends_with_no_stream() {
+        let undeclared = create_test_manifest("Plain", "1.0.0", "Test", Vec::new());
+        let declared = create_test_manifest(
+            "Plain",
+            "1.0.0",
+            "Test",
+            vec![crate::standard::caps::adapter_selection_cap()],
+        );
+        for (how, manifest) in [("left out of", &undeclared), ("declared by", &declared)] {
+            let runtime = CartridgeRuntime::with_manifest(manifest.clone());
+            assert!(
+                runtime.find_handler(CAP_ADAPTER_SELECTION).unwrap().is_some(),
+                "with the cap {how} the manifest, the runtime serves adapter selection"
+            );
+            let (outputs, frames) = recorded_outputs(CAP_ADAPTER_SELECTION, Some(manifest));
+            let content = test_input_package(&[("media:", b"this is not a png at all")]);
+            if let Err(failure) =
+                dispatch_op(Box::new(AdapterSelectionOp), content, outputs, no_peer(), full_network()).await
+            {
+                panic!("with the cap {how} the manifest, no claim failed the request: {failure}");
+            }
+            let sent = frames.lock().unwrap().clone();
+            assert!(sent.is_empty(), "with the cap {how} the manifest, no claim opens no stream: {sent:?}");
+        }
+    }
+
+    // TEST7359: a manifest that declares one of the runtime's built-in caps
+    // with another output contract than the runtime serves it with is refused
+    // when the runtime is made, naming the cartridge, the cap and the output:
+    // adapter selection declared with its output required.
+    #[test]
+    fn test7359_a_built_in_cap_declared_with_another_output_contract_is_refused() {
+        let mut required = crate::standard::caps::adapter_selection_cap();
+        for output in required.outputs.iter_mut() {
+            output.optional = false;
+        }
+        let manifest = create_test_manifest("Inspector", "1.0.0", "Test", vec![required]);
+        let refusal = match std::panic::catch_unwind(|| CartridgeRuntime::with_manifest(manifest)) {
+            Ok(_) => panic!("the manifest is refused"),
+            Err(refusal) => refusal,
+        };
+        let said = refusal
+            .downcast_ref::<String>()
+            .cloned()
+            .unwrap_or_else(|| panic!("the refusal says why"));
+        assert_eq!(
+            said,
+            format!(
+                "the manifest of 'Inspector' declares the runtime's cap '{}' with the output 'output' \
+                 (media:adapter-selection;enc=utf8;fmt=json;record), required as one value, where the runtime \
+                 serves it as 'output' (media:adapter-selection;enc=utf8;fmt=json;record), optional as one value; \
+                 the runtime serves it with its own definition",
+                crate::standard::caps::adapter_selection_cap().urn_string()
+            )
+        );
+    }
+
+    // TEST7360: every cap the runtime serves has a definition, the manifest's
+    // or the runtime's own: a handler registered for a cap with neither is
+    // never chosen, so a request for that cap has no handler (a REQ for it is
+    // answered NO_HANDLER). Declared in the manifest, the same cap is served.
+    #[test]
+    fn test7360_a_handler_for_a_cap_with_no_definition_is_never_chosen() {
+        let cap = r#"cap:in="media:enc=utf8";shout;out="media:enc=utf8;shouted""#;
+        let mut undeclared = CartridgeRuntime::with_manifest(create_test_manifest("Plain", "1.0.0", "Test", Vec::new()));
+        undeclared.register_op_type::<Silent>(cap);
+        assert!(
+            undeclared.find_handler(cap).unwrap().is_none(),
+            "a handler for a cap the manifest does not define is never chosen"
+        );
+        let mut declared = CartridgeRuntime::with_manifest(defined(cap));
+        declared.register_op_type::<Silent>(cap);
+        assert!(declared.find_handler(cap).unwrap().is_some(), "the cap the manifest defines is served");
+    }
+
     // TEST12720: what the runtime sends for outputs the handler did not write
     // to, once it has returned, beyond TEST7370. A handler that wrote a
     // required sequence and not the required single value fails, and what it
     // wrote is left open — the request ends with ERR. A handler that failed
     // gets nothing sent on its behalf. A cap whose `out=` is void has no
-    // output; one served without a definition answers on the one output its
-    // URN states, a single value it must write; a main output declared a
-    // sequence is sent empty; one declared optional is not sent.
+    // output; a main output declared a sequence is sent empty; one declared
+    // optional is not sent.
     #[tokio::test]
     async fn test12720_unwritten_outputs_when_the_handler_returns() {
         let cap = regress_cap();
@@ -13975,7 +14237,8 @@ mod tests {
         assert!(frames.lock().unwrap().iter().all(|f| f.frame_type != FrameType::StreamEnd));
 
         // A cap whose `out=` is void has no output: nothing is opened for it.
-        let (outputs, frames) = recorded_outputs(r#"cap:in="media:enc=utf8";sink;out=media:void"#, None);
+        let sink = r#"cap:in="media:enc=utf8";sink;out=media:void"#;
+        let (outputs, frames) = recorded_outputs(sink, Some(&defined(sink)));
         dispatch_op(Box::new(Silent), empty_input(), outputs, no_peer(), full_network()).await.unwrap();
         assert!(frames.lock().unwrap().is_empty());
 
@@ -13983,29 +14246,13 @@ mod tests {
         // name: a cap that passes its input through labels the stream with the
         // input's type and names the output its `out=`.
         let pass = r#"cap:effect=none;in="media:enc=utf8;line";out="media:enc=utf8";pass"#;
-        let (outputs, frames) = recorded_outputs(pass, None);
+        let (outputs, frames) = recorded_outputs(pass, Some(&defined(pass)));
         dispatch_op(Box::new(MainOnlyOp), empty_input(), outputs, no_peer(), full_network()).await.unwrap();
         let sent = starts(&frames);
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].0, None, "the main output's stream names no output");
         assert_eq!(sent[0].1, derive_response_media(pass).unwrap());
         assert_ne!(sent[0].1, "media:enc=utf8", "the label is the input's type: {}", sent[0].1);
-
-        // A cap served without a definition answers on the one output its URN
-        // states: a single value, which a handler that wrote nothing did not
-        // give, named by its URN for want of a name.
-        let count = r#"cap:in="media:enc=utf8";count;out="media:integer""#;
-        let (outputs, frames) = recorded_outputs(count, None);
-        dispatch_op(Box::new(MainOnlyOp), empty_input(), outputs, no_peer(), full_network()).await.unwrap();
-        let sent = starts(&frames);
-        assert_eq!(sent.len(), 1);
-        assert_eq!((sent[0].0.as_deref(), sent[0].1.as_str()), (None, "media:integer"));
-        let (outputs, frames) = recorded_outputs(count, None);
-        let failure = dispatch_op(Box::new(Silent), empty_input(), outputs, no_peer(), full_network())
-            .await
-            .expect_err("the one output is required as one value");
-        assert!(failure.failure_reason().contains("'media:integer'"), "{}", failure.failure_reason());
-        assert!(frames.lock().unwrap().is_empty());
 
         // A cap of one text input and the one output `declare` makes.
         let one_output = |urn: &str, name: &str, declare: &dyn Fn(crate::cap::definition::CapOutput) -> crate::cap::definition::CapOutput| {
@@ -14365,7 +14612,8 @@ mod tests {
         };
         mismatch(feed_frames(broken()).collect_bytes().await.map(|_| ()));
         mismatch(feed_frames(broken()).collect_value().await.map(|_| ()));
-        let (forward_to, _) = recorded_outputs(r#"cap:in="media:enc=utf8";count;out="media:integer""#, None);
+        let count = r#"cap:in="media:enc=utf8";count;out="media:integer""#;
+        let (forward_to, _) = recorded_outputs(count, Some(&defined(count)));
         mismatch(
             feed_frames(broken())
                 .collect_bytes_forwarding(forward_to.main(), 0.0, 1.0)

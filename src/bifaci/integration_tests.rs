@@ -14,7 +14,7 @@ mod tests {
 
     /// Test manifest JSON - cartridges MUST include manifest in HELLO response.
     /// CAP_IDENTITY is mandatory in every manifest.
-    const TEST_MANIFEST: &str = r#"{"name":"TestCartridge","version":"1.0.0","channel":"release","registry_url":null,"description":"Test cartridge","cap_groups":[{"name":"default","caps":[{"urn":"cap:effect=none","title":"Identity","aliases": ["identity"],"args":[{"media_urn":"media:","name":"input","required":true,"sources":[{"stdin":"media:"}]}],"outputs":[{"media_urn":"media:","name":"output","output_description":"The output"}]},{"urn":"cap:in=\"media:void\";test;out=\"media:void\"","title":"Test","aliases": ["test"],"args":[]}]}]}"#;
+    const TEST_MANIFEST: &str = r#"{"name":"TestCartridge","version":"1.0.0","channel":"release","registry_url":null,"description":"Test cartridge","cap_groups":[{"name":"default","caps":[{"urn":"cap:effect=none","title":"Identity","aliases": ["identity"],"args":[{"media_urn":"media:","name":"input","required":true,"sources":[{"stdin":"media:"}]}],"outputs":[{"media_urn":"media:","name":"output","output_description":"The output"}]},{"urn":"cap:in=\"media:void\";test;out=\"media:void\"","title":"Test","aliases": ["test"],"args":[]},{"urn":"cap:in=\"media:void\";transform;out=\"media:void\"","title":"Transform","aliases": ["transform"],"args":[]}]}]}"#;
 
     // TEST293: Test CartridgeRuntime Op registration and lookup by exact and non-existent cap URN
     #[test]

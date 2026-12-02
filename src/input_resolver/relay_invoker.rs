@@ -18,9 +18,12 @@
 //! 3. Stamps `target_cartridge` on the REQ meta so the relay's
 //!    `register_external_request_for_cartridge` path skips cap-table
 //!    routing and goes directly to the named cartridge.
-//! 4. Drains the response frames and decodes the END payload's
-//!    `{"media_urns": [...]}` JSON envelope. An empty END (no body
-//!    chunks) means "this cartridge does not handle this file."
+//! 4. Drains the response frames and decodes the answer's
+//!    `{"media_urns": [...]}` JSON record. The output is optional: an
+//!    empty END (no stream) means "this cartridge claims nothing of this
+//!    file", and is the one way to say so. An answer that fires names at
+//!    least one claim: a stream opened with no body (empty bytes are no
+//!    JSON record) and `"media_urns": []` are each an error.
 
 use async_trait::async_trait;
 use crate::bifaci::frame::{Frame, FrameType, MessageId};
@@ -229,168 +232,270 @@ impl CartridgeAdapterInvoker for RelaySwitchAdapterInvoker {
             })?;
         }
 
-        // Drain response frames. The cartridge produces either an
-        // empty END (no match) or STREAM_START + CHUNK(s) + STREAM_END
-        // + END where the chunks carry CBOR-encoded `Bytes(json)`.
-        let mut accumulated: Vec<u8> = Vec::new();
-        let mut got_stream_end = false;
-        while let Some(frame) = rx.recv().await {
-            match frame.frame_type {
-                FrameType::StreamStart => {}
-                FrameType::Chunk => {
-                    if let Some(payload) = frame.payload {
-                        // Each chunk is a CBOR Bytes value. Decode and
-                        // append the inner bytes so we accumulate the
-                        // full JSON envelope across multiple chunks.
-                        let value: ciborium::Value = ciborium::from_reader(payload.as_slice())
-                            .map_err(|e| InputResolverError::InspectionFailed {
+        read_answer(&mut rx, cartridge_id, file_path).await
+    }
+}
+
+/// Read a cartridge's answer to adapter selection from the frames of its
+/// response, up to its END: the media URNs it claims, or `None` when it
+/// claims nothing.
+async fn read_answer(
+    rx: &mut tokio::sync::mpsc::UnboundedReceiver<Frame>,
+    cartridge_id: &str,
+    file_path: &Path,
+) -> Result<Option<Vec<String>>, InputResolverError> {
+    // Drain response frames. The cartridge produces either an
+    // empty END (no claim: the optional output did not fire) or
+    // STREAM_START + CHUNK(s) + STREAM_END + END where the chunks
+    // carry CBOR-encoded `Bytes(json)`.
+    let mut accumulated: Vec<u8> = Vec::new();
+    let mut opened = false;
+    let mut ended = false;
+    while let Some(frame) = rx.recv().await {
+        match frame.frame_type {
+            FrameType::StreamStart => {
+                opened = true;
+            }
+            FrameType::Chunk => {
+                if let Some(payload) = frame.payload {
+                    // Each chunk is a CBOR Bytes value. Decode and
+                    // append the inner bytes so we accumulate the
+                    // full JSON envelope across multiple chunks.
+                    let value: ciborium::Value = ciborium::from_reader(payload.as_slice())
+                        .map_err(|e| InputResolverError::InspectionFailed {
+                            path: file_path.to_path_buf(),
+                            reason: format!(
+                                "cartridge '{}' adapter-selection: invalid CBOR chunk: {}",
+                                cartridge_id, e
+                            ),
+                        })?;
+                    match value {
+                        ciborium::Value::Bytes(bytes) => accumulated.extend_from_slice(&bytes),
+                        other => {
+                            return Err(InputResolverError::InspectionFailed {
                                 path: file_path.to_path_buf(),
                                 reason: format!(
-                                    "cartridge '{}' adapter-selection: invalid CBOR chunk: {}",
-                                    cartridge_id, e
+                                    "cartridge '{}' adapter-selection: chunk must be CBOR Bytes, got {:?}",
+                                    cartridge_id, other
                                 ),
-                            })?;
-                        match value {
-                            ciborium::Value::Bytes(bytes) => accumulated.extend_from_slice(&bytes),
-                            other => {
-                                return Err(InputResolverError::InspectionFailed {
-                                    path: file_path.to_path_buf(),
-                                    reason: format!(
-                                        "cartridge '{}' adapter-selection: chunk must be CBOR Bytes, got {:?}",
-                                        cartridge_id, other
-                                    ),
-                                });
-                            }
+                            });
                         }
                     }
-                }
-                FrameType::StreamEnd => {
-                    got_stream_end = true;
-                }
-                FrameType::End => {
-                    if !got_stream_end {
-                        // Empty END — cartridge declined this file. The
-                        // contract distinguishes "no match" (empty END)
-                        // from "match" (STREAM_START + chunks + END).
-                        return Ok(None);
-                    }
-                    break;
-                }
-                FrameType::Err => {
-                    let malformed = |field: &str| InputResolverError::InspectionFailed {
-                        path: file_path.to_path_buf(),
-                        reason: format!(
-                            "cartridge '{}' adapter-selection: ERR frame missing required text {}",
-                            cartridge_id, field
-                        ),
-                    };
-                    let code = frame.error_code().ok_or_else(|| malformed("code"))?;
-                    let message = frame.error_message().ok_or_else(|| malformed("message"))?;
-                    frame.attribution_class().map_err(|error| {
-                        InputResolverError::InspectionFailed {
-                            path: file_path.to_path_buf(),
-                            reason: format!(
-                                "cartridge '{}' adapter-selection: {}",
-                                cartridge_id, error
-                            ),
-                        }
-                    })?;
-                    frame.attribution_arg_urn().map_err(|error| {
-                        InputResolverError::InspectionFailed {
-                            path: file_path.to_path_buf(),
-                            reason: format!(
-                                "cartridge '{}' adapter-selection: {}",
-                                cartridge_id, error
-                            ),
-                        }
-                    })?;
-                    return Err(InputResolverError::InspectionFailed {
-                        path: file_path.to_path_buf(),
-                        reason: format!(
-                            "cartridge '{}' adapter-selection failed: [{}] {}",
-                            cartridge_id, code, message
-                        ),
-                    });
-                }
-                FrameType::Credit => {
-                    // Flow-control grant for this call's request-body streams
-                    // (L14). Adapter selection exchanges tiny payloads (far
-                    // below the initial window), so nothing here ever waits
-                    // on credit — a grant is a well-defined no-op.
-                    tracing::trace!(
-                        cartridge_id = cartridge_id,
-                        "adapter-selection: credit grant (no-op)"
-                    );
-                }
-                other => {
-                    return Err(InputResolverError::InspectionFailed {
-                        path: file_path.to_path_buf(),
-                        reason: format!(
-                            "cartridge '{}' adapter-selection: unexpected frame type {:?}",
-                            cartridge_id, other
-                        ),
-                    });
                 }
             }
+            FrameType::StreamEnd => {}
+            FrameType::End => {
+                if !opened {
+                    // Empty END: the optional output did not fire,
+                    // and the cartridge claims nothing of this file.
+                    return Ok(None);
+                }
+                ended = true;
+                break;
+            }
+            FrameType::Err => {
+                let malformed = |field: &str| InputResolverError::InspectionFailed {
+                    path: file_path.to_path_buf(),
+                    reason: format!(
+                        "cartridge '{}' adapter-selection: ERR frame missing required text {}",
+                        cartridge_id, field
+                    ),
+                };
+                let code = frame.error_code().ok_or_else(|| malformed("code"))?;
+                let message = frame.error_message().ok_or_else(|| malformed("message"))?;
+                frame.attribution_class().map_err(|error| {
+                    InputResolverError::InspectionFailed {
+                        path: file_path.to_path_buf(),
+                        reason: format!(
+                            "cartridge '{}' adapter-selection: {}",
+                            cartridge_id, error
+                        ),
+                    }
+                })?;
+                frame.attribution_arg_urn().map_err(|error| {
+                    InputResolverError::InspectionFailed {
+                        path: file_path.to_path_buf(),
+                        reason: format!(
+                            "cartridge '{}' adapter-selection: {}",
+                            cartridge_id, error
+                        ),
+                    }
+                })?;
+                return Err(InputResolverError::InspectionFailed {
+                    path: file_path.to_path_buf(),
+                    reason: format!(
+                        "cartridge '{}' adapter-selection failed: [{}] {}",
+                        cartridge_id, code, message
+                    ),
+                });
+            }
+            FrameType::Credit => {
+                // Flow-control grant for this call's request-body streams
+                // (L14). Adapter selection exchanges tiny payloads (far
+                // below the initial window), so nothing here ever waits
+                // on credit — a grant is a well-defined no-op.
+                tracing::trace!(
+                    cartridge_id = cartridge_id,
+                    "adapter-selection: credit grant (no-op)"
+                );
+            }
+            other => {
+                return Err(InputResolverError::InspectionFailed {
+                    path: file_path.to_path_buf(),
+                    reason: format!(
+                        "cartridge '{}' adapter-selection: unexpected frame type {:?}",
+                        cartridge_id, other
+                    ),
+                });
+            }
         }
+    }
 
-        if accumulated.is_empty() {
-            // Stream was opened but produced no body — treat the same
-            // as an empty END. A correctly-behaving cartridge that
-            // wants to match must emit at least the JSON envelope.
-            return Ok(None);
+    if !ended {
+        return Err(InputResolverError::InspectionFailed {
+            path: file_path.to_path_buf(),
+            reason: format!(
+                "cartridge '{}' adapter-selection: the answer stopped before its END",
+                cartridge_id
+            ),
+        });
+    }
+
+    if accumulated.is_empty() {
+        // The output fired with no body: empty bytes under a JSON
+        // record's label, which they are not.
+        return Err(InputResolverError::InspectionFailed {
+            path: file_path.to_path_buf(),
+            reason: format!(
+                "cartridge '{}' adapter-selection answered an empty body, which is no JSON record",
+                cartridge_id
+            ),
+        });
+    }
+
+    // Decode the JSON envelope. Schema: `{"media_urns": [...]}`.
+    let envelope: serde_json::Value = serde_json::from_slice(&accumulated).map_err(|e| {
+        InputResolverError::InspectionFailed {
+            path: file_path.to_path_buf(),
+            reason: format!(
+                "cartridge '{}' adapter-selection: response is not valid JSON: {}",
+                cartridge_id, e
+            ),
         }
-
-        // Decode the JSON envelope. Schema: `{"media_urns": [...]}`.
-        let envelope: serde_json::Value = serde_json::from_slice(&accumulated).map_err(|e| {
-            InputResolverError::InspectionFailed {
+    })?;
+    let media_urns_value =
+        envelope
+            .get("media_urns")
+            .ok_or_else(|| InputResolverError::InspectionFailed {
                 path: file_path.to_path_buf(),
                 reason: format!(
-                    "cartridge '{}' adapter-selection: response is not valid JSON: {}",
-                    cartridge_id, e
+                    "cartridge '{}' adapter-selection: response missing 'media_urns' field",
+                    cartridge_id
                 ),
-            }
-        })?;
-        let media_urns_value =
-            envelope
-                .get("media_urns")
-                .ok_or_else(|| InputResolverError::InspectionFailed {
-                    path: file_path.to_path_buf(),
-                    reason: format!(
-                        "cartridge '{}' adapter-selection: response missing 'media_urns' field",
-                        cartridge_id
-                    ),
-                })?;
-        let media_urns_array =
-            media_urns_value
-                .as_array()
-                .ok_or_else(|| InputResolverError::InspectionFailed {
-                    path: file_path.to_path_buf(),
-                    reason: format!(
-                        "cartridge '{}' adapter-selection: 'media_urns' is not an array",
-                        cartridge_id
-                    ),
-                })?;
-        let mut media_urns: Vec<String> = Vec::with_capacity(media_urns_array.len());
-        for entry in media_urns_array {
-            let urn = entry
-                .as_str()
-                .ok_or_else(|| InputResolverError::InspectionFailed {
-                    path: file_path.to_path_buf(),
-                    reason: format!(
-                        "cartridge '{}' adapter-selection: 'media_urns' must contain strings",
-                        cartridge_id
-                    ),
-                })?;
-            media_urns.push(urn.to_string());
-        }
+            })?;
+    let media_urns_array =
+        media_urns_value
+            .as_array()
+            .ok_or_else(|| InputResolverError::InspectionFailed {
+                path: file_path.to_path_buf(),
+                reason: format!(
+                    "cartridge '{}' adapter-selection: 'media_urns' is not an array",
+                    cartridge_id
+                ),
+            })?;
+    let mut media_urns: Vec<String> = Vec::with_capacity(media_urns_array.len());
+    for entry in media_urns_array {
+        let urn = entry
+            .as_str()
+            .ok_or_else(|| InputResolverError::InspectionFailed {
+                path: file_path.to_path_buf(),
+                reason: format!(
+                    "cartridge '{}' adapter-selection: 'media_urns' must contain strings",
+                    cartridge_id
+                ),
+            })?;
+        media_urns.push(urn.to_string());
+    }
 
-        if media_urns.is_empty() {
-            // Explicit empty array — cartridge said "no match" via the
-            // envelope rather than via empty END. Treat identically.
-            return Ok(None);
-        }
+    if media_urns.is_empty() {
+        // An answer that fires names at least one claim; a cartridge with
+        // no claim gives no answer.
+        return Err(InputResolverError::InspectionFailed {
+            path: file_path.to_path_buf(),
+            reason: format!(
+                "cartridge '{}' adapter-selection answered no media URN: a cartridge with no claim gives no answer",
+                cartridge_id
+            ),
+        });
+    }
 
-        Ok(Some(media_urns))
+    Ok(Some(media_urns))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ANSWER: &str = "media:adapter-selection;enc=utf8;fmt=json;record";
+
+    /// The receiver of a response made of `frames`.
+    fn response(frames: Vec<Frame>) -> tokio::sync::mpsc::UnboundedReceiver<Frame> {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        for frame in frames {
+            tx.send(frame).expect("the receiver is held");
+        }
+        rx
+    }
+
+    /// A response whose output fires with `body` as its one chunk, or with no
+    /// chunk at all.
+    fn answered(body: Option<&[u8]>) -> Vec<Frame> {
+        let rid = MessageId::new_uuid();
+        let stream = "answer".to_string();
+        let mut frames = vec![Frame::stream_start(rid.clone(), stream.clone(), ANSWER.to_string(), Some(false))];
+        if let Some(body) = body {
+            let mut cbor = Vec::new();
+            ciborium::into_writer(&ciborium::Value::Bytes(body.to_vec()), &mut cbor).unwrap();
+            let checksum = Frame::compute_checksum(&cbor);
+            frames.push(Frame::chunk(rid.clone(), stream.clone(), 0, cbor, 0, checksum));
+        }
+        frames.push(Frame::stream_end(rid.clone(), stream, body.map_or(0, |_| 1)));
+        frames.push(Frame::end(rid, None));
+        frames
+    }
+
+    async fn read(frames: Vec<Frame>) -> Result<Option<Vec<String>>, InputResolverError> {
+        read_answer(&mut response(frames), "imagecartridge", Path::new("fake.png")).await
+    }
+
+    // TEST23477: how a cartridge's answer to adapter selection is read. Its
+    // output is optional: an empty END, the output not fired, is no claim,
+    // and the one way to say so. An answer that fires names at least one
+    // claim: one with no body (empty bytes are no JSON record) and one whose
+    // `media_urns` is empty are each an error naming the cartridge, never a
+    // claim of nothing. A record of claims is the claims.
+    #[tokio::test]
+    async fn test23477_an_answer_that_fires_names_a_claim_and_an_empty_end_is_no_claim() {
+        let empty_end = vec![Frame::end(MessageId::new_uuid(), None)];
+        assert_eq!(read(empty_end).await.expect("an empty END is an answer"), None);
+        match read(answered(Some(br#"{"media_urns": []}"#))).await {
+            Err(InputResolverError::InspectionFailed { reason, .. }) => assert_eq!(
+                reason,
+                "cartridge 'imagecartridge' adapter-selection answered no media URN: \
+                 a cartridge with no claim gives no answer"
+            ),
+            other => panic!("an answer of no media URN must be an error, got {other:?}"),
+        }
+        assert_eq!(
+            read(answered(Some(br#"{"media_urns": ["media:ext=png;image"]}"#))).await.expect("a claim"),
+            Some(vec!["media:ext=png;image".to_string()])
+        );
+        match read(answered(None)).await {
+            Err(InputResolverError::InspectionFailed { reason, .. }) => assert_eq!(
+                reason,
+                "cartridge 'imagecartridge' adapter-selection answered an empty body, which is no JSON record"
+            ),
+            other => panic!("an answer with no body must be an error, got {other:?}"),
+        }
     }
 }

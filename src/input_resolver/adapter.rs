@@ -39,13 +39,19 @@ pub trait CartridgeAdapterInvoker: Send + Sync {
     /// The cartridge_id is the `InstalledCartridgeRecord.id` string that
     /// uniquely identifies the cartridge across reconnections.
     ///
+    /// The cap's output is optional: a cartridge with nothing to claim gives
+    /// no answer.
+    ///
     /// Returns:
-    /// - `Ok(None)` for empty END frame (no match — cartridge doesn't handle this file)
-    /// - `Ok(Some(media_urns))` for a successful detection with one or more media URNs
+    /// - `Ok(None)` when the cartridge claims nothing: an empty END, the
+    ///   output not fired, the one way to say so
+    /// - `Ok(Some(media_urns))` for the one or more media URNs it claims
     /// - `Err(...)` for protocol errors, invalid responses, or infrastructure failures
     ///
-    /// Invalid responses (stream output that isn't valid `{"media_urns": [...]}`) are
-    /// runtime errors — the implementation must fail hard, not return None.
+    /// An answer that fires names at least one claim. A stream with no body
+    /// (empty bytes are no JSON record), `{"media_urns": []}`, and any body
+    /// that is not `{"media_urns": [...]}` holding strings are errors — the
+    /// implementation must fail hard, not return None.
     async fn invoke_adapter_selection(
         &self,
         cartridge_id: &str,

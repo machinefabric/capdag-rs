@@ -70,9 +70,11 @@ pub const CAP_IDENTITY: &str = "cap:effect=none";
 pub const CAP_DISCARD: &str = "cap:out=media:void";
 
 /// Adapter selection capability — content inspection for file type detection.
-/// Standard, NOT mandatory. Every cartridge gets a default implementation that
-/// returns empty END (no match). Cartridges that inspect file content override
-/// this with a handler that returns `{"media_urns": [...]}`.
+/// Standard, NOT mandatory. Its output is optional: a cartridge with nothing to
+/// claim gives no answer. Every cartridge gets a default implementation that
+/// ends with an empty END (no claim). Cartridges that inspect file content
+/// override it with a handler that answers `{"media_urns": [...]}`, naming at
+/// least one claim, when it has one.
 pub const CAP_ADAPTER_SELECTION: &str =
     "cap:in=\"media:\";out=\"media:adapter-selection;enc=utf8;fmt=json;record\"";
 
@@ -281,12 +283,14 @@ pub fn discard_cap() -> Cap {
 /// The adapter selection cap declares a wildcard input arg
 /// (`media:`) so it can accept any file content for inspection.
 /// The output is `media:adapter-selection;enc=utf8;fmt=json;record` — a JSON
-/// object with `media_urns` listing the media URNs the adapter
-/// is confident match the inspected file content.
+/// object whose `media_urns` lists the media URNs the cartridge claims the
+/// inspected file is, at least one. The output is optional: a cartridge
+/// with nothing to claim gives no answer, and the request ends with an
+/// empty END.
 ///
-/// The default implementation (AdapterSelectionOp) returns an
-/// empty END frame, meaning "I don't handle this file type".
-/// Cartridges that inspect file content override this handler.
+/// The runtime serves the cap with this definition whether or not a
+/// cartridge's manifest declares it. Its default handler (AdapterSelectionOp)
+/// claims nothing; cartridges that inspect file content override it.
 pub fn adapter_selection_cap() -> Cap {
     use crate::urn::media_urn::MEDIA_ADAPTER_SELECTION;
 
@@ -296,7 +300,7 @@ pub fn adapter_selection_cap() -> Cap {
         urn,
         "Adapter Selection".to_string(),
         vec!["adapter-selection".to_string()],
-        "Content inspection adapter. Inspects file content and returns media URNs matching the detected file type. Default returns empty END (no match).".to_string(),
+        "Content inspection adapter. Inspects file content and answers the media URNs it claims the file is; with no claim it gives no answer, and its output does not fire.".to_string(),
     );
 
     cap.args.push(crate::cap::definition::CapArg::new(
@@ -306,10 +310,13 @@ pub fn adapter_selection_cap() -> Cap {
             stdin: "media:".to_string(),
         }],
     ));
-    cap.add_output(crate::cap::definition::CapOutput::new(
-        MEDIA_ADAPTER_SELECTION, "output",
-        "JSON object with media_urns array identifying the detected file type",
-    ));
+    cap.add_output(
+        crate::cap::definition::CapOutput::new(
+            MEDIA_ADAPTER_SELECTION, "output",
+            "JSON object whose media_urns array names the kinds the file is claimed as, at least one; absent when the cartridge claims nothing",
+        )
+        .optional(true),
+    );
     cap
 }
 

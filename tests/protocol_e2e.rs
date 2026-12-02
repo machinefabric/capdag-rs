@@ -636,3 +636,55 @@ async fn test7076_pipelined_chain_downstream_consumes_before_upstream_finishes()
         producer_last_idx
     );
 }
+
+// =============================================================================
+// TEST23476 — adapter selection on a cartridge that inspects no file
+// =============================================================================
+
+// TEST23476: a cartridge that inspects no file, asked what a file is the way
+// detection asks every cartridge whose adapter covers the file's candidates
+// (`RelaySwitchAdapterInvoker`, targeting the cartridge by id), answers "no
+// match": the test cartridge serves adapter selection by the runtime's default
+// handler, and its answer for text it does not claim is `None`, never an
+// error. Detection takes a failure as a cartridge it could not ask, and a host
+// reports it beside the file it could not detect.
+#[tokio::test]
+async fn test23476_a_cartridge_that_inspects_nothing_answers_no_match() {
+    use capdag::CartridgeAdapterInvoker;
+
+    let machines = Machines::new(TAG);
+    let notation = format!("[producer {CAP_STREAM_N_CHUNKS}]\n[input -> producer -> output]\n");
+    let machine = on_context(&machines, &notation, false).await;
+    let switch = machine.ctx.switch().clone();
+
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let id = loop {
+        if let Some(record) = switch.installed_cartridges().await.into_iter().next() {
+            assert!(
+                record.attachment_error.is_none(),
+                "the test cartridge did not attach: {:?}",
+                record.attachment_error
+            );
+            break record.id;
+        }
+        assert!(Instant::now() < deadline, "the test cartridge never appeared on the switch");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert!(
+        switch.wait_for_cartridge(&id, Duration::from_secs(60)).await.is_some(),
+        "the test cartridge '{id}' never became ready"
+    );
+
+    let dir = tempfile::TempDir::new().expect("Failed to create temp dir");
+    let file = dir.path().join("fake.png");
+    std::fs::write(&file, b"this is not a png at all").expect("the file is written");
+
+    let answer = capdag::RelaySwitchAdapterInvoker::new(switch)
+        .invoke_adapter_selection(&id, &file)
+        .await;
+    match answer {
+        Ok(None) => {}
+        Ok(Some(claims)) => panic!("a cartridge that inspects no file claimed it as {claims:?}"),
+        Err(failure) => panic!("no match failed the request: {failure}"),
+    }
+}
