@@ -1,13 +1,14 @@
 //! Cap schema validation infrastructure
 //!
 //! This module provides strict validation of inputs and outputs against
-//! cap schemas, ensuring adherence to advertised specifications.
-//! Uses spec ID resolution to get media types and schemas from the media_defs table.
-//! Uses ProfileSchemaRegistry for JSON Schema-based validation of profiles.
+//! cap schemas, ensuring adherence to advertised specifications. A value is
+//! held to the media definitions its URN resolves to through the fabric
+//! registry: each definition's validation keys and its own JSON schema. A
+//! definition's `profile_uri` names where its type is described; it is no
+//! rule, and nothing is fetched from it.
 
-use crate::media::profile::ProfileSchemaRegistry;
-use crate::media::spec::{resolve_media_urn, MediaValidation, ResolvedMediaDef};
-use crate::{ArgSource, Cap, CapArg, CapOutput};
+use crate::media::spec::{resolve_media_urn, ResolvedMediaDef};
+use crate::{ArgSource, Cap, CapArg};
 use serde_json::Value;
 use std::collections::HashSet;
 use std::fmt;
@@ -28,35 +29,24 @@ pub enum ValidationError {
         cap_urn: String,
         argument_name: String,
     },
-    /// Invalid argument type
+    /// The value given an argument is no value of its type: no definition
+    /// of a shape of the argument's media URN takes it. `refusals` holds each
+    /// definition's refusal, one for every shape.
     InvalidArgumentType {
         cap_urn: String,
         argument_name: String,
         expected_media_def: String,
         actual_value: Value,
-        schema_errors: Vec<String>,
+        refusals: Vec<MediaDefRefusal>,
     },
-    /// Media def validation rule violation (inherent to the semantic type)
-    MediaDefValidationFailed {
-        cap_urn: String,
-        argument_name: String,
-        media_urn: String,
-        validation_rule: String,
-        actual_value: Value,
-    },
-    /// Invalid output type
+    /// The cap's output is no value of its type: no definition of a shape of
+    /// the output's media URN takes it. `refusals` holds each definition's
+    /// refusal, one for every shape.
     InvalidOutputType {
         cap_urn: String,
         expected_media_def: String,
         actual_value: Value,
-        schema_errors: Vec<String>,
-    },
-    /// Output media def validation rule violation (inherent to the semantic type)
-    OutputMediaDefValidationFailed {
-        cap_urn: String,
-        media_urn: String,
-        validation_rule: String,
-        actual_value: Value,
+        refusals: Vec<MediaDefRefusal>,
     },
     /// Malformed cap schema
     InvalidCapSchema { cap_urn: String, issue: String },
@@ -80,10 +70,12 @@ pub enum ValidationError {
         field_name: String,
         error: String,
     },
-    /// Unresolvable Media URN reference
+    /// A media URN the cap names has a shape the registry holds no
+    /// definition of (XV3): `shape` is that shape of the URN's base.
     UnresolvableMediaUrn {
         cap_urn: String,
         media_urn: String,
+        shape: String,
         location: String,
     },
     /// A referenced media URN is in the registry and its definition could
@@ -94,6 +86,52 @@ pub enum ValidationError {
         location: String,
         error: String,
     },
+}
+
+/// Why one media definition refuses a value: the definition, and the schema
+/// errors or the validation rule the value broke.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MediaDefRefusal {
+    /// The value does not match the definition's JSON schema (its own, or its
+    /// profile's).
+    Schema {
+        media_urn: String,
+        schema_errors: Vec<String>,
+    },
+    /// The value breaks one of the definition's validation rules.
+    Rule {
+        media_urn: String,
+        validation_rule: String,
+    },
+}
+
+impl MediaDefRefusal {
+    /// The URN of the definition that refused the value.
+    pub fn media_urn(&self) -> &str {
+        match self {
+            MediaDefRefusal::Schema { media_urn, .. } | MediaDefRefusal::Rule { media_urn, .. } => media_urn,
+        }
+    }
+}
+
+impl fmt::Display for MediaDefRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            MediaDefRefusal::Schema { media_urn, schema_errors } => write!(
+                f,
+                "media def '{}' schema: {}",
+                media_urn,
+                schema_errors.join(", ")
+            ),
+            MediaDefRefusal::Rule { media_urn, validation_rule } => {
+                write!(f, "media def '{}' rule '{}'", media_urn, validation_rule)
+            }
+        }
+    }
+}
+
+fn join_refusals(refusals: &[MediaDefRefusal]) -> String {
+    refusals.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ")
 }
 
 impl fmt::Display for ValidationError {
@@ -127,46 +165,31 @@ impl fmt::Display for ValidationError {
                 argument_name,
                 expected_media_def,
                 actual_value,
-                schema_errors,
+                refusals,
             } => {
-                write!(f, "Cap '{}' argument '{}' expects media_def '{}' but validation failed for value {}: {}",
-                       cap_urn, argument_name, expected_media_def, actual_value, schema_errors.join(", "))
-            }
-            ValidationError::MediaDefValidationFailed {
-                cap_urn,
-                argument_name,
-                media_urn,
-                validation_rule,
-                actual_value,
-            } => {
-                write!(f, "Cap '{}' argument '{}' failed media def '{}' validation rule '{}' with value: {}",
-                       cap_urn, argument_name, media_urn, validation_rule, actual_value)
+                write!(
+                    f,
+                    "Cap '{}' argument '{}' expects media '{}', and the value {} is a value of none of its definitions: {}",
+                    cap_urn,
+                    argument_name,
+                    expected_media_def,
+                    actual_value,
+                    join_refusals(refusals)
+                )
             }
             ValidationError::InvalidOutputType {
                 cap_urn,
                 expected_media_def,
                 actual_value,
-                schema_errors,
+                refusals,
             } => {
                 write!(
                     f,
-                    "Cap '{}' output expects media_def '{}' but validation failed for value {}: {}",
+                    "Cap '{}' output expects media '{}', and the value {} is a value of none of its definitions: {}",
                     cap_urn,
                     expected_media_def,
                     actual_value,
-                    schema_errors.join(", ")
-                )
-            }
-            ValidationError::OutputMediaDefValidationFailed {
-                cap_urn,
-                media_urn,
-                validation_rule,
-                actual_value,
-            } => {
-                write!(
-                    f,
-                    "Cap '{}' output failed media def '{}' validation rule '{}' with value: {}",
-                    cap_urn, media_urn, validation_rule, actual_value
+                    join_refusals(refusals)
                 )
             }
             ValidationError::InvalidCapSchema { cap_urn, issue } => {
@@ -211,12 +234,13 @@ impl fmt::Display for ValidationError {
             ValidationError::UnresolvableMediaUrn {
                 cap_urn,
                 media_urn,
+                shape,
                 location,
             } => {
                 write!(
                     f,
-                    "Cap '{}' references unresolvable media URN '{}' in {}",
-                    cap_urn, media_urn, location
+                    "Cap '{}' references unresolvable media URN '{}' in {}: no definition is its shape '{}'",
+                    cap_urn, media_urn, location, shape
                 )
             }
             ValidationError::MediaUrnUnavailable {
@@ -235,22 +259,16 @@ impl fmt::Display for ValidationError {
 
 impl std::error::Error for ValidationError {}
 
-/// Input argument validator using ProfileSchemaRegistry and FabricRegistry
+/// Input argument validator: holds argument values to their media
+/// definitions, through the fabric registry
 pub struct InputValidator {
-    schema_registry: Arc<ProfileSchemaRegistry>,
     fabric_registry: Arc<crate::FabricRegistry>,
 }
 
 impl InputValidator {
     /// Create a new InputValidator with the given registries
-    pub fn new(
-        schema_registry: Arc<ProfileSchemaRegistry>,
-        fabric_registry: Arc<crate::FabricRegistry>,
-    ) -> Self {
-        Self {
-            schema_registry,
-            fabric_registry,
-        }
+    pub fn new(fabric_registry: Arc<crate::FabricRegistry>) -> Self {
+        Self { fabric_registry }
     }
 
     /// Validate arguments against cap input schema
@@ -376,144 +394,123 @@ impl InputValidator {
         Ok(())
     }
 
+    /// Hold `value` to the argument's media URN: the URN resolves to the
+    /// definition of each shape of its base, and the value is the argument's
+    /// when some one of them takes it ([`definition_refusal`]). A value none
+    /// takes is refused once, with each definition's refusal.
     async fn validate_single_argument(
         &self,
         cap: &Cap,
         arg_def: &CapArg,
         value: &Value,
     ) -> Result<(), ValidationError> {
-        // Type validation via resolved spec (includes local schema validation if present)
-        // Returns the resolved media def so we can access its validation rules
-        let resolved = self.validate_argument_type(cap, arg_def, value).await?;
-
-        // Media def validation rules (inherent to the semantic type)
-        if let Some(ref validation) = resolved.validation {
-            self.validate_media_def_rules(cap, arg_def, &resolved, validation, value)?;
-        }
-
-        Ok(())
-    }
-
-    async fn validate_argument_type(
-        &self,
-        cap: &Cap,
-        arg_def: &CapArg,
-        value: &Value,
-    ) -> Result<ResolvedMediaDef, ValidationError> {
         let cap_urn = cap.urn_string();
-
-        // Resolve the spec ID from the argument definition. Caps no
-        // longer carry inline media defs; the registry is the only source.
-        let _ = cap;
-        let resolved = resolve_media_urn(&arg_def.media_urn, &self.fabric_registry)
+        let definitions = resolve_media_urn(&arg_def.media_urn, &self.fabric_registry)
             .await
             .map_err(|e| ValidationError::InvalidMediaDef {
                 cap_urn: cap_urn.clone(),
                 field_name: arg_def.media_urn.clone(),
                 error: e.to_string(),
             })?;
-
-        // First, try to use local schema from resolved spec
-        if let Some(ref schema) = resolved.schema {
-            // Validate against the local schema
-            if let Err(errors) = self.validate_with_local_schema(schema, value) {
-                return Err(ValidationError::InvalidArgumentType {
-                    cap_urn,
-                    argument_name: arg_def.media_urn.clone(),
-                    expected_media_def: arg_def.media_urn.clone(),
-                    actual_value: value.clone(),
-                    schema_errors: errors,
-                });
-            }
-            return Ok(resolved);
-        }
-
-        // Otherwise, validate against profile schema (via ProfileSchemaRegistry)
-        if let Some(ref profile) = resolved.profile_uri {
-            if let Err(errors) = self.schema_registry.validate(profile, value).await {
-                return Err(ValidationError::InvalidArgumentType {
-                    cap_urn,
-                    argument_name: arg_def.media_urn.clone(),
-                    expected_media_def: arg_def.media_urn.clone(),
-                    actual_value: value.clone(),
-                    schema_errors: errors,
-                });
-            }
-        }
-        // No profile or schema means any JSON value is valid for that media type
-
-        Ok(resolved)
-    }
-
-    /// Validate value against media def's inherent validation rules (first pass)
-    fn validate_media_def_rules(
-        &self,
-        cap: &Cap,
-        arg_def: &CapArg,
-        resolved: &ResolvedMediaDef,
-        validation: &MediaValidation,
-        value: &Value,
-    ) -> Result<(), ValidationError> {
-        let cap_urn = cap.urn_string();
-
-        // The decision is the media definition's (`MediaValidation::violation`);
-        // this gives it the cap and the argument it was made for.
-        match validation.violation(value) {
-            Ok(None) => Ok(()),
-            Ok(Some(validation_rule)) => Err(ValidationError::MediaDefValidationFailed {
+        match refusals_of_every_definition(&cap_urn, &definitions, value)? {
+            None => Ok(()),
+            Some(refusals) => Err(ValidationError::InvalidArgumentType {
                 cap_urn,
                 argument_name: arg_def.media_urn.clone(),
-                media_urn: resolved.media_urn.clone(),
-                validation_rule,
+                expected_media_def: arg_def.media_urn.clone(),
                 actual_value: value.clone(),
+                refusals,
             }),
-            Err(issue) => Err(ValidationError::InvalidCapSchema {
-                cap_urn,
-                issue: format!("{} in media def '{}'", issue, resolved.media_urn),
-            }),
-        }
-    }
-
-    /// Validate a value against a local JSON schema
-    fn validate_with_local_schema(&self, schema: &Value, value: &Value) -> Result<(), Vec<String>> {
-        // Use jsonschema crate for validation
-        let compiled = match jsonschema::JSONSchema::compile(schema) {
-            Ok(c) => c,
-            Err(e) => return Err(vec![format!("Failed to compile schema: {}", e)]),
-        };
-
-        let result = compiled.validate(value);
-        match result {
-            Ok(_) => Ok(()),
-            Err(errors) => {
-                let error_strings: Vec<String> = errors
-                    .map(|e| format!("{}: {}", e.instance_path, e))
-                    .collect();
-                Err(error_strings)
-            }
         }
     }
 }
 
-/// Output validator using ProfileSchemaRegistry and FabricRegistry
+/// Each definition's refusal of `value`, when every one of `definitions`
+/// refuses it; `None` when one takes it. Every definition is judged, so a
+/// definition whose rules are malformed is the cap's error
+/// (`InvalidCapSchema`, naming it) whichever definition takes the value.
+fn refusals_of_every_definition(
+    cap_urn: &str,
+    definitions: &[ResolvedMediaDef],
+    value: &Value,
+) -> Result<Option<Vec<MediaDefRefusal>>, ValidationError> {
+    let mut refusals = Vec::new();
+    for definition in definitions {
+        refusals.push(definition_refusal(cap_urn, definition, value)?);
+    }
+    if refusals.iter().any(Option::is_none) {
+        return Ok(None);
+    }
+    Ok(Some(refusals.into_iter().flatten().collect()))
+}
+
+/// Why `definition` refuses `value`: `None` when it takes it. The value is
+/// held to the definition's own JSON schema, then to its validation rules; a
+/// definition with neither takes every value. Its `profile_uri` is no rule:
+/// it names where the type is described, and nothing is fetched from it.
+fn definition_refusal(
+    cap_urn: &str,
+    definition: &ResolvedMediaDef,
+    value: &Value,
+) -> Result<Option<MediaDefRefusal>, ValidationError> {
+    if let Some(schema) = &definition.schema {
+        if let Err(schema_errors) = validate_with_local_schema(schema, value) {
+            return Ok(Some(MediaDefRefusal::Schema {
+                media_urn: definition.media_urn.clone(),
+                schema_errors,
+            }));
+        }
+    }
+    let Some(validation) = &definition.validation else {
+        return Ok(None);
+    };
+    // The decision is the media definition's (`MediaValidation::violation`).
+    match validation.violation(value) {
+        Ok(None) => Ok(None),
+        Ok(Some(validation_rule)) => Ok(Some(MediaDefRefusal::Rule {
+            media_urn: definition.media_urn.clone(),
+            validation_rule,
+        })),
+        Err(issue) => Err(ValidationError::InvalidCapSchema {
+            cap_urn: cap_urn.to_string(),
+            issue: format!("{} in media def '{}'", issue, definition.media_urn),
+        }),
+    }
+}
+
+/// Validate a value against a local JSON schema
+fn validate_with_local_schema(schema: &Value, value: &Value) -> Result<(), Vec<String>> {
+    let compiled = match jsonschema::JSONSchema::compile(schema) {
+        Ok(c) => c,
+        Err(e) => return Err(vec![format!("Failed to compile schema: {}", e)]),
+    };
+    let refused: Vec<String> = match compiled.validate(value) {
+        Ok(()) => Vec::new(),
+        Err(errors) => errors.map(|e| format!("{}: {}", e.instance_path, e)).collect(),
+    };
+    if refused.is_empty() {
+        Ok(())
+    } else {
+        Err(refused)
+    }
+}
+
+
+/// Output validator: holds a cap's output to its media definitions, through
+/// the fabric registry
 pub struct OutputValidator {
-    schema_registry: Arc<ProfileSchemaRegistry>,
     fabric_registry: Arc<crate::FabricRegistry>,
 }
 
 impl OutputValidator {
     /// Create a new OutputValidator with the given registries
-    pub fn new(
-        schema_registry: Arc<ProfileSchemaRegistry>,
-        fabric_registry: Arc<crate::FabricRegistry>,
-    ) -> Self {
-        Self {
-            schema_registry,
-            fabric_registry,
-        }
+    pub fn new(fabric_registry: Arc<crate::FabricRegistry>) -> Self {
+        Self { fabric_registry }
     }
 
-    /// Validate output against cap output schema
+    /// Hold `output` to the cap's main output's media URN, as an argument's
+    /// value is held to its URN: it is the output's when the definition of
+    /// some shape of the URN's base takes it.
     pub async fn validate_output(&self, cap: &Cap, output: &Value) -> Result<(), ValidationError> {
         let cap_urn = cap.urn_string();
 
@@ -523,111 +520,21 @@ impl OutputValidator {
                 cap_urn: cap_urn.clone(),
                 issue: "No output definition specified".to_string(),
             })?;
-
-        // Type validation via resolved spec (includes local schema validation if present)
-        // Returns the resolved media def so we can access its validation rules
-        let resolved = self.validate_output_type(cap, output_def, output).await?;
-
-        // Media def validation rules (inherent to the semantic type)
-        if let Some(ref validation) = resolved.validation {
-            self.validate_output_media_def_rules(cap, &resolved, validation, output)?;
-        }
-
-        Ok(())
-    }
-
-    async fn validate_output_type(
-        &self,
-        cap: &Cap,
-        output_def: &CapOutput,
-        value: &Value,
-    ) -> Result<ResolvedMediaDef, ValidationError> {
-        let cap_urn = cap.urn_string();
-
-        // Resolve the spec ID from the output definition. Caps no longer
-        // carry inline media defs; the registry is the only source.
-        let _ = cap;
-        let resolved = resolve_media_urn(&output_def.media_urn, &self.fabric_registry)
+        let definitions = resolve_media_urn(&output_def.media_urn, &self.fabric_registry)
             .await
             .map_err(|e| ValidationError::InvalidMediaDef {
                 cap_urn: cap_urn.clone(),
                 field_name: "output".to_string(),
                 error: e.to_string(),
             })?;
-
-        // First, try to use local schema from resolved spec
-        if let Some(ref schema) = resolved.schema {
-            // Validate against the local schema
-            if let Err(errors) = self.validate_with_local_schema(schema, value) {
-                return Err(ValidationError::InvalidOutputType {
-                    cap_urn,
-                    expected_media_def: output_def.media_urn.clone(),
-                    actual_value: value.clone(),
-                    schema_errors: errors,
-                });
-            }
-            return Ok(resolved);
-        }
-
-        // Otherwise, validate against profile schema (via ProfileSchemaRegistry)
-        if let Some(ref profile) = resolved.profile_uri {
-            if let Err(errors) = self.schema_registry.validate(profile, value).await {
-                return Err(ValidationError::InvalidOutputType {
-                    cap_urn,
-                    expected_media_def: output_def.media_urn.clone(),
-                    actual_value: value.clone(),
-                    schema_errors: errors,
-                });
-            }
-        }
-        // No profile or schema means any JSON value is valid for that media type
-
-        Ok(resolved)
-    }
-
-    /// Validate output value against media def's inherent validation rules (first pass)
-    fn validate_output_media_def_rules(
-        &self,
-        cap: &Cap,
-        resolved: &ResolvedMediaDef,
-        validation: &MediaValidation,
-        value: &Value,
-    ) -> Result<(), ValidationError> {
-        let cap_urn = cap.urn_string();
-
-        // The same decision an argument value is held to.
-        match validation.violation(value) {
-            Ok(None) => Ok(()),
-            Ok(Some(validation_rule)) => Err(ValidationError::OutputMediaDefValidationFailed {
+        match refusals_of_every_definition(&cap_urn, &definitions, output)? {
+            None => Ok(()),
+            Some(refusals) => Err(ValidationError::InvalidOutputType {
                 cap_urn,
-                media_urn: resolved.media_urn.clone(),
-                validation_rule,
-                actual_value: value.clone(),
+                expected_media_def: output_def.media_urn.clone(),
+                actual_value: output.clone(),
+                refusals,
             }),
-            Err(issue) => Err(ValidationError::InvalidCapSchema {
-                cap_urn,
-                issue: format!("{} in media def '{}'", issue, resolved.media_urn),
-            }),
-        }
-    }
-
-    /// Validate a value against a local JSON schema
-    fn validate_with_local_schema(&self, schema: &Value, value: &Value) -> Result<(), Vec<String>> {
-        // Use jsonschema crate for validation
-        let compiled = match jsonschema::JSONSchema::compile(schema) {
-            Ok(c) => c,
-            Err(e) => return Err(vec![format!("Failed to compile schema: {}", e)]),
-        };
-
-        let result = compiled.validate(value);
-        match result {
-            Ok(_) => Ok(()),
-            Err(errors) => {
-                let error_strings: Vec<String> = errors
-                    .map(|e| format!("{}: {}", e.instance_path, e))
-                    .collect();
-                Err(error_strings)
-            }
         }
     }
 }
@@ -1162,7 +1069,6 @@ impl SchemaValidator {
         &self,
         cap_urn: &str,
         arguments: &[serde_json::Value],
-        schema_registry: Arc<ProfileSchemaRegistry>,
         fabric_registry: Arc<crate::FabricRegistry>,
     ) -> Result<(), ValidationError> {
         let cap = self
@@ -1171,7 +1077,7 @@ impl SchemaValidator {
                 cap_urn: cap_urn.to_string(),
             })?;
 
-        let validator = InputValidator::new(schema_registry, fabric_registry);
+        let validator = InputValidator::new(fabric_registry);
         validator
             .validate_positional_arguments(cap, arguments)
             .await
@@ -1182,7 +1088,6 @@ impl SchemaValidator {
         &self,
         cap_urn: &str,
         output: &serde_json::Value,
-        schema_registry: Arc<ProfileSchemaRegistry>,
         fabric_registry: Arc<crate::FabricRegistry>,
     ) -> Result<(), ValidationError> {
         let cap = self
@@ -1191,7 +1096,7 @@ impl SchemaValidator {
                 cap_urn: cap_urn.to_string(),
             })?;
 
-        let validator = OutputValidator::new(schema_registry, fabric_registry);
+        let validator = OutputValidator::new(fabric_registry);
         validator.validate_output(cap, output).await
     }
 
@@ -1215,6 +1120,8 @@ impl Default for SchemaValidator {
 mod tests {
     use super::*;
     use crate::media::registry::FabricRegistry;
+    use crate::media::spec::MediaValidation;
+    use crate::CapOutput;
     use crate::standard::media::{MEDIA_INTEGER, MEDIA_STRING};
     use crate::CapUrn;
     use serde_json::json;
@@ -1225,20 +1132,14 @@ mod tests {
     }
 
     // Helper to create test registries
-    async fn test_registries() -> (Arc<ProfileSchemaRegistry>, Arc<FabricRegistry>) {
-        let schema_registry = Arc::new(
-            ProfileSchemaRegistry::new()
-                .await
-                .expect("Failed to create schema registry"),
-        );
-        let fabric_registry = Arc::new(FabricRegistry::new_for_test());
-        (schema_registry, fabric_registry)
+    fn test_registries() -> Arc<FabricRegistry> {
+        Arc::new(FabricRegistry::new_for_test())
     }
 
     // TEST051: Test input validation succeeds with valid positional argument
     #[tokio::test]
     async fn test051_input_validation_success() {
-        let (schema_registry, fabric_registry) = test_registries().await;
+        let fabric_registry = test_registries();
         // Seed MEDIA_STRING so the validator can resolve the cap's arg
         // URN to a media def under the test registry's empty manifest.
         fabric_registry.insert_cached_media_def_for_test(crate::StoredMediaDef {
@@ -1255,7 +1156,7 @@ mod tests {
             metadata: None,
             extensions: Vec::new(),
         }).expect("the registry cache holds the test media def");
-        let validator = InputValidator::new(schema_registry, fabric_registry);
+        let validator = InputValidator::new(fabric_registry);
 
         let urn = CapUrn::from_string(&test_urn("type=test;cap")).unwrap();
         let mut cap = Cap::new(
@@ -1282,8 +1183,8 @@ mod tests {
     // TEST052: Test input validation fails with MissingRequiredArgument when required arg missing
     #[tokio::test]
     async fn test052_input_validation_missing_required() {
-        let (schema_registry, fabric_registry) = test_registries().await;
-        let validator = InputValidator::new(schema_registry, fabric_registry);
+        let fabric_registry = test_registries();
+        let validator = InputValidator::new(fabric_registry);
 
         let urn = CapUrn::from_string(&test_urn("type=test;cap")).unwrap();
         let mut cap = Cap::new(
@@ -1316,8 +1217,8 @@ mod tests {
     // TEST053: Test input validation fails with InvalidArgumentType when wrong type provided
     #[tokio::test]
     async fn test053_input_validation_wrong_type() {
-        let (schema_registry, fabric_registry) = test_registries().await;
-        let validator = InputValidator::new(schema_registry, Arc::clone(&fabric_registry));
+        let fabric_registry = test_registries();
+        let validator = InputValidator::new(Arc::clone(&fabric_registry));
 
         let urn = CapUrn::from_string(&test_urn("type=test;cap")).unwrap();
         let mut cap = Cap::new(
@@ -1986,12 +1887,254 @@ mod tests {
             result.err()
         );
     }
+
+    const SIZE: &str = "media:enc=utf8;size=large|small";
+    const SMALL: &str = "media:enc=utf8;size=small";
+    const LARGE: &str = "media:enc=utf8;size=large";
+
+    /// A media definition with a JSON schema and the rules it states.
+    fn size_def(urn: &str, schema: Value, validation: MediaValidation) -> crate::StoredMediaDef {
+        crate::StoredMediaDef {
+            dims: Vec::new(),
+            version: 1,
+            urn: urn.to_string(),
+            media_type: "text/plain".to_string(),
+            title: urn.to_string(),
+            profile_uri: None,
+            schema: Some(schema),
+            description: None,
+            documentation: None,
+            validation: Some(validation),
+            metadata: None,
+            extensions: Vec::new(),
+        }
+    }
+
+    /// A registry holding the definitions of the two shapes of `SIZE`: a
+    /// small size of at most 3 bytes and a large one of at least 10.
+    fn size_registries() -> Arc<FabricRegistry> {
+        let fabric_registry = test_registries();
+        fabric_registry
+            .insert_cached_media_def_for_test(size_def(
+                SMALL,
+                json!({"type": "string", "maxLength": 3}),
+                MediaValidation { max_length: Some(3), ..Default::default() },
+            ))
+            .expect("the registry cache holds the test media def");
+        fabric_registry
+            .insert_cached_media_def_for_test(size_def(
+                LARGE,
+                json!({"type": "string", "minLength": 10}),
+                MediaValidation { min_length: Some(10), ..Default::default() },
+            ))
+            .expect("the registry cache holds the test media def");
+        fabric_registry
+    }
+
+    // TEST7352: an argument whose type names a set of values is held to the
+    // definition of each shape: a value one of them takes passes, and one
+    // none takes is refused naming each definition. The schema validator
+    // holds it the same way.
+    #[tokio::test]
+    async fn test7352_an_argument_of_a_set_of_values_is_held_to_a_shapes_definition() {
+        let fabric_registry = size_registries();
+        let validator = InputValidator::new(Arc::clone(&fabric_registry));
+        let mut cap = Cap::new(
+            CapUrn::from_string(&test_urn("measure")).unwrap(),
+            "Measure".to_string(),
+            vec!["measure".to_string()],
+        );
+        let arg = CapArg::new(SIZE, "size", true, vec![ArgSource::Position { position: 0 }]);
+        cap.add_arg(arg.clone());
+
+        for taken in ["ab", "abcdefghijk"] {
+            validator
+                .validate_positional_arguments(&cap, &[json!(taken)])
+                .await
+                .unwrap_or_else(|e| panic!("'{taken}' is a value of one shape: {e}"));
+        }
+        let refusal = validator
+            .validate_positional_arguments(&cap, &[json!("abcdef")])
+            .await
+            .expect_err("a value of neither shape is refused")
+            .to_string();
+        assert!(refusal.contains(SMALL) && refusal.contains(LARGE), "each definition is named: {refusal}");
+
+        let mut schemas = crate::cap::schema_validation::SchemaValidator::new();
+        for taken in ["ab", "abcdefghijk"] {
+            schemas
+                .validate_argument(&arg, &json!(taken), &fabric_registry)
+                .await
+                .unwrap_or_else(|e| panic!("'{taken}' matches one shape's schema: {e}"));
+        }
+        let refusal = schemas
+            .validate_argument(&arg, &json!("abcdef"), &fabric_registry)
+            .await
+            .expect_err("a value no shape's schema takes is refused")
+            .to_string();
+        assert!(refusal.contains(SMALL) && refusal.contains(LARGE), "each definition is named: {refusal}");
+    }
+
+    // TEST7353: an output whose type names a set of values is held to the
+    // definition of each shape, as an argument is.
+    #[tokio::test]
+    async fn test7353_an_output_of_a_set_of_values_is_held_to_a_shapes_definition() {
+        let fabric_registry = size_registries();
+        let validator = OutputValidator::new(Arc::clone(&fabric_registry));
+        let mut cap = Cap::new(
+            CapUrn::from_string(&format!(r#"cap:in="media:void";measure;out="{SIZE}""#)).unwrap(),
+            "Measure".to_string(),
+            vec!["measure".to_string()],
+        );
+        let output = CapOutput::new(SIZE, "size", "The size");
+        cap.add_output(output.clone());
+
+        for taken in ["ab", "abcdefghijk"] {
+            validator
+                .validate_output(&cap, &json!(taken))
+                .await
+                .unwrap_or_else(|e| panic!("'{taken}' is a value of one shape: {e}"));
+        }
+        let refusal = validator
+            .validate_output(&cap, &json!("abcdef"))
+            .await
+            .expect_err("a value of neither shape is refused")
+            .to_string();
+        assert!(refusal.contains(SMALL) && refusal.contains(LARGE), "each definition is named: {refusal}");
+
+        let mut schemas = crate::cap::schema_validation::SchemaValidator::new();
+        for taken in ["ab", "abcdefghijk"] {
+            schemas
+                .validate_output(&output, &json!(taken), &fabric_registry)
+                .await
+                .unwrap_or_else(|e| panic!("'{taken}' matches one shape's schema: {e}"));
+        }
+        let refusal = schemas
+            .validate_output(&output, &json!("abcdef"), &fabric_registry)
+            .await
+            .expect_err("a value no shape's schema takes is refused")
+            .to_string();
+        assert!(refusal.contains(SMALL) && refusal.contains(LARGE), "each definition is named: {refusal}");
+    }
+
+    // TEST7356: a media definition's profile URL is no rule: a definition
+    // naming a profile and declaring neither a schema nor validation keys
+    // takes every value, a string under a URL ending `/schema/integer`
+    // among them, as an argument's value and as an output, and nothing is
+    // fetched from the URL.
+    #[tokio::test]
+    async fn test7356_a_profile_url_is_no_rule_and_nothing_is_fetched() {
+        use crate::fabric::stub_registry::{Answer, StubRegistry};
+        const COUNT: &str = "media:count;numeric";
+        let served = StubRegistry::start(|_| Answer::Body(br#"{"type": "integer"}"#.to_vec())).await;
+        let fabric_registry = test_registries();
+        fabric_registry
+            .insert_cached_media_def_for_test(crate::StoredMediaDef {
+                dims: Vec::new(),
+                version: 1,
+                urn: COUNT.to_string(),
+                media_type: "application/json".to_string(),
+                title: "Count".to_string(),
+                profile_uri: Some(format!("{}/schema/integer", served.anchor)),
+                schema: None,
+                description: None,
+                documentation: None,
+                validation: None,
+                metadata: None,
+                extensions: Vec::new(),
+            })
+            .expect("the registry cache holds the test media def");
+        let mut cap = Cap::new(
+            CapUrn::from_string(&format!(r#"cap:in="media:void";count;out="{COUNT}""#)).unwrap(),
+            "Count".to_string(),
+            vec!["count".to_string()],
+        );
+        cap.add_arg(CapArg::new(COUNT, "count", true, vec![ArgSource::Position { position: 0 }]));
+        cap.add_output(CapOutput::new(COUNT, "count", "The count"));
+        let inputs = InputValidator::new(Arc::clone(&fabric_registry));
+        let outputs = OutputValidator::new(Arc::clone(&fabric_registry));
+        for value in [json!("twelve"), json!(2.5), json!({"n": 1}), json!(12)] {
+            inputs
+                .validate_positional_arguments(&cap, &[value.clone()])
+                .await
+                .unwrap_or_else(|e| panic!("{value} is an argument value: {e}"));
+            outputs
+                .validate_output(&cap, &value)
+                .await
+                .unwrap_or_else(|e| panic!("{value} is an output: {e}"));
+        }
+        assert_eq!(served.total_requests(), 0, "nothing is fetched from a profile URL");
+    }
+
+    // TEST7355: the cap's media references resolve shape by shape: save-as-txt,
+    // whose input is prose or pip requirements content that is no file and
+    // whose output is either as a `.txt`, is accepted when the registry holds
+    // the definition of each shape, and refused, naming the reference, when
+    // it lacks one.
+    #[tokio::test]
+    async fn test7355_save_as_txts_references_resolve_shape_by_shape() {
+        const CONTENT: &str = "media:enc=utf8;text=prose|pip-requirements;!ext";
+        const TXT: &str = "media:enc=utf8;ext=txt;text=prose|pip-requirements";
+        let def = |urn: &str| crate::StoredMediaDef {
+            dims: Vec::new(),
+            version: 1,
+            urn: urn.to_string(),
+            media_type: "text/plain".to_string(),
+            title: urn.to_string(),
+            profile_uri: None,
+            schema: None,
+            description: None,
+            documentation: None,
+            validation: None,
+            metadata: None,
+            extensions: Vec::new(),
+        };
+        let mut cap = Cap::new(
+            CapUrn::from_string(&format!(r#"cap:in="{CONTENT}";save;out="{TXT}""#)).unwrap(),
+            "Save as TXT".to_string(),
+            vec!["save-as-txt".to_string()],
+        );
+        cap.add_arg(CapArg::new(CONTENT, "content", true, vec![ArgSource::Stdin { stdin: CONTENT.to_string() }]));
+        cap.add_output(CapOutput::new(TXT, "txt", "The text file"));
+        let registry_holding = |urns: &[&str]| {
+            let registry = FabricRegistry::new_for_test();
+            for urn in urns {
+                registry.insert_cached_media_def_for_test(def(urn)).expect("the registry cache holds the test media def");
+            }
+            registry
+        };
+        let every_shape = registry_holding(&[
+            "media:enc=utf8;text=prose",
+            "media:enc=utf8;text=pip-requirements",
+            "media:enc=utf8;ext=txt;text=prose",
+            "media:enc=utf8;ext=txt;text=pip-requirements",
+        ]);
+        validate_media_urn_references(&cap, &every_shape)
+            .await
+            .unwrap_or_else(|e| panic!("every shape has its definition: {e}"));
+        CapValidator::validate_cap(&cap, &every_shape)
+            .await
+            .unwrap_or_else(|e| panic!("every shape has its definition: {e}"));
+
+        let lacking = registry_holding(&[
+            "media:enc=utf8;text=prose",
+            "media:enc=utf8;text=pip-requirements",
+            "media:enc=utf8;ext=txt;text=prose",
+        ]);
+        lacking.set_offline(true);
+        match validate_media_urn_references(&cap, &lacking).await {
+            Err(ValidationError::UnresolvableMediaUrn { media_urn, shape, .. }) => {
+                assert_eq!(media_urn, crate::MediaUrn::from_string(TXT).unwrap().to_string());
+                assert_eq!(shape, "media:enc=utf8;ext=txt;text=pip-requirements");
+            }
+            other => panic!("a shape with no definition must be refused, got {other:?}"),
+        }
+    }
 }
 
 /// Validate cap arguments against canonical definition
 pub async fn validate_cap_arguments(
     registry: &crate::cap::registry::FabricRegistry,
-    schema_registry: Arc<ProfileSchemaRegistry>,
     fabric_registry: Arc<crate::FabricRegistry>,
     cap_urn: &str,
     arguments: &[Value],
@@ -2003,7 +2146,7 @@ pub async fn validate_cap_arguments(
             .map_err(|_| ValidationError::UnknownCap {
                 cap_urn: cap_urn.to_string(),
             })?;
-    let validator = InputValidator::new(schema_registry, fabric_registry);
+    let validator = InputValidator::new(fabric_registry);
     validator
         .validate_positional_arguments(&canonical_cap, arguments)
         .await
@@ -2012,7 +2155,6 @@ pub async fn validate_cap_arguments(
 /// Validate cap output against canonical definition
 pub async fn validate_cap_output(
     registry: &crate::cap::registry::FabricRegistry,
-    schema_registry: Arc<ProfileSchemaRegistry>,
     fabric_registry: Arc<crate::FabricRegistry>,
     cap_urn: &str,
     output: &Value,
@@ -2024,7 +2166,7 @@ pub async fn validate_cap_output(
             .map_err(|_| ValidationError::UnknownCap {
                 cap_urn: cap_urn.to_string(),
             })?;
-    let validator = OutputValidator::new(schema_registry, fabric_registry);
+    let validator = OutputValidator::new(fabric_registry);
     validator.validate_output(&canonical_cap, output).await
 }
 
@@ -2042,18 +2184,14 @@ pub async fn validate_cap_canonical(
         })
 }
 
-/// Validate that all media URN references in a cap definition are resolvable
+/// XV3: every media URN a cap names resolves: its `in` and `out` tags, every
+/// argument's media URN and the URN it accepts, and every output's media URN.
+/// A URN resolves to the definition of each shape of its base
+/// ([`resolve_media_urn`]); one with a shape the registry holds no definition
+/// of is `UnresolvableMediaUrn`, naming the shape.
 ///
-/// This function checks:
-/// - The 'in' tag media URN (unless '*')
-/// - The 'out' tag media URN (unless '*')
-/// - Every argument's media_urn
-/// - Every output's media_urn
-///
-/// Resolution order:
-/// 1. Cap's local media_defs table (cap-specific overrides)
-/// 2. Registry's in-memory + disk cache
-/// 3. Online registry fetch (blocked by the registry's offline flag if set)
+/// The definitions come from the registry's in-memory and disk cache, or are
+/// fetched from the registry (blocked by its offline flag if set).
 pub async fn validate_media_urn_references(
     cap: &Cap,
     registry: &crate::media::registry::FabricRegistry,
@@ -2074,36 +2212,45 @@ pub async fn validate_media_urn_references(
         urns_to_check.push(("out tag".to_string(), out_spec.to_string()));
     }
 
-    // Check all argument media URNs
     for arg in cap.get_args() {
-        urns_to_check.push((
-            format!("argument '{}'", arg.media_urn),
-            arg.media_urn.clone(),
-        ));
+        urns_to_check.push((format!("argument '{}'", arg.name), arg.media_urn.clone()));
+        if arg.accepted_urn() != arg.media_urn {
+            urns_to_check.push((
+                format!("what argument '{}' accepts", arg.name),
+                arg.accepted_urn().to_string(),
+            ));
+        }
     }
 
-    // Check output media URN
-    if let Some(output) = cap.main_output() {
-        urns_to_check.push(("output".to_string(), output.media_urn.clone()));
+    for output in cap.get_outputs() {
+        urns_to_check.push((format!("output '{}'", output.name), output.media_urn.clone()));
     }
 
-    // Validate each media URN using the single resolution path
+    // Each media URN resolves to the definition of each shape of its base.
     for (location, media_urn) in urns_to_check {
         match crate::media::spec::resolve_media_urn(&media_urn, registry).await {
             Ok(_) => {}
+            Err(crate::media::spec::MediaDefError::UnresolvableMediaUrn { shape, .. }) => {
+                return Err(ValidationError::UnresolvableMediaUrn {
+                    cap_urn: cap_urn.clone(),
+                    media_urn,
+                    shape,
+                    location,
+                });
+            }
             Err(crate::media::spec::MediaDefError::Unavailable { error, .. }) => {
                 return Err(ValidationError::MediaUrnUnavailable {
                     cap_urn: cap_urn.clone(),
                     media_urn,
-                    location: location.to_string(),
+                    location,
                     error,
                 });
             }
-            Err(_) => {
-                return Err(ValidationError::UnresolvableMediaUrn {
+            Err(error) => {
+                return Err(ValidationError::InvalidMediaDef {
                     cap_urn: cap_urn.clone(),
-                    media_urn,
-                    location: location.to_string(),
+                    field_name: location,
+                    error: error.to_string(),
                 });
             }
         }

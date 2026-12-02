@@ -84,59 +84,74 @@ impl SchemaValidator {
         Ok(())
     }
 
-    /// Validate a single argument against its schema resolved through the registry.
+    /// Validate a single argument against the schemas its media URN resolves
+    /// to: the definition of each shape of its base. The value passes when
+    /// one of them takes it; a definition declaring no schema takes every
+    /// value.
     pub async fn validate_argument(
         &mut self,
         arg_def: &CapArg,
         value: &JsonValue,
         registry: &FabricRegistry,
     ) -> Result<(), SchemaValidationError> {
-        let resolved = resolve_media_urn(&arg_def.media_urn, registry)
-            .await
-            .map_err(|e| SchemaValidationError::MediaUrnNotResolved {
-                media_urn: arg_def.media_urn.clone(),
-                error: e.to_string(),
-            })?;
-
-        // If no schema in the resolved spec, skip validation
-        let schema = match resolved.schema {
-            Some(s) => s,
-            None => return Ok(()),
-        };
-
-        self.validate_value_against_schema(&arg_def.media_urn, value, &schema)
+        let details = self.shape_refusals(&arg_def.media_urn, value, registry).await?;
+        match details {
+            None => Ok(()),
+            Some(details) => Err(SchemaValidationError::MediaValidation {
+                argument: arg_def.media_urn.clone(),
+                details,
+            }),
+        }
     }
 
-    /// Validate output against its schema resolved through the registry.
+    /// Validate output against the schemas its media URN resolves to, as an
+    /// argument is validated.
     pub async fn validate_output(
         &mut self,
         output_def: &CapOutput,
         value: &JsonValue,
         registry: &FabricRegistry,
     ) -> Result<(), SchemaValidationError> {
-        let resolved = resolve_media_urn(&output_def.media_urn, registry)
-            .await
-            .map_err(|e| SchemaValidationError::MediaUrnNotResolved {
-                media_urn: output_def.media_urn.clone(),
-                error: e.to_string(),
-            })?;
-
-        // If no schema in the resolved spec, skip validation
-        let schema = match resolved.schema {
-            Some(s) => s,
-            None => return Ok(()),
-        };
-
-        self.validate_value_against_schema("output", value, &schema)
+        match self.shape_refusals(&output_def.media_urn, value, registry).await? {
+            None => Ok(()),
+            Some(details) => Err(SchemaValidationError::OutputValidation { details }),
+        }
     }
 
-    /// Validate a JSON value against a schema
-    fn validate_value_against_schema(
+    /// Why no definition `media_urn` resolves to takes `value`, each refusal
+    /// naming its definition: `None` when one takes it.
+    async fn shape_refusals(
         &mut self,
-        name: &str,
+        media_urn: &str,
+        value: &JsonValue,
+        registry: &FabricRegistry,
+    ) -> Result<Option<String>, SchemaValidationError> {
+        let definitions = resolve_media_urn(media_urn, registry)
+            .await
+            .map_err(|e| SchemaValidationError::MediaUrnNotResolved {
+                media_urn: media_urn.to_string(),
+                error: e.to_string(),
+            })?;
+        let mut refusals = Vec::new();
+        for definition in &definitions {
+            let Some(schema) = &definition.schema else {
+                return Ok(None);
+            };
+            match self.schema_refusal(value, schema)? {
+                None => return Ok(None),
+                Some(details) => refusals.push(format!("media def '{}':\n{}", definition.media_urn, details)),
+            }
+        }
+        Ok(Some(refusals.join("\n")))
+    }
+
+    /// Why `schema` refuses `value`, one line for each of its errors: `None`
+    /// when it takes it.
+    fn schema_refusal(
+        &mut self,
         value: &JsonValue,
         schema: &JsonValue,
-    ) -> Result<(), SchemaValidationError> {
+    ) -> Result<Option<String>, SchemaValidationError> {
         let schema_key =
             serde_json::to_string(schema).map_err(|_| SchemaValidationError::InvalidJson)?;
 
@@ -150,26 +165,9 @@ impl SchemaValidator {
             self.schema_cache.get(&schema_key).unwrap()
         };
 
-        // Validate the value
-        if let Err(validation_errors) = compiled_schema.validate(value) {
-            let error_details = validation_errors
-                .map(|e| format!("  - {}", e))
-                .collect::<Vec<_>>()
-                .join("\n");
-
-            if name == "output" {
-                return Err(SchemaValidationError::OutputValidation {
-                    details: error_details,
-                });
-            } else {
-                return Err(SchemaValidationError::MediaValidation {
-                    argument: name.to_string(),
-                    details: error_details,
-                });
-            }
-        }
-
-        Ok(())
+        Ok(compiled_schema.validate(value).err().map(|errors| {
+            errors.map(|e| format!("  - {}", e)).collect::<Vec<_>>().join("\n")
+        }))
     }
 }
 
@@ -533,10 +531,12 @@ mod tests {
         let resolved = resolve_media_urn("media:enc=utf8", &registry)
             .await
             .unwrap();
-        assert_eq!(resolved.media_type, "text/plain");
+        assert_eq!(resolved.len(), 1, "a URN of one kind resolves to one definition");
+        assert_eq!(resolved[0].media_type, "text/plain");
         let json_resolved = resolve_media_urn("media:enc=utf8;fmt=json;record", &registry)
             .await
             .unwrap();
-        assert_eq!(json_resolved.media_type, "application/json");
+        assert_eq!(json_resolved.len(), 1, "a URN of one kind resolves to one definition");
+        assert_eq!(json_resolved[0].media_type, "application/json");
     }
 }

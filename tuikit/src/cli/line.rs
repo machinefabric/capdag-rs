@@ -615,7 +615,7 @@ pub struct World<'a> {
     dev_bins: Vec<PathBuf>,
     /// What each `--dev-bin` binary provides, once it was asked: it is
     /// started for it only when what a run needs is asked.
-    dev_caps: Option<Vec<CapUrn>>,
+    dev_caps: Option<Vec<capdag::Cap>>,
     /// What `--from` names.
     from_type: Option<FromType>,
     /// Whether a plan begins on what `--from` names, once it was asked.
@@ -668,8 +668,9 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    /// What the `--dev-bin` binaries provide: each is started once and asked.
-    fn dev_caps(&mut self) -> CliResult<Vec<CapUrn>> {
+    /// What the `--dev-bin` binaries provide, as their manifests declare it:
+    /// each is started once and asked.
+    fn dev_cap_definitions(&mut self) -> CliResult<Vec<capdag::Cap>> {
         if let Some(caps) = &self.dev_caps {
             return Ok(caps.clone());
         }
@@ -679,10 +680,31 @@ impl<'a> World<'a> {
                 CliError::failed(format!("--dev-bin {}: what it provides could not be read", binary.display()))
                     .context(e.to_string())
             })?;
-            caps.extend(manifest.cap_groups.iter().flat_map(|g| g.caps.iter().map(|c| c.urn.clone())));
+            caps.extend(manifest.cap_groups.iter().flat_map(|g| g.caps.iter().cloned()));
         }
         self.dev_caps = Some(caps.clone());
         Ok(caps)
+    }
+
+    /// The caps the `--dev-bin` binaries provide.
+    fn dev_caps(&mut self) -> CliResult<Vec<CapUrn>> {
+        Ok(self.dev_cap_definitions()?.into_iter().map(|cap| cap.urn).collect())
+    }
+
+    /// The types a cap a machine names are the fabric's, as the cartridge
+    /// that runs it declares the cap: a `--dev-bin` binary's definition of a
+    /// cap the machine names that names a media type the fabric does not
+    /// publish is refused, naming each shape, before anything is planned.
+    fn check_named_dev_caps(&mut self, m: usize) -> CliResult<()> {
+        let Some(resolved) = self.machine(m).and_then(MachineFacts::resolved) else {
+            return Ok(());
+        };
+        let named = resolved.caps.clone();
+        let provided = self.dev_cap_definitions()?;
+        super::dev::check_dev_media_published(
+            &self.registry,
+            provided.iter().filter(|cap| named.iter().any(|urn| urn.is_equivalent(&cap.urn))),
+        )
     }
 
     /// Whether every `--to` and `--from` names a media type, as they stand.
@@ -805,7 +827,7 @@ impl<'a> World<'a> {
         }
         let facts = resolve_entry(self.ctx, &self.registry, &self.tables.machines[m]).await?;
         self.known.machines.insert(m, Arc::new(facts));
-        Ok(())
+        self.check_named_dev_caps(m)
     }
 
     /// Know machine `m` as it was resolved already.
@@ -1463,6 +1485,7 @@ pub async fn resolve_entry(ctx: &Ctx, registry: &Arc<FabricRegistry>, entry: &Ma
                         capdag::dev::check_no_fabric_conflict(registry, &cap)
                             .await
                             .map_err(|e| CliError::failed(e.to_string()))?;
+                        super::dev::check_dev_media_published(registry, [&cap])?;
                         if ctx.term.verbosity >= 0 && !ctx.term.json {
                             eprintln!("'{alias}' is not in the fabric: running the dev cartridge at {}", dir.display());
                         }
@@ -1543,17 +1566,7 @@ async fn open_options(registry: &Arc<FabricRegistry>, plan: &StrandPlan) -> CliR
             }
         };
         for slot in open {
-            let allowed = slot
-                .validation
-                .as_ref()
-                .and_then(|validation| validation.get("allowed_values"))
-                .and_then(serde_json::Value::as_array)
-                .map(|values| {
-                    values
-                        .iter()
-                        .map(|value| value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string()))
-                        .collect()
-                });
+            let allowed = allowed_values(&slot.validations);
             options.push(OpenOption {
                 step: step_name.clone(),
                 name: slot.name.clone(),
@@ -1565,6 +1578,31 @@ async fn open_options(registry: &Arc<FabricRegistry>, plan: &StrandPlan) -> CliR
         }
     }
     Ok(options)
+}
+
+/// The values an option may be given, when its type lists them: a value is
+/// the option's when some shape of its type takes it, so the values are those
+/// every shape's definition allows, together, and none are listed when a shape
+/// allows a value its rules do not list (no rules, or rules other than a list).
+fn allowed_values(validations: &[p::ShapeValidation]) -> Option<Vec<String>> {
+    if validations.is_empty() {
+        return None;
+    }
+    let mut allowed = Vec::new();
+    for shape in validations {
+        let values = shape
+            .validation
+            .as_ref()
+            .and_then(|validation| validation.get("allowed_values"))
+            .and_then(serde_json::Value::as_array)?;
+        for value in values {
+            let value = value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string());
+            if !allowed.contains(&value) {
+                allowed.push(value);
+            }
+        }
+    }
+    Some(allowed)
 }
 
 /// A planned machine, as it is listed: in alias form, with its step count and

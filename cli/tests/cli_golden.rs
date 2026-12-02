@@ -97,8 +97,10 @@ fn media_def(urn: &str, title: &str, extensions: Vec<String>) -> capdag::StoredM
 }
 
 /// The registry every case resolves against: the test cartridge's caps as
-/// its manifest declares them, a media definition for every type they take
-/// and give, a text file type, and an alias for each cap.
+/// its manifest declares them, a media definition for each shape of every
+/// type they name (as a fabric publishes every type a cap names: their sides,
+/// each argument and what it accepts, each output, `media:` among them), a
+/// text file type, and an alias for each cap.
 fn golden_registry(cartridge: &Path) -> Arc<capdag::FabricRegistry> {
     let output = Command::new(cartridge)
         .arg("manifest")
@@ -109,19 +111,28 @@ fn golden_registry(cartridge: &Path) -> Arc<capdag::FabricRegistry> {
         .expect("the test cartridge's manifest is valid cap definitions");
     let caps: Vec<capdag::Cap> = manifest.all_caps().into_iter().cloned().collect();
     let registry = capdag::FabricRegistry::new_for_test();
-    let mut urns: Vec<String> = Vec::new();
+    let mut named: Vec<String> = Vec::new();
     for cap in &caps {
-        urns.push(cap.urn.in_spec().to_string());
-        urns.push(cap.urn.out_spec().to_string());
-        urns.extend(cap.get_args().iter().map(|arg| arg.media_urn.clone()));
+        named.push(cap.urn.in_spec().to_string());
+        named.push(cap.urn.out_spec().to_string());
+        for arg in cap.get_args() {
+            named.push(arg.media_urn.clone());
+            named.push(arg.accepted_urn().to_string());
+        }
+        named.extend(cap.get_outputs().iter().map(|output| output.media_urn.clone()));
     }
+    let mut urns: Vec<String> = named
+        .iter()
+        .flat_map(|urn| capdag::MediaUrn::from_string(urn).unwrap().reference_base().splits())
+        .map(|shape| shape.to_string())
+        .collect();
     urns.sort();
     urns.dedup();
     for urn in urns {
-        if urn == "media:" || registry.get_cached_media_def(&urn).is_ok() {
+        if registry.get_cached_media_def(&urn).is_ok() {
             continue;
         }
-        let title = urn.trim_start_matches("media:").to_string();
+        let title = if urn == "media:" { "Any Media".to_string() } else { urn.trim_start_matches("media:").to_string() };
         let extensions = RESULT_FILES
             .iter()
             .filter(|(result, _)| capdag::MediaUrn::from_string(result).unwrap().is_equivalent(&capdag::MediaUrn::from_string(&urn).unwrap()))

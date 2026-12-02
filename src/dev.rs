@@ -78,6 +78,14 @@ pub enum DevError {
         alias: String,
         error: crate::FabricRegistryError,
     },
+    /// The dev cap names media the host's fabric publishes no definition of:
+    /// one line for each such shape.
+    UnpublishedMedia { lines: Vec<String> },
+    /// Whether the dev cap's media are published could not be checked.
+    MediaUnchecked {
+        cap_urn: String,
+        error: crate::FabricRegistryError,
+    },
 }
 
 impl std::fmt::Display for DevError {
@@ -164,6 +172,11 @@ impl std::fmt::Display for DevError {
             DevError::FabricUnavailable { alias, error } => write!(
                 f,
                 "whether the fabric already defines alias '{alias}' could not be checked: {error}"
+            ),
+            DevError::UnpublishedMedia { lines } => write!(f, "{}", lines.join("\n")),
+            DevError::MediaUnchecked { cap_urn, error } => write!(
+                f,
+                "whether the media cap '{cap_urn}' names are published could not be checked: {error}"
             ),
         }
     }
@@ -635,6 +648,22 @@ fn read_subdirs(dir: &Path) -> Result<Vec<PathBuf>, DevError> {
     Ok(out)
 }
 
+/// Verify a dev cap names only the fabric's types: every shape of every media
+/// URN it names has a definition in the host's fabric manifest. A development
+/// cartridge's caps are its own, and the types they name are the fabric's; a
+/// type a cartridge needs is published in the fabric first. Refused with one
+/// line for each shape the manifest lacks.
+pub fn check_media_published(registry: &FabricRegistry, cap: &Cap) -> Result<(), DevError> {
+    let lines = registry.unpublished_shapes(cap).map_err(|error| DevError::MediaUnchecked {
+        cap_urn: cap.urn.to_string(),
+        error,
+    })?;
+    if lines.is_empty() {
+        return Ok(());
+    }
+    Err(DevError::UnpublishedMedia { lines })
+}
+
 /// Verify a dev cap does not conflict with the fabric: none of its aliases may
 /// already resolve, in the fabric, to a DIFFERENT cap URN. A dev cartridge is
 /// free to declare caps the fabric does not know (that is the whole point of
@@ -755,15 +784,21 @@ mod tests {
                 language.id
             );
 
-            // The project name reaches the cap it declares, in every language.
+            // The project name reaches the cap it declares, and the types the
+            // cap names are the fabric's, in every language: prose in, a
+            // label set out, and no type of the project's own.
             let sources: String = language
                 .files
                 .iter()
                 .map(|f| render(f.contents, &name))
                 .collect();
+            assert!(sources.contains(&name), "{}: the project name does not reach the cap", language.id);
+            for published in ["media:enc=utf8;text=prose", "media:enc=utf8;label-set"] {
+                assert!(sources.contains(published), "{}: the cap does not name {published}", language.id);
+            }
             assert!(
-                sources.contains(&format!("media:enc=utf8;{name}-input")),
-                "{}: input media URN is not seeded from the project name",
+                !sources.contains(&format!("{name}-input")) && !sources.contains(&format!("{name}-tag")),
+                "{}: the cap names a media type of the project's own",
                 language.id
             );
             assert!(
@@ -961,6 +996,49 @@ mod tests {
         }
         let text = err.to_string();
         assert!(text.contains("invalid cap definition") && text.contains("RULE21"), "{text}");
+    }
+
+    // TEST7357: a dev cap names the fabric's types: one naming a media type
+    // the host's fabric publishes no definition of is refused, one line for
+    // each such shape naming the cap, the URN and the shape; one naming only
+    // published types passes.
+    #[test]
+    fn test7357_a_dev_cap_naming_an_unpublished_type_is_refused() {
+        let registry = FabricRegistry::new_for_test();
+        for urn in ["media:enc=utf8;text=prose", "media:enc=utf8;label-set"] {
+            registry
+                .insert_cached_media_def_for_test(crate::StoredMediaDef {
+                    dims: Vec::new(),
+                    version: 1,
+                    urn: urn.to_string(),
+                    media_type: "text/plain".to_string(),
+                    title: urn.to_string(),
+                    profile_uri: None,
+                    schema: None,
+                    description: None,
+                    documentation: None,
+                    validation: None,
+                    metadata: None,
+                    extensions: Vec::new(),
+                })
+                .expect("the registry cache holds the test media def");
+        }
+        let cap_of = |urn: &str| Cap::new(crate::CapUrn::from_string(urn).unwrap(), "Tag".to_string(), vec!["tag".to_string()]);
+        check_media_published(&registry, &cap_of(r#"cap:in="media:enc=utf8;text=prose";out="media:enc=utf8;label-set";tag"#))
+            .expect("a cap naming published types passes");
+
+        let nowhere = cap_of(r#"cap:in="media:enc=utf8;nowhere-kind";out="media:enc=utf8;label-set";tag"#);
+        match check_media_published(&registry, &nowhere) {
+            Err(DevError::UnpublishedMedia { lines }) => assert_eq!(
+                lines,
+                [format!(
+                    "cap '{}' references media URN 'media:enc=utf8;nowhere-kind', whose shape 'media:enc=utf8;nowhere-kind' is not in manifest v{}",
+                    nowhere.urn,
+                    registry.manifest_version()
+                )]
+            ),
+            other => panic!("a cap naming an unpublished type is refused, got {other:?}"),
+        }
     }
 
     // TEST7157: `dev install` refuses a PUBLISHED manifest. `registry_url` non-null

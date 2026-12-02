@@ -69,7 +69,7 @@ pub use plan_analysis::{
 };
 pub use plan_builder::{
     AnchorInput, ArgumentInfo, ArgumentResolution, MachinePlanBuilder, PlanArgumentRequirements,
-    StepArgumentRequirements,
+    ShapeValidation, StepArgumentRequirements,
 };
 pub use plan_space::{
     ConvergenceArity, ConvergenceLocation, ConvergenceMechanism, ConvergencePolicy,

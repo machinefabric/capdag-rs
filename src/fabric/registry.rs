@@ -267,12 +267,14 @@ fn normalize_cap_urn(urn: &str) -> Result<String, FabricRegistryError> {
         .map_err(|e| FabricRegistryError::ParseError(format!("cap URN '{}' does not parse: {}", urn, e)))
 }
 
-/// The key the registry holds the media definition `urn` resolves to under:
-/// the canonical text of its [`reference_base`](crate::MediaUrn::reference_base).
-/// A URN that refines a published type by an absence or an open key
-/// (`media:enc=utf8;fmt=json;!ext`, `…;?list;?record`) names that published
-/// definition, and a published definition writes no such tag, so it is its own
-/// key.
+/// The key the registry holds a media definition under: the canonical text of
+/// the URN's [`reference_base`](crate::MediaUrn::reference_base). A published
+/// definition writes no tag that lets its key be absent, so it is its own key.
+/// A reference's base is what its shapes are cut from, not a definition: a
+/// reference is looked up by each shape of its base
+/// ([`splits`](crate::MediaUrn::splits)), each its own key, and a base naming
+/// a set of values (`media:enc=utf8;text=prose|pip-requirements`) is the key of
+/// no definition.
 fn normalize_media_urn(urn: &str) -> Result<String, FabricRegistryError> {
     crate::MediaUrn::from_string(urn)
         .map(|parsed| parsed.reference_base().to_string())
@@ -2030,6 +2032,31 @@ impl FabricRegistry {
             .into_iter()
             .map(|referenced| self.get_cached_media_def(&referenced.shape))
             .collect()
+    }
+
+    /// Why `cap` cannot be held under the pinned manifest: one line for each
+    /// shape of a media URN it names that the manifest holds no definition
+    /// of, "cap '<c>' references media URN '<m>', whose shape '<s>' is not in
+    /// manifest v<N>", as fetching the cap from the registry refuses it. Empty
+    /// when every shape is published. A cap a cartridge declares itself (a
+    /// development cartridge's) names the fabric's types, so it is held to
+    /// this before it is used.
+    pub fn unpublished_shapes(&self, cap: &Cap) -> Result<Vec<String>, FabricRegistryError> {
+        let cap_urn = cap.urn.to_string();
+        let mut lines = Vec::new();
+        for ReferencedShape { reference, shape } in referenced_media_urns(cap)? {
+            if lock_cache(&self.cached_media_defs, "media cache")?.contains_key(&shape) {
+                continue;
+            }
+            if lock_cache(&self.manifest, "manifest")?.media.contains_key(&shape) {
+                continue;
+            }
+            lines.push(format!(
+                "cap '{}' references media URN '{}', whose shape '{}' is not in manifest v{}",
+                cap_urn, reference, shape, self.manifest_version
+            ));
+        }
+        Ok(lines)
     }
 
     /// Synchronous media-def lookup that warms its own cache: the media
