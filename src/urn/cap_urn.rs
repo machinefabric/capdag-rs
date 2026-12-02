@@ -752,25 +752,31 @@ impl CapUrn {
     /// it, the one whose ranking key is least, and of equal keys the first.
     /// `None` when none serves it.
     pub fn select(candidates: &[CapUrn], request: &CapUrn) -> Option<usize> {
-        let chosen = crate::formal::exec::select(
+        Self::select_route(candidates, request, None)
+    }
+
+    /// The position in `candidates`, in the order they were registered, of
+    /// the cap a router sends `request` to (`CapDAG.Exec.selectRoute`): the
+    /// first that serves the request and is equivalent to `preferred`, when it
+    /// names one and one is there; otherwise the one the proved ranking
+    /// chooses ([`select`](Self::select)). `None` when none serves it.
+    pub fn select_route(
+        candidates: &[CapUrn],
+        request: &CapUrn,
+        preferred: Option<&CapUrn>,
+    ) -> Option<usize> {
+        let chosen = crate::formal::exec::select_route(
             candidates.iter().map(|c| c.formal.clone()).collect(),
             request.formal.clone(),
+            preferred.map(|p| p.formal.clone()),
         )?;
-        // The model returns the cap it chose; it is the first candidate that
-        // serves the request with the chosen cap's key, since the model keeps
-        // the first of equal keys.
-        let key = crate::formal::exec::ranking_key(chosen, request.formal.clone());
-        let position = candidates.iter().position(|c| {
-            c.is_dispatchable(request)
-                && crate::formal::exec::ranking_key(c.formal.clone(), request.formal.clone()) == key
-        });
-        match position {
-            Some(position) => Some(position),
-            None => panic!(
-                "capdag: the model chose a cap to serve {} that is none of the candidates",
-                request
-            ),
-        }
+        let position = chosen.to_u64().expect("a candidate's position fits in u64") as usize;
+        assert!(
+            position < candidates.len(),
+            "capdag: the model chose position {position} of {} candidates to serve {request}",
+            candidates.len()
+        );
+        Some(position)
     }
 
     /// Whether this candidate COULD serve `request`: not guaranteed, not

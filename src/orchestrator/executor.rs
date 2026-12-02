@@ -2377,7 +2377,7 @@ pub async fn run_dag_on_context(
         } else {
             if ctx
                 .switch()
-                .wait_for_cap(&step.cap_urn, CAP_DISPATCH_READY_TIMEOUT)
+                .wait_for_cap(&step.cap.urn, CAP_DISPATCH_READY_TIMEOUT)
                 .await
                 .is_none()
             {
@@ -3028,7 +3028,7 @@ async fn run_step_chain(
         // and this returns on the first probe; bounded so a genuinely unprovided
         // cap surfaces as a typed error rather than hanging on execute_cap.
         if switch
-            .wait_for_cap(cap_urn, CAP_DISPATCH_READY_TIMEOUT)
+            .wait_for_cap(&step.cap.urn, CAP_DISPATCH_READY_TIMEOUT)
             .await
             .is_none()
         {

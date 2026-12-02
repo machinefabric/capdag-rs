@@ -87,6 +87,11 @@ pub enum RelaySwitchError {
     #[error("No handler found for cap: {0}")]
     NoHandler(String),
 
+    /// A request, or the cap it prefers, names no cap URN: the request is
+    /// malformed, never one that nothing serves.
+    #[error("{0}")]
+    InvalidRequest(String),
+
     #[error("Unknown request ID: {0:?}")]
     UnknownRequest(MessageId),
 
@@ -730,7 +735,7 @@ fn addressed_identity_probe_frames(
 /// master that reaches the cartridge, and the cartridge's identity.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct RouteEntry {
-    cap: String,
+    cap: crate::CapUrn,
     master_idx: usize,
     cartridge: CartridgeAddress,
 }
@@ -1299,7 +1304,8 @@ impl RelaySwitch {
                 .map_err(|e| RelaySwitchError::Protocol(format!("master {}: {}", master_idx, e)))?
                 .to_vec();
 
-            let mut payload = parse_relay_notify_payload(&caps_payload)?;
+            let mut payload = parse_relay_notify_payload(&caps_payload)
+                .map_err(|e| notify_refused(&format!("master {master_idx}"), e))?;
             let mut caps = payload.cap_urns();
             let mut limits = notify_frame
                 .relay_notify_limits()
@@ -1363,7 +1369,8 @@ impl RelaySwitch {
                                 RelaySwitchError::Protocol(format!("master {}: {}", master_idx, e))
                             })?
                             .to_vec();
-                        payload = parse_relay_notify_payload(&caps_payload)?;
+                        payload = parse_relay_notify_payload(&caps_payload)
+                            .map_err(|e| notify_refused(&format!("master {master_idx}"), e))?;
                         caps = payload.cap_urns();
                         limits = frame.relay_notify_limits().map_err(|e| {
                             RelaySwitchError::Protocol(format!("master {}: {}", master_idx, e))
@@ -1983,10 +1990,10 @@ impl RelaySwitch {
     /// to invoke `execute_cap` and have it route to the right master.
     /// Without this wait, callers race the RelayNotify and observe
     /// an empty cap table.
-    pub async fn wait_for_cap(&self, cap_urn: &str, timeout: std::time::Duration) -> Option<usize> {
+    pub async fn wait_for_cap(&self, request: &crate::CapUrn, timeout: std::time::Duration) -> Option<usize> {
         let started = std::time::Instant::now();
         loop {
-            if let Some(idx) = self.find_master_for_cap(cap_urn, None).await {
+            if let Some(idx) = self.find_master_for_cap(request, None).await {
                 return Some(idx);
             }
             if started.elapsed() >= timeout {
@@ -2402,7 +2409,7 @@ impl RelaySwitch {
         cap_urn: &str,
     ) -> Result<Vec<(crate::bifaci::request_state::PoolKey, usize)>, RelaySwitchError> {
         let route = self
-            .find_route_for_cap(cap_urn, None)
+            .find_route_for_cap(&request_cap(cap_urn)?, None)
             .await
             .ok_or_else(|| RelaySwitchError::NoHandler(cap_urn.to_string()))?;
         self.cap_admission_target(&route).await
@@ -2453,7 +2460,7 @@ impl RelaySwitch {
         cap_urn: &str,
     ) -> Result<(String, Vec<(String, crate::bifaci::pools::PoolState)>), RelaySwitchError> {
         let Route { master_idx, cap: registered_cap, cartridge } = self
-            .find_route_for_cap(cap_urn, None)
+            .find_route_for_cap(&request_cap(cap_urn)?, None)
             .await
             .ok_or_else(|| RelaySwitchError::NoHandler(cap_urn.to_string()))?;
         let masters = self.masters.read().await;
@@ -2653,7 +2660,7 @@ impl RelaySwitch {
 
         // The cartridge that serves this cap (no preference for internal requests)
         let route = self
-            .find_route_for_cap(cap_urn, None)
+            .find_route_for_cap(&request_cap(cap_urn)?, None)
             .await
             .ok_or_else(|| RelaySwitchError::NoHandler(cap_urn.to_string()))?;
         let permit = self.acquire_cap_admission(&route).await?;
@@ -2702,7 +2709,7 @@ impl RelaySwitch {
     ) -> Result<(MessageId, mpsc::UnboundedReceiver<Frame>), RelaySwitchError> {
         // The cartridge that serves this cap
         let route = self
-            .find_route_for_cap(cap_urn, preferred_cap)
+            .find_route_for_cap(&request_cap(cap_urn)?, preferred(preferred_cap)?.as_ref())
             .await
             .ok_or_else(|| RelaySwitchError::NoHandler(cap_urn.to_string()))?;
         let permit = self.acquire_cap_admission(&route).await?;
@@ -3272,7 +3279,8 @@ impl RelaySwitch {
         // installed_cartridges aggregate downstream is because the
         // master sent zero, or because we lost the data later.
         let mut caps_payload = caps_payload;
-        let mut payload = parse_relay_notify_payload(&caps_payload)?;
+        let mut payload = parse_relay_notify_payload(&caps_payload)
+            .map_err(|e| notify_refused(&format!("new master {master_idx}"), e))?;
         let mut caps = payload.cap_urns();
         let mut limits = notify_frame
             .relay_notify_limits()
@@ -3612,7 +3620,7 @@ impl RelaySwitch {
                 // send_to_master, no response channel; responses return via
                 // read_from_masters), then forward (L7).
                 let route = self
-                    .find_route_for_cap(cap_urn, preferred_cap)
+                    .find_route_for_cap(&request_cap(cap_urn)?, preferred(preferred_cap)?.as_ref())
                     .await
                     .ok_or_else(|| RelaySwitchError::NoHandler(cap_urn.clone()))?;
                 let xid = MessageId::Uint(self.xid_counter.fetch_add(1, Ordering::SeqCst) + 1);
@@ -3880,10 +3888,10 @@ impl RelaySwitch {
     /// ([`Self::find_route_for_cap`]), or `None` when nothing serves it.
     async fn find_master_for_cap(
         &self,
-        cap_urn: &str,
-        preferred_cap: Option<&str>,
+        request: &crate::CapUrn,
+        preferred: Option<&crate::CapUrn>,
     ) -> Option<usize> {
-        self.find_route_for_cap(cap_urn, preferred_cap)
+        self.find_route_for_cap(request, preferred)
             .await
             .map(|route| route.master_idx)
     }
@@ -3894,67 +3902,27 @@ impl RelaySwitch {
     /// cartridge, not a host: two cartridges serving one cap are two entries,
     /// whichever masters hold them, and neither refuses the call.
     ///
-    /// A candidate serves the request when `is_dispatchable(candidate,
-    /// request)`. Among those, the first equivalent to `preferred_cap` when
-    /// the caller names one; otherwise the ranking's first: equivalent
-    /// (distance 0), then more specific, then more generic, and of equals the
-    /// first attached.
+    /// The router's choice is the proved one (`CapUrn::select_route`): among
+    /// the caps that serve the request, the first attached that is
+    /// equivalent to `preferred` when the caller names one and one is there;
+    /// otherwise the one `CapUrn::select` chooses: equivalent first, then more
+    /// specific, then more generic, and of equals the first attached.
     ///
     /// `None` when nothing serves the call. A route names the master and the
     /// cartridge, so one identity attached on two masters is addressed apart;
     /// two artifacts of one identity on one host are refused by that host
     /// when they attach and are never in the table.
-    async fn find_route_for_cap(&self, cap_urn: &str, preferred_cap: Option<&str>) -> Option<Route> {
-        let request_urn = match crate::CapUrn::from_string(cap_urn) {
-            Ok(u) => u,
-            Err(_) => return None,
-        };
-
-        let request_specificity = request_urn.specificity();
-
-        // Parse preferred cap URN if provided
-        let preferred_urn = preferred_cap.and_then(|p| crate::CapUrn::from_string(p).ok());
-
-        // Every serving entry, with its distance and whether it is preferred.
-        let mut matches: Vec<(&RouteEntry, isize, bool)> = Vec::new();
-
+    async fn find_route_for_cap(
+        &self,
+        request: &crate::CapUrn,
+        preferred: Option<&crate::CapUrn>,
+    ) -> Option<Route> {
         let cap_table = self.cap_table.read().await;
-        for entry in cap_table.iter() {
-            if let Ok(registered_urn) = crate::CapUrn::from_string(&entry.cap) {
-                if registered_urn.is_dispatchable(&request_urn) {
-                    let specificity = registered_urn.specificity();
-                    let signed_distance = specificity as isize - request_specificity as isize;
-                    let is_preferred = preferred_urn
-                        .as_ref()
-                        .map_or(false, |pref| pref.is_equivalent(&registered_urn));
-                    matches.push((entry, signed_distance, is_preferred));
-                }
-            }
-        }
-
-        let chosen = match matches.iter().find(|(_, _, preferred)| *preferred) {
-            Some((entry, _, _)) => *entry,
-            None => {
-                // Ranking: prefer equivalent (0), then more specific (+), then
-                // more generic (-). The sort is stable, so of equals the first
-                // attached comes first.
-                matches.sort_by(|(_, dist_a, _), (_, dist_b, _)| {
-                    match (dist_a >= &0, dist_b >= &0) {
-                        (true, false) => std::cmp::Ordering::Less,
-                        (false, true) => std::cmp::Ordering::Greater,
-                        _ => dist_a.unsigned_abs().cmp(&dist_b.unsigned_abs()),
-                    }
-                });
-                match matches.first() {
-                    Some((entry, _, _)) => *entry,
-                    None => return None,
-                }
-            }
-        };
-
+        let caps: Vec<crate::CapUrn> = cap_table.iter().map(|entry| entry.cap.clone()).collect();
+        let chosen = &cap_table[crate::CapUrn::select_route(&caps, request, preferred)?];
         Some(Route {
             master_idx: chosen.master_idx,
-            cap: chosen.cap.clone(),
+            cap: chosen.cap.to_string(),
             cartridge: chosen.cartridge.clone(),
         })
     }
@@ -3989,6 +3957,7 @@ impl RelaySwitch {
         providing: &PeerProviding,
         source_idx: usize,
         frame: Frame,
+        request: crate::CapUrn,
     ) -> Result<Option<Frame>, RelaySwitchError> {
         let rid = frame.id.clone();
         let cap_urn = frame.cap.clone().expect("a REQ names its cap");
@@ -4016,7 +3985,7 @@ impl RelaySwitch {
         let switch = providing.switch.clone();
         let tx = self.frame_tx.clone();
         tokio::spawn(async move {
-            let settlement = bring_provider(provider, switch, &cap_urn, deadline).await;
+            let settlement = bring_provider(provider, switch, &cap_urn, &request, deadline).await;
             // A closed stream is a switch that is gone: nobody is left to answer.
             let _ = tx.send(Inbound::Settled(rid, settlement));
         });
@@ -4124,12 +4093,36 @@ impl RelaySwitch {
             .clone()
             .expect("a peer REQ is given its routing id before it is routed");
 
+        // A cap that is no cap URN is a malformed request, answered as one:
+        // never "no handler", and never held for a provider.
+        let request = match request_cap(cap_urn) {
+            Ok(request) => request,
+            Err(invalid) => {
+                tracing::warn!(
+                    "[RelaySwitch] INVALID_REQUEST for peer REQ rid={:?} from_master={}: {invalid}",
+                    frame.id, source_idx
+                );
+                let mut err_frame = Frame::err(
+                    frame.id.clone(),
+                    "INVALID_REQUEST",
+                    crate::failure::AttributionClass::Internal,
+                    &invalid.to_string(),
+                    None,
+                );
+                err_frame.routing_id = Some(xid.clone());
+                let _ = self
+                    .write_to_master_idx_raw(source_idx, &mut err_frame)
+                    .await;
+                return Ok(None);
+            }
+        };
+
         // The cartridge that serves it (no preference for peer requests).
-        let route = self.find_route_for_cap(cap_urn, None).await;
+        let route = self.find_route_for_cap(&request, None).await;
         if route.is_none() {
             if let Some(providing) = self.peer_providing.get() {
                 if crate::bifaci::peer_hold::holds(true, replayed) {
-                    return self.hold_peer_request(providing, source_idx, frame).await;
+                    return self.hold_peer_request(providing, source_idx, frame, request).await;
                 }
             }
             // No handler registered for this cap. Rather than returning
@@ -4504,7 +4497,31 @@ impl RelaySwitch {
                     RelaySwitchError::Protocol(format!("master {}: {}", source_idx, e))
                 })?;
 
-                let payload = parse_relay_notify_payload(caps_payload)?;
+                let payload = match parse_relay_notify_payload(caps_payload) {
+                    Ok(payload) => payload,
+                    Err(malformed) => {
+                        // A master whose manifest is malformed (a cap that is
+                        // no cap URN, caps without the identity) is routed to
+                        // no more: it is unhealthy, and its error says why.
+                        let refused = {
+                            let masters = self.masters.read().await;
+                            match masters.get(source_idx) {
+                                Some(master) => {
+                                    let refused = notify_refused(&format!("master '{}'", master.id), malformed);
+                                    master.healthy.store(false, Ordering::SeqCst);
+                                    *master.last_error.write().await = Some(refused.to_string());
+                                    refused
+                                }
+                                None => notify_refused(&format!("master {source_idx}"), malformed),
+                            }
+                        };
+                        tracing::error!(target: "relay_switch", master_idx = source_idx, "{refused}");
+                        self.rebuild_cap_table().await;
+                        self.rebuild_capabilities().await;
+                        self.rebuild_limits().await;
+                        return Err(refused);
+                    }
+                };
                 let new_caps = payload.cap_urns();
                 self.configure_master_admission(source_idx, &payload.installed_cartridges)?;
 
@@ -4795,22 +4812,31 @@ impl RelaySwitch {
 
     /// Rebuild cap_table from all healthy masters: one entry per cap of every
     /// attached cartridge (none with an attachment error), in the order the
-    /// masters and their cartridges were attached.
+    /// masters and their cartridges were attached. Each cap is the one its
+    /// cartridge's definition holds, parsed when the master's RelayNotify was
+    /// read: a RelayNotify naming a cap that is no cap URN is refused whole
+    /// (`parse_relay_notify_payload`), so none reaches the table.
     async fn rebuild_cap_table(&self) {
         let mut new_cap_table = Vec::new();
         let masters = self.masters.read().await;
         for (idx, master) in masters.iter().enumerate() {
-            if master.healthy.load(Ordering::SeqCst) {
-                let cartridges = master.installed_cartridges.read().await;
-                for cartridge in cartridges.iter().filter(|c| c.attachment_error.is_none()) {
-                    let address = CartridgeAddress::of(cartridge);
-                    for cap in cartridge.cap_urns() {
-                        new_cap_table.push(RouteEntry {
-                            cap,
-                            master_idx: idx,
-                            cartridge: address.clone(),
-                        });
+            if !master.healthy.load(Ordering::SeqCst) {
+                continue;
+            }
+            let cartridges = master.installed_cartridges.read().await;
+            for cartridge in cartridges.iter().filter(|c| c.attachment_error.is_none()) {
+                let address = CartridgeAddress::of(cartridge);
+                let mut seen: Vec<&crate::CapUrn> = Vec::new();
+                for cap in cartridge.cap_groups.iter().flat_map(|group| group.caps.iter()) {
+                    if seen.contains(&&cap.urn) {
+                        continue;
                     }
+                    seen.push(&cap.urn);
+                    new_cap_table.push(RouteEntry {
+                        cap: cap.urn.clone(),
+                        master_idx: idx,
+                        cartridge: address.clone(),
+                    });
                 }
             }
         }
@@ -5000,13 +5026,31 @@ impl Drop for RelaySwitch {
 // HELPER FUNCTIONS
 // =============================================================================
 
-/// Bring the provider of `cap_urn` for a held request, within `deadline`:
-/// find it, wait for it to be ready, then for a master to serve the cap.
-/// Bringing it goes on past the deadline — only the wait ends.
+/// The cap a request names, parsed where the request arrives: text that is no
+/// cap URN is a malformed request, never one that nothing serves.
+fn request_cap(text: &str) -> Result<crate::CapUrn, RelaySwitchError> {
+    crate::CapUrn::from_string(text)
+        .map_err(|e| RelaySwitchError::InvalidRequest(format!("'{text}' is no cap URN: {e}")))
+}
+
+/// The cap a request prefers, parsed as [`request_cap`] parses its cap.
+fn preferred(text: Option<&str>) -> Result<Option<crate::CapUrn>, RelaySwitchError> {
+    text.map(|text| {
+        crate::CapUrn::from_string(text).map_err(|e| {
+            RelaySwitchError::InvalidRequest(format!("the preferred cap '{text}' is no cap URN: {e}"))
+        })
+    })
+    .transpose()
+}
+
+/// Bring the provider of `cap_urn` (`request`, parsed) for a held request,
+/// within `deadline`: find it, wait for it to be ready, then for a master to
+/// serve the cap. Bringing it goes on past the deadline — only the wait ends.
 async fn bring_provider(
     provider: Arc<dyn PeerProvider>,
     switch: std::sync::Weak<RelaySwitch>,
     cap_urn: &str,
+    request: &crate::CapUrn,
     deadline: std::time::Duration,
 ) -> Settlement {
     let started = Instant::now();
@@ -5047,7 +5091,7 @@ async fn bring_provider(
                     message: "the relay switch closed while the provider was brought".to_string(),
                 });
             };
-            if switch.find_route_for_cap(cap_urn, None).await.is_some() {
+            if switch.find_route_for_cap(request, None).await.is_some() {
                 return Ok(());
             }
             drop(switch);
@@ -5062,6 +5106,30 @@ async fn bring_provider(
     }
 }
 
+/// A refused RelayNotify, said of the master `who` that sent it.
+fn notify_refused(who: &str, refusal: RelaySwitchError) -> RelaySwitchError {
+    match refusal {
+        RelaySwitchError::Protocol(reason) => RelaySwitchError::Protocol(format!("{who} {reason}")),
+        other => other,
+    }
+}
+
+/// The first cap a RelayNotify payload names that is no cap URN, with why,
+/// read from the payload as JSON so a refusal can name it.
+fn malformed_cap(notify_payload: &[u8]) -> Option<(String, String)> {
+    let value: serde_json::Value = serde_json::from_slice(notify_payload).ok()?;
+    value
+        .get("installed_cartridges")?
+        .as_array()?
+        .iter()
+        .filter_map(|cartridge| cartridge.get("cap_groups")?.as_array())
+        .flatten()
+        .filter_map(|group| group.get("caps")?.as_array())
+        .flatten()
+        .filter_map(|cap| cap.get("urn")?.as_str())
+        .find_map(|urn| crate::CapUrn::from_string(urn).err().map(|e| (urn.to_string(), e.to_string())))
+}
+
 /// Parse capabilities payload from RelayNotify.
 /// RelayNotify contains a JSON object with capability URNs and installed cartridge identities.
 ///
@@ -5074,8 +5142,15 @@ async fn bring_provider(
 fn parse_relay_notify_payload(
     notify_payload: &[u8],
 ) -> Result<RelayNotifyCapabilitiesPayload, RelaySwitchError> {
-    let payload: RelayNotifyCapabilitiesPayload = serde_json::from_slice(notify_payload)
-        .map_err(|e| RelaySwitchError::Protocol(format!("Invalid RelayNotify payload: {}", e)))?;
+    let payload: RelayNotifyCapabilitiesPayload = match serde_json::from_slice(notify_payload) {
+        Ok(payload) => payload,
+        Err(e) => {
+            return Err(RelaySwitchError::Protocol(match malformed_cap(notify_payload) {
+                Some((cap, why)) => format!("advertises '{cap}', which is no cap URN: {why}"),
+                None => format!("sent an invalid RelayNotify payload: {e}"),
+            }))
+        }
+    };
 
     // A non-empty cap set must include the identity cap — advertising any cap
     // without it is a broken host. The identity is a definition, recognised
@@ -5106,6 +5181,11 @@ fn parse_relay_notify_payload(
 
 #[cfg(test)]
 mod tests {
+    /// A cap URN a test names.
+    fn test_cap(text: &str) -> crate::CapUrn {
+        crate::CapUrn::from_string(text).expect("a test's cap is a cap URN")
+    }
+
     /// A directory hash no other mock cartridge of this test binary has: each
     /// mock master advertises a cartridge of its own identity, as distinct
     /// installs do. A host refuses two artifacts of one identity.
@@ -6442,18 +6522,18 @@ mod tests {
 
         // Verify routing (caps already populated during construction)
         assert_eq!(
-            switch.find_master_for_cap("cap:effect=none", None).await,
+            switch.find_master_for_cap(&test_cap("cap:effect=none"), None).await,
             Some(0)
         );
         assert_eq!(
             switch
-                .find_master_for_cap("cap:in=\"media:void\";double;out=\"media:void\"", None)
+                .find_master_for_cap(&test_cap("cap:in=\"media:void\";double;out=\"media:void\""), None)
                 .await,
             Some(1)
         );
         assert_eq!(
             switch
-                .find_master_for_cap("cap:in=\"media:void\";unknown;out=\"media:void\"", None)
+                .find_master_for_cap(&test_cap("cap:in=\"media:void\";unknown;out=\"media:void\""), None)
                 .await,
             None
         );
@@ -6887,7 +6967,7 @@ mod tests {
 
         // No handler for any cap
         assert_eq!(
-            switch.find_master_for_cap("cap:effect=none", None).await,
+            switch.find_master_for_cap(&test_cap("cap:effect=none"), None).await,
             None
         );
     }
@@ -7137,18 +7217,18 @@ mod tests {
             "cap:in=\"media:document;ext=pdf\";generate-thumbnail;out=\"media:ext=png;image;thumbnail\"";
 
         // Without preference: routes to master 1 (specific, closest-specificity)
-        assert_eq!(switch.find_master_for_cap(request, None).await, Some(1));
+        assert_eq!(switch.find_master_for_cap(&test_cap(request), None).await, Some(1));
 
         // With preference for generic cap: routes to master 0 (generic, via is_equivalent)
         assert_eq!(
-            switch.find_master_for_cap(request, Some(generic_cap)).await,
+            switch.find_master_for_cap(&test_cap(request), Some(&test_cap(generic_cap))).await,
             Some(0)
         );
 
         // With preference for specific cap: routes to master 1 (specific, matches preference)
         assert_eq!(
             switch
-                .find_master_for_cap(request, Some(specific_cap))
+                .find_master_for_cap(&test_cap(request), Some(&test_cap(specific_cap)))
                 .await,
             Some(1)
         );
@@ -7187,7 +7267,7 @@ mod tests {
         let unrelated =
             "cap:in=\"media:enc=utf8;ext=txt;text=prose\";generate-thumbnail;out=\"media:ext=png;image;thumbnail\"";
         assert_eq!(
-            switch.find_master_for_cap(request, Some(unrelated)).await,
+            switch.find_master_for_cap(&test_cap(request), Some(&test_cap(unrelated))).await,
             Some(0)
         );
     }
@@ -7226,16 +7306,89 @@ mod tests {
         let request =
             "cap:in=\"media:document;ext=pdf\";generate-thumbnail;out=\"media:ext=png;image;thumbnail\"";
         assert_eq!(
-            switch.find_master_for_cap(request, None).await,
+            switch.find_master_for_cap(&test_cap(request), None).await,
             Some(0),
             "Generic candidate can dispatch specific request as fallback"
         );
 
         // With preference for generic — routes to master 0
         assert_eq!(
-            switch.find_master_for_cap(request, Some(generic_cap)).await,
+            switch.find_master_for_cap(&test_cap(request), Some(&test_cap(generic_cap))).await,
             Some(0),
             "Preference routes to generic candidate"
+        );
+    }
+
+    // TEST7431: the router chooses by the proved rule, on parsed caps: of two
+    // masters whose caps tie, the first registered, every time; a request
+    // whose cap is no cap URN, and one whose preferred cap is none, is a
+    // malformed request (INVALID_REQUEST), never one nothing serves; and a
+    // master that advertises a cap that is no cap URN is routed to no more,
+    // marked unhealthy, its error naming the cap.
+    #[tokio::test]
+    async fn test7431_the_router_routes_parsed_caps_by_the_proved_choice() {
+        use crate::standard::caps::CAP_IDENTITY;
+        const SHARED: &str = "cap:in=\"media:void\";shared;out=\"media:void\"";
+        let (engine_sock0, slave_sock0) = UnixStream::pair().unwrap();
+        let (engine_sock1, slave_sock1) = UnixStream::pair().unwrap();
+        for slave in [slave_sock0, slave_sock1] {
+            tokio::spawn(async move {
+                slave_notify_with_identity(slave, &serde_json::json!([CAP_IDENTITY, SHARED]), &Limits::default())
+                    .await;
+            });
+        }
+        let switch = RelaySwitch::new(
+            wrap_with_test_ids(vec![engine_sock0, engine_sock1]),
+            test_fabric_registry(),
+            test_policy(),
+        )
+        .await
+        .unwrap();
+
+        for _ in 0..16 {
+            assert_eq!(
+                switch.find_master_for_cap(&test_cap(SHARED), None).await,
+                Some(0),
+                "of caps that tie, the first registered is chosen, every time"
+            );
+        }
+
+        match switch.execute_cap("not-a-cap", Vec::new(), "application/cbor").await {
+            Err(RelaySwitchError::InvalidRequest(message)) => {
+                assert!(message.starts_with("'not-a-cap' is no cap URN: "), "{message}")
+            }
+            other => panic!("a request whose cap is no cap URN is malformed, got {other:?}"),
+        }
+        match switch
+            .register_external_request(MessageId::Uint(1), SHARED, Some("not-a-cap"))
+            .await
+        {
+            Err(RelaySwitchError::InvalidRequest(message)) => {
+                assert!(message.starts_with("the preferred cap 'not-a-cap' is no cap URN: "), "{message}")
+            }
+            other => panic!("a request whose preferred cap is no cap URN is malformed, got {other:?}"),
+        }
+
+        let malformed = one_cartridge_notify_payload(&serde_json::json!([CAP_IDENTITY, SHARED, "not-a-cap"]));
+        let refused = switch
+            .handle_master_frame(
+                0,
+                Frame::relay_notify(&serde_json::to_vec(&malformed).unwrap(), &Limits::default()),
+            )
+            .await
+            .expect_err("a RelayNotify naming a cap that is no cap URN is refused");
+        assert!(refused.to_string().contains("advertises 'not-a-cap', which is no cap URN"), "{refused}");
+        let masters = switch.masters.read().await;
+        assert!(!masters[0].healthy.load(Ordering::SeqCst), "the master is unhealthy");
+        assert!(
+            masters[0].last_error.read().await.as_deref().is_some_and(|e| e.contains("'not-a-cap'")),
+            "its error names the cap"
+        );
+        drop(masters);
+        assert_eq!(
+            switch.find_master_for_cap(&test_cap(SHARED), None).await,
+            Some(1),
+            "the malformed master is routed to no more"
         );
     }
 
@@ -7270,12 +7423,12 @@ mod tests {
 
         // Construction succeeded — caps are populated
         assert_eq!(
-            switch.find_master_for_cap("cap:effect=none", None).await,
+            switch.find_master_for_cap(&test_cap("cap:effect=none"), None).await,
             Some(0)
         );
         assert_eq!(
             switch
-                .find_master_for_cap("cap:in=\"media:void\";test;out=\"media:void\"", None)
+                .find_master_for_cap(&test_cap("cap:in=\"media:void\";test;out=\"media:void\""), None)
                 .await,
             Some(0)
         );
@@ -7545,7 +7698,9 @@ mod tests {
         // the relay refuses to route to this master.
         let cap_table = switch.cap_table.read().await;
         assert!(
-            !cap_table.iter().any(|entry| entry.cap.contains("test")),
+            !cap_table
+                .iter()
+                .any(|entry| entry.cap.is_equivalent(&test_cap("cap:in=\"media:void\";test;out=\"media:void\""))),
             "unverified master's caps must be excluded from cap_table, got: {:?}",
             *cap_table
         );
@@ -7591,7 +7746,7 @@ mod tests {
         let mut routable = false;
         while std::time::Instant::now() < deadline {
             if switch
-                .find_master_for_cap("cap:in=\"media:void\";test;out=\"media:void\"", None)
+                .find_master_for_cap(&test_cap("cap:in=\"media:void\";test;out=\"media:void\""), None)
                 .await
                 == Some(0)
             {
@@ -7697,9 +7852,9 @@ mod tests {
                 tokio::time::timeout(std::time::Duration::from_secs(5), async {
                     loop {
                         let dispatchable = match what {
-                            "a" => switch.find_master_for_cap(CAP_A, None).await == Some(0),
-                            "a later" => switch.find_master_for_cap(CAP_A_LATER, None).await == Some(0),
-                            "b" => switch.find_master_for_cap(CAP_B, None).await == Some(1),
+                            "a" => switch.find_master_for_cap(&test_cap(CAP_A), None).await == Some(0),
+                            "a later" => switch.find_master_for_cap(&test_cap(CAP_A_LATER), None).await == Some(0),
+                            "b" => switch.find_master_for_cap(&test_cap(CAP_B), None).await == Some(1),
                             _ => unreachable!("the test names a, a later and b"),
                         };
                         if dispatchable {
@@ -7934,7 +8089,7 @@ mod tests {
         // ROUTING: the unhealthy master's caps are excluded.
         assert_eq!(
             switch
-                .find_master_for_cap("cap:in=\"media:void\";test;out=\"media:void\"", None)
+                .find_master_for_cap(&test_cap("cap:in=\"media:void\";test;out=\"media:void\""), None)
                 .await,
             None,
             "an unhealthy master's caps must NOT be routable"
@@ -8007,7 +8162,7 @@ mod tests {
         // master makes its advertised cap dispatchable.
         assert_eq!(
             switch
-                .find_master_for_cap("cap:in=\"media:void\";test;out=\"media:void\"", None)
+                .find_master_for_cap(&test_cap("cap:in=\"media:void\";test;out=\"media:void\""), None)
                 .await,
             Some(0),
             "the routable set the watch delivers must make the master's advertised cap dispatchable"
