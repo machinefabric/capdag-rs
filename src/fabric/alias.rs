@@ -112,6 +112,32 @@ pub fn normalize_alias_name(name: &str) -> Result<String, AliasNameError> {
     Ok(lowered)
 }
 
+/// Check a cap's alias as written (RULE13). A cap's alias is a name, not a
+/// tagged URN, and is never lowered: the checks of [`normalize_alias_name`],
+/// in its order, on the name itself, so an alias with an upper-case letter is
+/// refused rather than read as its lowercase form.
+pub fn check_alias_name(name: &str) -> Result<(), AliasNameError> {
+    if name.is_empty() {
+        return Err(AliasNameError::Empty);
+    }
+    if name.contains(':') {
+        return Err(AliasNameError::ContainsColon(name.to_string()));
+    }
+    if name.chars().any(char::is_whitespace) {
+        return Err(AliasNameError::ContainsWhitespace(name.to_string()));
+    }
+    match name
+        .chars()
+        .find(|&ch| !(ch.is_ascii_lowercase() || ch.is_ascii_digit() || matches!(ch, '.' | '_' | '-')))
+    {
+        Some(ch) => Err(AliasNameError::InvalidChar {
+            name: name.to_string(),
+            ch,
+        }),
+        None => Ok(()),
+    }
+}
+
 /// Classify an alias target URN by prefix. The target must parse as a cap
 /// or media URN; anything else is rejected by the caller as an invalid
 /// target. Returns the kind plus the canonical target string.

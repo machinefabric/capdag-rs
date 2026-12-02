@@ -698,6 +698,16 @@ impl<'de> Deserialize<'de> for Cap {
                 urn
             )));
         }
+        // RULE13: each alias is a name as written, never lowered, holding only
+        // `a`-`z`, `0`-`9`, `.`, `_` and `-`.
+        for alias in &wire.aliases {
+            if crate::fabric::alias::check_alias_name(alias).is_err() {
+                return Err(serde::de::Error::custom(format!(
+                    "RULE13: Capability '{}' has alias '{}', which is not lowercase [a-z0-9._-]+",
+                    urn, alias
+                )));
+            }
+        }
 
         // A dim is named at most once: a definition cannot have been built
         // with two values of one dim.
@@ -1717,6 +1727,29 @@ mod tests {
         let mut output3 = output2.clone();
         output3.clear_metadata();
         assert!(output3.get_metadata().is_none());
+    }
+
+    // TEST7280: RULE13 holds each alias as written: one with an upper-case
+    // letter, ASCII or not, is refused naming it, never lowered
+    #[test]
+    fn test7280_alias_with_upper_case_letter_refused() {
+        let body = |alias: &str| {
+            format!(r#"{{"urn":"cap:effect=none","title":"Identity","aliases":["{}"]}}"#, alias)
+        };
+        for alias in ["JSONDoc", "\u{212A}ind"] {
+            let refusal = serde_json::from_str::<Cap>(&body(alias))
+                .expect_err("an alias with an upper-case letter is refused")
+                .to_string();
+            assert!(
+                refusal.contains(&format!(
+                    "RULE13: Capability 'cap:effect=none' has alias '{}', which is not lowercase [a-z0-9._-]+",
+                    alias
+                )),
+                "{refusal}"
+            );
+        }
+        let cap = serde_json::from_str::<Cap>(&body("json-doc")).expect("a lowercase alias parses");
+        assert_eq!(cap.aliases, vec!["json-doc".to_string()]);
     }
 
     // TEST8060: A cap wire body MUST declare at least one alias. Aliases are how
