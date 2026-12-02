@@ -1,0 +1,19 @@
+{
+  "manifest_sha256": "6ffea050499ae5e3dd3b8433fe0872edf2775b9a05b6d8d8b726719d2a3a2fc4",
+  "file_types": [
+    [
+      "media:enc=utf8;ext=csv;fmt=csv;list;record",
+      2
+    ]
+  ],
+  "live_feeds": [
+    [
+      "media:audio;live;microphone",
+      1
+    ],
+    [
+      "media:live;market-quotes",
+      3
+    ]
+  ]
+}
