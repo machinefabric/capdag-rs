@@ -807,9 +807,11 @@ impl LiveCapFab {
     /// from the registry and builds the graph.
     ///
     /// Caps are matched by equivalence (`is_equivalent`): the cartridge's reported URN
-    /// must have an exact semantic match in the registry. Unmatched caps are rejected
-    /// with an error and excluded from the graph — a cartridge advertising an unregistered
-    /// capability is a configuration bug that must be fixed.
+    /// must have an exact semantic match in the registry. A definition the cache does
+    /// not hold is fetched before the graph is built, every one at once, and the fetch
+    /// writes it to the cache, so this run's graph holds it and later runs find it
+    /// cached. A cap the fabric manifest defines no definition of is dropped from the
+    /// graph, said once; so is one whose definition could not be fetched, naming why.
     ///
     /// Its bookends are read from the registry as the whole fabric's graph
     /// reads them ([`bookends_in`](Self::bookends_in)), whatever the cache
@@ -842,8 +844,14 @@ impl LiveCapFab {
         let mut identity_count = 0;
         let mut rejected_count = 0;
 
+        // Each advertised cap, in the order advertised: its definition when
+        // the cache holds it, or the URN to fetch it by.
+        enum Advertised {
+            Held(Cap),
+            Fetch(CapUrn),
+        }
+        let mut advertised: Vec<(String, Advertised)> = Vec::with_capacity(cap_urns.len());
         for cap_urn_str in cap_urns.iter() {
-            // Parse the cap URN
             let cap_urn = match CapUrn::from_string(cap_urn_str) {
                 Ok(u) => u,
                 Err(e) => {
@@ -863,69 +871,80 @@ impl LiveCapFab {
                 continue;
             }
 
-            // Find the exact matching Cap in registry using is_equivalent.
-            // The cartridge reports the specific cap URN it implements — we need to find
-            // that same cap in the registry. Using is_dispatchable here was wrong because
-            // it would match a wildcard registry cap (e.g. in=media:) before reaching
-            // the specific one (e.g. in=media:enc=utf8;ext=txt;text=prose), since .find() returns the
-            // first match.
-            let matching_cap_owned = all_caps
-                .iter()
-                .find(|registry_cap| cap_urn.is_equivalent(&registry_cap.urn))
-                .cloned();
+            // The cartridge reports the cap it implements: its definition is
+            // the registry's cap EQUIVALENT to it (never one that merely
+            // dispatches it, which would take a wildcard cap for a specific one).
+            match all_caps.iter().find(|registry_cap| cap_urn.is_equivalent(&registry_cap.urn)) {
+                Some(cap) => advertised.push((cap_urn_str.clone(), Advertised::Held(cap.clone()))),
+                None => advertised.push((cap_urn_str.clone(), Advertised::Fetch(cap_urn))),
+            }
+        }
 
-            let resolved_cap = match matching_cap_owned {
-                Some(cap) => Some(cap),
-                None => {
-                    if let Err(e) = registry.request_cap_cache_hydration(cap_urn_str) {
+        // Every definition the cache does not hold is fetched now, all at
+        // once, before the graph is built: the fetch writes it to the cache,
+        // so this run's graph holds it and every later run finds it there.
+        // A rebuild never holds a master back while it waits (the switch runs
+        // it apart from its frames).
+        let mut fetching = tokio::task::JoinSet::new();
+        for (index, (raw, entry)) in advertised.iter().enumerate() {
+            if let Advertised::Fetch(_) = entry {
+                let registry = Arc::clone(registry);
+                let raw = raw.clone();
+                fetching.spawn(async move { (index, registry.get_cap(&raw).await) });
+            }
+        }
+        let mut fetched: HashMap<usize, Result<Cap, crate::FabricRegistryError>> = HashMap::new();
+        while let Some(joined) = fetching.join_next().await {
+            match joined {
+                Ok((index, result)) => {
+                    fetched.insert(index, result);
+                }
+                Err(e) => {
+                    tracing::error!(error = %e, "[LiveCapFab] a cap definition's fetch panicked");
+                    self.clear();
+                    return SyncOutcome { advertised: cap_urns.len(), ..SyncOutcome::default() };
+                }
+            }
+        }
+
+        for (index, (raw, entry)) in advertised.into_iter().enumerate() {
+            let cap = match entry {
+                Advertised::Held(cap) => cap,
+                Advertised::Fetch(cap_urn) => match fetched.remove(&index) {
+                    Some(Ok(cap)) => cap,
+                    Some(Err(poisoned @ crate::FabricRegistryError::LockPoisoned(_))) => {
                         tracing::error!(
-                            cap_urn = cap_urn_str,
-                            error = %e,
-                            "[LiveCapFab] Failed to request the cap from the registry"
+                            cap_urn = %cap_urn,
+                            error = %poisoned,
+                            "[LiveCapFab] Failed to read the cap from the registry"
                         );
                         self.clear();
                         return SyncOutcome { advertised: cap_urns.len(), ..SyncOutcome::default() };
                     }
-                    match registry.get_cached_cap_in_memory(cap_urn_str) {
-                        Ok(held) => held,
-                        Err(e) => {
-                            tracing::error!(
-                                cap_urn = cap_urn_str,
-                                error = %e,
-                                "[LiveCapFab] Failed to read the cap from the registry"
-                            );
-                            self.clear();
-                            return SyncOutcome { advertised: cap_urns.len(), ..SyncOutcome::default() };
-                        }
+                    Some(Err(crate::FabricRegistryError::NotFound(why))) => {
+                        rejected_count += 1;
+                        tracing::warn!(
+                            cap_urn = %cap_urn,
+                            cap_urn_raw = raw,
+                            "[LiveCapFab] dropped: the cartridge advertises a cap the fabric defines no definition of ({why})"
+                        );
+                        continue;
                     }
-                }
+                    Some(Err(e)) => {
+                        rejected_count += 1;
+                        tracing::warn!(
+                            cap_urn = %cap_urn,
+                            cap_urn_raw = raw,
+                            error = %e,
+                            "[LiveCapFab] dropped: the cap's definition could not be fetched"
+                        );
+                        continue;
+                    }
+                    None => unreachable!("every cap to fetch was fetched or the rebuild returned"),
+                },
             };
-
-            match resolved_cap {
-                Some(cap) => {
-                    self.add_cap(&cap);
-                    matched_count += 1;
-                }
-                None => {
-                    rejected_count += 1;
-                    // Warn rather than error: this fires during the
-                    // narrow window where a cartridge advertises a
-                    // cap before the registry has finished hydrating
-                    // its in-memory cache from disk + R2. The cap
-                    // is dropped from THIS LiveCapFab pass, but the
-                    // registry's background fetcher will pick it up
-                    // and cache-revision subscribers will rebuild the
-                    // graph when it lands. This path must remain
-                    // instantaneous for the Finder transmute menu.
-                    tracing::warn!(
-                        cap_urn = %cap_urn,
-                        cap_urn_raw = cap_urn_str,
-                        "[LiveCapFab] dropped: cartridge reported cap URN has no equivalent \
-                         in the registry yet. The registry's background fetcher will pull it \
-                         in; subsequent LiveCapFab refreshes will add it to the graph."
-                    );
-                }
-            }
+            self.add_cap(&cap);
+            matched_count += 1;
         }
 
         let file_types_unavailable = match self.bookends_in(registry).await {
@@ -2883,6 +2902,78 @@ mod tests {
             "two edges, the identity cap, and two left out: one with no definition, one that is not a URN"
         );
         assert_eq!(graph.edges.len(), outcome.in_the_graph, "what it says is in the graph is what is in it");
+    }
+
+    // TEST7434: a rebuild fetches every advertised cap's definition the
+    // cache does not hold before it builds the graph, and the fetch writes it
+    // to the cache: the graph holds the cap, its cache file is there for the
+    // next run, and a cap the manifest defines no definition of is dropped.
+    #[tokio::test]
+    async fn test7434_a_rebuild_fetches_and_caches_the_definitions_it_lacks() {
+        use crate::cap::definition::{ArgSource, CapArg, CapOutput};
+        use crate::fabric::stub_registry::{Answer, StubRegistry};
+        const INPUT: &str = "media:enc=utf8;fetch-7434-in";
+        const OUTPUT: &str = "media:enc=utf8;fetch-7434-out";
+        let cap_urn = CapUrn::from_string(&format!(r#"cap:fetch-7434;in="{INPUT}";out="{OUTPUT}""#)).unwrap();
+        let unknown = CapUrn::from_string(&format!(r#"cap:unknown-7434;in="{INPUT}";out="{OUTPUT}""#)).unwrap();
+        let mut cap = Cap::new(cap_urn.clone(), "Fetched".to_string(), vec!["fetched-7434".to_string()]);
+        cap.args.push(CapArg::new(INPUT, "input", true, vec![ArgSource::Stdin { stdin: INPUT.to_string() }]));
+        cap.outputs = vec![CapOutput::new(OUTPUT, "output", "the output")];
+        cap.version = 1;
+        let body = serde_json::to_vec(&cap).unwrap();
+        let path = {
+            let url = crate::fabric::registry::layout_locations("http://stub").definition(
+                "caps",
+                &crate::fabric::cache::key_hash(&cap_urn.to_string()),
+                1,
+            );
+            url.strip_prefix("http://stub").unwrap().to_string()
+        };
+        let stub = StubRegistry::start(move |asked| match asked == path {
+            true => Answer::Body(body.clone()),
+            false => Answer::Status(404),
+        })
+        .await;
+        let registry = Arc::new(FabricRegistry::new_for_test_with_config(
+            crate::fabric::registry::RegistryConfig::new().with_anchor(stub.anchor.clone()),
+        ));
+        for media in [INPUT, OUTPUT] {
+            registry
+                .insert_cached_media_def_for_test(crate::fabric::registry::StoredMediaDef {
+                    dims: Vec::new(),
+                    version: 0,
+                    urn: media.to_string(),
+                    media_type: "text/plain".to_string(),
+                    title: media.to_string(),
+                    profile_uri: None,
+                    schema: None,
+                    description: None,
+                    documentation: None,
+                    validation: None,
+                    metadata: None,
+                    extensions: Vec::new(),
+                })
+                .expect("the registry cache holds the test media def");
+        }
+        registry.list_cap_in_manifest_for_test(&cap_urn.to_string(), 1).expect("the manifest names the cap");
+        let cache_file = crate::fabric::cache::entry_path(registry.cache_dir(), "caps", &cap_urn.to_string(), 1);
+        let _ = std::fs::remove_file(&cache_file);
+
+        let mut graph = LiveCapFab::new();
+        let advertised = vec![
+            crate::standard::caps::identity_urn().to_string(),
+            cap_urn.to_string(),
+            unknown.to_string(),
+        ];
+        let outcome = graph.sync_from_cap_urns(&advertised, &registry).await;
+        assert_eq!(
+            (outcome.in_the_graph, outcome.identity, outcome.dropped),
+            (1, 1, 1),
+            "the fetched cap is in the graph, the one the manifest does not define is dropped"
+        );
+        assert_eq!(graph.edges.len(), 1);
+        assert!(cache_file.is_file(), "the fetched definition is in the cache for the next run: {}", cache_file.display());
+        let _ = std::fs::remove_file(&cache_file);
     }
 
     // TEST790: Tests identity_urn is specific and doesn't match everything

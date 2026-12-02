@@ -2395,6 +2395,16 @@ impl FabricRegistry {
         self.manifest_media_changed(&mut file)
     }
 
+    /// Name a cap in the manifest without caching it: a test registry then
+    /// fetches it from the registry's location when it is first needed. Test
+    /// helper. A URN that does not parse is refused, and so is a poisoned
+    /// manifest lock, each naming what is wrong.
+    pub fn list_cap_in_manifest_for_test(&self, urn: &str, defver: u32) -> Result<(), FabricRegistryError> {
+        let normalized = normalize_cap_urn(urn)?;
+        lock_cache(&self.manifest, "manifest")?.caps.insert(normalized, defver);
+        Ok(())
+    }
+
     /// Insert a media def into the in-memory cache, keyed by its URN's
     /// canonical text. Test helper.
     ///
