@@ -1,6 +1,6 @@
 {
   "anchor": "https://lab.machinefabric.com/exp/fabric-audit/fabric",
-  "manifest_version": 19,
+  "manifest_version": 20,
   "caps": [
     {
       "urn": "cap:align-series;in=\"media:enc=utf8;fmt=json;list;record;time-series\";out=\"media:aligned-series;enc=utf8;fmt=json;list;record\"",
@@ -22162,11 +22162,11 @@
     },
     {
       "urn": "media:enc=utf8;page;text=prose",
-      "version": 5,
+      "version": 6,
       "media_type": "text/plain",
       "title": "Document Page, UTF-8, Prose",
       "description": "A single page of prose extracted from a multi-page document, as content.",
-      "documentation": "## Purpose\n\nA per-page prose payload produced by document-disbinding caps (PDF disbind,\nEPUB disbind, etc.). One stream item per page; each item is the full text of\nthat page.\n\n## When to use\n\n`media:enc=utf8;page;text=prose` is the content of one page. The composite URN\ncarries:\n\n- `role = page` — the per-page sequence marker (so consumers know each item\n  is one page rather than the entire document concatenated);\n- `text = prose` — the text is written to be read, so every cap that reads\n  prose takes it.\n\nA page is content: that a text was a page of a document is not in its bytes, so\nno file type carries it. Saved as a `.txt`, a page reads back as prose\n(`media:enc=utf8;ext=txt;text=prose`), which is what disbind caps give.\n\n## Notes\n\nThe text content is unstructured natural-language text as the disbinder\nextracted it. Order is preserved across the stream (page 1, page 2, …).\nEach page is its own scalar; consumers that need the whole document as one\nblob should aggregate explicitly.",
+      "documentation": "## Purpose\n\nThe prose of one page of a multi-page document, as content: the full text of\nthat page. The document-disbinding caps (PDF disbind, EPUB disbind, etc.) give\neach page as a `.txt` of prose (`media:enc=utf8;ext=txt;text=prose`), one\nstream item per page; this kind names a page's text where it is held as\ncontent rather than as a file.\n\n## When to use\n\n`media:enc=utf8;page;text=prose` is the content of one page. The composite URN\ncarries:\n\n- `role = page` — the per-page sequence marker (so consumers know each item\n  is one page rather than the entire document concatenated);\n- `text = prose` — the text is written to be read, so every cap that reads\n  prose takes it.\n\nA page is content: that a text was a page of a document is not in its bytes, so\nno file type carries it. Saved as a `.txt`, a page reads back as prose\n(`media:enc=utf8;ext=txt;text=prose`), which is what the disbind caps give.\n\n## Notes\n\nThe text is unstructured natural-language text as it was extracted. Each page\nis its own value; consumers that need the whole document as one text aggregate\nthe pages explicitly.",
       "dims": [
         {
           "dim": "role",
