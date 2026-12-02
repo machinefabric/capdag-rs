@@ -1,0 +1,13 @@
+{
+  "version": 13,
+  "previous": 12,
+  "caps": {},
+  "media": {
+    "media:enc=utf8;ext=csv;fmt=csv;list;record": 2,
+    "media:live;market-quotes": 3,
+    "media:audio;live;microphone": 1,
+    "media:download-result;enc=utf8;fmt=json;record": 1
+  },
+  "aliases": {},
+  "dims": {}
+}

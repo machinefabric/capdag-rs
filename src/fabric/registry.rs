@@ -5458,24 +5458,37 @@ mod concurrent_cache_tests {
         assert_eq!(a.cache_dir().parent(), b.cache_dir().parent(), "under one registry folder");
     }
 
-    /// A manifest at 13 naming a file type, a live feed and a content-only
-    /// JSON record, kept in `cache_dir` as a fetched manifest is.
+    /// The manifest file every capdag library's media index fixtures were
+    /// written for (`tests/fixtures/media_index/`): manifest 13, naming a file
+    /// type, two live feeds and a content-only JSON record.
+    const MEDIA_INDEX_MANIFEST: &[u8] = include_bytes!("../../tests/fixtures/media_index/manifest.json");
+
+    /// The media index each capdag library wrote for `MEDIA_INDEX_MANIFEST`,
+    /// by the library's name.
+    const MEDIA_INDEX_WRITTEN: [(&str, &[u8]); 4] = [
+        ("rs", include_bytes!("../../tests/fixtures/media_index/rs.json")),
+        ("go", include_bytes!("../../tests/fixtures/media_index/go.json")),
+        ("py", include_bytes!("../../tests/fixtures/media_index/py.json")),
+        ("objc", include_bytes!("../../tests/fixtures/media_index/objc.json")),
+    ];
+
+    /// `MEDIA_INDEX_MANIFEST`, kept in `cache_dir` as a fetched manifest is,
+    /// and as read from there.
     fn kept_manifest(cache_dir: &Path) -> (Manifest, PathBuf) {
         fs::create_dir_all(cache_dir).unwrap();
-        let mut manifest = Manifest::empty(13);
-        manifest.media.insert("media:enc=utf8;ext=csv;fmt=csv;list;record".to_string(), 2);
-        manifest.media.insert("media:live;market-quotes".to_string(), 3);
-        manifest.media.insert("media:download-result;enc=utf8;fmt=json;record".to_string(), 1);
         let file = cache_dir.join(cache::MANIFEST_FILE);
-        fs::write(&file, serde_json::to_vec(&manifest).unwrap()).unwrap();
-        (manifest, file)
+        fs::write(&file, MEDIA_INDEX_MANIFEST).unwrap();
+        (serde_json::from_slice(MEDIA_INDEX_MANIFEST).unwrap(), file)
     }
 
-    /// The media index of the manifest `kept_manifest` keeps.
+    /// The media index of `MEDIA_INDEX_MANIFEST`.
     fn kept_manifest_index() -> MediaIndex {
         MediaIndex {
             file_types: vec![("media:enc=utf8;ext=csv;fmt=csv;list;record".to_string(), 2)],
-            live_feeds: vec![("media:live;market-quotes".to_string(), 3)],
+            live_feeds: vec![
+                ("media:audio;live;microphone".to_string(), 1),
+                ("media:live;market-quotes".to_string(), 3),
+            ],
         }
     }
 
@@ -5483,13 +5496,17 @@ mod concurrent_cache_tests {
     // feeds) is worked out once and kept beside it, in its version's folder;
     // read back while that manifest file is unchanged, its media URNs are not
     // parsed again; a manifest file that changed (fetched again) is read
-    // afresh; a manifest made in memory, with no file, leaves nothing behind
+    // afresh and its index replaced; a manifest made in memory, with no file,
+    // leaves nothing behind; the file types an older release kept are neither
+    // read nor removed
     #[test]
     fn test7186_the_media_index_is_kept_beside_the_manifest_it_was_read_from() {
         let dir = tempfile::TempDir::new().expect("temp dir");
         let cache_dir = cache::version_dir(dir.path(), 13);
         let (manifest, manifest_file) = kept_manifest(&cache_dir);
         let index_file = cache_dir.join(cache::MEDIA_INDEX_FILE);
+        let older = cache_dir.join("file_types.json");
+        fs::write(&older, "an older release's file types").unwrap();
         let index = kept_manifest_index();
 
         assert_eq!(media_index_of(&cache_dir, Some(&manifest_file), &manifest).unwrap(), index);
@@ -5502,11 +5519,20 @@ mod concurrent_cache_tests {
         unparsable.media.insert("not a media urn".to_string(), 1);
         assert_eq!(media_index_of(&cache_dir, Some(&manifest_file), &unparsable).unwrap(), index);
 
-        // The manifest file changed: the kept index is not its own.
+        // The manifest file changed: the kept index is not its own, and is
+        // worked out again and replaced.
+        let mut more = manifest.clone();
+        more.media.insert("media:live;random-numbers".to_string(), 4);
+        fs::write(&manifest_file, serde_json::to_vec(&more).unwrap()).unwrap();
+        let again = media_index_of(&cache_dir, Some(&manifest_file), &more).expect("read afresh");
+        assert_eq!(again.live_feeds.len(), 3, "{again:?}");
+        let kept: serde_json::Value = serde_json::from_slice(&fs::read(&index_file).unwrap()).unwrap();
+        assert_eq!(kept["live_feeds"].as_array().unwrap().len(), 3, "the kept index is replaced: {kept}");
         fs::write(&manifest_file, serde_json::to_vec(&unparsable).unwrap()).unwrap();
         let error = media_index_of(&cache_dir, Some(&manifest_file), &unparsable)
             .expect_err("a manifest file that changed is read afresh");
         assert!(error.to_string().contains("'not a media urn'"), "{error}");
+        assert_eq!(fs::read_to_string(&older).unwrap(), "an older release's file types", "left alone");
 
         let memory = tempfile::TempDir::new().expect("temp dir");
         let memory_dir = cache::version_dir(memory.path(), 13);
@@ -5516,21 +5542,63 @@ mod concurrent_cache_tests {
     }
 
     // TEST7187: a kept media index that cannot be read is an error naming its
-    // file, never worked out again in silence
+    // file, never worked out again in silence: one that does not parse, and
+    // one that lacks a field (as the file types an older release kept do)
     #[test]
     fn test7187_a_corrupt_kept_media_index_is_an_error_naming_the_file() {
         let dir = tempfile::TempDir::new().expect("temp dir");
         let cache_dir = cache::version_dir(dir.path(), 13);
         let (manifest, manifest_file) = kept_manifest(&cache_dir);
         let index_file = cache_dir.join(cache::MEDIA_INDEX_FILE);
-        fs::write(&index_file, "{\"manifest_sha256\": \"ab").unwrap();
-        let error = media_index_of(&cache_dir, Some(&manifest_file), &manifest)
-            .expect_err("a corrupt file is an error");
-        let message = error.to_string();
-        assert!(matches!(error, FabricRegistryError::CacheError(_)), "{error:?}");
-        assert!(message.contains(&index_file.display().to_string()), "names the file: {message}");
-        assert!(message.contains("corrupt"), "{message}");
-        assert!(index_file.is_file(), "the file is left for whoever reads the error");
+        let sha = serde_json::from_slice::<serde_json::Value>(MEDIA_INDEX_WRITTEN[0].1).unwrap()["manifest_sha256"].clone();
+        for corrupt in [
+            "{\"manifest_sha256\": \"ab".to_string(),
+            serde_json::json!({ "manifest_sha256": sha, "file_types": [] }).to_string(),
+        ] {
+            fs::write(&index_file, &corrupt).unwrap();
+            let error = media_index_of(&cache_dir, Some(&manifest_file), &manifest)
+                .expect_err("a corrupt file is an error");
+            let message = error.to_string();
+            assert!(matches!(error, FabricRegistryError::CacheError(_)), "{error:?}");
+            assert!(message.contains(&index_file.display().to_string()), "names the file: {message}");
+            assert!(message.contains("corrupt"), "{message}");
+            assert_eq!(fs::read_to_string(&index_file).unwrap(), corrupt, "the file is left for whoever reads the error");
+        }
+    }
+
+    // TEST7405: every capdag library reads the media index any of them wrote:
+    // each one's index of the fixture manifest is read back, not worked out
+    // again, and gives the same file types and live feeds; and the index this
+    // library writes is the one its fixture holds, byte for byte
+    #[test]
+    fn test7405_every_library_reads_the_media_index_any_of_them_wrote() {
+        for (library, written) in MEDIA_INDEX_WRITTEN {
+            let dir = tempfile::TempDir::new().expect("temp dir");
+            let cache_dir = cache::version_dir(dir.path(), 13);
+            let (manifest, manifest_file) = kept_manifest(&cache_dir);
+            fs::write(cache_dir.join(cache::MEDIA_INDEX_FILE), written).unwrap();
+            // An entry that is no media URN in the manifest held in memory:
+            // only an index read back answers.
+            let mut unparsable = manifest.clone();
+            unparsable.media.insert("not a media urn".to_string(), 1);
+            assert_eq!(
+                media_index_of(&cache_dir, Some(&manifest_file), &unparsable)
+                    .unwrap_or_else(|e| panic!("the index {library} wrote is read: {e}")),
+                kept_manifest_index(),
+                "the index {library} wrote"
+            );
+        }
+
+        let dir = tempfile::TempDir::new().expect("temp dir");
+        let cache_dir = cache::version_dir(dir.path(), 13);
+        let (manifest, manifest_file) = kept_manifest(&cache_dir);
+        media_index_of(&cache_dir, Some(&manifest_file), &manifest).unwrap();
+        let mine = fs::read(cache_dir.join(cache::MEDIA_INDEX_FILE)).unwrap();
+        assert_eq!(
+            String::from_utf8(mine).unwrap(),
+            String::from_utf8(MEDIA_INDEX_WRITTEN[0].1.to_vec()).unwrap(),
+            "the Rust library writes the index its fixture holds"
+        );
     }
 
     // TEST1992: an entry that is there and is not what its path names is

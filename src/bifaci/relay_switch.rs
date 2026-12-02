@@ -7743,6 +7743,139 @@ mod tests {
         assert_eq!(registry.media_index_reads_for_test(), 1, "the manifest's media were read once for every rebuild");
     }
 
+    /// A switch on a registry whose cache holds the cap rendering notes as
+    /// text and the text's definition, and whose manifest names the notes, a
+    /// file type it does not hold: the stub serves the notes' definition once
+    /// the test sends `true` on the returned sender. Nothing is advertised.
+    async fn switch_with_held_notes() -> (Arc<RelaySwitch>, crate::fabric::stub_registry::StubRegistry, tokio::sync::watch::Sender<bool>, String, MediaUrn, MediaUrn) {
+        use crate::fabric::stub_registry::{Answer, StubRegistry};
+        const NOTES: &str = "media:enc=utf8;ext=tnote;test-notes";
+        const OUTPUT: &str = "media:enc=utf8;ext=txt;test-output;text=prose";
+        let cap_urn = format!("cap:render-notes;in=\"{NOTES}\";out=\"{OUTPUT}\"");
+        let notes = MediaUrn::from_string(NOTES).unwrap();
+        let output = MediaUrn::from_string(OUTPUT).unwrap();
+        let notes_path = {
+            let url = crate::fabric::registry::layout_locations("http://stub").definition(
+                "media",
+                &crate::fabric::cache::key_hash(&notes.to_string()),
+                1,
+            );
+            url.strip_prefix("http://stub").unwrap().to_string()
+        };
+        let notes_def = serde_json::to_vec(&crate::fabric::registry::StoredMediaDef {
+            version: 1,
+            ..test_media_def(NOTES, "Test Notes", &["tnote"])
+        })
+        .unwrap();
+        let (release, released) = tokio::sync::watch::channel(false);
+        let stub = StubRegistry::start(move |path| match path == notes_path {
+            true => Answer::After(released.clone(), Box::new(Answer::Body(notes_def.clone()))),
+            false => Answer::Status(404),
+        })
+        .await;
+        let registry = Arc::new(FabricRegistry::new_for_test_with_config(
+            crate::fabric::registry::RegistryConfig::new().with_anchor(stub.anchor.clone()),
+        ));
+        registry.list_media_in_manifest_for_test(NOTES, 1).expect("the test manifest lists the media");
+        registry
+            .insert_cached_media_def_for_test(test_media_def(OUTPUT, "Test Output", &["txt"]))
+            .expect("the registry cache holds the test media def");
+        let mut cap = crate::cap::definition::Cap::with_description(
+            crate::urn::cap_urn::CapUrn::from_string(&cap_urn).unwrap(),
+            "Render Notes".to_string(),
+            vec!["render-notes".to_string()],
+            "Renders test notes as text.".to_string(),
+        );
+        cap.args.push(crate::cap::definition::CapArg::new(
+            NOTES.to_string(),
+            "input",
+            true,
+            vec![crate::cap::definition::ArgSource::Stdin { stdin: NOTES.to_string() }],
+        ));
+        registry.add_caps_to_cache(vec![cap]).expect("the registry cache holds the test caps");
+        let switch = Arc::new(
+            RelaySwitch::new(wrap_with_test_ids(vec![]), registry, test_policy())
+                .await
+                .expect("empty relay switch must construct"),
+        );
+        (switch, stub, release, cap_urn, notes, output)
+    }
+
+    // TEST8439: a search asked after the advertised caps changed waits for the
+    // graph's rebuild for that change and answers against it, never against
+    // the graph before it: while the rebuild is held on a registry fetch the
+    // search has not answered, and once the fetch is answered it finds the
+    // newly advertised cap's path.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn test8439_a_search_after_a_change_waits_for_its_rebuild_and_sees_it() {
+        let (switch, _stub, release, cap_urn, notes, output) = switch_with_held_notes().await;
+        *switch.aggregate_capabilities.write().await =
+            serde_json::to_vec(&vec![CAP_IDENTITY.to_string(), cap_urn]).unwrap();
+        switch.live_cap_fab.request("test: the cap is advertised");
+
+        let search = {
+            let switch = Arc::clone(&switch);
+            let (notes, output) = (notes.clone(), output.clone());
+            tokio::spawn(async move { switch.find_paths_to_exact_target(&notes, &output, false, 2, 8).await })
+        };
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!(!search.is_finished(), "the search waits for the rebuild of the change made before it");
+
+        release.send(true).expect("the stub holds the fetch");
+        let paths = tokio::time::timeout(std::time::Duration::from_secs(10), search)
+            .await
+            .expect("the search answers once the rebuild is done")
+            .expect("the search task ends")
+            .expect("the notes are a file type");
+        assert_eq!(paths.len(), 1, "the newly advertised cap renders the notes as text");
+    }
+
+    // TEST8446: a rebuild that ends without a graph fails every search waiting
+    // on it with its account, and none is answered from the graph it was to
+    // replace; the next change rebuilds again, and the searches after it are
+    // answered against the new graph. The caps advertised here are no JSON
+    // array, which ends the rebuild.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn test8446_a_failed_rebuild_fails_the_searches_waiting_on_it() {
+        let (switch, _stub, release, cap_urn, notes, output) = switch_with_held_notes().await;
+        release.send(true).expect("the stub serves the notes");
+        *switch.aggregate_capabilities.write().await =
+            serde_json::to_vec(&vec![CAP_IDENTITY.to_string(), cap_urn.clone()]).unwrap();
+        switch.live_cap_fab.request("test: the cap is advertised");
+        let paths = switch
+            .find_paths_to_exact_target(&notes, &output, false, 2, 8)
+            .await
+            .expect("the graph is built");
+        assert_eq!(paths.len(), 1, "the graph before the failed rebuild renders the notes");
+
+        *switch.aggregate_capabilities.write().await = b"no JSON array of caps".to_vec();
+        switch.live_cap_fab.request("test: the caps are unreadable");
+        match switch.find_paths_to_exact_target(&notes, &output, false, 2, 8).await {
+            Err(PlanError::Internal(said)) => {
+                assert!(
+                    said.starts_with(
+                        "the cap graph could not be rebuilt from the advertised caps (test: the caps are unreadable): "
+                    ),
+                    "{said}"
+                );
+            }
+            other => panic!("expected the search to fail with the rebuild's account, got {other:?}"),
+        }
+        match switch.bookends().await {
+            Err(said) => assert!(said.starts_with("the cap graph could not be rebuilt"), "{said}"),
+            Ok(bookends) => panic!("expected the bookends to fail with the rebuild's account, got {bookends:?}"),
+        }
+
+        *switch.aggregate_capabilities.write().await =
+            serde_json::to_vec(&vec![CAP_IDENTITY.to_string(), cap_urn]).unwrap();
+        switch.live_cap_fab.request("test: the cap is advertised again");
+        let paths = switch
+            .find_paths_to_exact_target(&notes, &output, false, 2, 8)
+            .await
+            .expect("the next change rebuilds the graph");
+        assert_eq!(paths.len(), 1);
+    }
+
     // TEST1897: the installed-cartridge INVENTORY is NOT health-filtered. A
     // master held unhealthy by a failed runtime identity probe still has its
     // cartridges visible in the aggregate inventory (so a transient master
