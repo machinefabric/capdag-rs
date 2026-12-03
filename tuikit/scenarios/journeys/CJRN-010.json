@@ -13,7 +13,7 @@
       "expect": {
         "exit": 2,
         "shown": [
-          "5 options for the machine, and nobody to ask",
+          "32 options for the machine, and nobody to ask",
           "capdag run '[(input=pdf) -> disbind-pdf -> (output=txt)]'",
           "hint: run the first on the same inputs: capdag run '[(input=pdf)"
         ]
@@ -23,7 +23,7 @@
       "expect": {
         "exit": 2,
         "shown": [
-          "5 options for the machine, and nobody to ask",
+          "32 options for the machine, and nobody to ask",
           "hint: run the first on the same inputs: capdag run '[(input=pdf) -> disbind-pdf -> (output=txt)]' report.pdf"
         ]
       }

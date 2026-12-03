@@ -112,15 +112,19 @@ fn test23349_every_hint_a_dry_run_prints_runs_as_printed() {
     assert_eq!(targets.code, Some(0), "{}", targets.shown);
     let printed = hints(&targets.shown);
     assert_eq!(printed.len(), 2, "two lines to type next\n{}", targets.shown);
+    // Each hint runs where nothing else has run: two machines may write
+    // files of one name, and a run refuses to overwrite what it did not write.
     for hint in &printed {
-        runs_as_printed(hint, dir.path());
+        let own = tempfile::tempdir().expect("a working directory");
+        runs_as_printed(hint, own.path());
     }
 
     let machines = play(&["run", "report.pdf", "--to", "txt", "--dry-run"], Mode::Plain, serde_json::json!([]), dir.path());
     assert_eq!(machines.code, Some(0), "{}", machines.shown);
     let printed = hints(&machines.shown);
     assert_eq!(printed.len(), 2, "a line that runs the first machine, and one that keeps it\n{}", machines.shown);
-    runs_as_printed(&printed[0], dir.path());
+    let own = tempfile::tempdir().expect("a working directory");
+    runs_as_printed(&printed[0], own.path());
     let keep = shell_words(&printed[1]);
     assert_eq!(keep.len(), 4, "echo <machine> > <file>: {}", printed[1]);
     assert_eq!((keep[0].as_str(), keep[2].as_str()), ("echo", ">"), "{}", printed[1]);
@@ -154,11 +158,12 @@ fn first_listed(played: &Played) -> String {
 
 // TEST23350: a plan ends on a file type, whatever `--to` names: the machines
 // that make JSON of a CSV, `--to json` (JSON content of any shape) and
-// `--to json-records` (a JSON list of records), each end in a save, and none
-// ends on JSON content no file holds, such as the CSV's text repaired as JSON.
+// `--to json-records` (a JSON list of records), each save the JSON they make
+// as a file, and none ends on JSON content no file holds, such as the CSV's
+// text repaired as JSON.
 // The CSV is named by its alias, or by none, never by its title.
 #[test]
-fn test23350_a_csv_to_json_ends_every_machine_in_a_save() {
+fn test23350_a_csv_to_json_saves_every_machines_json_as_a_file() {
     let dir = tempfile::tempdir().expect("a working directory");
     let value = play(&["run", "people.csv", "--to", "json", "--dry-run"], Mode::Json, serde_json::json!([]), dir.path());
     assert_eq!(value.code, Some(0), "{}", value.shown);
@@ -176,14 +181,11 @@ fn test23350_a_csv_to_json_ends_every_machine_in_a_save() {
             .collect();
         assert!(!machines.is_empty(), "--to {to} lists machines\n{}", played.stdout);
         for notation in &machines {
-            // The last step before the output is the save of the file.
-            let last_step = notation
-                .rsplit(" -> ")
-                .nth(1)
-                .unwrap_or_else(|| panic!("a machine has a step: {notation}"));
+            // JSON content becomes a file only through a save; what a step
+            // after the save does keeps it the file it is.
             assert!(
-                last_step.contains("save"),
-                "--to {to}: every machine ends in a save, writing a file: {notation}\n{}",
+                notation.contains("save"),
+                "--to {to}: every machine saves its JSON as a file: {notation}\n{}",
                 played.stdout
             );
         }

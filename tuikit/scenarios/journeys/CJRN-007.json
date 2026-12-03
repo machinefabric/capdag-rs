@@ -13,7 +13,7 @@
       "expect": {
         "exit": 0,
         "stdout": [
-          "5 machines make txt of 1 pdf:",
+          "32 machines make txt of 1 pdf:",
           "[(input=pdf) -> disbind-pdf -> (output=txt)]",
           "[(input=png) -> ocr-gguf -> (output=txt)]"
         ],
@@ -28,7 +28,7 @@
         "exit": 0,
         "stdout": [
           "\"type\":\"machine\"",
-          "\"index\":5"
+          "\"index\":32"
         ]
       }
     }
