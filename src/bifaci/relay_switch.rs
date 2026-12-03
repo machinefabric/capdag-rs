@@ -2663,6 +2663,10 @@ impl RelaySwitch {
         // Generate unique request ID
         let rid = MessageId::Uint(self.xid_counter.fetch_add(1, Ordering::SeqCst) + 1);
 
+        // The cap the request names, parsed before anything is built of it:
+        // one that is no cap URN is a malformed request.
+        let cap = request_cap(cap_urn)?;
+
         // Build REQ frame
         let req_frame = Frame::req(rid.clone(), cap_urn, payload, content_type);
 
@@ -2671,7 +2675,7 @@ impl RelaySwitch {
 
         // The cartridge that serves this cap (no preference for internal requests)
         let route = self
-            .find_route_for_cap(&request_cap(cap_urn)?, None)
+            .find_route_for_cap(&cap, None)
             .await
             .ok_or_else(|| RelaySwitchError::NoHandler(cap_urn.to_string()))?;
         let permit = self.acquire_cap_admission(&route).await?;
@@ -8226,7 +8230,7 @@ mod tests {
             cap_description: None,
             documentation: None,
             metadata: std::collections::HashMap::new(),
-            aliases: vec![String::new()],
+            aliases: vec!["echo".to_string()],
             is_abstract: false,
             args: Vec::new(),
             outputs: Vec::new(),
@@ -8436,7 +8440,7 @@ mod tests {
                     cap_description: None,
                     documentation: None,
                     metadata: std::collections::HashMap::new(),
-                    aliases: vec![String::new()],
+                    aliases: vec!["alpha".to_string()],
                     is_abstract: false,
                     args: Vec::new(),
                     outputs: Vec::new(),
@@ -8472,7 +8476,7 @@ mod tests {
                     cap_description: None,
                     documentation: None,
                     metadata: std::collections::HashMap::new(),
-                    aliases: vec![String::new()],
+                    aliases: vec!["beta".to_string()],
                     is_abstract: false,
                     args: Vec::new(),
                     outputs: Vec::new(),
@@ -8947,7 +8951,7 @@ mod tests {
                     cap_description: None,
                     documentation: None,
                     metadata: std::collections::HashMap::new(),
-                    aliases: vec![String::new()],
+                    aliases: vec!["exact".to_string()],
                     is_abstract: false,
                     args: Vec::new(),
                     outputs: Vec::new(),
@@ -8973,7 +8977,7 @@ mod tests {
                     cap_description: None,
                     documentation: None,
                     metadata: std::collections::HashMap::new(),
-                    aliases: vec![String::new()],
+                    aliases: vec!["extra".to_string()],
                     is_abstract: false,
                     args: Vec::new(),
                     outputs: Vec::new(),

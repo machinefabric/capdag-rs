@@ -63,6 +63,19 @@ use crate::Cap;
 /// come next).
 pub(crate) type SearchState = (MediaUrn, bool, bool);
 
+/// Where a searched route ends. A route that ends the plan arrives at its
+/// target ([`LiveCapFab::arrives`]): inside it, ending on bookends or on a
+/// live output. A leg ends inside the plan, where the plan goes on (at a
+/// convergence apex, or at the argument of a merge cap): it ends where what it
+/// gives is inside the node it is searched to ([`LiveCapFab::reaches`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RouteEnd {
+    /// The route ends the plan.
+    Plan,
+    /// The route is a leg that ends inside the plan.
+    Leg,
+}
+
 /// Type of edge in the capability graph.
 ///
 /// Cap edges are stored in the graph. Cardinality transitions (ForEach, Collect)
@@ -688,6 +701,15 @@ impl LiveCapFab {
             return is_sequence && self.output_fed(node).is_some_and(|fed| fed.is_equivalent(target));
         }
         Self::reaches(node, target) && (self.is_bookend(node) || (is_sequence && self.output_fed(node).is_some()))
+    }
+
+    /// Whether a route searched to `target`, ending as `end` says, ends at
+    /// `node`, holding a sequence when `is_sequence`.
+    pub(crate) fn ends_at(&self, node: &MediaUrn, is_sequence: bool, target: &MediaUrn, end: RouteEnd) -> bool {
+        match end {
+            RouteEnd::Plan => self.arrives(node, is_sequence, target),
+            RouteEnd::Leg => Self::reaches(node, target),
+        }
     }
 
     /// The live output a route ending at `node` feeds, by its reference: the
@@ -1395,6 +1417,7 @@ impl LiveCapFab {
         target: &MediaUrn,
         is_sequence: bool,
         max_depth: usize,
+        end: RouteEnd,
     ) -> Option<HashMap<SearchState, usize>> {
         let start: SearchState = (source.clone(), is_sequence, false);
         let mut steps_into: HashMap<SearchState, Vec<SearchState>> = HashMap::new();
@@ -1427,7 +1450,7 @@ impl LiveCapFab {
         let mut distances: HashMap<SearchState, usize> = HashMap::new();
         let mut backward: VecDeque<SearchState> = VecDeque::new();
         for state in &reached_by_a_step {
-            if !state.2 && self.arrives(&state.0, state.1, target) {
+            if !state.2 && self.ends_at(&state.0, state.1, target, end) {
                 distances.insert(state.clone(), 0);
                 backward.push_back(state.clone());
             }
@@ -1693,7 +1716,7 @@ impl LiveCapFab {
         step_title_query: Option<&str>,
     ) -> Result<Vec<Strand>, PlanError> {
         let is_sequence = self.admits_source(source, is_sequence)?;
-        Ok(self.paths_to_target(source, target, is_sequence, max_depth, max_paths, step_title_query))
+        Ok(self.paths_to_target(source, target, is_sequence, max_depth, max_paths, step_title_query, RouteEnd::Plan))
     }
 
     /// The routes [`find_paths_to_exact_target_with_step_title_query`] finds,
@@ -1708,8 +1731,9 @@ impl LiveCapFab {
         max_depth: usize,
         max_paths: usize,
         step_title_query: Option<&str>,
+        end: RouteEnd,
     ) -> Vec<Strand> {
-        let Some(distances) = self.distances_to_exact_target(source, target, is_sequence, max_depth)
+        let Some(distances) = self.distances_to_exact_target(source, target, is_sequence, max_depth, end)
         else {
             return Vec::new();
         };
@@ -1742,6 +1766,7 @@ impl LiveCapFab {
                 max_paths,
                 &mut nodes_this_depth,
                 &not_cancelled,
+                end,
             );
 
             total_nodes_explored += nodes_this_depth;
@@ -1811,7 +1836,7 @@ impl LiveCapFab {
         F: FnMut(PathFindingEvent),
     {
         let is_sequence = self.admits_source(source, is_sequence)?;
-        let Some(distances) = self.distances_to_exact_target(source, target, is_sequence, max_depth)
+        let Some(distances) = self.distances_to_exact_target(source, target, is_sequence, max_depth, RouteEnd::Plan)
         else {
             return Ok(Vec::new());
         };
@@ -1846,6 +1871,7 @@ impl LiveCapFab {
                 max_paths,
                 &mut nodes_this_depth,
                 cancelled,
+                RouteEnd::Plan,
             );
 
             total_nodes_explored += nodes_this_depth;
@@ -1906,6 +1932,7 @@ impl LiveCapFab {
         max_paths: usize,
         nodes_explored: &mut u64,
         cancelled: &std::sync::atomic::AtomicBool,
+        end: RouteEnd,
     ) {
         *nodes_explored += 1;
         if all_paths.len() >= max_paths {
@@ -1926,7 +1953,7 @@ impl LiveCapFab {
             current_path.last().map(|step| &step.step_type),
             Some(StrandStepType::ForEach { .. })
         );
-        if !current_path.is_empty() && !pending_foreach && self.arrives(current, is_sequence, target) {
+        if !current_path.is_empty() && !pending_foreach && self.ends_at(current, is_sequence, target, end) {
             if current_path.len() == depth_limit {
                 let cap_step_count = current_path.iter().filter(|s| s.is_cap()).count() as i32;
 
@@ -2048,6 +2075,7 @@ impl LiveCapFab {
                     max_paths,
                     nodes_explored,
                     cancelled,
+                    end,
                 );
 
                 current_path.pop();
@@ -2241,6 +2269,12 @@ mod tests {
             if let Ok(u) = MediaUrn::from_string(cap.urn.out_spec()) {
                 s.insert(u);
             }
+            // Every output the cap gives, not only its main one.
+            for output in &cap.outputs {
+                if let Ok(u) = MediaUrn::from_string(&output.media_urn) {
+                    s.insert(u);
+                }
+            }
         }
         s
     }
@@ -2402,16 +2436,16 @@ mod tests {
 
         let start = MediaUrn::from_string("media:start").unwrap();
         let finish = MediaUrn::from_string("media:finish").unwrap();
-        graph.set_bookends(&[start.clone()].into_iter().collect());
+        graph.set_bookends(&[start.clone(), finish.clone()].into_iter().collect());
         let paths = graph.find_paths_to_exact_target(&start, &finish, false, 8, 10).expect("the source is a file type");
         assert_eq!(paths.len(), 1, "the one route is found");
         assert_eq!(paths[0].cap_step_count, 6);
 
         // The dead-end data cannot reach the target: it has no distance.
-        let distances = graph.distances_to_exact_target(&start, &finish, false, 8).unwrap();
+        let distances = graph.distances_to_exact_target(&start, &finish, false, 8, RouteEnd::Plan).unwrap();
         assert!(!distances.contains_key(&(MediaUrn::from_string(&dead(3)).unwrap(), false, false)));
         assert_eq!(distances[&(start.clone(), false, false)], 6);
-        assert!(graph.distances_to_exact_target(&finish, &start, false, 8).is_none());
+        assert!(graph.distances_to_exact_target(&finish, &start, false, 8, RouteEnd::Plan).is_none());
     }
 
     // TEST1151: A target is reached by every route giving something inside it, the nearest first: a singular result is reached by the singular route and then the list route, a list result only by the list route.
@@ -2452,7 +2486,7 @@ mod tests {
         graph.add_cap(&cap2);
 
         let source = MediaUrn::from_string("media:document;ext=pdf").unwrap();
-        graph.set_bookends(&[source.clone()].into_iter().collect());
+        graph.set_bookends(&[source.clone(), singular.clone(), list.clone()].into_iter().collect());
 
         // The singular target, read open, holds the list as well: both
         // routes reach it, the one giving exactly what was asked first.
@@ -2496,7 +2530,7 @@ mod tests {
         let source = MediaUrn::from_string("media:document;ext=pdf").unwrap();
         let target = MediaUrn::from_string("media:summary-text").unwrap();
 
-        graph.set_bookends(&[source.clone()].into_iter().collect());
+        graph.set_bookends(&[source.clone(), target.clone()].into_iter().collect());
 
         let paths = graph.find_paths_to_exact_target(&source, &target, false, 5, 10).expect("the source is a file type");
 
@@ -2608,7 +2642,7 @@ mod tests {
         let source = MediaUrn::from_string("media:a").unwrap();
         let target = MediaUrn::from_string("media:c").unwrap();
 
-        graph.set_bookends(&[source.clone()].into_iter().collect());
+        graph.set_bookends(&[source.clone(), target.clone()].into_iter().collect());
 
         let paths = graph.find_paths_to_exact_target(&source, &target, false, 5, 10).expect("the source is a file type");
 
@@ -2824,7 +2858,7 @@ mod tests {
         let png_source = MediaUrn::from_string("media:ext=png;image").unwrap();
         let thumb_target = MediaUrn::from_string("media:thumbnail").unwrap();
         let pdf_source = MediaUrn::from_string("media:document;ext=pdf").unwrap();
-        graph.set_bookends(&[png_source.clone(), pdf_source.clone()].into_iter().collect());
+        graph.set_bookends(&[png_source.clone(), pdf_source.clone(), thumb_target.clone()].into_iter().collect());
         let png_paths = graph.find_paths_to_exact_target(&png_source, &thumb_target, false, 5, 10).expect("the source is a file type");
         assert_eq!(
             png_paths.len(),
@@ -3163,7 +3197,7 @@ mod tests {
         let source = MediaUrn::from_string("media:format-a").unwrap();
         let target = MediaUrn::from_string("media:format-c").unwrap();
 
-        graph.set_bookends(&[source.clone()].into_iter().collect());
+        graph.set_bookends(&[source.clone(), target.clone()].into_iter().collect());
 
         let paths = graph.find_paths_to_exact_target(&source, &target, false, 5, 10).expect("the source is a file type");
 
@@ -3199,7 +3233,7 @@ mod tests {
             for cap in caps {
                 graph.add_cap(cap);
             }
-            graph.set_bookends(&[source.clone()].into_iter().collect());
+            graph.set_bookends(&[source.clone(), target.clone()].into_iter().collect());
             let paths = graph.find_paths_to_exact_target(&source, &target, false, 5, 10).expect("the source is a file type");
             assert_eq!(paths.len(), 2, "one path through each cap");
             assert!(
@@ -3228,7 +3262,7 @@ mod tests {
             for cap in caps {
                 graph.add_cap(cap);
             }
-            graph.set_bookends(&[source.clone()].into_iter().collect());
+            graph.set_bookends(&[source.clone(), target.clone()].into_iter().collect());
             let paths = graph.find_paths_to_exact_target(&source, &target, false, 5, 10).expect("the source is a file type");
             assert_eq!(paths.len(), 2, "one path through each cap");
             assert_eq!(paths[0].steps[0].title(), "Zed");
@@ -3611,8 +3645,8 @@ mod tests {
         );
 
         let source = MediaUrn::from_string("media:enc=utf8;page").unwrap();
-        graph.set_bookends(&[source.clone()].into_iter().collect());
         let target = MediaUrn::from_string("media:enc=utf8;ext=txt;text=prose").unwrap();
+        graph.set_bookends(&[source.clone(), target.clone()].into_iter().collect());
         let paths = graph.find_paths_to_exact_target(&source, &target, true, 4, 20).expect("the source is a file type");
 
         assert!(
@@ -3972,11 +4006,13 @@ mod tests {
         );
     }
 
-    // TEST1291: Loop-freedom holds over a sequence too: through a ForEach,
-    // text → integer → text gives no route from a sequence of text back to
-    // text.
+    // TEST1291: a route back to the source's own type is a loop, and no route:
+    // from one text value, text → integer → text is never found. From a
+    // sequence of texts, the route that maps over its items gives each item
+    // back as text inside a map, a node the source is not (Node.equiv,
+    // formal/CapdagFp/Route.lean), so that route is loop-free and found.
     #[test]
-    fn test1291_iddfs_finds_no_route_back_with_sequence() {
+    fn test1291_a_route_back_to_the_sources_own_node_is_a_loop() {
         let mut graph = LiveCapFab::new();
 
         // text → integer
@@ -3996,12 +4032,16 @@ mod tests {
 
         let source = MediaUrn::from_string("media:enc=utf8").unwrap();
         graph.set_bookends(&[source.clone()].into_iter().collect());
-        let paths = graph.find_paths_to_exact_target(&source, &source, true, 5, 100).expect("the source is a file type");
+        let describe = |paths: &[Strand]| paths.iter().map(|p| p.description.clone()).collect::<Vec<_>>();
 
-        assert!(
-            paths.is_empty(),
-            "no loop-free route returns to the source's own type: {:?}",
-            paths.iter().map(|p| p.description.clone()).collect::<Vec<_>>()
+        let one = graph.find_paths_to_exact_target(&source, &source, false, 5, 100).expect("the source is a file type");
+        assert!(one.is_empty(), "no loop-free route returns to one text value: {:?}", describe(&one));
+
+        let items = graph.find_paths_to_exact_target(&source, &source, true, 5, 100).expect("the source is a file type");
+        assert_eq!(
+            describe(&items),
+            ["ForEach → Coerce to Integer → Coerce to Text"],
+            "each item of the sequence, back as text inside the map"
         );
     }
 
@@ -4406,8 +4446,9 @@ mod tests {
     // TEST7281: a plan begins on a file type or on a live feed's content.
     // From a model list record, which is no file and which no live feed
     // delivers, reachable targets, the path search and the streaming search
-    // are refused, naming it, and nothing is searched; from a JSON record
-    // file they plan as before.
+    // are refused, naming it, and nothing is searched; a JSON record file is
+    // admitted, and the one route from it back to its own type, read then
+    // saved, is a loop and no route.
     #[test]
     fn test7281_a_source_that_is_no_file_type_and_no_feeds_content_is_refused() {
         use crate::machine::test_fixtures::media;
@@ -4450,7 +4491,7 @@ mod tests {
         let routes = fab
             .find_paths_to_exact_target(&record_file, &record_file, false, 4, 10)
             .expect("a JSON record file is a file type");
-        assert_eq!(routes.len(), 1, "read, then saved: {routes:?}");
+        assert!(routes.is_empty(), "read, then saved, returns to the source's own type: {routes:?}");
         fab.get_reachable_targets(&record_file, false, 4)
             .expect("a JSON record file is a file type");
     }
@@ -4803,7 +4844,7 @@ mod tests {
         let source = MediaUrn::from_string("media:a").unwrap();
         let target = MediaUrn::from_string("media:c").unwrap();
 
-        graph.set_bookends(&[source.clone()].into_iter().collect());
+        graph.set_bookends(&[source.clone(), target.clone()].into_iter().collect());
 
         let paths = graph.find_paths_to_exact_target_with_step_title_query(
             &source,
@@ -4850,7 +4891,7 @@ mod tests {
         let mut max_paths_found = 0usize;
         let mut emitted_paths = Vec::new();
 
-        graph.set_bookends(&[source.clone()].into_iter().collect());
+        graph.set_bookends(&[source.clone(), target.clone()].into_iter().collect());
 
         let paths = graph.find_paths_streaming_with_step_title_query(
             &source,

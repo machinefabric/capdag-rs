@@ -39,7 +39,8 @@ const PROVIDED_CAP: &str = r#"cap:in="media:enc=utf8";peer-provided;out="media:e
 const UNRELATED_CAP: &str = r#"cap:in="media:enc=utf8";peer-unrelated;out="media:enc=utf8""#;
 const TEXT: &str = "media:enc=utf8";
 
-fn cap(urn: &str) -> Cap {
+/// A cap of `urn`, selected by `alias`.
+fn cap(alias: &str, urn: &str) -> Cap {
     Cap {
         dims: Vec::new(),
         version: 1,
@@ -48,7 +49,7 @@ fn cap(urn: &str) -> Cap {
         cap_description: None,
         documentation: None,
         metadata: std::collections::HashMap::new(),
-        aliases: vec![String::new()],
+        aliases: vec![alias.to_string()],
         is_abstract: false,
         args: Vec::new(),
         outputs: Vec::new(),
@@ -177,7 +178,7 @@ impl FrameHandler for Upper {
 fn wire_host(name: &str, urn: &str, handler: Arc<dyn FrameHandler>) -> UnixStream {
     let host = InProcessCartridgeHost::new(
         InProcessHostIdentity::for_test(name),
-        vec![(name.to_string(), vec![cap(urn)], handler)],
+        vec![(name.to_string(), vec![cap(name, urn)], handler)],
     );
     let (host_sock, slave_local_sock) = UnixStream::pair().unwrap();
     let (slave_sock, switch_sock) = UnixStream::pair().unwrap();

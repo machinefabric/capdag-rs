@@ -1474,7 +1474,7 @@ mod tests {
             let answered = Arc::new(tokio::sync::Notify::new());
             let handlers = vec![(
                 "answers".to_string(),
-                vec![make_test_cap(cap_urn)],
+                vec![make_test_cap("test", cap_urn)],
                 Arc::new(AnswersAnywayHandler { answered: answered.clone() }) as Arc<dyn FrameHandler>,
             )];
             let host = InProcessCartridgeHost::new(InProcessHostIdentity::for_test("in-process-test"), handlers);
@@ -1555,7 +1555,8 @@ mod tests {
         assert_eq!(cancelled[0].error_code(), Some("CANCELLED"));
     }
 
-    fn make_test_cap(urn_str: &str) -> Cap {
+    /// A cap of `urn_str`, selected by `alias`.
+    fn make_test_cap(alias: &str, urn_str: &str) -> Cap {
         Cap {
             dims: Vec::new(),
             urn: CapUrn::from_string(urn_str).unwrap(),
@@ -1564,7 +1565,7 @@ mod tests {
             cap_description: None,
             documentation: None,
             metadata: HashMap::new(),
-            aliases: vec![String::new()],
+            aliases: vec![alias.to_string()],
             is_abstract: false,
             args: Vec::new(),
             outputs: Vec::new(),
@@ -1586,7 +1587,7 @@ mod tests {
     #[tokio::test]
     async fn test6748_routes_req_to_handler() {
         let cap_urn = "cap:in=\"media:text\";echo;out=\"media:text\"";
-        let cap = make_test_cap(cap_urn);
+        let cap = make_test_cap("test", cap_urn);
         let handlers = vec![(
             "echo".to_string(),
             vec![cap],
@@ -1687,7 +1688,7 @@ mod tests {
         let cap_urn = "cap:in=\"media:text\";echo;out=\"media:text\"";
         let handlers = vec![(
             "echo".to_string(),
-            vec![make_test_cap(cap_urn)],
+            vec![make_test_cap("test", cap_urn)],
             Arc::new(EchoHandler) as Arc<dyn FrameHandler>,
         )];
         let host = InProcessCartridgeHost::new(InProcessHostIdentity::for_test("in-process-test"), handlers);
@@ -1770,7 +1771,7 @@ mod tests {
         async fn answer(cap_urn: &str, label: Option<MediaUrn>) -> Vec<Frame> {
             let handlers = vec![(
                 "labelling".to_string(),
-                vec![make_test_cap(cap_urn)],
+                vec![make_test_cap("test", cap_urn)],
                 Arc::new(LabellingHandler(label)) as Arc<dyn FrameHandler>,
             )];
             let host = InProcessCartridgeHost::new(InProcessHostIdentity::for_test("in-process-test"), handlers);
@@ -1846,7 +1847,7 @@ mod tests {
         use crate::failure::AttributionClass;
         let cap_urn = "cap:in=\"media:text\";echo;out=\"media:text\"";
         let run = |control: Frame| async move {
-            let cap = make_test_cap(cap_urn);
+            let cap = make_test_cap("test", cap_urn);
             let handlers = vec![(
                 "echo".to_string(),
                 vec![cap],
@@ -2197,7 +2198,7 @@ mod tests {
     #[test]
     fn test6751_manifest_includes_all_caps() {
         let cap_urn = "cap:in=\"media:document;ext=pdf\";thumbnail;out=\"media:ext=png;image\"";
-        let cap = make_test_cap(cap_urn);
+        let cap = make_test_cap("test", cap_urn);
         let host = InProcessCartridgeHost::new(
             InProcessHostIdentity::for_test("thumb-host"),
             vec![(
@@ -2309,7 +2310,7 @@ mod tests {
         }
 
         let cap_urn = "cap:in=\"media:void\";fail;out=\"media:void\"";
-        let cap = make_test_cap(cap_urn);
+        let cap = make_test_cap("test", cap_urn);
         let host = InProcessCartridgeHost::new(
             InProcessHostIdentity::for_test("fail-host"),
             vec![(
@@ -2364,8 +2365,8 @@ mod tests {
         let specific_urn = "cap:in=\"media:document;ext=pdf\";thumbnail;out=\"media:ext=png;image\"";
         let generic_urn = "cap:in=\"media:image\";thumbnail;out=\"media:ext=png;image\"";
 
-        let specific_cap = make_test_cap(specific_urn);
-        let generic_cap = make_test_cap(generic_urn);
+        let specific_cap = make_test_cap("specific-thumbnail", specific_urn);
+        let generic_cap = make_test_cap("generic-thumbnail", generic_urn);
 
         /// Handler that tags its output with its name.
         #[derive(Debug)]
@@ -2433,7 +2434,7 @@ mod tests {
                 .map(|(name, urn)| {
                     (
                         name.to_string(),
-                        vec![make_test_cap(urn)],
+                        vec![make_test_cap(name, urn)],
                         Arc::new(IdentityHandler) as Arc<dyn FrameHandler>,
                     )
                 })

@@ -761,6 +761,7 @@ impl LiveCapFab {
                 request.max_depth,
                 request.max_paths,
                 None,
+                crate::planner::live_cap_fab::RouteEnd::Plan,
             );
             for strand in &strands {
                 let notation = match strand.to_machine_notation(registry) {
@@ -810,6 +811,7 @@ impl LiveCapFab {
                 request.max_depth,
                 request.max_paths,
                 None,
+                crate::planner::live_cap_fab::RouteEnd::Plan,
             );
             if strands.is_empty() {
                 if request.mode == PlanMode::Configured {
@@ -1246,6 +1248,7 @@ impl LiveCapFab {
                     request.max_depth,
                     request.max_paths,
                     None,
+                    crate::planner::live_cap_fab::RouteEnd::Plan,
                 )
                 .into_iter()
                 // SOUNDNESS: a wildcard join (`media:ext`) *conforms to* a
@@ -1348,6 +1351,7 @@ impl LiveCapFab {
                 request.max_depth,
                 request.max_paths,
                 None,
+                crate::planner::live_cap_fab::RouteEnd::Leg,
             );
             if paths.is_empty() {
                 return Ok(()); // reach map admitted it, but no concrete leg — skip apex
@@ -1366,6 +1370,7 @@ impl LiveCapFab {
                     request.max_depth,
                     request.max_paths,
                     None,
+                    crate::planner::live_cap_fab::RouteEnd::Plan,
                 )
                 .into_iter()
                 .filter(|t| {
@@ -1533,6 +1538,7 @@ impl LiveCapFab {
                     request.max_depth,
                     request.max_paths,
                     None,
+                    crate::planner::live_cap_fab::RouteEnd::Leg,
                 );
                 if paths.is_empty() {
                     ok = false;
@@ -1569,6 +1575,7 @@ impl LiveCapFab {
                     request.max_depth,
                     request.max_paths,
                     None,
+                    crate::planner::live_cap_fab::RouteEnd::Plan,
                 );
                 if tails.is_empty() {
                     break;
@@ -1642,6 +1649,7 @@ impl LiveCapFab {
                     request.max_depth,
                     request.max_paths,
                     None,
+                    crate::planner::live_cap_fab::RouteEnd::Plan,
                 );
                 if paths.is_empty() {
                     return Ok(()); // not all pairs reachable — no map candidate
@@ -1740,6 +1748,7 @@ impl LiveCapFab {
                 request.max_depth,
                 request.max_paths,
                 None,
+                crate::planner::live_cap_fab::RouteEnd::Plan,
             );
             if paths.is_empty() {
                 continue;
