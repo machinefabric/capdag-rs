@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """A cartridge that stamps its own name on the text it is given.
 
-It serves one cap, `stamp-test`, which no fabric defines: the text on its input
+It serves one cap, `stamp-test`, which no fabric defines, over prose, a type the
+fabric publishes, as a development cartridge's caps must: the text on its input
 comes back as `<name>:<text>`. The test installs two copies under different
 names, so two installed cartridges serve the same cap, and the name on the
 output says which of them a call was routed to. The test writes the name into
@@ -17,8 +18,8 @@ from ops import DryContext, Op, OpMetadata, WetContext
 
 NAME = "__STAMPER_NAME__"
 
-IN_MEDIA = "media:enc=utf8;stamp-input"
-OUT_MEDIA = "media:enc=utf8;stamp-mark"
+IN_MEDIA = "media:enc=utf8;text=prose"
+OUT_MEDIA = "media:enc=utf8;text=prose"
 
 
 def _cap_urn() -> CapUrn:
