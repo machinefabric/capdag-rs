@@ -950,10 +950,32 @@ impl LiveCapFabKeeper {
             return;
         }
         let keeper = Arc::clone(&self);
-        match tokio::spawn(async move { keeper.build(reason).await }).await {
+        let outcome = tokio::spawn(async move { keeper.build(reason).await }).await;
+        self.settle(request, reason, outcome).await;
+    }
+
+    /// Put what the build for `request` came to in place: its graph, or the
+    /// account of a build that ended without one, for every search waiting on
+    /// it. A build that was cancelled is neither: nothing cancels one but the
+    /// runtime's shutdown, which ends every search waiting on the graph and
+    /// the switch with them, so it answers no request and records no failure.
+    async fn settle(
+        &self,
+        request: u64,
+        reason: &'static str,
+        outcome: Result<LiveCapFab, tokio::task::JoinError>,
+    ) {
+        match outcome {
             Ok(fresh) => {
                 *self.graph.write().await = fresh;
                 self.built.send_replace(LiveCapFabBuilt { request, failure: None });
+            }
+            Err(ended) if ended.is_cancelled() => {
+                tracing::debug!(
+                    target: "relay_switch",
+                    reason = reason,
+                    "[RelaySwitch] the cap graph's rebuild was cancelled: the runtime is shutting down"
+                );
             }
             Err(ended) => {
                 let failure = format!(
@@ -8003,6 +8025,36 @@ mod tests {
             .expect("the search task ends")
             .expect("the notes are a file type");
         assert_eq!(paths.len(), 1, "the newly advertised cap renders the notes as text");
+    }
+
+    // TEST8447: a rebuild whose build was cancelled, which only the runtime's
+    // shutdown does, records no failure and answers no request: a command
+    // that ended while its cartridges' caps were being rebuilt reported the
+    // rebuild as failed. A build that ends otherwise without a graph is still
+    // recorded as failed.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn test8447_a_cancelled_rebuild_is_no_failed_rebuild() {
+        let (switch, _stub, _release, _cap_urn, _notes, _output) = switch_with_held_notes().await;
+        let keeper = &switch.live_cap_fab;
+        let before = keeper.built.borrow().clone();
+
+        let build = tokio::spawn(std::future::pending::<LiveCapFab>());
+        build.abort();
+        let cancelled = build.await;
+        assert!(cancelled.as_ref().is_err_and(|ended| ended.is_cancelled()), "the build was cancelled");
+        keeper.settle(before.request + 1, "test: the runtime shuts down", cancelled).await;
+        let after = keeper.built.borrow().clone();
+        assert_eq!(after.failure, None, "a cancelled build is no failed rebuild");
+        assert_eq!(after.request, before.request, "a cancelled build answers no request");
+
+        let build = tokio::spawn(async { panic!("the build broke") });
+        let panicked: Result<LiveCapFab, _> = build.await;
+        keeper.settle(before.request + 1, "test: the build panics", panicked).await;
+        let failure = keeper.built.borrow().failure.clone().expect("a build that panicked is a failed rebuild");
+        assert!(
+            failure.starts_with("the cap graph could not be rebuilt from the advertised caps (test: the build panics): "),
+            "{failure}"
+        );
     }
 
     // TEST8446: a rebuild that ends without a graph fails every search waiting
