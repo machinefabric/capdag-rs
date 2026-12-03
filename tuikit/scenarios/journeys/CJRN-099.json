@@ -11,7 +11,7 @@
       "expect": {
         "exit": 1,
         "shown": [
-          "cap 'cap:in=\"media:enc=utf8;nowhere-kind\";nowhere-words;out=\"media:enc=utf8;text=prose\"' references media URN 'media:enc=utf8;nowhere-kind', whose shape 'media:enc=utf8;nowhere-kind' is not in manifest v20"
+          "cap 'cap:in=\"media:enc=utf8;nowhere-kind\";nowhere-words;out=\"media:enc=utf8;text=prose\"' references media URN 'media:enc=utf8;nowhere-kind', whose shape 'media:enc=utf8;nowhere-kind' is not in manifest v21"
         ]
       }
     }
