@@ -7384,7 +7384,12 @@ mod tests {
             other => panic!("a request whose preferred cap is no cap URN is malformed, got {other:?}"),
         }
 
-        let malformed = one_cartridge_notify_payload(&serde_json::json!([CAP_IDENTITY, SHARED, "not-a-cap"]));
+        // A cartridge whose cap group advertises a cap that is no cap URN.
+        let mut malformed = one_cartridge_notify_payload(&serde_json::json!([CAP_IDENTITY, SHARED]));
+        malformed["installed_cartridges"][0]["cap_groups"][0]["caps"]
+            .as_array_mut()
+            .expect("the cap group lists its caps")
+            .push(serde_json::json!({ "urn": "not-a-cap", "title": "test", "aliases": ["test"], "args": [] }));
         let refused = switch
             .handle_master_frame(
                 0,
