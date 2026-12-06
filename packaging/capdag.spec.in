@@ -22,8 +22,10 @@ License:        Proprietary
 URL:            https://capdag.com
 # AutoReqProv is off, so what the bundle needs is stated here: the glibc its
 # programs are held to (the release's floor, refused below it by dnf naming the
-# version), OpenSSL 3 and ALSA, by the sonames they are linked against.
+# version), and GCC's unwinder, OpenSSL 3 and ALSA by the sonames they are linked
+# against, as the release declares them.
 Requires:       glibc >= @GLIBC@
+Requires:       libgcc_s.so.1()(64bit)
 Requires:       libssl.so.3()(64bit)
 Requires:       libcrypto.so.3()(64bit)
 Requires:       libasound.so.2()(64bit)
