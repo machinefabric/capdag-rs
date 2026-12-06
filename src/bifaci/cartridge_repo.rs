@@ -333,6 +333,32 @@ pub struct CartridgeBuild {
     /// fallback to installer bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub binary: Option<CartridgeBinaryInfo>,
+    /// The shared libraries [`Self::binary`] loads that a machine with only
+    /// its drivers does not have (a CUDA build's toolkit libraries), each
+    /// signed like the binary and installed beside it under its own
+    /// [`CartridgeLibraryInfo::name`]. Empty for a build that loads nothing
+    /// beyond the system's, and then absent on the wire.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub libraries: Vec<CartridgeLibraryInfo>,
+}
+
+/// A shared library a [`CartridgeBuild`]'s binary loads, published beside
+/// it: the binary finds it in its own folder (on Linux through its
+/// `$ORIGIN` run path, on Windows as a DLL beside the executable).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CartridgeLibraryInfo {
+    /// The file name the binary loads it by (`libcublas.so.12`,
+    /// `cublas64_13.dll`), and the name it is installed under.
+    pub name: String,
+    /// SHA-256 of the library's bytes (lowercase hex).
+    pub sha256: String,
+    /// Size in bytes.
+    pub size: u64,
+    /// Download URL of the library.
+    pub url: String,
+    /// The complete minisign signature document over the library's bytes,
+    /// signed by the environment's release key as the binary is.
+    pub signature: String,
 }
 
 /// The signed pure-binary artifact of a [`CartridgeBuild`].
@@ -1562,6 +1588,59 @@ impl CartridgeRepoServer {
                     Some(_) => {}
                 }
             }
+            Self::validate_libraries(id, version, i, build)?;
+        }
+        Ok(())
+    }
+
+    /// A build's libraries are installed beside its binary under their own
+    /// names, so each name is one plain file name (nothing that leaves the
+    /// version's folder or is hidden in it), none is named twice, and none is
+    /// the binary's or the install record's own name. A build declaring
+    /// libraries publishes the binary that loads them.
+    fn validate_libraries(id: &str, version: &str, i: usize, build: &CartridgeBuild) -> Result<()> {
+        if build.libraries.is_empty() {
+            return Ok(());
+        }
+        let refused = |what: String| {
+            CartridgeRepoError::ParseError(format!(
+                "Cartridge {} v{}: build[{}] ({}) {}",
+                id, version, i, build.platform, what
+            ))
+        };
+        if build.binary.is_none() {
+            return Err(refused(
+                "declares libraries but no binary that loads them".to_string(),
+            ));
+        }
+        let reserved = [
+            id.to_string(),
+            format!("{id}.exe"),
+            crate::bifaci::cartridge_json::CARTRIDGE_JSON_FILENAME.to_string(),
+        ];
+        let mut seen = std::collections::BTreeSet::new();
+        for library in &build.libraries {
+            let name = library.name.as_str();
+            let plain = name
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphanumeric())
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-'));
+            if !plain {
+                return Err(refused(format!(
+                    "declares a library named {name:?}, which is not a plain file name"
+                )));
+            }
+            if reserved.iter().any(|r| r == name) {
+                return Err(refused(format!(
+                    "declares a library named '{name}', the name of the cartridge's own files"
+                )));
+            }
+            if !seen.insert(name) {
+                return Err(refused(format!("declares the library '{name}' twice")));
+            }
         }
         Ok(())
     }
@@ -1786,6 +1865,7 @@ pub(crate) mod tests {
                     format: Some("pkg".to_string()),
                 }]),
                 binary: None,
+            libraries: Vec::new(),
             }],
             notes_url: None,
         }
@@ -2216,6 +2296,64 @@ pub(crate) mod tests {
         );
     }
 
+    // TEST23595: a build's libraries are read with its binary, and each is
+    // held to being one plain file name of its own before anything is
+    // installed from the build: a name that leaves the version's folder, is
+    // hidden in it, is the binary's or the install record's, or is given twice
+    // is refused, naming the cartridge, version, build and platform; and a
+    // build that lists libraries without the binary that loads them is
+    // refused. A build without libraries reads as having none.
+    #[test]
+    fn test23595_a_builds_libraries_are_plain_names_of_their_own() {
+        let signed = |name: &str| {
+            format!(r#"{{"name": "{name}", "url": "https://x/{name}", "sha256": "aa", "size": 1, "signature": "s"}}"#)
+        };
+        let build = |binary: bool, libraries: &[&str]| {
+            let mut fields = vec![
+                r#""platform": "linux-x86_64""#.to_string(),
+                r#""packages": [{"name": "c.deb", "url": "https://x/c.deb", "sha256": "a", "size": 1, "format": "deb"}]"#
+                    .to_string(),
+            ];
+            if binary {
+                fields.push(format!(r#""binary": {}"#, signed("candlecartridge-1.2.3-linux-x86_64.bin")));
+            }
+            if !libraries.is_empty() {
+                let list: Vec<String> = libraries.iter().map(|name| signed(name)).collect();
+                fields.push(format!(r#""libraries": [{}]"#, list.join(", ")));
+            }
+            version_with_build(&format!("{{{}}}", fields.join(", ")))
+        };
+        let validate = |version: &CartridgeVersionData| {
+            CartridgeRepoServer::validate_version_data("candlecartridge", "1.2.3", version)
+        };
+
+        let carrying = build(true, &["libcudart.so.12", "libcublasLt.so.12", "cublas64_13.dll"]);
+        validate(&carrying).expect("plain names of their own are accepted");
+        let names: Vec<&str> = carrying.builds[0].libraries.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names, vec!["libcudart.so.12", "libcublasLt.so.12", "cublas64_13.dll"]);
+        let none = build(true, &[]);
+        validate(&none).expect("a build without libraries is accepted");
+        assert!(none.builds[0].libraries.is_empty(), "absent libraries read as none");
+        let reserialized = serde_json::to_string(&none.builds[0]).unwrap();
+        assert!(!reserialized.contains("libraries"), "no libraries are written as no field: {reserialized}");
+
+        let refused = |version: &CartridgeVersionData, what: &str| {
+            let err = validate(version).expect_err(what).to_string();
+            assert!(
+                err.contains("Cartridge candlecartridge v1.2.3: build[0] (linux-x86_64)") && err.contains(what),
+                "expected a refusal naming {what:?}, got: {err}"
+            );
+        };
+        for name in ["../libcudart.so.12", "lib/libcudart.so.12", "..\\\\cudart.dll", ".hidden.so", "", "C:cudart.dll"] {
+            refused(&build(true, &[name]), "which is not a plain file name");
+        }
+        for name in ["candlecartridge", "candlecartridge.exe", "cartridge.json"] {
+            refused(&build(true, &[name]), "the name of the cartridge's own files");
+        }
+        refused(&build(true, &["libcudart.so.12", "libcudart.so.12"]), "declares the library 'libcudart.so.12' twice");
+        refused(&build(false, &["libcudart.so.12"]), "declares libraries but no binary that loads them");
+    }
+
     // TEST8032: the `binary` field (signed pure-binary artifact) round-trips
     // through serde; a build without it — every pre-signing manifest —
     // deserializes to `None` and serializes without the key (so a manifest
@@ -2341,6 +2479,7 @@ pub(crate) mod tests {
                 format: Some(format.to_string()),
             }]),
             binary: None,
+            libraries: Vec::new(),
         }
     }
 

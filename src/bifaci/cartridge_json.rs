@@ -17,6 +17,9 @@ use crate::bifaci::charter::RegistryFolder;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+/// The name of the install record in every installed version's folder.
+pub const CARTRIDGE_JSON_FILENAME: &str = "cartridge.json";
+
 /// How a cartridge was installed. Pure metadata — not consulted for
 /// any host or engine routing decision. Kept around so downstream
 /// telemetry / audit / inventory tooling can record install
@@ -354,7 +357,7 @@ impl CartridgeJson {
         version_dir: &Path,
         folder: &RegistryFolder,
     ) -> Result<Self, CartridgeJsonError> {
-        let json_path = version_dir.join("cartridge.json");
+        let json_path = version_dir.join(CARTRIDGE_JSON_FILENAME);
 
         if !json_path.exists() {
             return Err(CartridgeJsonError::NotFound(json_path));
@@ -449,7 +452,7 @@ impl CartridgeJson {
 
     /// Write this `cartridge.json` to a version directory.
     pub fn write_to_dir(&self, version_dir: &Path) -> Result<(), CartridgeJsonError> {
-        let json_path = version_dir.join("cartridge.json");
+        let json_path = version_dir.join(CARTRIDGE_JSON_FILENAME);
         let contents =
             serde_json::to_string_pretty(self).expect("CartridgeJson serialization cannot fail");
         std::fs::write(&json_path, contents.as_bytes()).map_err(|e| {
@@ -508,7 +511,7 @@ fn collect_files(
 
             // Exclude cartridge.json from identity hash — it contains
             // install-time metadata that varies between installs of identical content.
-            if relative_str == "cartridge.json" {
+            if relative_str == CARTRIDGE_JSON_FILENAME {
                 continue;
             }
 

@@ -203,7 +203,8 @@ pub use bifaci::stats::{
 pub use async_trait::async_trait;
 pub use bifaci::cartridge_repo::{
     host_platform, CartridgeBinaryInfo, CartridgeBuild, CartridgeChannel, CartridgeChannelEntries,
-    CartridgeCompatibilityResolution, CartridgeDistributionInfo, CartridgeInfo, CartridgeRegistry,
+    CartridgeCompatibilityResolution, CartridgeDistributionInfo, CartridgeInfo, CartridgeLibraryInfo,
+    CartridgeRegistry,
     CartridgeRegistryChannels, CartridgeRegistryEntry, CartridgeRegistryResponse, CartridgeRepo,
     CartridgeRepoError, CartridgeSuggestion, CartridgeVersionData, CompatStatus,
     CARTRIDGE_REGISTRY_SCHEMA_VERSION,

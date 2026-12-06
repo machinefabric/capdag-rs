@@ -1381,7 +1381,7 @@ impl CartridgeManager {
                 // that ALSO fails verification is terminal (the registry
                 // itself is inconsistent).
                 match self
-                    .verify_cartridge_integrity(cartridge_id, &installed.entry_point)
+                    .verify_cartridge_integrity(cartridge_id, &installed)
                     .await
                 {
                     Ok(()) => return Ok(installed),
@@ -1478,21 +1478,15 @@ impl CartridgeManager {
         }))
     }
 
-    /// The manifest `binary` entry for a cartridge's host-platform build,
-    /// or the hard error for a build that publishes none. There is NO
-    /// installer fallback — the pure binary is the only artifact this
-    /// execution path runs.
-    async fn registry_binary_info(
+    /// The signed artifacts of a cartridge's host-platform build: its pure
+    /// binary and the libraries it loads, or the hard error for a build that
+    /// publishes no binary. There is NO installer fallback: the pure binary is
+    /// the only artifact this execution path runs.
+    async fn registry_artifacts(
         &self,
         registry_url: &str,
         cartridge_id: &str,
-    ) -> Result<
-        (
-            crate::bifaci::cartridge_repo::CartridgeInfo,
-            crate::bifaci::cartridge_repo::CartridgeBinaryInfo,
-        ),
-        ExecutionError,
-    > {
+    ) -> Result<(crate::bifaci::cartridge_repo::CartridgeInfo, Vec<Artifact>), ExecutionError> {
         let cartridge_info = self
             .cartridge_repo
             .get_cartridge(registry_url, self.channel, cartridge_id)
@@ -1517,7 +1511,7 @@ impl CartridgeManager {
                 ))
             })?;
 
-        let binary = build.binary.clone().ok_or_else(|| {
+        let binary = build.binary.as_ref().ok_or_else(|| {
             ExecutionError::CartridgeDownloadFailed(format!(
                 "Cartridge {} v{} for '{}' publishes no signed pure-binary artifact — \
                  refusing installer fallback. Re-publish the version under the signing \
@@ -1525,167 +1519,133 @@ impl CartridgeManager {
                 cartridge_id, cartridge_info.version, platform, cartridge_id
             ))
         })?;
-        Ok((cartridge_info, binary))
+        let artifacts = Artifact::of_build(cartridge_id, binary, &build.libraries);
+        Ok((cartridge_info, artifacts))
     }
 
-    /// Verify `bytes` against a manifest `binary` entry: sha256, size, and
-    /// the minisign signature under a certificate-authorized release key
-    /// from the registry's verified manifest sidecar. Every failure is a
-    /// hard, named error.
-    async fn verify_binary_against_manifest(
+    /// The release keys a download from `registry_url` is verified under:
+    /// those the registry's chain-verified certificate list authorizes. The
+    /// list is populated by the verified sidecar at sync; empty means the sync
+    /// didn't verify, which init() already turns into a hard error, so this is
+    /// a defense-in-depth check with its own message.
+    async fn release_keys(
         &self,
         registry_url: &str,
         cartridge_id: &str,
-        binary: &crate::bifaci::cartridge_repo::CartridgeBinaryInfo,
-        bytes: &[u8],
-    ) -> Result<(), ExecutionError> {
+    ) -> Result<Vec<(String, String)>, ExecutionError> {
         // Trust must exist for any registry operation.
         self.trust_required(cartridge_id)?;
-
-        use sha2::{Digest, Sha256};
-        let computed = format!("{:x}", Sha256::digest(bytes));
-        if computed != binary.sha256 {
-            return Err(ExecutionError::CartridgeDownloadFailed(format!(
-                "SECURITY: SHA256 mismatch for {}!\n  Expected: {}\n  Computed: {}",
-                cartridge_id, binary.sha256, computed
-            )));
-        }
-        if bytes.len() as u64 != binary.size {
-            return Err(ExecutionError::CartridgeDownloadFailed(format!(
-                "SECURITY: size mismatch for {} (manifest says {} bytes, got {})",
-                cartridge_id,
-                binary.size,
-                bytes.len()
-            )));
-        }
-
-        // The signature must verify under a release key the manifest's
-        // chain-verified certificate list authorizes. The list is populated
-        // by the verified sidecar at sync; empty means the sync didn't
-        // verify — which init() already turns into a hard error, so this is
-        // a defense-in-depth check with its own message.
-        let release_keys = self
-            .cartridge_repo
-            .verified_release_keys(registry_url)
-            .await;
+        let release_keys = self.cartridge_repo.verified_release_keys(registry_url).await;
         if release_keys.is_empty() {
             return Err(ExecutionError::CartridgeDownloadFailed(format!(
                 "SECURITY: no certificate-authorized release keys for registry '{}' — the \
                  manifest signature sidecar was never verified; refusing to trust {}'s \
-                 binary signature",
+                 signatures",
                 registry_url, cartridge_id
             )));
         }
-        let mut last_error: Option<mg_srel::SignatureError> = None;
-        for (_key_id, pubkey) in &release_keys {
-            match mg_srel::verify_minisign(pubkey, &binary.signature, bytes) {
-                Ok(()) => return Ok(()),
-                Err(e) => last_error = Some(e),
-            }
-        }
-        Err(ExecutionError::CartridgeDownloadFailed(format!(
-            "SECURITY: binary signature for {} does not verify under any of the {} \
-             certificate-authorized release key(s) of registry '{}': {}",
-            cartridge_id,
-            release_keys.len(),
-            registry_url,
-            last_error.expect("non-empty key list implies at least one error")
-        )))
+        Ok(release_keys)
     }
 
-    /// Re-verify an INSTALLED cartridge binary against the registry's signed
-    /// manifest: recompute the sha256 of the on-disk executable and check
-    /// its manifest signature chain. Runs on every reuse of an installed
-    /// registry cartridge — a post-install tamper must never execute.
+    /// Re-verify an INSTALLED cartridge against the registry's signed
+    /// manifest: recompute the sha256 of the on-disk executable and of every
+    /// library its build loads, and check each one's signature chain. Runs on
+    /// every reuse of an installed registry cartridge — a post-install tamper
+    /// of anything it loads must never execute.
     async fn verify_cartridge_integrity(
         &self,
         cartridge_id: &str,
-        binary_path: &Path,
+        installed: &InstalledCartridge,
     ) -> Result<(), ExecutionError> {
         let registry_url = self.registry_url_required(cartridge_id)?.to_string();
-        let (_info, binary) = self
-            .registry_binary_info(&registry_url, cartridge_id)
-            .await?;
-        let bytes = fs::read(binary_path).map_err(|e| {
-            // An unreadable installed binary is a deployment problem.
-            ExecutionError::CartridgeExecutionFailed {
-                cap_urn: cartridge_id.to_string(),
-                code: None,
-                class: crate::failure::AttributionClass::Environment,
-                details: format!(
-                    "failed to read installed binary {:?} for integrity verification: {}",
-                    binary_path, e
-                ),
-                arg_urn: None,
-            }
-        })?;
-        self.verify_binary_against_manifest(&registry_url, cartridge_id, &binary, &bytes)
-            .await
-            .map_err(|e| ExecutionError::CartridgeExecutionFailed {
-                cap_urn: cartridge_id.to_string(),
-                code: None,
-                // A tampered/mismatched installed binary is a deployment
-                // problem — Environment.
-                class: crate::failure::AttributionClass::Environment,
-                details: format!(
-                    "installed binary at {:?} failed integrity verification: {}",
-                    binary_path, e
-                ),
-                arg_urn: None,
-            })
+        let (_info, artifacts) = self.registry_artifacts(&registry_url, cartridge_id).await?;
+        let release_keys = self.release_keys(&registry_url, cartridge_id).await?;
+        // An installed artifact that cannot be read, or does not verify, is a
+        // deployment problem — Environment.
+        let failed = |details: String| ExecutionError::CartridgeExecutionFailed {
+            cap_urn: cartridge_id.to_string(),
+            code: None,
+            class: crate::failure::AttributionClass::Environment,
+            details,
+            arg_urn: None,
+        };
+        for artifact in &artifacts {
+            let path = installed.version_dir.join(&artifact.installed_as);
+            let bytes = fs::read(&path).map_err(|e| {
+                failed(format!(
+                    "failed to read installed {} {:?} for integrity verification: {}",
+                    artifact.what, path, e
+                ))
+            })?;
+            artifact.verify(&release_keys, &registry_url, &bytes).map_err(|e| {
+                failed(format!(
+                    "installed {} at {:?} failed integrity verification: {}",
+                    artifact.what, path, e
+                ))
+            })?;
+        }
+        Ok(())
     }
 
-    /// Download a cartridge's signed PURE-BINARY artifact from the registry
-    /// and install it into the versioned directory layout:
-    /// `{cartridge_dir}/{slug}/{channel}/{id}/{version}/cartridge.json + binary`.
+    /// Download a cartridge's signed PURE-BINARY artifact, and every library
+    /// its build loads, from the registry and install them into the versioned
+    /// directory layout:
+    /// `{cartridge_dir}/{slug}/v{N}/{channel}/{id}/{version}/cartridge.json + binary + libraries`.
     ///
-    /// Nothing touches disk until the bytes pass ALL of: sha256, size, and
-    /// the minisign signature under a certificate-authorized release key
-    /// (chain: baked roots → release-key certificate from the verified
-    /// manifest sidecar → binary signature). Installer packages are never a
+    /// Each artifact must pass sha256, size, and the minisign signature under
+    /// a certificate-authorized release key (chain: baked roots → release-key
+    /// certificate from the verified manifest sidecar → artifact signature)
+    /// before it is written, and it is written to a staging folder the
+    /// version's folder is renamed from once every artifact and the
+    /// `cartridge.json` are there: a download that fails leaves nothing, and
+    /// no host ever sees part of a version. Installer packages are never a
     /// fallback.
     async fn download_cartridge(&self, cartridge_id: &str) -> Result<InstalledCartridge, ExecutionError> {
         let registry_url = self.registry_url_required(cartridge_id)?.to_string();
-        self.trust_required(cartridge_id)?;
-        let (cartridge_info, binary) = self
-            .registry_binary_info(&registry_url, cartridge_id)
-            .await?;
+        let release_keys = self.release_keys(&registry_url, cartridge_id).await?;
+        let (cartridge_info, artifacts) = self.registry_artifacts(&registry_url, cartridge_id).await?;
 
-        // The v5 manifest carries the absolute URL on the binary itself.
-        // No URL derivation: if the manifest's URL is wrong, we want to fail
-        // hard against the URL the publisher actually committed to. The
-        // manifest also pins the artifact's sha256 — appending it as a query
-        // param keys any CDN cache to the CONTENT: a republished
-        // (byte-different) artifact at the same path gets a new cache entry
-        // instead of serving the stale object until TTL expiry.
-        let download_url = format!(
-            "{}{}sha256={}",
-            binary.url,
-            if binary.url.contains('?') { "&" } else { "?" },
-            binary.sha256
-        );
-        let download_url = download_url.as_str();
-
-        let response = reqwest::get(download_url).await.map_err(|e| {
-            ExecutionError::CartridgeDownloadFailed(format!("Download failed: {}", e))
-        })?;
-
-        if !response.status().is_success() {
-            return Err(ExecutionError::CartridgeDownloadFailed(format!(
-                "HTTP {} from {}",
-                response.status(),
-                download_url
-            )));
+        // A hidden folder at the top of the cartridges root, named for this
+        // process: no host scans it (each scans `{slug}/v{N}/{channel}`), and
+        // two processes installing at once never share it.
+        let staging = Staging::new(
+            self.cartridge_dir
+                .join(format!(".download-{}-{}", cartridge_id, std::process::id())),
+        )?;
+        for artifact in &artifacts {
+            let bytes = fetch_artifact(artifact).await?;
+            artifact
+                .verify(&release_keys, &registry_url, &bytes)
+                .map_err(ExecutionError::CartridgeDownloadFailed)?;
+            artifact.write(&staging.path, &bytes)?;
         }
 
-        let bytes = response
-            .bytes()
-            .await
-            .map_err(|e| ExecutionError::CartridgeDownloadFailed(format!("Read failed: {}", e)))?
-            .to_vec();
-
-        self.verify_binary_against_manifest(&registry_url, cartridge_id, &binary, &bytes)
-            .await?;
+        // Write cartridge.json. `registry_url` is verbatim the manager's
+        // registry's anchor; the cartridge was downloaded from there, so the
+        // charter rule (folder ⇔ provenance ⇔ HELLO) is satisfied by
+        // construction. sha/size describe the BINARY artifact.
+        let binary = &artifacts[0];
+        let cj = crate::CartridgeJson {
+            name: cartridge_id.to_string(),
+            version: cartridge_info.version.clone(),
+            channel: self.channel,
+            registry_url: Some(registry_url.clone()),
+            entry: binary.installed_as.clone(),
+            installed_at: crate::bifaci::cartridge_json::install_timestamp_now(),
+            installed_from: Some(crate::CartridgeInstallSource::Registry),
+            // Provenance records the URL the publisher committed to, not the
+            // content-keyed fetch URL.
+            source_url: binary.url.clone(),
+            package_sha256: binary.sha256.clone(),
+            package_size: binary.size,
+            fabric_manifest_version: self.fabric_manifest_version,
+        };
+        cj.write_to_dir(&staging.path).map_err(|e| {
+            ExecutionError::CartridgeDownloadFailed(format!(
+                "Failed to write cartridge.json: {}",
+                e
+            ))
+        })?;
 
         // Registry-partitioned, version-partitioned, channel-partitioned
         // layout. The orchestrator only ever installs from its own configured
@@ -1701,53 +1661,202 @@ impl CartridgeManager {
                 e
             ))
         })?;
-        let version_dir = registry_root
+        let name_dir = registry_root
             .join(format!("v{}", crate::CARTRIDGE_REGISTRY_VERSION))
             .join(self.channel.as_str())
-            .join(cartridge_id)
-            .join(&cartridge_info.version);
-        fs::create_dir_all(&version_dir)?;
+            .join(cartridge_id);
+        fs::create_dir_all(&name_dir)?;
+        let version_dir = name_dir.join(&cartridge_info.version);
+        let entry_point = version_dir.join(&binary.installed_as);
+        staging.place(&version_dir)?;
+        Ok(InstalledCartridge { version_dir, entry_point })
+    }
+}
 
-        let binary_name = platform_binary_name(cartridge_id);
-        let binary_path = version_dir.join(&binary_name);
-        fs::write(&binary_path, &bytes)?;
+/// One signed artifact of a registry build, as its manifest describes it: the
+/// cartridge's pure binary, or a library the binary loads. Each is installed
+/// in the version's folder under its own name.
+#[derive(Debug, Clone)]
+struct Artifact {
+    /// What it is, for messages: the cartridge, or one of its libraries.
+    what: String,
+    /// The file name it is installed under.
+    installed_as: String,
+    /// Whether it is the executable the cartridge is started as.
+    executable: bool,
+    url: String,
+    sha256: String,
+    size: u64,
+    signature: String,
+}
 
+impl Artifact {
+    /// The build's binary first, then its libraries in the manifest's order.
+    fn of_build(
+        cartridge_id: &str,
+        binary: &crate::bifaci::cartridge_repo::CartridgeBinaryInfo,
+        libraries: &[crate::bifaci::cartridge_repo::CartridgeLibraryInfo],
+    ) -> Vec<Artifact> {
+        let mut artifacts = vec![Artifact {
+            what: format!("binary of {cartridge_id}"),
+            installed_as: platform_binary_name(cartridge_id),
+            executable: true,
+            url: binary.url.clone(),
+            sha256: binary.sha256.clone(),
+            size: binary.size,
+            signature: binary.signature.clone(),
+        }];
+        artifacts.extend(libraries.iter().map(|library| Artifact {
+            what: format!("library {} of {cartridge_id}", library.name),
+            installed_as: library.name.clone(),
+            executable: false,
+            url: library.url.clone(),
+            sha256: library.sha256.clone(),
+            size: library.size,
+            signature: library.signature.clone(),
+        }));
+        artifacts
+    }
+
+    /// Verify `bytes` against this artifact's manifest entry: sha256, size,
+    /// and the minisign signature under one of `release_keys`. Every failure
+    /// is a hard, named error.
+    fn verify(
+        &self,
+        release_keys: &[(String, String)],
+        registry_url: &str,
+        bytes: &[u8],
+    ) -> Result<(), String> {
+        use sha2::{Digest, Sha256};
+        let computed = format!("{:x}", Sha256::digest(bytes));
+        if computed != self.sha256 {
+            return Err(format!(
+                "SECURITY: SHA256 mismatch for the {}!\n  Expected: {}\n  Computed: {}",
+                self.what, self.sha256, computed
+            ));
+        }
+        if bytes.len() as u64 != self.size {
+            return Err(format!(
+                "SECURITY: size mismatch for the {} (manifest says {} bytes, got {})",
+                self.what,
+                self.size,
+                bytes.len()
+            ));
+        }
+        let mut last_error: Option<mg_srel::SignatureError> = None;
+        for (_key_id, pubkey) in release_keys {
+            match mg_srel::verify_minisign(pubkey, &self.signature, bytes) {
+                Ok(()) => return Ok(()),
+                Err(e) => last_error = Some(e),
+            }
+        }
+        Err(format!(
+            "SECURITY: the signature of the {} does not verify under any of the {} \
+             certificate-authorized release key(s) of registry '{}': {}",
+            self.what,
+            release_keys.len(),
+            registry_url,
+            last_error.expect("the caller holds a non-empty key list")
+        ))
+    }
+
+    /// Write verified `bytes` into `dir` under this artifact's name; the
+    /// binary is made executable.
+    fn write(&self, dir: &Path, bytes: &[u8]) -> Result<(), ExecutionError> {
+        let path = dir.join(&self.installed_as);
+        fs::write(&path, bytes)?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-
-            let mut perms = fs::metadata(&binary_path)?.permissions();
-            perms.set_mode(0o755);
-            fs::set_permissions(&binary_path, perms)?;
+            let mode = if self.executable { 0o755 } else { 0o644 };
+            fs::set_permissions(&path, fs::Permissions::from_mode(mode))?;
         }
+        Ok(())
+    }
+}
 
-        // Write cartridge.json. `registry_url` is verbatim the manager's
-        // registry's anchor; the cartridge was downloaded from there, so the
-        // charter rule (folder ⇔ provenance ⇔ HELLO) is satisfied by
-        // construction. sha/size describe the BINARY artifact.
-        let cj = crate::CartridgeJson {
-            name: cartridge_id.to_string(),
-            version: cartridge_info.version.clone(),
-            channel: self.channel,
-            registry_url: Some(registry_url.clone()),
-            entry: binary_name.to_string(),
-            installed_at: crate::bifaci::cartridge_json::install_timestamp_now(),
-            installed_from: Some(crate::CartridgeInstallSource::Registry),
-            // Provenance records the URL the publisher committed to, not the
-            // content-keyed fetch URL.
-            source_url: binary.url.clone(),
-            package_sha256: binary.sha256.clone(),
-            package_size: binary.size,
-            fabric_manifest_version: self.fabric_manifest_version,
-        };
-        cj.write_to_dir(&version_dir).map_err(|e| {
+/// Fetch an artifact's bytes from the URL its manifest commits to. The
+/// manifest also pins the artifact's sha256: appending it as a query param
+/// keys any CDN cache to the CONTENT, so a republished (byte-different)
+/// artifact at the same path gets a new cache entry instead of serving the
+/// stale object until TTL expiry. No URL derivation: a wrong URL fails
+/// against the URL the publisher actually committed to.
+async fn fetch_artifact(artifact: &Artifact) -> Result<Vec<u8>, ExecutionError> {
+    let download_url = format!(
+        "{}{}sha256={}",
+        artifact.url,
+        if artifact.url.contains('?') { "&" } else { "?" },
+        artifact.sha256
+    );
+    let response = reqwest::get(&download_url).await.map_err(|e| {
+        ExecutionError::CartridgeDownloadFailed(format!(
+            "Download of the {} failed: {}",
+            artifact.what, e
+        ))
+    })?;
+    if !response.status().is_success() {
+        return Err(ExecutionError::CartridgeDownloadFailed(format!(
+            "HTTP {} from {} (the {})",
+            response.status(),
+            download_url,
+            artifact.what
+        )));
+    }
+    Ok(response
+        .bytes()
+        .await
+        .map_err(|e| {
             ExecutionError::CartridgeDownloadFailed(format!(
-                "Failed to write cartridge.json: {}",
-                e
+                "Reading the {} failed: {}",
+                artifact.what, e
             ))
-        })?;
+        })?
+        .to_vec())
+}
 
-        Ok(InstalledCartridge { version_dir, entry_point: binary_path })
+/// The folder a download is assembled in. Removed when dropped, unless it was
+/// placed as the version's folder.
+struct Staging {
+    path: PathBuf,
+    placed: bool,
+}
+
+impl Staging {
+    /// An empty staging folder at `path`; one an interrupted download of this
+    /// process's id left there is removed first.
+    fn new(path: PathBuf) -> Result<Self, ExecutionError> {
+        if path.exists() {
+            fs::remove_dir_all(&path)?;
+        }
+        fs::create_dir_all(&path)?;
+        Ok(Staging { path, placed: false })
+    }
+
+    /// Rename the staging folder to `version_dir`, which must not exist.
+    fn place(mut self, version_dir: &Path) -> Result<(), ExecutionError> {
+        if version_dir.exists() {
+            return Err(ExecutionError::CartridgeDownloadFailed(format!(
+                "{} already exists: an installed version is never written over",
+                version_dir.display()
+            )));
+        }
+        fs::rename(&self.path, version_dir)?;
+        self.placed = true;
+        Ok(())
+    }
+}
+
+impl Drop for Staging {
+    fn drop(&mut self) {
+        if !self.placed {
+            if let Err(e) = fs::remove_dir_all(&self.path) {
+                tracing::error!(
+                    staging = %self.path.display(),
+                    error = %e,
+                    "failed to remove a cartridge download's staging folder"
+                );
+            }
+        }
     }
 }
 
