@@ -4,6 +4,6 @@
   "args": ["cache", "refresh"],
   "modes": {
     "plain": { "expect": { "exit": 0, "shown": ["Fabric cache refreshed at", "manifest 21"] } },
-    "json": { "expect": { "exit": 0, "stdout": ["\"refreshed\":true", "\"manifest\":20"] } }
+    "json": { "expect": { "exit": 0, "stdout": ["\"refreshed\":true", "\"manifest\":21"] } }
   }
 }
