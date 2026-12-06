@@ -71,6 +71,50 @@ pub fn user_cartridge_dir() -> Option<PathBuf> {
     dirs::home_dir().map(|home| home.join(".capdag").join("cartridges"))
 }
 
+/// The cartridges that keep a cache of their own and are told by their host
+/// where it is: each cartridge's id and the variable it reads. A host keeps
+/// this contract for every cartridge it starts, as the engines do: without
+/// it, fetchcartridge answers no lookup and marketcartridge refuses what needs
+/// its cache.
+pub const CARTRIDGE_CACHE_ROOTS: [(&str, &str); 2] = [
+    ("fetchcartridge", "FETCHCARTRIDGE_CACHE_DIR"),
+    ("marketcartridge", "MARKETCARTRIDGE_CACHE_DIR"),
+];
+
+/// The folder under which the command keeps its cartridges' caches,
+/// `<os cache>/capdag/cartridges`: beside the fabric's cache, in a folder no
+/// registry's slug can name, so clearing the fabric's cache leaves it.
+pub fn cartridge_cache_dir() -> Option<PathBuf> {
+    dirs::cache_dir().map(|cache| cache.join("capdag").join("cartridges"))
+}
+
+/// Give every cartridge this process starts the cache folders of
+/// [`CARTRIDGE_CACHE_ROOTS`]: each variable the environment does not name
+/// already is set to the cartridge's own folder under
+/// [`cartridge_cache_dir`], made if it is missing. Cartridges inherit this
+/// process's environment, so this runs once, before any thread is started.
+///
+/// With no per-user cache folder on this machine nothing is set, and a
+/// cartridge that needs its folder refuses the request, naming the variable.
+pub fn bind_cartridge_caches() -> Result<(), HostError> {
+    let Some(root) = cartridge_cache_dir() else {
+        return Ok(());
+    };
+    for (id, variable) in CARTRIDGE_CACHE_ROOTS {
+        if std::env::var_os(variable).is_some() {
+            continue;
+        }
+        let dir = root.join(id);
+        std::fs::create_dir_all(&dir).map_err(|e| HostError::File {
+            path: dir.clone(),
+            done: "made",
+            detail: e.to_string(),
+        })?;
+        std::env::set_var(variable, &dir);
+    }
+    Ok(())
+}
+
 /// The cartridges shipped beside this binary, in a packaged build; `None` for a
 /// bare `cargo run`. The executable is canonicalized so a launcher symlink on
 /// PATH (`/usr/bin/capdag`, Homebrew's `bin/capdag`) finds the tree beside the

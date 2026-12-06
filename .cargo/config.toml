@@ -1,2 +1,18 @@
 [env]
 RUST_TEST_THREADS = "1"
+
+# A Windows build links the C runtime statically. MSVC's default takes it from
+# DLLs: vcruntime140.dll, which only a Windows with the Visual C++ runtime
+# installed has, and the universal C runtime's api-ms-win-crt-* DLLs. Anywhere
+# else a program unzipped and run is refused before it starts
+# ("VCRUNTIME140.dll was not found"). Statically linked, the program needs
+# nothing the Windows it runs on does not carry, and a release refuses a
+# Windows program that takes the C runtime from a DLL.
+#
+# Windows-only: these target sections do not apply to macOS or Linux builds.
+
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
