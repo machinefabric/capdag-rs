@@ -422,4 +422,42 @@ mod tests {
         .await;
         assert_eq!(sent.logs(), vec![("warn".into(), "internal".into(), "from the task".into())]);
     }
+
+    // TEST8091: blocking work a handler runs with run_with_keepalive, on a
+    // thread of its own, logs to the handler's request.
+    #[tokio::test]
+    async fn test8091_work_run_with_keepalive_logs_to_its_request() {
+        use crate::bifaci::cartridge_runtime::OutputStream;
+        use crate::bifaci::frame::DEFAULT_MAX_CHUNK;
+        let _subscriber = tracing::subscriber::set_default(subscriber(LogLevel::Warn));
+        let (sent, logs) = request(9);
+        let output = OutputStream::new(
+            sent.clone(),
+            "stream-1".to_string(),
+            "media:test".to_string(),
+            MessageId::Uint(9),
+            None,
+            DEFAULT_MAX_CHUNK,
+        );
+        let answer = in_request(logs, async {
+            output
+                .run_with_keepalive(0.25, "Loading model", || {
+                    tracing::warn!("computes on the CPU");
+                    42
+                })
+                .await
+                .unwrap()
+        })
+        .await;
+        assert_eq!(answer, 42);
+        let said: Vec<(MessageId, String)> = sent
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|frame| frame.frame_type == FrameType::Log && frame.log_message() == Some("computes on the CPU"))
+            .map(|frame| (frame.id.clone(), frame.log_level().unwrap().to_string()))
+            .collect();
+        assert_eq!(said, vec![(MessageId::Uint(9), "warn".to_string())]);
+    }
 }

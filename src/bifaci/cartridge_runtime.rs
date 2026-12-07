@@ -1564,7 +1564,7 @@ impl OutputStream {
         )
     }
 
-    fn new(
+    pub(crate) fn new(
         sender: Arc<dyn FrameSender>,
         stream_id: String,
         media_urn: String,
@@ -2144,6 +2144,9 @@ impl OutputStream {
     ///
     /// Each keepalive reports `progress`, clamped to `[0, 1]`; a `progress` of
     /// NaN is refused before `f` runs.
+    ///
+    /// `f` runs in the request's handling: what it logs with `tracing` is a LOG
+    /// frame on the request, as it is when the handler logs it.
     pub async fn run_with_keepalive<T: Send + 'static>(
         &self,
         progress: f32,
@@ -2258,8 +2261,15 @@ impl OutputStream {
         let panic_rid = request_id.clone();
         let panic_xid = routing_id.clone();
         let (result_tx, result_rx) = std::sync::mpsc::channel::<T>();
+        // The work thread logs where the handler does: under the handler's
+        // subscriber and inside its request span, so its events are the
+        // request's LOG frames (an event under no request goes nowhere).
+        let dispatch = tracing::dispatcher::get_default(Clone::clone);
+        let span = tracing::Span::current();
         std::thread::spawn(move || {
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+            let result = tracing::dispatcher::with_default(&dispatch, || {
+                span.in_scope(|| std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)))
+            });
             match result {
                 Ok(v) => {
                     let _ = result_tx.send(v);
