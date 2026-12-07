@@ -424,7 +424,8 @@ mod tests {
     }
 
     // TEST8091: blocking work a handler runs with run_with_keepalive, on a
-    // thread of its own, logs to the handler's request.
+    // thread of its own, logs to the handler's request, between what the
+    // handler logs before and after it, and each event is sent once.
     #[tokio::test]
     async fn test8091_work_run_with_keepalive_logs_to_its_request() {
         use crate::bifaci::cartridge_runtime::OutputStream;
@@ -440,24 +441,38 @@ mod tests {
             DEFAULT_MAX_CHUNK,
         );
         let answer = in_request(logs, async {
-            output
+            tracing::warn!("loading");
+            let answer = output
                 .run_with_keepalive(0.25, "Loading model", || {
                     tracing::warn!("computes on the CPU");
                     42
                 })
                 .await
-                .unwrap()
+                .unwrap();
+            tracing::warn!("loaded");
+            answer
         })
         .await;
         assert_eq!(answer, 42);
-        let said: Vec<(MessageId, String)> = sent
+        tracing::warn!("after the request");
+        // The keepalive's own frames are left out: its progress ticks and its
+        // lifecycle messages, which the runtime sends whatever level the host
+        // listens at.
+        let said: Vec<(MessageId, String, String)> = sent
             .0
             .lock()
             .unwrap()
             .iter()
-            .filter(|frame| frame.frame_type == FrameType::Log && frame.log_message() == Some("computes on the CPU"))
-            .map(|frame| (frame.id.clone(), frame.log_level().unwrap().to_string()))
+            .filter(|frame| {
+                frame.frame_type == FrameType::Log
+                    && frame.log_level() != Some("progress")
+                    && !frame.log_message().unwrap_or("").starts_with("[keepalive]")
+            })
+            .map(|frame| {
+                (frame.id.clone(), frame.log_level().unwrap().to_string(), frame.log_message().unwrap().to_string())
+            })
             .collect();
-        assert_eq!(said, vec![(MessageId::Uint(9), "warn".to_string())]);
+        let on_request = |message: &str| (MessageId::Uint(9), "warn".to_string(), message.to_string());
+        assert_eq!(said, vec![on_request("loading"), on_request("computes on the CPU"), on_request("loaded")]);
     }
 }
