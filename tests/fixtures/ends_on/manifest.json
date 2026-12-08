@@ -1,0 +1,14 @@
+{
+  "version": 13,
+  "previous": 12,
+  "caps": {},
+  "media": {
+    "media:": 1,
+    "media:enc=utf8;ext=csv;fmt=csv;list;record": 2,
+    "media:enc=utf8;ext=csv;fmt=csv;record": 1,
+    "media:ext=pdf;pdf": 3,
+    "media:ext=png;image;png": 1
+  },
+  "aliases": {},
+  "dims": {}
+}

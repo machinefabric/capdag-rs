@@ -1038,22 +1038,19 @@ impl LiveCapFab {
     /// of a node is, so a plan may begin or end on any file type a cap takes
     /// or gives.
     ///
+    /// Which published definitions the shapes of the nodes are is the proved
+    /// `endsOn`'s answer for each node, which the registry works out once per
+    /// node for its manifest and keeps
+    /// ([`FabricRegistry::nodes_ending_on_published`]).
+    ///
     /// Nothing comes from what the cache happens to hold: the definitions
     /// not cached are fetched. One that cannot be had is an error naming it,
     /// never a set with a part of the fabric's file types missing.
     ///
     /// [`StoredMediaDef::is_bookend`]: crate::fabric::registry::StoredMediaDef::is_bookend
     pub async fn bookends_in(&self, registry: &FabricRegistry) -> Result<HashSet<MediaUrn>, FabricRegistryError> {
-        // `media:` takes anything and names no definition: nothing is a file
-        // of it.
-        let mut published: Vec<MediaUrn> = registry
-            .manifest_media_urns()?
-            .into_iter()
-            .filter(|urn| !urn.is_top())
-            .collect();
-        published.sort();
         let mut shapes: Vec<MediaUrn> =
-            Self::nodes_ending_on(&self.nodes, &published).into_values().flatten().collect();
+            registry.nodes_ending_on_published(&self.nodes)?.into_values().flatten().collect();
         shapes.sort();
         shapes.dedup();
         let mut bookends: HashSet<MediaUrn> = registry.file_type_bookends().await?.into_iter().collect();

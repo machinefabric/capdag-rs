@@ -1,0 +1,14 @@
+{
+  "manifest_sha256": "e5a153a10184044a28dfc62665eaac7e78a973b270a12d52d9fe05f8ebe90466",
+  "ends_on": {
+    "media:": null,
+    "media:enc=utf8;ext=csv;fmt=csv;?list;record": [
+      "media:enc=utf8;ext=csv;fmt=csv;record",
+      "media:enc=utf8;ext=csv;fmt=csv;list;record"
+    ],
+    "media:ext=jpeg|png;image": null,
+    "media:ext=pdf;pdf": [
+      "media:ext=pdf;pdf"
+    ]
+  }
+}

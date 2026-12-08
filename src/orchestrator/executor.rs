@@ -3190,30 +3190,12 @@ async fn run_step_chain(
         }
     }
 
-    // ── Step 2: Spawn pump task ──
-    // Reads from switch.read_from_masters_timeout to route peer requests. Without
-    // this, cartridge→cartridge peer calls would deadlock. The pump must exit via
-    // the stop flag — never via abort() (aborting can drop a frame mid-route).
-    let pump_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let pump_stop_flag = pump_stop.clone();
-    let pump_switch = switch.clone();
-    let pump_handle = tokio::spawn(async move {
-        loop {
-            if pump_stop_flag.load(std::sync::atomic::Ordering::Relaxed) {
-                break;
-            }
-            match pump_switch
-                .read_from_masters_timeout(std::time::Duration::from_millis(200))
-                .await
-            {
-                Ok(Some(_frame)) => {}
-                Ok(None) => {}
-                Err(e) => {
-                    tracing::warn!("[pipeline pump] relay error (continuing): {}", e);
-                }
-            }
-        }
-    });
+    // ── Step 2: Start the frame pump ──
+    // Reads the switch's masters to route peer requests. Without this,
+    // cartridge→cartridge peer calls would deadlock. The pump is stopped, at
+    // once, when the chain is collected — never aborted (aborting can drop a
+    // frame mid-route).
+    let pump = crate::bifaci::relay_switch::FramePump::start(switch.clone(), "pipeline pump");
 
     // A chain fault channel: the FIRST task of the chain to fail (input send
     // or an intermediate forward) reports its step and error here, so the
@@ -3591,8 +3573,7 @@ async fn run_step_chain(
     for ((rid, _, _), router) in invocations.iter().zip(credit_routers.iter()) {
         router.close_request(rid, "terminal");
     }
-    pump_stop.store(true, std::sync::atomic::Ordering::Relaxed);
-    let _ = pump_handle.await;
+    let _ = pump.stop().await;
 
     // Join: a task's own error is on the fault channel (drained below, in
     // fault order); a join failure is a panic, reported as its own error.
