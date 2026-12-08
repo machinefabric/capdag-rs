@@ -3789,10 +3789,32 @@ impl RelaySwitch {
         &self,
         timeout: std::time::Duration,
     ) -> Result<Option<Frame>, RelaySwitchError> {
-        let start = std::time::Instant::now();
+        self.next_master_frame(Some(tokio::time::Instant::now() + timeout), None).await
+    }
+
+    /// Wait for the next frame from any master until `stopped` says to stop.
+    ///
+    /// Returns Ok(Some(frame)) if a frame arrives, Ok(None) once `stopped`
+    /// is set (or its sender is gone), Err on error. A stop is seen at once
+    /// while the reader waits, for the receive lock or for a frame, and
+    /// never while a frame is being routed: one dequeued is always handled.
+    pub async fn read_from_masters_until(
+        &self,
+        stopped: &tokio::sync::watch::Receiver<bool>,
+    ) -> Result<Option<Frame>, RelaySwitchError> {
+        self.next_master_frame(None, Some(stopped)).await
+    }
+
+    /// The next frame from any master, read until `deadline` passes or
+    /// `stopped` says to stop, whichever is given.
+    async fn next_master_frame(
+        &self,
+        deadline: Option<tokio::time::Instant>,
+        stopped: Option<&tokio::sync::watch::Receiver<bool>>,
+    ) -> Result<Option<Frame>, RelaySwitchError> {
+        let mut stopped = stopped.cloned();
         loop {
-            let remaining = timeout.saturating_sub(start.elapsed());
-            if remaining.is_zero() {
+            if deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline) {
                 return Ok(None); // Timeout
             }
 
@@ -3801,17 +3823,33 @@ impl RelaySwitch {
             // routing table writes (request registration) complete
             // before the next frame is dequeued. Without this, a continuation
             // frame can be dequeued by a second pump before the first pump
-            // finishes inserting the REQ's routing entries.
-            let mut rx = self.frame_rx.lock().await;
-            let item = match tokio::time::timeout(remaining, rx.recv()).await {
-                Ok(Some(item)) => item,
-                Ok(None) => {
+            // finishes inserting the REQ's routing entries. Waiting for the
+            // lock and for a frame are both given up on a stop: neither has
+            // taken a frame yet.
+            let mut rx = tokio::select! {
+                biased;
+                _ = stop_asked(&mut stopped) => return Ok(None),
+                rx = self.frame_rx.lock() => rx,
+            };
+            let received = tokio::select! {
+                biased;
+                _ = stop_asked(&mut stopped) => return Ok(None),
+                received = async {
+                    match deadline {
+                        Some(deadline) => tokio::time::timeout_at(deadline, rx.recv()).await.ok(),
+                        None => Some(rx.recv().await),
+                    }
+                } => received,
+            };
+            let item = match received {
+                Some(Some(item)) => item,
+                Some(None) => {
                     drop(rx);
                     return Err(RelaySwitchError::Protocol(
                         "All masters disconnected".to_string(),
                     ));
                 }
-                Err(_elapsed) => {
+                None => {
                     drop(rx);
                     return Ok(None); // Timeout
                 }
@@ -5059,9 +5097,59 @@ impl Drop for RelaySwitch {
     }
 }
 
+/// A task that reads frames from a switch's masters while its owner waits on
+/// its own responses elsewhere, so the requests a master sends meanwhile (a
+/// cartridge's peer calls) are routed. Each frame it reads is handled by the
+/// switch; one that passes through, which nobody here owns, is dropped. It
+/// stops when asked, at once: between frames, never while one is being
+/// routed, so it is stopped with [`stop`](Self::stop) and never aborted.
+pub struct FramePump {
+    stop: tokio::sync::watch::Sender<bool>,
+    handle: tokio::task::JoinHandle<()>,
+}
+
+impl FramePump {
+    /// Start reading `switch`'s masters. `label` names the pump in what it
+    /// logs.
+    pub fn start(switch: Arc<RelaySwitch>, label: &'static str) -> Self {
+        let (stop, stopped) = tokio::sync::watch::channel(false);
+        let handle = tokio::spawn(async move {
+            loop {
+                match switch.read_from_masters_until(&stopped).await {
+                    Ok(Some(_passed_through)) => {}
+                    Ok(None) => break,
+                    Err(e) => {
+                        tracing::warn!("[{label}] relay error (continuing): {}", e);
+                    }
+                }
+            }
+        });
+        Self { stop, handle }
+    }
+
+    /// Stop reading, once the frame being routed (if any) is handled, and
+    /// wait for the task to end. The error is a panic of the task.
+    pub async fn stop(self) -> Result<(), tokio::task::JoinError> {
+        self.stop.send_replace(true);
+        self.handle.await
+    }
+}
+
 // =============================================================================
 // HELPER FUNCTIONS
 // =============================================================================
+
+/// Resolves once `stopped` says a reader is to stop, or its sender is gone
+/// (the reader's owner is, and nobody can ask any more); never, when there is
+/// no `stopped`.
+async fn stop_asked(stopped: &mut Option<tokio::sync::watch::Receiver<bool>>) {
+    match stopped {
+        Some(stopped) => {
+            let _ = stopped.wait_for(|stop| *stop).await;
+        }
+        None => std::future::pending::<()>().await,
+    }
+}
 
 /// The cap a request names, parsed where the request arrives: text that is no
 /// cap URN is a malformed request, never one that nothing serves.
@@ -10946,5 +11034,31 @@ mod tests {
             5 - 1 + 3,
             "window = seed - chunks + grants, never a bare running delta"
         );
+    }
+
+    // TEST7446: a frame pump asked to stop while it waits for a frame stops at
+    // once, never when a read of its would have timed out: whoever stops it
+    // (a run, once its last step is collected) is not kept waiting. The
+    // runtime's clock is paused, so any wait on a timer shows as time passed.
+    #[tokio::test(start_paused = true)]
+    async fn test7446_a_frame_pump_asked_to_stop_stops_at_once() {
+        let switch = Arc::new(
+            RelaySwitch::new(wrap_with_test_ids(vec![]), test_fabric_registry(), test_policy())
+                .await
+                .expect("empty relay switch must construct"),
+        );
+        let pump = FramePump::start(switch.clone(), "test pump");
+        // The pump is waiting on the switch, which receives nothing.
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+        let asked = tokio::time::Instant::now();
+        pump.stop().await.expect("the pump ends without a panic");
+        assert_eq!(asked.elapsed(), std::time::Duration::ZERO, "the pump stops without waiting on a timer");
+
+        // A pump stopped before it ever waits stops at once too.
+        let pump = FramePump::start(switch, "test pump");
+        let asked = tokio::time::Instant::now();
+        pump.stop().await.expect("the pump ends without a panic");
+        assert_eq!(asked.elapsed(), std::time::Duration::ZERO, "the pump stops without waiting on a timer");
     }
 }

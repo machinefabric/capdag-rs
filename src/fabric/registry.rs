@@ -414,6 +414,12 @@ pub struct FabricRegistry {
     /// counts to tell that the manifest's media are read once.
     #[cfg(test)]
     media_index_reads: AtomicUsize,
+    /// What the proved `endsOn` answered for each graph node asked about,
+    /// against `manifest`'s published media ([`PublishedEnds`]), once it has
+    /// been read: kept beside the manifest file (`published_ends_of`), and
+    /// forgotten only when a test helper changes that manifest's media.
+    /// Locked after `manifest` and `manifest_file`.
+    published_ends: Mutex<Option<PublishedEnds>>,
     offline_flag: Arc<AtomicBool>,
     fetch_queue_tx: Option<mpsc::UnboundedSender<FetchKey>>,
     fetch_in_queue: Arc<Mutex<HashSet<FetchKey>>>,
@@ -786,6 +792,7 @@ impl FabricRegistry {
             media_index: Mutex::new(None),
             #[cfg(test)]
             media_index_reads: AtomicUsize::new(0),
+            published_ends: Mutex::new(None),
             offline_flag,
             fetch_queue_tx,
             fetch_in_queue,
@@ -2452,12 +2459,36 @@ impl FabricRegistry {
     /// After a test helper changed the pinned manifest's media, while it
     /// holds `manifest` and `manifest_file`: the manifest is no longer the
     /// file it was read from, and what was read from its media (the media
-    /// index and the file media loaded by it) is no longer its own.
+    /// index, the file media loaded by it, and the ends-on answers) is no
+    /// longer its own.
     fn manifest_media_changed(&self, manifest_file: &mut Option<PathBuf>) -> Result<(), FabricRegistryError> {
         *manifest_file = None;
         *lock_cache(&self.media_index, "media index")? = None;
         *lock_cache(&self.file_media, "file media index")? = None;
+        *lock_cache(&self.published_ends, "ends-on answers")? = None;
         Ok(())
+    }
+
+    /// Each of `nodes` that ends on the media the pinned manifest publishes,
+    /// with what the proved model's `endsOn` answers for it: for each of its
+    /// parts, the first published definition the same as it, read complete,
+    /// in structural order. `media:` takes anything and names no definition,
+    /// so it is not among them.
+    ///
+    /// The answers are worked out once per node for the manifest this
+    /// registry is pinned at, and kept beside its manifest file
+    /// (`published_ends_of`): a node asked about before, by this command or
+    /// an earlier one, is answered without reading the manifest's media at
+    /// all. A manifest entry that is no media URN, and kept answers that
+    /// cannot be read, are the errors naming them.
+    pub fn nodes_ending_on_published(
+        &self,
+        nodes: &HashSet<crate::MediaUrn>,
+    ) -> Result<HashMap<crate::MediaUrn, Vec<crate::MediaUrn>>, FabricRegistryError> {
+        let manifest = lock_cache(&self.manifest, "manifest")?;
+        let manifest_file = lock_cache(&self.manifest_file, "manifest file")?;
+        let mut held = lock_cache(&self.published_ends, "ends-on answers")?;
+        published_ends_of(&self.cache_dir, manifest_file.as_deref(), &manifest, &mut held, nodes)
     }
 
     /// Name a media definition in the manifest without caching it: a test
@@ -2753,6 +2784,7 @@ impl FabricRegistry {
             media_index: Mutex::new(None),
             #[cfg(test)]
             media_index_reads: AtomicUsize::new(0),
+            published_ends: Mutex::new(None),
             offline_flag,
             fetch_queue_tx,
             fetch_in_queue,
@@ -2784,7 +2816,9 @@ pub(crate) struct PinnedEntries {
 /// Read, from the cache folder `cache_dir` of manifest `manifest`, every
 /// definition the manifest pins that is cached: each from the one file its
 /// key and pinned defver name, so nothing at another defver, and nothing
-/// another manifest version cached, is ever read.
+/// another manifest version cached, is ever read. Each kind's folder is
+/// listed once, and only the pins it holds an entry for are opened: a
+/// manifest pins far more definitions than a cache holds.
 ///
 /// An entry that is not there is not cached. One that is there and cannot be
 /// read, does not parse, or is not the definition and defver its path names
@@ -2797,8 +2831,11 @@ pub(crate) fn load_pinned_entries(
     manifest: &Manifest,
 ) -> Result<PinnedEntries, FabricRegistryError> {
     let mut entries = PinnedEntries::default();
+    let held = cache::HeldEntries::list(cache_dir, "caps")?;
     for (urn, &defver) in &manifest.caps {
-        let path = cache::entry_path(cache_dir, "caps", urn, defver);
+        let Some(path) = held.entry_path(urn, defver) else {
+            continue;
+        };
         let Some(entry) = cache::read_entry::<CapCacheEntry>(&path, "cap")? else {
             continue;
         };
@@ -2821,8 +2858,11 @@ pub(crate) fn load_pinned_entries(
         }
         entries.caps.insert(cached_urn, entry.definition);
     }
+    let held = cache::HeldEntries::list(cache_dir, "media")?;
     for (urn, &defver) in &manifest.media {
-        let path = cache::entry_path(cache_dir, "media", urn, defver);
+        let Some(path) = held.entry_path(urn, defver) else {
+            continue;
+        };
         let Some(entry) = cache::read_entry::<MediaCacheEntry>(&path, "media def")? else {
             continue;
         };
@@ -2840,8 +2880,11 @@ pub(crate) fn load_pinned_entries(
         }
         entries.media.insert(cached_urn, entry.spec);
     }
+    let held = cache::HeldEntries::list(cache_dir, "aliases")?;
     for (name, &defver) in &manifest.aliases {
-        let path = cache::entry_path(cache_dir, "aliases", name, defver);
+        let Some(path) = held.entry_path(name, defver) else {
+            continue;
+        };
         let Some(entry) = cache::read_entry::<AliasCacheEntry>(&path, "alias")? else {
             continue;
         };
@@ -2849,8 +2892,11 @@ pub(crate) fn load_pinned_entries(
             .map_err(|e| cache::corrupt(&path, "alias", &e.to_string()))?;
         entries.aliases.insert(entry.alias.name.clone(), entry.alias);
     }
+    let held = cache::HeldEntries::list(cache_dir, "dims")?;
     for (name, &defver) in &manifest.dims {
-        let path = cache::entry_path(cache_dir, "dims", name, defver);
+        let Some(path) = held.entry_path(name, defver) else {
+            continue;
+        };
         let Some(entry) = cache::read_entry::<DimCacheEntry>(&path, "dim")? else {
             continue;
         };
@@ -3777,17 +3823,10 @@ fn media_index_of(
     manifest_file: Option<&Path>,
     manifest: &Manifest,
 ) -> Result<MediaIndex, FabricRegistryError> {
-    use sha2::{Digest, Sha256};
     let Some(manifest_file) = manifest_file else {
         return derive_media_index(manifest);
     };
-    let bytes = fs::read(manifest_file).map_err(|e| {
-        FabricRegistryError::CacheError(format!(
-            "the cached manifest {} cannot be read: {e}",
-            manifest_file.display()
-        ))
-    })?;
-    let manifest_sha256 = format!("{:x}", Sha256::digest(&bytes));
+    let manifest_sha256 = manifest_file_sha256(manifest_file)?;
     let kept_file = cache_dir.join(cache::MEDIA_INDEX_FILE);
     if let Some(kept) = cache::read_entry::<KeptMediaIndex>(&kept_file, "media index")? {
         if kept.manifest_sha256 == manifest_sha256 {
@@ -3805,6 +3844,182 @@ fn media_index_of(
         "media index",
     )?;
     Ok(index)
+}
+
+/// The hash a manifest file's bytes are kept under: what the media index and
+/// the ends-on answers kept beside it were worked out from.
+fn manifest_file_sha256(manifest_file: &Path) -> Result<String, FabricRegistryError> {
+    use sha2::{Digest, Sha256};
+    let bytes = fs::read(manifest_file).map_err(|e| {
+        FabricRegistryError::CacheError(format!(
+            "the cached manifest {} cannot be read: {e}",
+            manifest_file.display()
+        ))
+    })?;
+    Ok(format!("{:x}", Sha256::digest(&bytes)))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times [`published_media`] has parsed a manifest's media on
+    /// this thread.
+    static PUBLISHED_MEDIA_PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times a manifest's published media were parsed on this thread:
+/// what a test of the kept ends-on answers counts.
+#[cfg(test)]
+pub(crate) fn published_media_parses() -> usize {
+    PUBLISHED_MEDIA_PARSES.with(|parses| parses.get())
+}
+
+/// The media `manifest` publishes that a node may end on: every one it names
+/// but `media:`, which takes anything and names no definition, in structural
+/// order, the order the proved `endsOn` takes the first match in. A manifest
+/// entry that is no media URN is an error naming it.
+fn published_media(manifest: &Manifest) -> Result<Vec<crate::MediaUrn>, FabricRegistryError> {
+    #[cfg(test)]
+    PUBLISHED_MEDIA_PARSES.with(|parses| parses.set(parses.get() + 1));
+    let mut published = Vec::with_capacity(manifest.media.len());
+    for urn in manifest.media.keys() {
+        let parsed = crate::MediaUrn::from_string(urn).map_err(|e| {
+            FabricRegistryError::ParseError(format!(
+                "manifest v{} names '{urn}' as a media definition, and it is no media URN: {e}",
+                manifest.version
+            ))
+        })?;
+        if !parsed.is_top() {
+            published.push(parsed);
+        }
+    }
+    published.sort();
+    Ok(published)
+}
+
+/// What the proved `endsOn` answered for the graph nodes asked about, against
+/// the media a manifest publishes ([`published_media`]): for each node, the
+/// published definition it ends on for each of its parts, or `None` when one
+/// of its parts is no published definition. One registry holds them for the
+/// manifest it is pinned at.
+#[derive(Debug)]
+pub(crate) struct PublishedEnds {
+    /// The file the answers are kept in and the hash of the manifest file
+    /// they are worked out from; `None` for a manifest made in memory, whose
+    /// answers are kept nowhere.
+    kept: Option<(PathBuf, String)>,
+    answers: HashMap<crate::MediaUrn, Option<Vec<crate::MediaUrn>>>,
+    /// The manifest's published media, once a node not answered yet needed
+    /// them.
+    published: Option<Vec<crate::MediaUrn>>,
+}
+
+/// The ends-on answers of a manifest, as they are kept beside it
+/// ([`cache::ENDS_ON_FILE`]): worked out from the manifest file whose bytes
+/// hash to `manifest_sha256`, each node and definition by its URN. A node
+/// that ends on nothing is `null`.
+#[derive(Debug, Serialize, Deserialize)]
+struct KeptEndsOn {
+    manifest_sha256: String,
+    ends_on: std::collections::BTreeMap<String, Option<Vec<String>>>,
+}
+
+/// The ends-on answers kept for the manifest file `manifest_file`, in the
+/// cache folder `cache_dir` of its version: those kept for its bytes, or
+/// none when nothing is kept for them (none kept yet, or kept for a manifest
+/// fetched before). Kept answers that cannot be read, or that name what is no
+/// media URN, are an error naming their file. A manifest with no file keeps
+/// nothing.
+fn kept_published_ends(
+    cache_dir: &Path,
+    manifest_file: Option<&Path>,
+) -> Result<PublishedEnds, FabricRegistryError> {
+    let mut held = PublishedEnds { kept: None, answers: HashMap::new(), published: None };
+    let Some(manifest_file) = manifest_file else {
+        return Ok(held);
+    };
+    let manifest_sha256 = manifest_file_sha256(manifest_file)?;
+    let kept_file = cache_dir.join(cache::ENDS_ON_FILE);
+    if let Some(kept) = cache::read_entry::<KeptEndsOn>(&kept_file, "ends-on answers")? {
+        if kept.manifest_sha256 == manifest_sha256 {
+            let parse = |urn: &str| {
+                crate::MediaUrn::from_string(urn).map_err(|e| {
+                    cache::corrupt(&kept_file, "ends-on answers", &format!("'{urn}' is no media URN: {e}"))
+                })
+            };
+            for (node, ends) in &kept.ends_on {
+                let ends = match ends {
+                    Some(ends) => Some(ends.iter().map(|end| parse(end)).collect::<Result<Vec<_>, _>>()?),
+                    None => None,
+                };
+                held.answers.insert(parse(node)?, ends);
+            }
+        }
+    }
+    held.kept = Some((kept_file, manifest_sha256));
+    Ok(held)
+}
+
+/// Each of `nodes` that ends on the media `manifest` publishes, with what
+/// the proved `endsOn` answers for it, as [`FabricRegistry::nodes_ending_on_published`]
+/// gives them. `held` is what the registry holds of the answers, read from
+/// the cache folder `cache_dir` the first time ([`kept_published_ends`]);
+/// `manifest_file` is the cached manifest file `manifest` was read from.
+///
+/// A node with no answer yet (none was asked about before, or a cartridge
+/// installed since brings it) is answered by the model against the
+/// manifest's published media, parsed once, and every answer is then kept
+/// beside the manifest file, replacing the file whole: a reader sees the
+/// answers before or after, never part of them. Two commands keeping answers
+/// at once may each keep only their own: a node whose answer is lost is
+/// worked out again when it is next asked about. Working answers out parses
+/// every media URN the manifest names (32,874 in manifest 21) and matches
+/// each node's parts against them, which a command that builds a graph would
+/// otherwise pay on every run.
+fn published_ends_of(
+    cache_dir: &Path,
+    manifest_file: Option<&Path>,
+    manifest: &Manifest,
+    held: &mut Option<PublishedEnds>,
+    nodes: &HashSet<crate::MediaUrn>,
+) -> Result<HashMap<crate::MediaUrn, Vec<crate::MediaUrn>>, FabricRegistryError> {
+    if held.is_none() {
+        *held = Some(kept_published_ends(cache_dir, manifest_file)?);
+    }
+    let held = held.as_mut().expect("the answers were just read");
+    let mut answered_now = false;
+    for node in nodes {
+        if held.answers.contains_key(node) {
+            continue;
+        }
+        if held.published.is_none() {
+            held.published = Some(published_media(manifest)?);
+        }
+        let published = held.published.as_deref().expect("the published media were just parsed");
+        held.answers.insert(node.clone(), node.ends_on(published));
+        answered_now = true;
+    }
+    if answered_now {
+        if let Some((kept_file, manifest_sha256)) = &held.kept {
+            let kept = KeptEndsOn {
+                manifest_sha256: manifest_sha256.clone(),
+                ends_on: held
+                    .answers
+                    .iter()
+                    .map(|(node, ends)| {
+                        (node.to_string(), ends.as_ref().map(|ends| ends.iter().map(|end| end.to_string()).collect()))
+                    })
+                    .collect(),
+            };
+            cache::store_entry(kept_file, &kept, "ends-on answers")?;
+        }
+    }
+    Ok(nodes
+        .iter()
+        .filter_map(|node| {
+            let ends = held.answers.get(node).cloned().flatten()?;
+            Some((node.clone(), ends))
+        })
+        .collect())
 }
 
 /// Refuse a manifest that pins a cap, media def, alias or dim at defver 0:
@@ -5760,6 +5975,201 @@ mod concurrent_cache_tests {
         );
     }
 
+    /// The manifest file every capdag library's ends-on fixtures were worked
+    /// out for (`tests/fixtures/ends_on/`): manifest 13, naming a CSV record
+    /// with and without `list`, a PDF, a PNG and `media:`.
+    const ENDS_ON_MANIFEST: &[u8] = include_bytes!("../../tests/fixtures/ends_on/manifest.json");
+
+    /// The ends-on answers each capdag library kept for `ENDS_ON_NODES`
+    /// against `ENDS_ON_MANIFEST`, by the library's name.
+    const ENDS_ON_WRITTEN: [(&str, &[u8]); 4] = [
+        ("rs", include_bytes!("../../tests/fixtures/ends_on/rs.json")),
+        ("go", include_bytes!("../../tests/fixtures/ends_on/go.json")),
+        ("py", include_bytes!("../../tests/fixtures/ends_on/py.json")),
+        ("objc", include_bytes!("../../tests/fixtures/ends_on/objc.json")),
+    ];
+
+    /// The nodes the ends-on fixtures answer: one whose two parts end on two
+    /// definitions, one that ends on itself, one with a part no definition is
+    /// (`jpeg`), and `media:`, which is no published definition.
+    const ENDS_ON_NODES: [&str; 4] = [
+        "media:enc=utf8;ext=csv;fmt=csv;?list;record",
+        "media:ext=pdf;pdf",
+        "media:ext=jpeg|png;image",
+        "media:",
+    ];
+
+    fn media_urns(urns: &[&str]) -> Vec<crate::MediaUrn> {
+        urns.iter().map(|urn| crate::MediaUrn::from_string(urn).unwrap()).collect()
+    }
+
+    fn ends_on_nodes(more: &[&str]) -> HashSet<crate::MediaUrn> {
+        media_urns(&ENDS_ON_NODES).into_iter().chain(media_urns(more)).collect()
+    }
+
+    /// `ENDS_ON_MANIFEST`, kept in `cache_dir` as a fetched manifest is, and
+    /// as read from there.
+    fn kept_ends_on_manifest(cache_dir: &Path) -> (Manifest, PathBuf) {
+        fs::create_dir_all(cache_dir).unwrap();
+        let file = cache_dir.join(cache::MANIFEST_FILE);
+        fs::write(&file, ENDS_ON_MANIFEST).unwrap();
+        (serde_json::from_slice(ENDS_ON_MANIFEST).unwrap(), file)
+    }
+
+    /// What the proved `endsOn` answers for `ENDS_ON_NODES` against the
+    /// fixture manifest's published media, each node that ends on them.
+    fn ends_on_answers() -> HashMap<crate::MediaUrn, Vec<crate::MediaUrn>> {
+        HashMap::from([
+            (
+                crate::MediaUrn::from_string("media:enc=utf8;ext=csv;fmt=csv;?list;record").unwrap(),
+                media_urns(&["media:enc=utf8;ext=csv;fmt=csv;record", "media:enc=utf8;ext=csv;fmt=csv;list;record"]),
+            ),
+            (crate::MediaUrn::from_string("media:ext=pdf;pdf").unwrap(), media_urns(&["media:ext=pdf;pdf"])),
+        ])
+    }
+
+    /// The node URNs the ends-on answers kept at `file` hold, in order.
+    fn kept_ends_on_nodes(file: &Path) -> Vec<String> {
+        let kept: serde_json::Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+        kept["ends_on"].as_object().unwrap().keys().cloned().collect()
+    }
+
+    // TEST7443: the proved endsOn's answers for a graph's nodes are worked out
+    // once per node and kept beside the manifest they were worked out from:
+    // the same nodes are answered alike with the kept file and without it,
+    // and with it the manifest's media are not read at all; a node the file
+    // does not hold yet is worked out and added, the others kept; a manifest
+    // file that changed has its answers worked out afresh and replaced; a
+    // manifest made in memory keeps nothing
+    #[test]
+    fn test7443_ends_on_answers_are_kept_beside_the_manifest() {
+        let dir = tempfile::TempDir::new().expect("temp dir");
+        let cache_dir = cache::version_dir(dir.path(), 13);
+        let (manifest, manifest_file) = kept_ends_on_manifest(&cache_dir);
+        let kept_file = cache_dir.join(cache::ENDS_ON_FILE);
+        let nodes = ends_on_nodes(&[]);
+
+        // Without the file: worked out by the model, and the same as the
+        // model answers each node itself.
+        let published = published_media(&manifest).unwrap();
+        let by_the_model: HashMap<crate::MediaUrn, Vec<crate::MediaUrn>> =
+            nodes.iter().filter_map(|node| Some((node.clone(), node.ends_on(&published)?))).collect();
+        assert_eq!(by_the_model, ends_on_answers());
+        let parses = published_media_parses();
+        let mut held = None;
+        let ending = published_ends_of(&cache_dir, Some(&manifest_file), &manifest, &mut held, &nodes).unwrap();
+        assert_eq!(ending, ends_on_answers());
+        assert_eq!(published_media_parses(), parses + 1, "the manifest's media are parsed once");
+        assert!(kept_file.is_file(), "the answers are kept beside the manifest");
+
+        // With the file, in a registry that holds nothing yet, and an entry
+        // that is no media URN in the manifest held in memory: the same
+        // answers, and no URN of the manifest was parsed.
+        let mut unparsable = manifest.clone();
+        unparsable.media.insert("not a media urn".to_string(), 1);
+        let mut held = None;
+        let ending = published_ends_of(&cache_dir, Some(&manifest_file), &unparsable, &mut held, &nodes).unwrap();
+        assert_eq!(ending, ends_on_answers());
+        assert_eq!(published_media_parses(), parses + 1, "the kept answers are read, the manifest's media are not");
+
+        // A node the file does not hold yet: worked out and added, the
+        // others kept.
+        let png = crate::MediaUrn::from_string("media:ext=png;image;png").unwrap();
+        let with_png = ends_on_nodes(&["media:ext=png;image;png"]);
+        let ending = published_ends_of(&cache_dir, Some(&manifest_file), &manifest, &mut held, &with_png).unwrap();
+        assert_eq!(ending[&png], vec![png.clone()]);
+        assert_eq!(published_media_parses(), parses + 2, "a node not answered yet is worked out");
+        let kept: serde_json::Value = serde_json::from_slice(&fs::read(&kept_file).unwrap()).unwrap();
+        assert_eq!(kept_ends_on_nodes(&kept_file).len(), ENDS_ON_NODES.len() + 1, "every node asked about is kept: {kept}");
+        assert!(kept["ends_on"]["media:ext=jpeg|png;image"].is_null(), "a node that ends on nothing is kept as such: {kept}");
+        published_ends_of(&cache_dir, Some(&manifest_file), &unparsable, &mut None, &with_png).unwrap();
+        assert_eq!(published_media_parses(), parses + 2, "every one of them is read back");
+
+        // The manifest file changed, and now publishes both shapes of the
+        // image node: the kept answers are not its own, and are worked out
+        // again and replaced.
+        let mut more = manifest.clone();
+        more.media.insert("media:ext=jpeg;image".to_string(), 1);
+        more.media.insert("media:ext=png;image".to_string(), 1);
+        fs::write(&manifest_file, serde_json::to_vec(&more).unwrap()).unwrap();
+        let ending = published_ends_of(&cache_dir, Some(&manifest_file), &more, &mut None, &nodes).unwrap();
+        assert_eq!(
+            ending[&crate::MediaUrn::from_string("media:ext=jpeg|png;image").unwrap()],
+            media_urns(&["media:ext=jpeg;image", "media:ext=png;image"])
+        );
+        assert_eq!(published_media_parses(), parses + 3, "a manifest file that changed is read afresh");
+        assert_eq!(kept_ends_on_nodes(&kept_file).len(), ENDS_ON_NODES.len(), "the kept answers are replaced");
+
+        let memory = tempfile::TempDir::new().expect("temp dir");
+        let memory_dir = cache::version_dir(memory.path(), 13);
+        fs::create_dir_all(&memory_dir).unwrap();
+        let ending = published_ends_of(&memory_dir, None, &manifest, &mut None, &nodes).unwrap();
+        assert_eq!(ending, ends_on_answers());
+        assert!(!memory_dir.join(cache::ENDS_ON_FILE).exists(), "nothing is kept for a manifest with no file");
+    }
+
+    // TEST7444: kept ends-on answers that cannot be read are an error naming
+    // their file and saying how to have them worked out again, never taken
+    // for answers or worked out again in silence: a file that does not parse,
+    // one that lacks a field, and one naming what is no media URN
+    #[test]
+    fn test7444_corrupt_kept_ends_on_answers_are_an_error_naming_the_file() {
+        let dir = tempfile::TempDir::new().expect("temp dir");
+        let cache_dir = cache::version_dir(dir.path(), 13);
+        let (manifest, manifest_file) = kept_ends_on_manifest(&cache_dir);
+        let kept_file = cache_dir.join(cache::ENDS_ON_FILE);
+        let sha = serde_json::from_slice::<serde_json::Value>(ENDS_ON_WRITTEN[0].1).unwrap()["manifest_sha256"].clone();
+        for corrupt in [
+            "{\"manifest_sha256\": \"ab".to_string(),
+            serde_json::json!({ "manifest_sha256": sha }).to_string(),
+            serde_json::json!({ "manifest_sha256": sha, "ends_on": { "media:ext=pdf;pdf": ["not a media urn"] } }).to_string(),
+        ] {
+            fs::write(&kept_file, &corrupt).unwrap();
+            let error = published_ends_of(&cache_dir, Some(&manifest_file), &manifest, &mut None, &ends_on_nodes(&[]))
+                .expect_err("corrupt answers are an error");
+            let message = error.to_string();
+            assert!(matches!(error, FabricRegistryError::CacheError(_)), "{error:?}");
+            assert!(message.contains(&kept_file.display().to_string()), "names the file: {message}");
+            assert!(message.contains("corrupt"), "{message}");
+            assert!(message.contains("remove the file, or run `capdag cache clear`"), "{message}");
+            assert_eq!(fs::read_to_string(&kept_file).unwrap(), corrupt, "the file is left for whoever reads the error");
+        }
+    }
+
+    // TEST7445: every capdag library reads the ends-on answers any of them
+    // kept: each one's answers for the fixture nodes are read back, not
+    // worked out again, and are the same; and the answers this library keeps
+    // are the ones its fixture holds, byte for byte
+    #[test]
+    fn test7445_every_library_reads_the_ends_on_answers_any_of_them_kept() {
+        let parses = published_media_parses();
+        for (library, written) in ENDS_ON_WRITTEN {
+            let dir = tempfile::TempDir::new().expect("temp dir");
+            let cache_dir = cache::version_dir(dir.path(), 13);
+            let (manifest, manifest_file) = kept_ends_on_manifest(&cache_dir);
+            fs::write(cache_dir.join(cache::ENDS_ON_FILE), written).unwrap();
+            let mut unparsable = manifest.clone();
+            unparsable.media.insert("not a media urn".to_string(), 1);
+            assert_eq!(
+                published_ends_of(&cache_dir, Some(&manifest_file), &unparsable, &mut None, &ends_on_nodes(&[]))
+                    .unwrap_or_else(|e| panic!("the answers {library} kept are read: {e}")),
+                ends_on_answers(),
+                "the answers {library} kept"
+            );
+        }
+        assert_eq!(published_media_parses(), parses, "every library's answers are read back");
+
+        let dir = tempfile::TempDir::new().expect("temp dir");
+        let cache_dir = cache::version_dir(dir.path(), 13);
+        let (manifest, manifest_file) = kept_ends_on_manifest(&cache_dir);
+        published_ends_of(&cache_dir, Some(&manifest_file), &manifest, &mut None, &ends_on_nodes(&[])).unwrap();
+        assert_eq!(
+            String::from_utf8(fs::read(cache_dir.join(cache::ENDS_ON_FILE)).unwrap()).unwrap(),
+            String::from_utf8(ENDS_ON_WRITTEN[0].1.to_vec()).unwrap(),
+            "the Rust library keeps the answers its fixture holds"
+        );
+    }
+
     // TEST1992: an entry that is there and is not what its path names is
     // reported naming its file, and left where it is; it is never taken for
     // a missing entry. That covers a body that does not parse, one holding
@@ -5796,6 +6206,44 @@ mod concurrent_cache_tests {
             .expect_err("a corrupt manifest is an error, not a fetch");
         assert!(error.to_string().contains(&manifest_file.display().to_string()), "{error}");
         assert!(manifest_file.is_file());
+    }
+
+    // TEST7442: opening a cache reads only the entries it holds. A manifest
+    // pins far more definitions than a cache holds (fabric manifest 21 pins
+    // some 33,000 media, a machine caches a few hundred), and each pin must
+    // not cost an attempt to open a file that is not there. What is held is
+    // checked as before: an entry that is not what its path names is refused,
+    // naming its file.
+    #[test]
+    fn test7442_opening_a_cache_reads_only_the_entries_it_holds() {
+        let dir = tempfile::TempDir::new().expect("temp dir");
+        let cache_dir = cache::version_dir(dir.path(), 21);
+        let mut manifest = Manifest::empty(21);
+        for n in 0..10_000 {
+            manifest.media.insert(normalize_media_urn(&format!("media:pinned;n={n}")).unwrap(), 1);
+        }
+        let held = [normalize_media_urn("media:pinned;n=7").unwrap(), normalize_media_urn("media:pinned;n=9001").unwrap()];
+        for urn in &held {
+            let spec = StoredMediaDef { urn: urn.clone(), version: 1, title: urn.clone(), ..StoredMediaDef::default() };
+            cache::store_entry(&cache::entry_path(&cache_dir, "media", urn, 1), &MediaCacheEntry { spec }, "media def")
+                .expect("the entry is written");
+        }
+
+        let before = cache::entries_opened();
+        let loaded = load_pinned_entries(&cache_dir, &manifest).expect("the cache opens");
+        assert_eq!(cache::entries_opened() - before, held.len(), "only the held entries are opened");
+        let mut found: Vec<&String> = loaded.media.keys().collect();
+        found.sort();
+        let mut expected: Vec<&String> = held.iter().collect();
+        expected.sort();
+        assert_eq!(found, expected, "every held entry is loaded");
+
+        let file = cache::entry_path(&cache_dir, "media", &held[0], 1);
+        let other = StoredMediaDef { urn: held[0].clone(), version: 2, ..StoredMediaDef::default() };
+        cache::store_entry(&file, &MediaCacheEntry { spec: other }, "media def").unwrap();
+        let error = load_pinned_entries(&cache_dir, &manifest).expect_err("a held entry at another defver is an error");
+        assert!(error.to_string().contains(&file.display().to_string()), "names the file: {error}");
+        assert!(error.to_string().contains("defver 2"), "{error}");
     }
 
     // TEST1993: clearing a manifest version's cache empties its folder and
