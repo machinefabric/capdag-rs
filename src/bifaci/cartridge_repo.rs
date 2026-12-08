@@ -23,8 +23,11 @@ pub enum CartridgeRepoError {
     HttpError(String),
     #[error("Failed to parse registry response: {0}")]
     ParseError(String),
-    #[error("Registry request failed with status {0}")]
-    StatusError(u16),
+    /// A registry URL answered with a status that is not a success. `url` is
+    /// the URL that answered — the charter's or the manifest's — so the error
+    /// names what is missing or broken, not only the registry it belongs to.
+    #[error("{url} answered HTTP {status}")]
+    StatusError { url: String, status: u16 },
     #[error("Network access blocked: {0}")]
     NetworkBlocked(String),
     /// The manifest carries no signature sidecar where one is required. There
@@ -61,7 +64,7 @@ impl From<crate::bifaci::charter::CharterFetchError> for CartridgeRepoError {
             CharterFetchError::Offline(_) => Self::NetworkBlocked(detail),
             CharterFetchError::Unreachable { .. } => Self::HttpError(detail),
             CharterFetchError::Unchartered { .. } => Self::Unchartered(detail),
-            CharterFetchError::Http { status, .. } => Self::StatusError(status),
+            CharterFetchError::Http { url, status } => Self::StatusError { url, status },
             CharterFetchError::Refused { error, .. } => {
                 Self::CharterRefused { reason: error.reason().into(), detail }
             }
@@ -91,10 +94,10 @@ impl CartridgeRepoError {
                 detail,
                 checked_at_unix_seconds,
             ),
-            Self::StatusError(status) => RegistryVerdict::http_error(
+            Self::StatusError { status, .. } => RegistryVerdict::http_error(
                 registry_url,
                 *status,
-                format!("registry answered HTTP {status}"),
+                self.to_string(),
                 checked_at_unix_seconds,
             ),
             Self::NetworkBlocked(detail) => RegistryVerdict::stated(
@@ -952,11 +955,13 @@ impl CartridgeRepo {
     /// no charter, or one whose charter is refused, is never asked for a
     /// manifest. Its charter must name this client's fabric.
     ///
-    /// 404 is treated as "no cartridges published yet" — equivalent to
-    /// an empty manifest. Any other non-success status, network failure,
-    /// JSON-parse error, or schema validation error surfaces as a hard
-    /// `CartridgeRepoError`. There is no fallback to a stale cached
-    /// shape — the manifest is the source of truth.
+    /// A manifest that cannot be read — any non-success status, 404
+    /// included, a network failure, a body that is not JSON or not this
+    /// schema — is a hard `CartridgeRepoError` naming the manifest's URL and
+    /// the cause ([`Self::read_manifest`]). A registry with no cartridges is a
+    /// manifest that lists none, never a manifest that is not there. There is
+    /// no fallback to a stale cached shape — the manifest is the source of
+    /// truth.
     async fn fetch_registry(&self, repo_url: &str) -> Result<CartridgeRegistryResponse> {
         if self.offline_flag.load(Ordering::Relaxed) {
             return Err(CartridgeRepoError::NetworkBlocked(format!(
@@ -996,7 +1001,22 @@ impl CartridgeRepo {
                 detail: format!("the charter of {repo_url}: {e}"),
             })?;
         self.admit_charter(repo_url, charter).await?;
+        self.read_manifest(repo_url, &manifest_url).await
+    }
 
+    /// Fetch the cartridge manifest of `repo_url` from `manifest_url`, where
+    /// its verified charter says it is, verify it when trust is configured,
+    /// and flatten it into the cache's shape.
+    ///
+    /// Every failure names `manifest_url` and its cause. A 404 is the
+    /// manifest missing, not a registry with no cartridges: read as empty, it
+    /// would tell a user that no cartridge provides caps the registry does
+    /// provide once its manifest is published.
+    async fn read_manifest(
+        &self,
+        repo_url: &str,
+        manifest_url: &str,
+    ) -> Result<CartridgeRegistryResponse> {
         // The manifest is mutable and signed by a separate sidecar object; a
         // CDN may cache the two from DIFFERENT publishes, which fails
         // signature verification (and, downstream, artifact sha checks) with
@@ -1019,16 +1039,11 @@ impl CartridgeRepo {
                 ))
             })?;
 
-        if response.status().as_u16() == 404 {
-            // Manifest not published yet. Return an empty response so
-            // the cache reflects "no cartridges available" without
-            // poisoning future syncs.
-            return Ok(CartridgeRegistryResponse {
-                cartridges: Vec::new(),
-            });
-        }
         if !response.status().is_success() {
-            return Err(CartridgeRepoError::StatusError(response.status().as_u16()));
+            return Err(CartridgeRepoError::StatusError {
+                url: manifest_url.to_string(),
+                status: response.status().as_u16(),
+            });
         }
 
         // Two-step parse so the error message names the precise failure
@@ -1044,8 +1059,8 @@ impl CartridgeRepo {
             .to_string();
         let body_bytes = response.bytes().await.map_err(|e| {
             CartridgeRepoError::HttpError(format!(
-                "Failed to read body from {} (status={}, content-type={}): {}",
-                repo_url, status, content_type, e
+                "Failed to read the manifest of {} from {} (status={}, content-type={}): {}",
+                repo_url, manifest_url, status, content_type, e
             ))
         })?;
         let body_len = body_bytes.len();
@@ -1058,7 +1073,7 @@ impl CartridgeRepo {
         let trust = self.trust.read().await.clone();
         if let Some(trust) = trust {
             let release_keys = self
-                .verify_manifest_sidecar(repo_url, &manifest_url, cache_bust, &body_bytes, &trust)
+                .verify_manifest_sidecar(repo_url, manifest_url, cache_bust, &body_bytes, &trust)
                 .await?;
             self.verified_release_keys
                 .write()
@@ -1083,8 +1098,9 @@ impl CartridgeRepo {
                 "[CartridgeRepo] manifest JSON parse failed"
             );
             CartridgeRepoError::ParseError(format!(
-                "Failed to parse from {} (status={}, content-type={}, body_len={}): {} at line {} col {}",
+                "The manifest of {} at {} did not parse (status={}, content-type={}, body_len={}): {} at line {} col {}",
                 repo_url,
+                manifest_url,
                 status,
                 content_type,
                 body_len,
@@ -1101,9 +1117,9 @@ impl CartridgeRepo {
         // way, refuse to ingest; identity downstream depends on this string.
         if manifest.registry_url != repo_url {
             return Err(CartridgeRepoError::ParseError(format!(
-                "The manifest of {} declares registry_url='{}' — it must be the registry's \
+                "The manifest of {} at {} declares registry_url='{}' — it must be the registry's \
                  anchor, byte-for-byte",
-                repo_url, manifest.registry_url
+                repo_url, manifest_url, manifest.registry_url
             )));
         }
 
@@ -1113,7 +1129,13 @@ impl CartridgeRepo {
         // across the cache. The server stamps `registry_url` from the
         // URL we just fetched the manifest from — verbatim string,
         // identity comparison downstream is byte equality.
-        let server = CartridgeRepoServer::new(manifest, repo_url, &self.expected_fabric_url)?;
+        let server = CartridgeRepoServer::new(manifest, repo_url, &self.expected_fabric_url)
+            .map_err(|e| match e {
+                CartridgeRepoError::ParseError(detail) => CartridgeRepoError::ParseError(format!(
+                    "The manifest of {repo_url} at {manifest_url}: {detail}"
+                )),
+                other => other,
+            })?;
         server.get_cartridges()
     }
 
@@ -3350,7 +3372,7 @@ pub(crate) mod tests {
                 RegistryVerdictState::Malformed,
             ),
             (
-                CartridgeRepoError::StatusError(503),
+                CartridgeRepoError::StatusError { url: URL.into(), status: 503 },
                 RegistryVerdictState::HttpError,
             ),
             (
@@ -3399,8 +3421,137 @@ pub(crate) mod tests {
 
         // An HTTP failure keeps its status: 404 and 503 are different
         // situations for whoever has to act on them.
-        let http = CartridgeRepoError::StatusError(404).verdict(URL, now);
+        let http = CartridgeRepoError::StatusError { url: URL.into(), status: 404 }.verdict(URL, now);
         assert_eq!(http.http_status, Some(404));
+    }
+
+    // ----------------------------------------------------------------------
+    // Reading a registry's manifest from where its charter says it is.
+    // ----------------------------------------------------------------------
+
+    /// A stub registry answering its manifest's path with `answer(anchor)`
+    /// and every other path with 500, a repo that reads it, the registry's
+    /// anchor and its manifest's URL.
+    async fn manifest_stub(
+        answer: impl Fn(&str) -> crate::fabric::stub_registry::Answer + Send + Sync + 'static,
+    ) -> (crate::fabric::stub_registry::StubRegistry, CartridgeRepo, String, String) {
+        use crate::fabric::stub_registry::{Answer, StubRegistry};
+        let manifest_path = format!("/cartridges/v{}/manifest", crate::CARTRIDGE_REGISTRY_VERSION);
+        let wanted = manifest_path.clone();
+        let anchor_of_stub: Arc<std::sync::OnceLock<String>> = Arc::default();
+        let anchor_seen = Arc::clone(&anchor_of_stub);
+        let stub = StubRegistry::start(move |path| {
+            if path.split('?').next() == Some(wanted.as_str()) {
+                answer(anchor_seen.get().expect("the anchor is set before anything is asked"))
+            } else {
+                Answer::Status(500)
+            }
+        })
+        .await;
+        let anchor = format!("{}/cartridges", stub.anchor);
+        anchor_of_stub.set(anchor.clone()).expect("the anchor is set once");
+        let manifest_url = format!("{}{manifest_path}", stub.anchor);
+        let repo = CartridgeRepo::new(3600, TEST_FABRIC_URL, test_charter_trust());
+        (stub, repo, anchor, manifest_url)
+    }
+
+    /// A manifest of `anchor` that lists no cartridges, as JSON.
+    fn empty_manifest_of(anchor: &str) -> Vec<u8> {
+        let mut registry = build_registry(vec![]);
+        registry.registry_url = anchor.to_string();
+        serde_json::to_vec(&registry).expect("a registry serializes")
+    }
+
+    /// The failed read's verdict, and the error a manager bound to this
+    /// registry stops with, as `CartridgeManager::init` words it.
+    fn stopped_with(error: &CartridgeRepoError, anchor: &str) -> (RegistryVerdict, String) {
+        let verdict = error.verdict(anchor, 1_700_000_000);
+        let said = format!("cartridge registry '{anchor}' is {}: {}", verdict.state.wire_name(), verdict.detail);
+        (verdict, said)
+    }
+
+    // TEST23642: a registry whose manifest is missing (404) is an error naming
+    // the manifest's URL and the status — never a registry with no cartridges,
+    // which would tell a user that nothing provides caps the registry does.
+    #[tokio::test]
+    async fn test23642_a_missing_manifest_is_an_error_naming_its_url() {
+        use crate::fabric::stub_registry::Answer;
+        let (_stub, repo, anchor, manifest_url) = manifest_stub(|_| Answer::Status(404)).await;
+        let error = repo
+            .read_manifest(&anchor, &manifest_url)
+            .await
+            .expect_err("a missing manifest is not an empty registry");
+        assert!(
+            matches!(&error, CartridgeRepoError::StatusError { url, status: 404 } if *url == manifest_url),
+            "{error:?}"
+        );
+        let (verdict, said) = stopped_with(&error, &anchor);
+        assert_eq!(verdict.state, RegistryVerdictState::HttpError);
+        assert_eq!(verdict.http_status, Some(404));
+        assert!(!verdict.permits_attachment());
+        assert!(said.contains(&anchor) && said.contains(&manifest_url) && said.contains("HTTP 404"), "{said}");
+    }
+
+    // TEST23643: a manifest answered with any other HTTP error is an error
+    // naming the manifest's URL and that status.
+    #[tokio::test]
+    async fn test23643_a_manifest_answered_with_an_http_error_is_an_error_naming_its_url() {
+        use crate::fabric::stub_registry::Answer;
+        for status in [403u16, 500, 503] {
+            let (_stub, repo, anchor, manifest_url) = manifest_stub(move |_| Answer::Status(status)).await;
+            let error = repo
+                .read_manifest(&anchor, &manifest_url)
+                .await
+                .expect_err("an HTTP error is not a manifest");
+            let (verdict, said) = stopped_with(&error, &anchor);
+            assert_eq!(verdict.state, RegistryVerdictState::HttpError, "{error}");
+            assert_eq!(verdict.http_status, Some(status), "{error}");
+            assert!(said.contains(&manifest_url) && said.contains(&format!("HTTP {status}")), "{said}");
+        }
+    }
+
+    // TEST23644: a manifest that cannot be read — not JSON, JSON that is not a
+    // registry, or a registry of another schema — is an error naming the
+    // manifest's URL and what was wrong with it.
+    #[tokio::test]
+    async fn test23644_an_unreadable_manifest_is_an_error_naming_its_url() {
+        use crate::fabric::stub_registry::Answer;
+        fn other_schema(anchor: &str) -> Vec<u8> {
+            let mut registry: serde_json::Value =
+                serde_json::from_slice(&empty_manifest_of(anchor)).expect("the manifest is JSON");
+            registry["schemaVersion"] = serde_json::json!("1.0");
+            serde_json::to_vec(&registry).expect("JSON serializes")
+        }
+        let cases: [(&str, fn(&str) -> Vec<u8>, &str); 3] = [
+            ("not JSON", |_| b"<html>not found</html>".to_vec(), "did not parse"),
+            ("not a registry", |_| br#"{"cartridges": []}"#.to_vec(), "did not parse"),
+            ("another schema", other_schema, "schema version: 1.0"),
+        ];
+        for (what, body, cause) in cases {
+            let (_stub, repo, anchor, manifest_url) = manifest_stub(move |anchor| Answer::Body(body(anchor))).await;
+            let error = repo
+                .read_manifest(&anchor, &manifest_url)
+                .await
+                .expect_err("an unreadable manifest is not an empty registry");
+            assert!(matches!(error, CartridgeRepoError::ParseError(_)), "{what}: {error:?}");
+            let (verdict, said) = stopped_with(&error, &anchor);
+            assert_eq!(verdict.state, RegistryVerdictState::Malformed, "{what}");
+            assert!(said.contains(&manifest_url) && said.contains(cause), "{what}: {said}");
+        }
+    }
+
+    // TEST23645: a manifest that lists no cartridges reads as a registry with
+    // none — an ordinary empty result.
+    #[tokio::test]
+    async fn test23645_a_manifest_listing_no_cartridges_reads_as_empty() {
+        use crate::fabric::stub_registry::Answer;
+        let (_stub, repo, anchor, manifest_url) =
+            manifest_stub(|anchor| Answer::Body(empty_manifest_of(anchor))).await;
+        let read = repo
+            .read_manifest(&anchor, &manifest_url)
+            .await
+            .expect("a manifest listing no cartridges reads");
+        assert!(read.cartridges.is_empty());
     }
 
     /// Hold `registry` as the synced cartridges of `registry_url`, under a
