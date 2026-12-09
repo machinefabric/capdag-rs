@@ -2,7 +2,7 @@
   "lean_version": "4.35.0",
   "lean_githash": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
   "bir_version": 3,
-  "generator_version": "1.131.83",
+  "generator_version": "1.132.0",
   "runtime_abi": 3,
   "modules": [
     "Init.Prelude",

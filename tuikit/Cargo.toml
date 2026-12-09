@@ -4,7 +4,7 @@ description = "The capdag command's terminal interface: its surfaces, flags and 
 edition = "2021"
 license = "MIT"
 name = "capdag-tuikit"
-version = "1.1198.68"
+version = "1.1199.77"
 
 [dependencies]
 # The library the commands work with: its own types, notation, planning and
@@ -37,7 +37,7 @@ unicode-width = "0.2"
 # lungo.toml): what the command decides of every command line. The generated
 # code is lungo's of the same version, so the runtime is pinned exactly.
 [dependencies.lungo]
-version = "=1.131.83"
+version = "=1.132.0"
 
 # The terminal a journey is played on, read as a person sees it.
 [target.'cfg(unix)'.dependencies]

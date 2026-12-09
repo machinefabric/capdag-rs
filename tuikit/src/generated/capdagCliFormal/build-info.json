@@ -1,10 +1,10 @@
 {
-  "build_key": "1cd334a57af2b3cb7bb86cd898178f8305318fffe02877cfd9cb7ec359844618",
+  "build_key": "0da290394a17add32f2f6bebd220b0b35ed8bfc4c9c9cfb03b97d84c98050f11",
   "lean_version": "4.35.0",
   "lean_githash": "eb6cafb7290e8bd5f2937522d8d804f58f02bafc",
   "bir_version": 3,
   "adapter_version": 4,
-  "lungo_version": "1.131.83",
+  "lungo_version": "1.132.0",
   "runtime_abi": 3,
   "worker_identity": "9b8e5fe2dfbb24cf810aa92ddc549008037a4c8a3d2bb311d9c30de148b41bd8",
   "input_digests": {
@@ -34,10 +34,10 @@
   "project": ".",
   "link_directives": [],
   "output_digests": {
-    "assurance.json": "15bf9b5ced2cdf72722bb226573087585cffd2862b5445bf9d0d5d0e2c57bae6",
-    "capdagCliFormal.rs": "dd90fc3cda9294c6e3357fb45ee329ac68272fbc3363690f49515a793bc2d86e",
+    "assurance.json": "c5e361bb2f5641f5b7d82315323880fd6a553e2c73b5b33fa5c1c46975c4f06e",
+    "capdagCliFormal.rs": "25b31c2f3108dfd39755a50fc4b6180616fa416916b9d18d0f73ec56eaa33786",
     "externs.json": "33811348ca40a11dfcefd90b2756a3483349689eb7bc37fc9c041153ced65e48",
-    "manifest.json": "33a20025dd8bf4fa40cae0c965b9dda9ebc543b9c02d693e549b9a2c1181ebb3",
+    "manifest.json": "8cd7dfa6908eb53fe6519da85c3eb33f6f48e38c60657bde3341248e82f5b7aa",
     "modules/CapdagCli-Cli.rs": "58874f113c00f05e1747771aeae88bba08c39882af26b0388ce4bd5e87ff0462",
     "modules/CapdagCli-Line.rs": "6c78e3bca3b1ffbc8551d439f93f6aae42297d4003231f75d3ad36a157b8903c",
     "modules/Init-Core.rs": "97cf4629d1b8ad8e2726027254994015d4d6d028e600f6088698d8f2bd18595e",

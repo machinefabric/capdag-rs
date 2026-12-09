@@ -1,10 +1,10 @@
 {
-  "build_key": "27a19c6b47e6532bdf735d73c27510050c529da22f5de93288632dedd5afad61",
+  "build_key": "5a699d4c83cb0f870905587e3510fc32111568e95b4c980eb1ef2859c986d6eb",
   "lean_version": "4.34.1",
   "lean_githash": "5045d0056413266e57c625dcd7c365b10e377c52",
   "bir_version": 3,
   "adapter_version": 4,
-  "lungo_version": "1.131.83",
+  "lungo_version": "1.132.0",
   "runtime_abi": 3,
   "worker_identity": "a561ef74b285bd1c35aebae9b10d738e750893558d6a1ec0003dedec8dc31010",
   "input_digests": {
@@ -61,10 +61,10 @@
   "project": ".",
   "link_directives": [],
   "output_digests": {
-    "assurance.json": "c872f92f1b35c6902d7723a881b200926aec6f13095ac7a31f491989aaf744cf",
-    "capdagFormal.rs": "9ddbe5d8cc00460a19c568b0af85da2e3c25db4f4a746092571720e650bb3324",
+    "assurance.json": "5041b370c22c4e2b3a381fbbb7de8b20d86e1fe5c95dae731bc9ec96595c7bab",
+    "capdagFormal.rs": "c856bfc4e66d2bbd76a749f763cf1d4f9e63a4696a18ad2b87415736ac137521",
     "externs.json": "d0143e47f587e4116a4ba2218ecf58019a3b3ff5e6c2418e6aa2e0e08a3de20b",
-    "manifest.json": "35dfc965e23cda0ab2df93c8073517d2a615b5c8c7b743cf75f716dffc7f135f",
+    "manifest.json": "874082f0279796664339878b3d23da2c4ca540e995924e2f492420d01a208c5e",
     "modules/CapDAG-Bifaci-Credit.rs": "509dd16935fe684396c3804281cc985dc1e466ed0784c3aa0a30bcdf84a59824",
     "modules/CapDAG-Bifaci-Flow.rs": "5c20191f8f8f116824d971b856a391fcfacd6128327408cfa2b542a4bef2c7b8",
     "modules/CapDAG-Bifaci-Hold.rs": "d3b871c7f1ad0f8364f8dcde065558aac6ff96c6c5902cbef8acacaac16e0e19",
