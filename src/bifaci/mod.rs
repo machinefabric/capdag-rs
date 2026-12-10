@@ -35,6 +35,8 @@ pub mod stats;
 #[cfg(test)]
 mod conformance_tests;
 #[cfg(test)]
+pub(crate) mod logged;
+#[cfg(test)]
 mod integration_tests;
 #[cfg(test)]
 mod peer_hold_tests;

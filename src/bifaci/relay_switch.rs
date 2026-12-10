@@ -820,7 +820,9 @@ impl MasterRetirement {
         self.0.store(true, Ordering::SeqCst);
     }
 
-    fn is_retired(&self) -> bool {
+    /// Whether the owner has retired the connection: its end from here on
+    /// is expected.
+    pub fn is_retired(&self) -> bool {
         self.0.load(Ordering::SeqCst)
     }
 }
@@ -10646,33 +10648,9 @@ mod tests {
     /// owner first or not, with a request pending on it: what was logged at
     /// warn and above meanwhile, and the code of the ERR the request got.
     async fn end_of_a_master(retire: bool) -> (Vec<(tracing::Level, String)>, Option<String>) {
-        use tracing_subscriber::layer::{Context, SubscriberExt};
-        use tracing_subscriber::Layer;
-
-        struct Collect(Arc<std::sync::Mutex<Vec<(tracing::Level, String)>>>);
-        impl<S: tracing::Subscriber> Layer<S> for Collect {
-            fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
-                struct Message(String);
-                impl tracing::field::Visit for Message {
-                    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-                        if field.name() == "message" {
-                            self.0 = format!("{value:?}");
-                        }
-                    }
-                }
-                let level = *event.metadata().level();
-                if level <= tracing::Level::WARN {
-                    let mut message = Message(String::new());
-                    event.record(&mut message);
-                    self.0.lock().unwrap().push((level, message.0));
-                }
-            }
-        }
-        let logged = Arc::new(std::sync::Mutex::new(Vec::new()));
         // This test's runtime runs every task on this thread, the switch's
         // reader included, so the thread's subscriber sees all they log.
-        let _collecting =
-            tracing::subscriber::set_default(tracing_subscriber::registry().with(Collect(Arc::clone(&logged))));
+        let (_collecting, logged) = crate::bifaci::logged::collect();
 
         let (engine_socket, slave_socket) = UnixStream::pair().expect("socket pair");
         let limits = Limits::default();
@@ -10726,7 +10704,13 @@ mod tests {
             .expect("the end of a master is handled");
 
         let delivered = rx.recv().await.expect("the pending request is answered");
-        let logged = logged.lock().unwrap().clone();
+        let logged = logged
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(level, _)| *level <= tracing::Level::WARN)
+            .cloned()
+            .collect();
         (logged, delivered.error_code().map(str::to_string))
     }
 

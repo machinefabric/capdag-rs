@@ -244,6 +244,11 @@ const FILES: &[(&str, &str)] = &[
     ("loud.machine", "[words cap:in=\"media:enc=utf8\";test-dag-words;out=\"media:dag-word;enc=utf8\"]\n[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[doc -> words -> w]\n[w -> shout -> loud]\n"),
     ("say.machine", "[say cap:in=\"media:void\";test-dag-say;out=\"media:dag-said;enc=utf8\"]\n[words cap:in=\"media:enc=utf8\";test-dag-words;out=\"media:dag-word;enc=utf8\"]\n[(text=\"hello brave world\") -> say -> s]\n[s -> words -> w]\n"),
     ("refuses.machine", "[words cap:in=\"media:enc=utf8\";test-dag-words;out=\"media:dag-word;enc=utf8\"]\n[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[doc -> words -> w]\n[(w, fail-on=\"brave\") -> shout -> loud]\n"),
+    // A map whose last item is refused while the items before it are still
+    // running: each of those takes far longer than any run takes to refuse,
+    // so the refusal ends the map with them in flight, and only a refusal
+    // that fails to cancel them lets them end.
+    ("refuses-last.machine", "[words cap:in=\"media:enc=utf8\";test-dag-words;out=\"media:dag-word;enc=utf8\"]\n[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[doc -> words -> w]\n[(w, fail-on=\"world\", delay-ms=30000) -> shout -> loud]\n"),
     ("brave.txt", "brave"),
     ("refuses-one.machine", "[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[(doc, fail-on=\"brave\") -> shout -> loud]\n"),
     ("tolerates.machine", "[words cap:in=\"media:enc=utf8\";test-dag-words;out=\"media:dag-word;enc=utf8\"]\n[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[doc -> words -> w]\n[(w, fail-on=\"brave\") -> shout{on_error=absent} -> loud]\n"),
@@ -373,7 +378,7 @@ static CASES: &[Case] = &[
     Case::pipes("run_machine_refused_json", &["--json", "run", "refuses-one.machine", "brave.txt", DEV, CARTRIDGE]),
     Case::pipes("run_machine_tolerated", &["run", "tolerates-one.machine", "brave.txt", DEV, CARTRIDGE]),
     Case::pipes("run_machine_map", &["run", "loud.machine", "in.txt", "--progress", "none", DEV, CARTRIDGE]),
-    Case::pipes("run_machine_map_refused", &["run", "refuses.machine", "in.txt", "--progress", "none", DEV, CARTRIDGE]),
+    Case::pipes("run_machine_map_refused", &["run", "refuses-last.machine", "in.txt", "--progress", "none", DEV, CARTRIDGE]),
     Case::pipes(
         "run_machine_map_dropped",
         &["run", "refuses.machine", "in.txt", "--map-policy", "drop", "--progress", "none", DEV, CARTRIDGE],
@@ -411,7 +416,7 @@ static CASES: &[Case] = &[
     Case {
         name: "run_machine_inline_refused",
         mode: Mode::Inline,
-        args: &["run", "refuses.machine", "in.txt", DEV, CARTRIDGE],
+        args: &["run", "refuses-last.machine", "in.txt", DEV, CARTRIDGE],
         stdin: None,
         steps: &[],
     },
@@ -1123,7 +1128,8 @@ fn test22255_run_stdin() { golden("test22255_run_stdin", "run_stdin") }
 #[test]
 fn test22256_run_machine_inline() { golden("test22256_run_machine_inline", "run_machine_inline") }
 
-// TEST22257: a failing run on a terminal leaves its summary and the error.
+// TEST22257: a failing run on a terminal leaves its summary and the error: the
+// map's refused item, and its other items cancelled while they ran.
 #[test]
 fn test22257_run_machine_inline_refused() { golden("test22257_run_machine_inline_refused", "run_machine_inline_refused") }
 
@@ -1219,7 +1225,9 @@ fn test22279_run_machine_tolerated() { golden("test22279_run_machine_tolerated",
 #[test]
 fn test22281_run_machine_map() { golden("test22281_run_machine_map", "run_machine_map") }
 
-// TEST22282: an item of a map that refuses its input fails the run, named by the step.
+// TEST22282: an item of a map that refuses its input fails the run, named by the
+// step, and cancels the map's other items still running: all three were
+// started, only the refused one ended, and nothing of the map is written.
 #[test]
 fn test22282_run_machine_map_refused() { golden("test22282_run_machine_map_refused", "run_machine_map_refused") }
 

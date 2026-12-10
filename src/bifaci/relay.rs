@@ -72,8 +72,15 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> RelaySlave<R, W> {
     /// - Task 1 (socket → local): Reads from socket, intercepts RelayState, forwards others to local
     /// - Task 2 (local → socket): Reads from local, drops only RelayState; forwards RelayNotify (host capability updates) and all other frames to socket
     ///
-    /// Runs until one side closes or an error occurs.
-    /// Consumes self to split local reader/writer across tasks.
+    /// Runs until both sides have closed, or one fails. Consumes self to
+    /// split local reader/writer across tasks.
+    ///
+    /// The two tasks belong to this call: when its future is dropped (the
+    /// task running it aborted by the relay's owner), they end with it and
+    /// let go of both connections. What ended the relay is this call's
+    /// result, the first failure of either task, for its owner to say as
+    /// it judges: the end of a relay its owner is shutting down is no
+    /// failure of the relay, so the tasks themselves say nothing above debug.
     pub async fn run<
         SR: AsyncRead + Unpin + Send + 'static,
         SW: AsyncWrite + Unpin + Send + 'static,
@@ -100,14 +107,13 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> RelaySlave<R, W> {
         let mut local_writer = self.local_writer;
         let mut local_reader = self.local_reader;
 
-        let first_error: Arc<tokio::sync::Mutex<Option<CborError>>> =
-            Arc::new(tokio::sync::Mutex::new(None));
+        // Dropped with this call's future, aborting both tasks.
+        let mut tasks: tokio::task::JoinSet<Result<(), CborError>> = tokio::task::JoinSet::new();
 
         // Task 1: socket → local (master sends frames to slave's CartridgeHost)
-        let err1 = Arc::clone(&first_error);
         let rs1 = Arc::clone(&resource_state);
         let on_relay_state = self.on_relay_state.clone();
-        let t1 = tokio::spawn(async move {
+        tasks.spawn(async move {
             let mut reorder = ReorderBuffer::new(max_reorder);
             loop {
                 match socket_read.read().await {
@@ -125,12 +131,8 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> RelaySlave<R, W> {
                             let ready_frames = match reorder.accept(frame) {
                                 Ok(frames) => frames,
                                 Err(e) => {
-                                    tracing::error!("[RelaySlave] t1 reorder error: {}", e);
-                                    let mut guard = err1.lock().await;
-                                    if guard.is_none() {
-                                        *guard = Some(e);
-                                    }
-                                    return;
+                                    tracing::debug!("[RelaySlave] t1 reorder error: {}", e);
+                                    return Err(e);
                                 }
                             };
                             for f in &ready_frames {
@@ -140,32 +142,23 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> RelaySlave<R, W> {
                             }
                             for f in ready_frames {
                                 if let Err(e) = local_writer.write(&f).await {
-                                    tracing::error!("[RelaySlave] t1 local_writer error: {}", e);
-                                    let mut guard = err1.lock().await;
-                                    if guard.is_none() {
-                                        *guard = Some(e);
-                                    }
-                                    return;
+                                    tracing::debug!("[RelaySlave] t1 local_writer error: {}", e);
+                                    return Err(e);
                                 }
                             }
                         }
                     }
-                    Ok(None) => return,
+                    Ok(None) => return Ok(()),
                     Err(e) => {
-                        tracing::error!("[RelaySlave] t1 socket read error: {}", e);
-                        let mut guard = err1.lock().await;
-                        if guard.is_none() {
-                            *guard = Some(e);
-                        }
-                        return;
+                        tracing::debug!("[RelaySlave] t1 socket read error: {}", e);
+                        return Err(e);
                     }
                 }
             }
         });
 
         // Task 2: local → socket (CartridgeHost sends frames to master)
-        let err2 = Arc::clone(&first_error);
-        let t2 = tokio::spawn(async move {
+        tasks.spawn(async move {
             let mut reorder = ReorderBuffer::new(max_reorder);
             loop {
                 match local_reader.read().await {
@@ -178,25 +171,16 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> RelaySlave<R, W> {
                             // A policy travels only toward cartridges (12.2
                             // §Policy); one coming from the host side is a
                             // defect, and the relay ends on it.
-                            tracing::error!("[RelaySlave] t2 Policy frame from the host side");
-                            let mut guard = err2.lock().await;
-                            if guard.is_none() {
-                                *guard = Some(CborError::Protocol(
-                                    "Policy frame sent toward the switch; a policy travels only toward cartridges"
-                                        .to_string(),
-                                ));
-                            }
-                            return;
+                            return Err(CborError::Protocol(
+                                "Policy frame sent toward the switch; a policy travels only toward cartridges"
+                                    .to_string(),
+                            ));
                         } else {
                             let ready_frames = match reorder.accept(frame) {
                                 Ok(frames) => frames,
                                 Err(e) => {
-                                    tracing::error!("[RelaySlave] t2 reorder error: {}", e);
-                                    let mut guard = err2.lock().await;
-                                    if guard.is_none() {
-                                        *guard = Some(e);
-                                    }
-                                    return;
+                                    tracing::debug!("[RelaySlave] t2 reorder error: {}", e);
+                                    return Err(e);
                                 }
                             };
                             for f in &ready_frames {
@@ -206,34 +190,36 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> RelaySlave<R, W> {
                             }
                             for f in ready_frames {
                                 if let Err(e) = socket_write.write(&f).await {
-                                    tracing::error!("[RelaySlave] t2 socket_write error: {}", e);
-                                    let mut guard = err2.lock().await;
-                                    if guard.is_none() {
-                                        *guard = Some(e);
-                                    }
-                                    return;
+                                    tracing::debug!("[RelaySlave] t2 socket_write error: {}", e);
+                                    return Err(e);
                                 }
                             }
                         }
                     }
-                    Ok(None) => return,
+                    Ok(None) => return Ok(()),
                     Err(e) => {
-                        tracing::error!("[RelaySlave] t2 local read error: {}", e);
-                        let mut guard = err2.lock().await;
-                        if guard.is_none() {
-                            *guard = Some(e);
-                        }
-                        return;
+                        tracing::debug!("[RelaySlave] t2 local read error: {}", e);
+                        return Err(e);
                     }
                 }
             }
         });
 
-        let _ = t1.await;
-        let _ = t2.await;
-
-        let err = first_error.lock().await.take();
-        match err {
+        // Both tasks run to their ends; the first to fail says why the relay
+        // ended, and a later failure is its consequence.
+        let mut first_error: Option<CborError> = None;
+        while let Some(ended) = tasks.join_next().await {
+            match ended {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => match first_error {
+                    None => first_error = Some(e),
+                    Some(_) => tracing::debug!("[RelaySlave] after the relay's failure: {}", e),
+                },
+                // A task of this call that panicked: the panic is this call's.
+                Err(join_error) => std::panic::resume_unwind(join_error.into_panic()),
+            }
+        }
+        match first_error {
             Some(e) => Err(e),
             None => Ok(()),
         }
@@ -1043,5 +1029,48 @@ mod tests {
         assert_eq!(f2.relay_notify_manifest().unwrap(), manifest.as_slice());
 
         slave_handle.abort();
+    }
+
+    // TEST23679: a relay whose owner ends it (aborts the task running
+    // `RelaySlave::run`) lets go of both its connections: the host side and
+    // the switch side each read the end of their stream. Its two tasks end
+    // with it, rather than reading on, after their owner is done with them,
+    // from a host that is being shut down.
+    #[tokio::test]
+    async fn test23679_a_relay_ended_by_its_owner_lets_go_of_both_connections() {
+        use tokio::io::split;
+        use tokio::time::{timeout, Duration};
+
+        let (slave_socket, router) = create_pipe_pair();
+        let (slave_sock_r, slave_sock_w) = split(slave_socket);
+        let (router_r, _router_w) = split(router);
+        let (slave_local, host) = create_pipe_pair();
+        let (slave_local_r, slave_local_w) = split(slave_local);
+        let (host_r, _host_w) = split(host);
+
+        let slave = RelaySlave::new(slave_local_r, slave_local_w);
+        let slave_handle = tokio::spawn(async move {
+            let socket_read = FrameReader::new(BufReader::new(slave_sock_r));
+            let socket_write = FrameWriter::new(BufWriter::new(slave_sock_w));
+            let initial = b"{\"installed_cartridges\":[]}".to_vec();
+            let limits = Limits::default();
+            slave.run(socket_read, socket_write, Some((&initial, &limits))).await
+        });
+        let mut router_reader = FrameReader::new(BufReader::new(router_r));
+        let notify = router_reader.read().await.unwrap().expect("the initial RelayNotify");
+        assert_eq!(notify.frame_type, FrameType::RelayNotify, "the relay is running");
+
+        slave_handle.abort();
+        assert!(slave_handle.await.unwrap_err().is_cancelled(), "the owner ended the relay");
+
+        let mut host_reader = FrameReader::new(BufReader::new(host_r));
+        let host_end = timeout(Duration::from_secs(5), host_reader.read())
+            .await
+            .expect("the host side's stream ends once the relay is ended");
+        assert!(matches!(host_end, Ok(None)), "the host side reads the end of its stream: {host_end:?}");
+        let switch_end = timeout(Duration::from_secs(5), router_reader.read())
+            .await
+            .expect("the switch side's stream ends once the relay is ended");
+        assert!(matches!(switch_end, Ok(None)), "the switch side reads the end of its stream: {switch_end:?}");
     }
 }

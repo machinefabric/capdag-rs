@@ -62,6 +62,7 @@ const ACTIVITY_TIMEOUT_METADATA_KEY: &str = "activity_timeout_secs";
 /// genuinely unprovided cap.
 pub(crate) const CAP_DISPATCH_READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 use crate::bifaci::local_socket::UnixStream;
+use crate::bifaci::relay_switch::MasterRetirement;
 use crate::planner::StepToken;
 use tokio::io::{BufReader, BufWriter};
 
@@ -1864,11 +1865,52 @@ impl Drop for Staging {
 // Execution Context — Arc<RelaySwitch> for concurrent DAG execution
 // =============================================================================
 
+/// The relay between the switch and a cartridge host this context added, as
+/// the task that runs it: the relay's end is said by [`say_host_task_end`].
+async fn relay_for_host<R, W>(
+    slave: RelaySlave<BufReader<R>, BufWriter<W>>,
+    socket_read: crate::bifaci::local_socket::OwnedReadHalf,
+    socket_write: crate::bifaci::local_socket::OwnedWriteHalf,
+    initial_caps_json: Vec<u8>,
+    retirement: Arc<std::sync::OnceLock<MasterRetirement>>,
+) where
+    R: tokio::io::AsyncRead + Unpin + Send + 'static,
+    W: tokio::io::AsyncWrite + Unpin + Send + 'static,
+{
+    let ended = slave
+        .run(
+            FrameReader::new(BufReader::new(socket_read)),
+            FrameWriter::new(BufWriter::new(socket_write)),
+            Some((&initial_caps_json, &Limits::default())),
+        )
+        .await;
+    say_host_task_end("[RelaySlave]", ended, &retirement);
+}
+
+/// How a task of a cartridge host this context added ended. A failure is
+/// said as an error, unless the host's master was retired first: then the
+/// context is ending the host, and what its end looked like on the way (a
+/// connection reset with frames still unread) is said at debug, as the
+/// switch says the end of a retired master's connection.
+fn say_host_task_end<E: std::fmt::Display>(
+    task: &str,
+    ended: Result<(), E>,
+    retirement: &std::sync::OnceLock<MasterRetirement>,
+) {
+    let Err(error) = ended else { return };
+    if retirement.get().is_some_and(MasterRetirement::is_retired) {
+        tracing::debug!("{task} ended after its master was retired: {error}");
+    } else {
+        tracing::error!("{task} Fatal: {error}");
+    }
+}
+
 /// Handle for cleanup of a master's associated resources.
 struct MasterCleanupHandle {
     /// The master's retirement mark, set before its tasks are aborted so the
-    /// switch takes the end of its connection as expected.
-    retirement: crate::bifaci::relay_switch::MasterRetirement,
+    /// switch and the host's own tasks take the end of its connection as
+    /// expected.
+    retirement: MasterRetirement,
     /// Task handles to abort after shutdown.
     task_handles: Vec<tokio::task::JoinHandle<()>>,
 }
@@ -2148,12 +2190,18 @@ impl ExecutionContext {
             }
         }
 
+        // The retirement mark the switch gives this host's master once it
+        // has added it, which this context sets before it ends the host's
+        // tasks (`into_node_data`): an end of the host or its relay after
+        // that is this context's doing, not a failure of either.
+        let retirement: Arc<std::sync::OnceLock<MasterRetirement>> = Arc::default();
+
         let (host_read, host_write) = host_sock.into_split();
 
+        let host_retirement = Arc::clone(&retirement);
         let host_handle = tokio::spawn(async move {
-            if let Err(e) = host.run(host_read, host_write, || Vec::new()).await {
-                tracing::error!("[CartridgeHostRuntime] Fatal: {}", e);
-            }
+            let ended = host.run(host_read, host_write, || Vec::new()).await;
+            say_host_task_end("[CartridgeHostRuntime]", ended, &host_retirement);
         });
 
         // --- RelaySlave (async, in tokio task) ---
@@ -2179,18 +2227,13 @@ impl ExecutionContext {
 
         let (slave_ext_read, slave_ext_write) = slave_ext_sock.into_split();
 
-        let slave_handle = tokio::spawn(async move {
-            if let Err(e) = slave
-                .run(
-                    FrameReader::new(BufReader::new(slave_ext_read)),
-                    FrameWriter::new(BufWriter::new(slave_ext_write)),
-                    Some((&initial_caps_json, &Limits::default())),
-                )
-                .await
-            {
-                tracing::error!("[RelaySlave] Fatal: {}", e);
-            }
-        });
+        let slave_handle = tokio::spawn(relay_for_host(
+            slave,
+            slave_ext_read,
+            slave_ext_write,
+            initial_caps_json,
+            Arc::clone(&retirement),
+        ));
 
         // --- Add to switch ---
         //
@@ -2217,13 +2260,16 @@ impl ExecutionContext {
             .map_err(|e| ExecutionError::HostError(format!("add_master: {}", e)))?;
 
         // Store cleanup handles
-        let retirement = self
+        let master_retirement = self
             .switch
             .master_retirement(master_idx)
             .await
             .map_err(|e| ExecutionError::HostError(format!("master_retirement: {}", e)))?;
+        retirement.set(master_retirement.clone()).map_err(|_| {
+            ExecutionError::HostError(format!("the retirement of master {master_idx} was given twice"))
+        })?;
         self.cleanup_handles.push(MasterCleanupHandle {
-            retirement,
+            retirement: master_retirement,
             task_handles: vec![host_handle, slave_handle],
         });
 
@@ -4692,6 +4738,75 @@ pub async fn bundled_cartridge_adapter_groups(
 
 #[cfg(test)]
 mod tests {
+    /// A cartridge host's relay, run as an execution context runs it, that
+    /// fails (its host side sends a policy toward the switch, which the relay
+    /// ends on), its master retired first or not: what was logged at warn
+    /// and above.
+    async fn a_failed_host_relay(retire: bool) -> Vec<(tracing::Level, String)> {
+        use crate::bifaci::local_socket::UnixStream;
+        use crate::bifaci::policy::{HostPolicy, NetworkPolicy};
+        use crate::bifaci::relay_switch::MasterRetirement;
+        use crate::{Frame, FrameReader, FrameWriter, RelaySlave};
+        use std::sync::Arc;
+        use tokio::io::{BufReader, BufWriter};
+
+        // Every task of this test runs on this thread, so the thread's
+        // subscriber sees what the relay's task logs.
+        let (_collecting, logged) = crate::bifaci::logged::collect();
+
+        let (switch_sock, slave_ext_sock) = UnixStream::pair().unwrap();
+        let (slave_int_sock, host_sock) = UnixStream::pair().unwrap();
+        let (slave_int_read, slave_int_write) = slave_int_sock.into_split();
+        let slave = RelaySlave::new(BufReader::new(slave_int_read), BufWriter::new(slave_int_write));
+        let (slave_ext_read, slave_ext_write) = slave_ext_sock.into_split();
+        let retirement = Arc::new(std::sync::OnceLock::new());
+        let mark = MasterRetirement::default();
+        retirement.set(mark.clone()).unwrap();
+        let relay = tokio::spawn(super::relay_for_host(
+            slave,
+            slave_ext_read,
+            slave_ext_write,
+            b"{\"installed_cartridges\":[]}".to_vec(),
+            Arc::clone(&retirement),
+        ));
+
+        let (switch_read, switch_write) = switch_sock.into_split();
+        let mut switch_reader = FrameReader::new(BufReader::new(switch_read));
+        switch_reader.read().await.unwrap().expect("the relay's initial RelayNotify");
+        if retire {
+            mark.retire();
+        }
+        let (_host_read, host_write) = host_sock.into_split();
+        let mut host_writer = FrameWriter::new(BufWriter::new(host_write));
+        host_writer.write(&Frame::policy(&HostPolicy::new(NetworkPolicy::Full))).await.unwrap();
+        drop(switch_reader);
+        drop(switch_write);
+        relay.await.expect("the relay's task ends");
+
+        let logged = logged.lock().unwrap();
+        logged.iter().filter(|(level, _)| *level <= tracing::Level::WARN).cloned().collect()
+    }
+
+    // TEST23680: a cartridge host's relay that ends failing after the
+    // execution context retired its master (a run's hosts shut down at the
+    // run's end, with requests still on the way) says nothing at warn or
+    // above. The same failure with the master not retired is said as an
+    // error, once, with what failed.
+    #[tokio::test]
+    async fn test23680_a_host_relay_ended_after_its_master_is_retired_is_no_error() {
+        let retired = a_failed_host_relay(true).await;
+        assert!(retired.is_empty(), "a retired host's relay ends below warn: {retired:?}");
+
+        let failed = a_failed_host_relay(false).await;
+        assert_eq!(failed.len(), 1, "the failure is said once: {failed:?}");
+        let (level, message) = &failed[0];
+        assert_eq!(*level, tracing::Level::ERROR, "{message}");
+        assert!(
+            message.contains("[RelaySlave] Fatal") && message.contains("a policy travels only toward cartridges"),
+            "it names the relay and what failed: {message}"
+        );
+    }
+
     // TEST8513: a step whose cap several of the registry's cartridges provide,
     // none of them installed, is refused naming each of them: which one to
     // install is the person's to say, and none is chosen for them.
