@@ -245,7 +245,8 @@ pub enum ExecutionError {
     /// failures carry `None` + `Internal`. `arg_urn` is the emit source's
     /// argument attribution (the media URN of the ONE argument the failure
     /// is about), threaded from the ERR frame; `None` when the source did
-    /// not attribute — never inferred here.
+    /// not attribute — never inferred here. `hint` is what a person does
+    /// next, threaded from the ERR frame's `hint` when the source gave one.
     #[error("Cartridge execution failed for cap {cap_urn}: {details}")]
     CartridgeExecutionFailed {
         cap_urn: String,
@@ -253,6 +254,7 @@ pub enum ExecutionError {
         class: crate::failure::AttributionClass,
         details: String,
         arg_urn: Option<String>,
+        hint: Option<String>,
     },
 
     /// A cap emitted an output STREAM_START whose media URN violates its
@@ -416,6 +418,17 @@ impl ExecutionError {
         match self {
             ExecutionError::StepFailed { source, .. } => source.failure_arg_urn(),
             ExecutionError::CartridgeExecutionFailed { arg_urn, .. } => arg_urn.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// What a person does next, when the emit source put a hint on its ERR
+    /// frame. Every other variant returns `None` — never a guess; whoever
+    /// shows the failure says its own next step then.
+    pub fn failure_hint(&self) -> Option<&str> {
+        match self {
+            ExecutionError::StepFailed { source, .. } => source.failure_hint(),
+            ExecutionError::CartridgeExecutionFailed { hint, .. } => hint.as_deref(),
             _ => None,
         }
     }
@@ -675,6 +688,7 @@ pub(crate) fn topological_sort_steps(steps: &[ResolvedStep]) -> Result<Vec<usize
             class: crate::failure::AttributionClass::Internal,
             details: "Cycle detected in graph".to_string(),
             arg_urn: None,
+            hint: None,
         });
     }
 
@@ -1073,6 +1087,7 @@ impl CartridgeManager {
                 class: crate::failure::AttributionClass::Environment,
                 details: format!("Failed to spawn cartridge: {}", e),
                 arg_urn: None,
+                hint: None,
             })?;
 
         let stdin = child.stdin.take().unwrap();
@@ -1568,6 +1583,7 @@ impl CartridgeManager {
             class: crate::failure::AttributionClass::Environment,
             details,
             arg_urn: None,
+            hint: None,
         };
         for artifact in &artifacts {
             let path = installed.version_dir.join(&artifact.installed_as);
@@ -3456,12 +3472,14 @@ async fn run_step_chain(
             class,
             details,
             arg_urn,
+            hint,
         } => ExecutionError::CartridgeExecutionFailed {
             cap_urn,
             code,
             class,
             details,
             arg_urn,
+            hint,
         }
         .at_step(&last_step_token_id),
         // An effect-contract violation keeps its typed identity (the audit
@@ -4206,6 +4224,7 @@ async fn forward_frames(
                                 class: crate::failure::AttributionClass::Internal,
                                 details,
                                 arg_urn: None,
+                                hint: None,
                             });
                         }
                         // A request that succeeded owes a stream for every
@@ -4344,12 +4363,22 @@ async fn forward_frames(
                                 ))
                             })?
                             .map(str::to_string);
+                        let hint = frame
+                            .error_hint()
+                            .map_err(|error| {
+                                ExecutionError::HostError(format!(
+                                    "Cap '{}' emitted an invalid ERR frame: {}",
+                                    prev_cap_urn, error
+                                ))
+                            })?
+                            .map(str::to_string);
                         return Err(ExecutionError::CartridgeExecutionFailed {
                             cap_urn: prev_cap_urn.to_string(),
                             code: Some(code.to_string()),
                             class,
                             details: msg,
                             arg_urn,
+                            hint,
                         });
                     }
                     _ => {}
@@ -5160,6 +5189,7 @@ mod tests {
             class: AttributionClass::Resource,
             details: "disk full".to_string(),
             arg_urn: None,
+            hint: None,
         }
         .at_step(&"tok-7".parse().unwrap());
         let cause = CollateralCause::of(&failure);

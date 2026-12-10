@@ -36,7 +36,7 @@ uuid = { version = "1.0", features = ["v4"] }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Threading", "Win32_System_WindowsProgramming"] }
 
 [dependencies.ops-rs]
-version = "1.65.635"
+version = "1.67.644"
 
 [dependencies.reqwest]
 features = ["json"]
@@ -111,7 +111,7 @@ description = "Core capability URN and definition system for CapDAG"
 edition = "2021"
 license = "MIT"
 name = "capdag"
-version = "1.1199.77"
+version = "1.1200.0"
 # The command and its terminal interface are crates of their own, beside the
 # library in this repository's workspace.
 exclude = ["tuikit", "cli"]

@@ -519,6 +519,7 @@ async fn missing_argument(
                         class: capdag::failure::AttributionClass::Input,
                         details: format!("Missing required arg: {}", slot.media_urn),
                         arg_urn: Some(slot.media_urn.clone()),
+                        hint: None,
                     }),
                 });
             }
