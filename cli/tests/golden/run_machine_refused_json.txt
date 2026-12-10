@@ -3,7 +3,7 @@ exit: 1
 --- stdout ---
 {"label":"brave.txt","outcome":"failed","outputs":[],"run":0,"seconds":"<time>","strand":0,"type":"run_finished"}
 {"exit":1,"outcome":"failed","type":"finished"}
-{"context":["'brave' is not shouted"],"exit":1,"failure":{"arg_urn":null,"class":"input","code":"SHOUT_REFUSED","message":"'brave' is not shouted","step":"shout","urn":"cap:in=\"media:enc=utf8\";out=\"media:dag-shout;enc=utf8\";test-dag-shout"},"hint":"see what shout takes: capdag info shout","problem":"shout refused its input","type":"error"}
+{"context":["'brave' is not shouted"],"exit":1,"failure":{"arg_urn":null,"class":"input","code":"SHOUT_REFUSED","hint":null,"message":"'brave' is not shouted","step":"shout","urn":"cap:in=\"media:enc=utf8\";out=\"media:dag-shout;enc=utf8\";test-dag-shout"},"hint":"see what shout takes: capdag info shout","problem":"shout refused its input","type":"error"}
 --- stderr ---
 error: shout refused its input
   'brave' is not shouted
