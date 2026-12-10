@@ -221,7 +221,7 @@ def build_manifest() -> CapManifest:
 
     return CapManifest(
         name="__CARTRIDGE_NAME__",
-        version="1.255.2773",
+        version="1.256.2786",
         channel="nightly",          # 'nightly' or 'release'; nightly for dev.
         registry_url=None,           # None => dev cartridge (installed locally).
         description="Classify a piece of text as positive, neutral, or negative.",
@@ -520,7 +520,7 @@ async fn main() -> Result<()> {
                 dest: r#"Cargo.toml"#,
                 contents: r#"[package]
 name = "__CARTRIDGE_NAME__"
-version = "1.255.2773"
+version = "1.256.2786"
 edition = "2021"
 
 [dependencies]
@@ -816,7 +816,7 @@ func buildManifest() *bifaci.CapManifest {
 
 	return capdag.NewCapManifest(
 		"__CARTRIDGE_NAME__",
-		"1.255.2773",
+		"1.256.2786",
 		"nightly", // 'nightly' or 'release'; nightly for dev.
 		nil,       // nil => dev cartridge (installed locally).
 		"Classify a piece of text as positive, neutral, or negative.",
@@ -1088,7 +1088,7 @@ func buildManifest() -> Manifest {
 
     return Manifest(
         name: "__CARTRIDGE_NAME__",
-        version: "1.255.2773",
+        version: "1.256.2786",
         channel: "nightly",   // 'nightly' or 'release'; nightly for dev.
         registryURL: nil,     // nil => dev cartridge (installed locally).
         description: "Classify a piece of text as positive, neutral, or negative.",
@@ -1123,7 +1123,7 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/machinefabric/capdag-objc.git", from: "1.790.28"),
-        .package(url: "https://github.com/jowharshamshiri/ops-objc.git", from: "1.22.17"),
+        .package(url: "https://github.com/jowharshamshiri/ops-objc.git", from: "2.0.0"),
     ],
     targets: [
         .executableTarget(
