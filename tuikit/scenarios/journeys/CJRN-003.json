@@ -7,7 +7,7 @@
       "expect": {
         "exit": 0,
         "stdout": [
-          "disbind-pdf — Disbind PDF Into Pages",
+          "disbind-pdf — Extract Text from PDF Pages",
           "Output: txt [sequence]",
           "Provided by pdfcartridge 1.42.0, bundled with capdag."
         ]

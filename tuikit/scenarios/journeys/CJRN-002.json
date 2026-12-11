@@ -10,10 +10,10 @@
     "inline": {
       "keys": [
         {
-          "wait": "Disbind PDF Into Pages"
+          "wait": "Extract Text from PDF Pages"
         },
         {
-          "type": "disbind into pages"
+          "type": "extract text from pdf"
         },
         {
           "press": "Enter"
@@ -31,7 +31,7 @@
         "exit": 2,
         "shown": [
           "5 options for a capability, and nobody to ask",
-          "'[in -> disbind-pdf -> out]'  Disbind PDF Into Pages"
+          "'[in -> disbind-pdf -> out]'  Extract Text from PDF Pages"
         ]
       }
     }

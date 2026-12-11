@@ -14,7 +14,7 @@
         "exit": 2,
         "shown": [
           "'fro': --arg names no step option the machine leaves to the run: see capdag run <machine> --explain",
-          "what it leaves to the run: --arg for=<Criterion (UTF-8)>"
+          "what it leaves to the run: --arg for=<Judgment Criterion>"
         ],
         "absent": [
           "is given nothing",
@@ -27,7 +27,7 @@
         "exit": 2,
         "stdout": [
           "\"problem\":\"'fro': --arg names no step option the machine leaves to the run: see capdag run <machine> --explain\"",
-          "what it leaves to the run: --arg for=<Criterion (UTF-8)>"
+          "what it leaves to the run: --arg for=<Judgment Criterion>"
         ],
         "absent": [
           "is given nothing"

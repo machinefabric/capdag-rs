@@ -3,7 +3,7 @@
   "world": "ordinary",
   "args": ["graph", "summaries.machine"],
   "modes": {
-    "plain": { "expect": { "exit": 0, "stdout": ["Disbind PDF Into Pages", "For each item", "summarize-en"] } },
-    "full_screen": { "expect": { "exit": 0, "shown": ["Disbind PDF Into Pages", "For each item"] } }
+    "plain": { "expect": { "exit": 0, "stdout": ["Extract Text from PDF Pages", "For each item", "summarize-en"] } },
+    "full_screen": { "expect": { "exit": 0, "shown": ["Extract Text from PDF Pages", "For each item"] } }
   }
 }

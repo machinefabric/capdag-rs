@@ -375,7 +375,7 @@ mod tests {
     // TEST20119: typing filters by every word, in the label or the detail.
     #[test]
     fn test20119_typing_filters_by_every_word() {
-        let c = choice("disbind-pdf", "Disbind PDF Into Pages");
+        let c = choice("disbind-pdf", "Extract Text from PDF Pages");
         assert!(matches("pdf pages", &c));
         assert!(matches("DISBIND", &c));
         assert!(!matches("pdf png", &c));

@@ -13,7 +13,7 @@
       "expect": {
         "exit": 1,
         "shown": [
-          "cap 'cap:disbind;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\"' references media URN 'media:document;ext=pdf;nowhere-kind', whose shape 'media:document;ext=pdf;nowhere-kind' is not in manifest v21"
+          "cap 'cap:disbind;in=\"media:document;ext=pdf\";out=\"media:enc=utf8;ext=txt;text=prose\"' references media URN 'media:document;ext=pdf;nowhere-kind', whose shape 'media:document;ext=pdf;nowhere-kind' is not in manifest v22"
         ]
       }
     }

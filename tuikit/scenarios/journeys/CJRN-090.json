@@ -14,7 +14,7 @@
         "exit": 2,
         "shown": [
           "the option for of step summary is given nothing, and nobody to ask",
-          "hint: give it: --arg for=<value>, where the value is Criterion (UTF-8), or @<file> to read one"
+          "hint: give it: --arg for=<value>, where the value is Judgment Criterion, or @<file> to read one"
         ],
         "absent": [
           "does not have",
@@ -27,9 +27,9 @@
       "expect": {
         "exit": 2,
         "stdout": [
-          "{\"flag\":\"--arg for=\",\"forms\":\"Criterion (UTF-8), or @<file> to read one\",\"of\":\"the option for of step summary\",\"type\":\"choice\",\"value\":null}",
+          "{\"flag\":\"--arg for=\",\"forms\":\"Judgment Criterion, or @<file> to read one\",\"of\":\"the option for of step summary\",\"type\":\"choice\",\"value\":null}",
           "\"problem\":\"the option for of step summary is given nothing, and nobody to ask\"",
-          "\"hint\":\"give it: --arg for=<value>, where the value is Criterion (UTF-8), or @<file> to read one\""
+          "\"hint\":\"give it: --arg for=<value>, where the value is Judgment Criterion, or @<file> to read one\""
         ]
       }
     },

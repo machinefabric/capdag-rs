@@ -4,9 +4,9 @@
   "args": ["view", "summaries.machine"],
   "modes": {
     "full_screen": {
-      "keys": [{ "wait": "Summarize (Purpose-" }, { "wait": "Outputs: summary" }, { "press": "q" }],
+      "keys": [{ "wait": "◇ Summarize" }, { "wait": "Outputs: summary" }, { "press": "q" }],
       "expect": { "exit": 0 }
     },
-    "plain": { "expect": { "exit": 0, "stdout": ["Disbind PDF Into Pages", "For each item"] } }
+    "plain": { "expect": { "exit": 0, "stdout": ["Extract Text from PDF Pages", "For each item"] } }
   }
 }
