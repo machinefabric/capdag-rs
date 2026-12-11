@@ -161,6 +161,9 @@ struct FeedShared {
     /// Runtime-wide overrun counter (rides heartbeat meta as
     /// `overruns_total`).
     runtime_overruns: Arc<AtomicU64>,
+    /// Items the feeder handed to the consumer, and their payload bytes.
+    delivered_items: AtomicU64,
+    delivered_bytes: AtomicU64,
 }
 
 impl FeedShared {
@@ -263,6 +266,9 @@ pub struct LiveFeedHandle {
     /// the runtime has bound it — what a CloseStream naming one stream is
     /// matched against. None for host-opened taps, which are not wire streams.
     stream_id: Option<String>,
+    /// The reference the feed was opened for, and the device its stream meta
+    /// names, once the runtime has bound them: what the feed's tally reports.
+    source: Option<(String, Option<String>)>,
 }
 
 impl LiveFeedHandle {
@@ -272,9 +278,33 @@ impl LiveFeedHandle {
         self
     }
 
+    /// Bind the handle to the reference it was opened for and the device its
+    /// stream meta names (`device`, when the family gives one).
+    pub fn of_source(mut self, reference_urn: impl Into<String>, stream_meta: Option<&StreamMeta>) -> Self {
+        let device = stream_meta.and_then(|meta| match meta.get("device") {
+            Some(ciborium::Value::Text(device)) => Some(device.clone()),
+            _ => None,
+        });
+        self.source = Some((reference_urn.into(), device));
+        self
+    }
+
     /// The input stream this feed serves, when bound.
     pub fn stream_id(&self) -> Option<&str> {
         self.stream_id.as_deref()
+    }
+
+    /// What the feed has delivered so far, once bound to its source
+    /// ([`LiveFeedHandle::of_source`]); `None` for a handle never bound.
+    pub fn tally(&self) -> Option<LiveFeedTally> {
+        let (reference_urn, device) = self.source.clone()?;
+        Some(LiveFeedTally {
+            reference_urn,
+            device,
+            items: self.shared.delivered_items.load(Ordering::SeqCst),
+            bytes: self.shared.delivered_bytes.load(Ordering::SeqCst),
+            overruns: self.shared.overruns.load(Ordering::SeqCst),
+        })
     }
 
     /// Close the tap: the backend's next `push` returns false, the feeder
@@ -362,6 +392,8 @@ pub fn bridge_feed(
         dropped_since_delivery: AtomicU64::new(0),
         overruns: AtomicU64::new(0),
         runtime_overruns: overruns_total,
+        delivered_items: AtomicU64::new(0),
+        delivered_bytes: AtomicU64::new(0),
     });
 
     let sink = LiveFeedSink {
@@ -457,6 +489,7 @@ pub fn bridge_feed(
             }
             last_delivered_pts = Some(item.pts_us);
 
+            let bytes = item.payload.len() as u64;
             if tx
                 .blocking_send(Ok((ciborium::Value::Bytes(item.payload), Some(meta))))
                 .is_err()
@@ -466,14 +499,123 @@ pub fn bridge_feed(
                 feeder_shared.close();
                 return;
             }
+            feeder_shared.delivered_items.fetch_add(1, Ordering::SeqCst);
+            feeder_shared.delivered_bytes.fetch_add(bytes, Ordering::SeqCst);
         }
     });
 
     Ok(OpenedFeed {
         rx,
         stream_meta,
-        handle: LiveFeedHandle { shared, stream_id: None },
+        handle: LiveFeedHandle { shared, stream_id: None, source: None },
     })
+}
+
+/// What a live feed delivered: the run's record of the source it was (13.2
+/// §Reference Media). The runtime that opened the feed reports it to the host
+/// before the request's terminal, as an `info` LOG whose meta carries it under
+/// [`LiveFeedTally::META_KEY`]; the host records it on the run's source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveFeedTally {
+    /// The reference the feed was opened for.
+    pub reference_urn: String,
+    /// The device the feed's stream meta names, when its family names one.
+    pub device: Option<String>,
+    /// Items handed to the consumer.
+    pub items: u64,
+    /// Their payload bytes.
+    pub bytes: u64,
+    /// Items lost at the capture edge (12.5 §Overrun).
+    pub overruns: u64,
+}
+
+impl LiveFeedTally {
+    /// The LOG meta key the tally rides under.
+    pub const META_KEY: &'static str = "live_feed";
+
+    /// The tally as the value of [`LiveFeedTally::META_KEY`].
+    pub fn to_meta_value(&self) -> ciborium::Value {
+        let text = |s: &str| ciborium::Value::Text(s.to_string());
+        let mut entries = vec![
+            (text("reference"), text(&self.reference_urn)),
+            (text("items"), ciborium::Value::Integer(self.items.into())),
+            (text("bytes"), ciborium::Value::Integer(self.bytes.into())),
+            (text("overruns"), ciborium::Value::Integer(self.overruns.into())),
+        ];
+        if let Some(device) = &self.device {
+            entries.push((text("device"), text(device)));
+        }
+        ciborium::Value::Map(entries)
+    }
+
+    /// The tally a LOG's meta carries, `None` when it carries none. A
+    /// `live_feed` entry that is not a whole tally is an error naming what is
+    /// wrong with it.
+    pub fn from_meta(meta: &StreamMeta) -> Result<Option<Self>, String> {
+        let Some(value) = meta.get(Self::META_KEY) else {
+            return Ok(None);
+        };
+        let ciborium::Value::Map(entries) = value else {
+            return Err(format!("LOG meta `{}` is not a map: {value:?}", Self::META_KEY));
+        };
+        let field = |name: &str| {
+            entries.iter().find_map(|(key, value)| match key {
+                ciborium::Value::Text(key) if key == name => Some(value),
+                _ => None,
+            })
+        };
+        let count = |name: &str| -> Result<u64, String> {
+            match field(name) {
+                Some(ciborium::Value::Integer(n)) => u64::try_from(*n)
+                    .map_err(|_| format!("LOG meta `{}.{name}` is not a count: {n:?}", Self::META_KEY)),
+                other => Err(format!("LOG meta `{}.{name}` is not a count: {other:?}", Self::META_KEY)),
+            }
+        };
+        let reference_urn = match field("reference") {
+            Some(ciborium::Value::Text(reference)) => reference.clone(),
+            other => {
+                return Err(format!("LOG meta `{}.reference` is not text: {other:?}", Self::META_KEY));
+            }
+        };
+        let device = match field("device") {
+            None => None,
+            Some(ciborium::Value::Text(device)) => Some(device.clone()),
+            Some(other) => {
+                return Err(format!("LOG meta `{}.device` is not text: {other:?}", Self::META_KEY));
+            }
+        };
+        Ok(Some(LiveFeedTally {
+            reference_urn,
+            device,
+            items: count("items")?,
+            bytes: count("bytes")?,
+            overruns: count("overruns")?,
+        }))
+    }
+
+    /// The LOG that reports it on request `id`: level `info`, a message a
+    /// person reads, and the tally in its meta.
+    pub fn log_frame(&self, id: crate::bifaci::frame::MessageId) -> crate::bifaci::frame::Frame {
+        let from = match &self.device {
+            Some(device) => format!(" from '{device}'"),
+            None => String::new(),
+        };
+        let mut frame = crate::bifaci::frame::Frame::log(
+            id,
+            "info",
+            crate::failure::AttributionClass::Internal,
+            &format!(
+                "live feed {} ended{from}: {} item(s), {} byte(s), {} lost to overrun",
+                self.reference_urn, self.items, self.bytes, self.overruns
+            ),
+            None,
+        );
+        frame
+            .meta
+            .get_or_insert_with(Default::default)
+            .insert(Self::META_KEY.to_string(), self.to_meta_value());
+        frame
+    }
 }
 
 // ---------------------------------------------------------------------------

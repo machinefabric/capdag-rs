@@ -15,13 +15,20 @@
 //! `sink.fail` — never a silent short feed.
 //!
 //! Selector contract:
-//! - `device`: the avdevice url (e.g. `/dev/video0` on v4l2; `0` on
-//!   avfoundation). Defaults to the platform default device.
+//! - `device`: the avdevice url (e.g. `/dev/video0` on v4l2; `default`,
+//!   `1` or a camera's name on avfoundation). Defaults to `/dev/video0` on
+//!   v4l2 and to the system's default camera on avfoundation.
 //! - `params.width` / `params.height` (requested capture size) and
 //!   `params.framerate` (requested rate). All optional — the device's
 //!   defaults apply; the format ACTUALS ride the stream meta.
+//! - `params.ring`: how many captured frames the feed holds for a consumer
+//!   that lags ([`crate::bifaci::live_feed::bridge_feed`] reads it).
 //! - unknown params are a hard error: a misspelled knob must never be
 //!   silently ignored.
+//!
+//! The stream meta's `device` says what was opened: on macOS, the name of
+//! the system's default camera when the selector names no device; otherwise
+//! the device url the selector gave.
 
 use anyhow::Result;
 use crate::bifaci::cartridge_runtime::RuntimeError;
@@ -70,13 +77,28 @@ fn default_device() -> &'static str {
     }
     #[cfg(target_os = "macos")]
     {
-        // avfoundation "default video device".
-        "0"
+        // avfoundation: the system's default camera
+        // (`defaultDeviceWithMediaType:`). `0` would be the first device in
+        // AVFoundation's own list, which need not be the default camera.
+        "default"
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         ""
     }
+}
+
+/// What the capture opens, as the stream meta's `device` records it: on
+/// macOS with no device named, the default camera's name; otherwise the url.
+fn opened_device_name(selector: &LiveFeedSelector, url: &str) -> Result<String, RuntimeError> {
+    #[cfg(target_os = "macos")]
+    {
+        if selector.device.is_none() {
+            return super::avfoundation::default_device_name(super::avfoundation::DeviceMedia::Video);
+        }
+    }
+    let _ = selector;
+    Ok(url.to_string())
 }
 
 /// The frame rate asked for when the selector names none.
@@ -118,10 +140,14 @@ pub fn open(
             "width" => width = Some(as_count?),
             "height" => height = Some(as_count?),
             "framerate" => framerate = Some(as_count?),
+            // The feed's ring size: the bridge's, read there.
+            "ring" => {
+                as_count?;
+            }
             other => {
                 return Err(RuntimeError::Handler(format!(
                     "webcam capture knows no param '{other}' — known params: \
-                     width, height, framerate"
+                     width, height, framerate, ring"
                 )));
             }
         }
@@ -142,10 +168,11 @@ pub fn open(
         .clone()
         .unwrap_or_else(|| default_device().to_string());
     let framerate = framerate.or_else(default_framerate);
+    let device_name = opened_device_name(selector, &device)?;
 
     // Open on THIS thread so a bad device fails the resolution, not the
     // capture thread; then hand the opened input to the capture thread.
-    let opened = open_capture(&device, format_name, width, height, framerate)?;
+    let opened = open_capture(&device, device_name, format_name, width, height, framerate)?;
     let meta = opened.stream_meta();
 
     std::thread::Builder::new()
@@ -159,6 +186,8 @@ pub fn open(
 /// context is built lazily on the first decoded frame (its pixel format
 /// is only known then), exactly like `extract_frames`.
 struct OpenCapture {
+    /// What was opened, for the stream meta's `device`.
+    device_name: String,
     fmt: *mut ff::AVFormatContext,
     dec: *mut ff::AVCodecContext,
     stream_index: c_int,
@@ -177,6 +206,10 @@ impl OpenCapture {
             (
                 "feed".to_string(),
                 ciborium::Value::Text("webcam".to_string()),
+            ),
+            (
+                "device".to_string(),
+                ciborium::Value::Text(self.device_name.clone()),
             ),
             (
                 "width".to_string(),
@@ -371,6 +404,7 @@ fn encode_rgba_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>> {
 
 fn open_capture(
     device: &str,
+    device_name: String,
     format_name: &str,
     width: Option<u64>,
     height: Option<u64>,
@@ -473,6 +507,7 @@ fn open_capture(
         }
 
         Ok(OpenCapture {
+            device_name,
             fmt,
             dec,
             stream_index,

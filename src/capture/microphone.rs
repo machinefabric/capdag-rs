@@ -18,11 +18,18 @@
 //!
 //! Selector contract:
 //! - `device`: the avdevice url (e.g. `default`, `hw:0` on alsa;
-//!   `:0` on avfoundation). Defaults to the platform default device.
+//!   `:default`, `:1` or `:<name>` on avfoundation). Defaults to the
+//!   system's default input: alsa's `default`, avfoundation's `:default`.
 //! - `params.sample_rate` (default 48000), `params.channels` (default 1):
 //!   requested capture format — the format ACTUALS ride the stream meta.
+//! - `params.ring`: how many captured buffers the feed holds for a consumer
+//!   that lags ([`crate::bifaci::live_feed::bridge_feed`] reads it).
 //! - unknown params are a hard error: a misspelled knob must never be
 //!   silently ignored.
+//!
+//! The stream meta's `device` says what was opened: on macOS, the name of
+//! the system's default input when the selector names no device; otherwise
+//! the device url the selector gave.
 
 use crate::bifaci::live_feed::{LiveFeedItem, LiveFeedSelector, LiveFeedSink};
 use crate::bifaci::cartridge_runtime::RuntimeError;
@@ -74,13 +81,28 @@ fn default_device() -> &'static str {
     }
     #[cfg(target_os = "macos")]
     {
-        // avfoundation "audio only, default device".
-        ":0"
+        // avfoundation: no video, and the system's default audio input
+        // (`defaultDeviceWithMediaType:`). `:0` would be the first device in
+        // AVFoundation's own list, which need not be the default input.
+        ":default"
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         ""
     }
+}
+
+/// What the capture opens, as the stream meta's `device` records it: on
+/// macOS with no device named, the default input's name; otherwise the url.
+fn opened_device_name(selector: &LiveFeedSelector, url: &str) -> Result<String, RuntimeError> {
+    #[cfg(target_os = "macos")]
+    {
+        if selector.device.is_none() {
+            return super::avfoundation::default_device_name(super::avfoundation::DeviceMedia::Audio);
+        }
+    }
+    let _ = selector;
+    Ok(url.to_string())
 }
 
 /// Open the microphone the selector names and start capturing into `sink`.
@@ -102,10 +124,14 @@ pub fn open(
         match key.as_str() {
             "sample_rate" => sample_rate = as_count?,
             "channels" => channels = as_count?,
+            // The feed's ring size: the bridge's, read there.
+            "ring" => {
+                as_count?;
+            }
             other => {
                 return Err(RuntimeError::Handler(format!(
                     "microphone capture knows no param '{other}' — known params: \
-                     sample_rate, channels"
+                     sample_rate, channels, ring"
                 )));
             }
         }
@@ -125,10 +151,11 @@ pub fn open(
         .device
         .clone()
         .unwrap_or_else(|| default_device().to_string());
+    let device_name = opened_device_name(selector, &device)?;
 
     // Open on THIS thread so a bad device fails the resolution, not the
     // capture thread; then hand the opened input to the capture thread.
-    let opened = open_capture(&device, format_name, sample_rate, channels)?;
+    let opened = open_capture(&device, device_name, format_name, sample_rate, channels)?;
     let meta = opened.stream_meta();
 
     std::thread::Builder::new()
@@ -140,6 +167,8 @@ pub fn open(
 
 /// An opened capture input: format context + decoder + resampler state.
 struct OpenCapture {
+    /// What was opened, for the stream meta's `device`.
+    device_name: String,
     fmt: *mut ff::AVFormatContext,
     dec: *mut ff::AVCodecContext,
     stream_index: c_int,
@@ -159,6 +188,10 @@ impl OpenCapture {
             (
                 "feed".to_string(),
                 ciborium::Value::Text("microphone".to_string()),
+            ),
+            (
+                "device".to_string(),
+                ciborium::Value::Text(self.device_name.clone()),
             ),
             (
                 "sample_rate".to_string(),
@@ -330,6 +363,7 @@ impl OpenCapture {
 
 fn open_capture(
     device: &str,
+    device_name: String,
     format_name: &str,
     sample_rate: u64,
     channels: u64,
@@ -423,6 +457,7 @@ fn open_capture(
         }
 
         Ok(OpenCapture {
+            device_name,
             fmt,
             dec,
             stream_index,
