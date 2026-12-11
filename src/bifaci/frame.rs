@@ -1750,10 +1750,21 @@ impl SeqAssigner {
 use crate::bifaci::io::CborError;
 
 /// Per-flow state for the reorder buffer: what the model knows of the flow —
-/// the seq expected next and the seqs held — and the held frames themselves.
+/// the seq expected next, the seqs held, and when it began waiting for the one
+/// expected — and the held frames themselves.
 struct FlowState {
     order: crate::formal::bifaci::flow::Reorder,
     buffer: BTreeMap<u64, Frame>,
+}
+
+/// How long a flow waits for a missing frame while frames behind it are held,
+/// as the model states it (`gapDeadline`, 30 seconds). A flow held past it
+/// ends with a protocol error naming the flow and the missing seq.
+pub fn reorder_gap_deadline() -> std::time::Duration {
+    let millis = crate::formal::bifaci::flow::gap_deadline()
+        .to_u64()
+        .expect("the model's gap deadline is a count of milliseconds");
+    std::time::Duration::from_millis(millis)
 }
 
 /// Reorder buffer for validating and reordering frames at relay boundaries.
@@ -1761,36 +1772,71 @@ struct FlowState {
 /// and buffers out-of-order frames until gaps are filled.
 ///
 /// What becomes of an arriving frame — hand it on with what it was holding
-/// up, hold it, or refuse it — is the proved model's decision
-/// (`formal/CapDAG/Bifaci/Flow.lean`); this keeps the frames.
+/// up, hold it, or refuse it — and when a gap has been held too long is the
+/// proved model's decision (`formal/CapDAG/Bifaci/Flow.lean`); this keeps the
+/// frames and reads the clock. Times are read as milliseconds since the
+/// buffer's origin.
 ///
 /// Protocol errors:
 /// - Stale seq (frame.seq < expected_seq), or one already held
 /// - Buffer overflow (buffered frames exceed max_buffer_per_flow)
+/// - A gap held past the deadline ([`reorder_gap_deadline`]): found when a
+///   frame arrives, or when the owner looks at [`ReorderBuffer::expire`] at the
+///   time [`ReorderBuffer::next_due`] names because nothing arrived
 pub struct ReorderBuffer {
     flows: HashMap<FlowKey, FlowState>,
     max_buffer_per_flow: usize,
+    origin: std::time::Instant,
+}
+
+/// The flow's key as an error names it.
+fn describe_flow(key: &FlowKey) -> String {
+    match &key.xid {
+        Some(xid) => format!("rid={} xid={}", key.rid, xid),
+        None => format!("rid={}", key.rid),
+    }
 }
 
 impl ReorderBuffer {
-    pub fn new(max_buffer_per_flow: usize) -> Self {
+    /// A buffer holding at most `max_buffer_per_flow` frames per flow, whose
+    /// clock starts at `origin`.
+    pub fn new(max_buffer_per_flow: usize, origin: std::time::Instant) -> Self {
         Self {
             flows: HashMap::new(),
             max_buffer_per_flow,
+            origin,
         }
     }
 
-    /// Accept a frame into the reorder buffer.
+    /// `now` on the model's clock: whole milliseconds since the origin.
+    fn clock(&self, now: std::time::Instant) -> lungo::Nat {
+        lungo::Nat::from(now.saturating_duration_since(self.origin).as_millis() as u64)
+    }
+
+    /// The protocol error for a flow held past its deadline.
+    fn expired(key: &FlowKey, state: &FlowState, missing: &lungo::Nat) -> CborError {
+        CborError::Protocol(format!(
+            "reorder gap past its deadline: flow {} is missing seq {} after waiting {} ms \
+             with {} frames held behind it",
+            describe_flow(key),
+            missing,
+            reorder_gap_deadline().as_millis(),
+            state.buffer.len(),
+        ))
+    }
+
+    /// Accept a frame arriving at `now` into the reorder buffer.
     /// Returns a Vec of frames ready for delivery (in seq order).
     /// Non-flow frames bypass reordering and are returned immediately.
-    pub fn accept(&mut self, frame: Frame) -> Result<Vec<Frame>, CborError> {
+    pub fn accept(&mut self, frame: Frame, now: std::time::Instant) -> Result<Vec<Frame>, CborError> {
         use crate::formal::bifaci::flow::{reorder, Accepted};
         if !frame.is_flow_frame() {
             return Ok(vec![frame]);
         }
 
+        let clock = self.clock(now);
         let key = FlowKey::from_frame(&frame);
-        let state = self.flows.entry(key).or_insert_with(|| FlowState {
+        let state = self.flows.entry(key.clone()).or_insert_with(|| FlowState {
             order: reorder::start(),
             buffer: BTreeMap::new(),
         });
@@ -1800,6 +1846,7 @@ impl ReorderBuffer {
             state.order.clone(),
             lungo::Nat::from(frame.seq),
             lungo::Nat::from(self.max_buffer_per_flow as u64),
+            clock,
         ) {
             Accepted::Deliver { flow, seqs } => {
                 // The frame itself, then the held frames it was holding up.
@@ -1839,7 +1886,37 @@ impl ReorderBuffer {
                 expected,
                 frame.seq,
             ))),
+            Accepted::Expired { missing } => Err(Self::expired(&key, state, &missing)),
         }
+    }
+
+    /// The earliest time a flow's wait for a missing frame runs out, if any
+    /// flow is waiting: the owner calls [`ReorderBuffer::expire`] then if no
+    /// frame has arrived to find it first.
+    pub fn next_due(&self) -> Option<std::time::Instant> {
+        use crate::formal::bifaci::flow::reorder;
+        self.flows
+            .values()
+            .filter_map(|state| reorder::due(state.order.clone()))
+            .map(|due| {
+                let millis = due.to_u64().expect("a deadline is a count of milliseconds");
+                self.origin + std::time::Duration::from_millis(millis)
+            })
+            .min()
+    }
+
+    /// Look at every flow at `now`, with nothing arriving: a flow whose wait
+    /// for a missing frame has run out is a protocol error naming the flow and
+    /// the seq it is missing.
+    pub fn expire(&self, now: std::time::Instant) -> Result<(), CborError> {
+        use crate::formal::bifaci::flow::reorder;
+        let clock = self.clock(now);
+        for (key, state) in &self.flows {
+            if let Some(missing) = reorder::overdue(state.order.clone(), clock.clone()) {
+                return Err(Self::expired(key, state, &missing));
+            }
+        }
+        Ok(())
     }
 
     /// Remove flow state after terminal frame delivery (END/ERR).
@@ -3212,6 +3289,67 @@ mod tests {
     // ReorderBuffer tests
     // =========================================================================
 
+    /// The clock every test that does not care about time reads: one fixed
+    /// moment, so nothing such a test does crosses a deadline.
+    fn t0() -> std::time::Instant {
+        static T0: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        *T0.get_or_init(std::time::Instant::now)
+    }
+
+    // TEST7471: A gap held past its deadline ends its flow with a protocol
+    // error naming the flow and the missing seq — when the owner looks with
+    // nothing arriving, and when the missing frame arrives too late. Frames
+    // held behind the gap do not put the deadline off, a delivery that leaves
+    // frames held starts the next gap's clock, and before the deadline the gap
+    // still fills.
+    #[test]
+    fn test7471_reorder_gap_past_deadline_is_protocol_error() {
+        use std::time::Duration;
+        let deadline = reorder_gap_deadline();
+        assert_eq!(deadline, Duration::from_secs(30), "the model's deadline");
+        let origin = t0();
+        let rid = MessageId::Uint(7);
+        let xid = MessageId::Uint(9);
+        let frame = |seq| make_flow_frame(&rid, Some(&xid), seq);
+        let seqs = |frames: Vec<Frame>| frames.iter().map(|f| f.seq).collect::<Vec<_>>();
+
+        // Before the deadline the gap fills, and nothing is due after.
+        let mut buf = ReorderBuffer::new(64, origin);
+        assert!(buf.accept(frame(1), origin).unwrap().is_empty());
+        assert_eq!(buf.next_due(), Some(origin + deadline));
+        let just_before = origin + deadline - Duration::from_millis(1);
+        buf.expire(just_before).expect("a gap is not overdue before its deadline");
+        assert_eq!(seqs(buf.accept(frame(0), just_before).unwrap()), vec![0, 1]);
+        assert_eq!(buf.next_due(), None, "nothing held, nothing due");
+
+        // Nothing arrives: looking at the deadline ends the flow. A frame held
+        // later behind the same gap does not put the deadline off.
+        let mut buf = ReorderBuffer::new(64, origin);
+        assert!(buf.accept(frame(1), origin).unwrap().is_empty());
+        assert!(buf.accept(frame(2), origin + deadline / 2).unwrap().is_empty());
+        assert_eq!(buf.next_due(), Some(origin + deadline), "the gap's clock runs from its first held frame");
+        let err = buf.expire(origin + deadline).expect_err("a gap held to its deadline ends the flow");
+        let message = err.to_string();
+        assert!(matches!(err, CborError::Protocol(_)), "a protocol error: {message}");
+        assert!(message.contains("reorder gap past its deadline"), "{message}");
+        assert!(message.contains("flow rid=7 xid=9"), "names the flow: {message}");
+        assert!(message.contains("missing seq 0"), "names the missing seq: {message}");
+
+        // The missing frame arriving at the deadline is too late: the flow is over.
+        let late = buf.accept(frame(0), origin + deadline).expect_err("the flow ended at its deadline");
+        assert!(late.to_string().contains("missing seq 0"), "{late}");
+
+        // A delivery that leaves frames held starts the clock for the next gap.
+        let mut buf = ReorderBuffer::new(64, origin);
+        assert!(buf.accept(frame(2), origin).unwrap().is_empty());
+        let delivered_at = origin + Duration::from_secs(20);
+        assert_eq!(seqs(buf.accept(frame(0), delivered_at).unwrap()), vec![0]);
+        assert_eq!(buf.next_due(), Some(delivered_at + deadline));
+        buf.expire(origin + deadline).expect("the next gap's clock started at the delivery");
+        let err = buf.expire(delivered_at + deadline).expect_err("the next gap runs out in its turn");
+        assert!(err.to_string().contains("missing seq 1"), "{err}");
+    }
+
     /// Helper: create a flow frame with a specific seq, rid, and optional xid
     fn make_flow_frame(rid: &MessageId, xid: Option<&MessageId>, seq: u64) -> Frame {
         let mut f = Frame::new(FrameType::Chunk, rid.clone());
@@ -3223,18 +3361,18 @@ mod tests {
     // TEST451: ReorderBuffer in-order delivery: seq 0,1,2 delivered immediately
     #[test]
     fn test451_reorder_buffer_in_order() {
-        let mut buf = ReorderBuffer::new(64);
+        let mut buf = ReorderBuffer::new(64, t0());
         let rid = MessageId::new_uuid();
 
-        let ready0 = buf.accept(make_flow_frame(&rid, None, 0)).unwrap();
+        let ready0 = buf.accept(make_flow_frame(&rid, None, 0), t0()).unwrap();
         assert_eq!(ready0.len(), 1);
         assert_eq!(ready0[0].seq, 0);
 
-        let ready1 = buf.accept(make_flow_frame(&rid, None, 1)).unwrap();
+        let ready1 = buf.accept(make_flow_frame(&rid, None, 1), t0()).unwrap();
         assert_eq!(ready1.len(), 1);
         assert_eq!(ready1[0].seq, 1);
 
-        let ready2 = buf.accept(make_flow_frame(&rid, None, 2)).unwrap();
+        let ready2 = buf.accept(make_flow_frame(&rid, None, 2), t0()).unwrap();
         assert_eq!(ready2.len(), 1);
         assert_eq!(ready2[0].seq, 2);
     }
@@ -3242,13 +3380,13 @@ mod tests {
     // TEST452: ReorderBuffer out-of-order: seq 1 then 0 delivers both in order
     #[test]
     fn test452_reorder_buffer_out_of_order() {
-        let mut buf = ReorderBuffer::new(64);
+        let mut buf = ReorderBuffer::new(64, t0());
         let rid = MessageId::new_uuid();
 
-        let ready1 = buf.accept(make_flow_frame(&rid, None, 1)).unwrap();
+        let ready1 = buf.accept(make_flow_frame(&rid, None, 1), t0()).unwrap();
         assert!(ready1.is_empty(), "seq 1 without seq 0 must be buffered");
 
-        let ready0 = buf.accept(make_flow_frame(&rid, None, 0)).unwrap();
+        let ready0 = buf.accept(make_flow_frame(&rid, None, 0), t0()).unwrap();
         assert_eq!(ready0.len(), 2);
         assert_eq!(ready0[0].seq, 0);
         assert_eq!(ready0[1].seq, 1);
@@ -3257,16 +3395,16 @@ mod tests {
     // TEST453: ReorderBuffer gap fill: seq 0,2,1 delivers 0, buffers 2, then delivers 1+2
     #[test]
     fn test453_reorder_buffer_gap_fill() {
-        let mut buf = ReorderBuffer::new(64);
+        let mut buf = ReorderBuffer::new(64, t0());
         let rid = MessageId::new_uuid();
 
-        let ready0 = buf.accept(make_flow_frame(&rid, None, 0)).unwrap();
+        let ready0 = buf.accept(make_flow_frame(&rid, None, 0), t0()).unwrap();
         assert_eq!(ready0.len(), 1);
 
-        let ready2 = buf.accept(make_flow_frame(&rid, None, 2)).unwrap();
+        let ready2 = buf.accept(make_flow_frame(&rid, None, 2), t0()).unwrap();
         assert!(ready2.is_empty(), "seq 2 without seq 1 must be buffered");
 
-        let ready1 = buf.accept(make_flow_frame(&rid, None, 1)).unwrap();
+        let ready1 = buf.accept(make_flow_frame(&rid, None, 1), t0()).unwrap();
         assert_eq!(ready1.len(), 2);
         assert_eq!(ready1[0].seq, 1);
         assert_eq!(ready1[1].seq, 2);
@@ -3275,13 +3413,13 @@ mod tests {
     // TEST454: ReorderBuffer stale seq is hard error
     #[test]
     fn test454_reorder_buffer_stale_seq() {
-        let mut buf = ReorderBuffer::new(64);
+        let mut buf = ReorderBuffer::new(64, t0());
         let rid = MessageId::new_uuid();
 
-        buf.accept(make_flow_frame(&rid, None, 0)).unwrap();
-        buf.accept(make_flow_frame(&rid, None, 1)).unwrap();
+        buf.accept(make_flow_frame(&rid, None, 0), t0()).unwrap();
+        buf.accept(make_flow_frame(&rid, None, 1), t0()).unwrap();
 
-        let result = buf.accept(make_flow_frame(&rid, None, 0));
+        let result = buf.accept(make_flow_frame(&rid, None, 0), t0());
         assert!(result.is_err(), "stale seq must be protocol error");
         let err = result.unwrap_err().to_string();
         assert!(
@@ -3294,14 +3432,14 @@ mod tests {
     // TEST455: ReorderBuffer overflow triggers protocol error
     #[test]
     fn test455_reorder_buffer_overflow() {
-        let mut buf = ReorderBuffer::new(3); // tiny buffer
+        let mut buf = ReorderBuffer::new(3, t0()); // tiny buffer
         let rid = MessageId::new_uuid();
 
-        buf.accept(make_flow_frame(&rid, None, 1)).unwrap();
-        buf.accept(make_flow_frame(&rid, None, 2)).unwrap();
-        buf.accept(make_flow_frame(&rid, None, 3)).unwrap();
+        buf.accept(make_flow_frame(&rid, None, 1), t0()).unwrap();
+        buf.accept(make_flow_frame(&rid, None, 2), t0()).unwrap();
+        buf.accept(make_flow_frame(&rid, None, 3), t0()).unwrap();
 
-        let result = buf.accept(make_flow_frame(&rid, None, 4));
+        let result = buf.accept(make_flow_frame(&rid, None, 4), t0());
         assert!(result.is_err(), "buffer overflow must be protocol error");
         let err = result.unwrap_err().to_string();
         assert!(
@@ -3314,34 +3452,34 @@ mod tests {
     // TEST456: Multiple concurrent flows reorder independently
     #[test]
     fn test456_reorder_buffer_independent_flows() {
-        let mut buf = ReorderBuffer::new(64);
+        let mut buf = ReorderBuffer::new(64, t0());
         let rid_a = MessageId::new_uuid();
         let rid_b = MessageId::new_uuid();
 
-        let ready_a1 = buf.accept(make_flow_frame(&rid_a, None, 1)).unwrap();
+        let ready_a1 = buf.accept(make_flow_frame(&rid_a, None, 1), t0()).unwrap();
         assert!(ready_a1.is_empty());
 
-        let ready_b0 = buf.accept(make_flow_frame(&rid_b, None, 0)).unwrap();
+        let ready_b0 = buf.accept(make_flow_frame(&rid_b, None, 0), t0()).unwrap();
         assert_eq!(ready_b0.len(), 1);
         assert_eq!(ready_b0[0].seq, 0);
 
-        let ready_a0 = buf.accept(make_flow_frame(&rid_a, None, 0)).unwrap();
+        let ready_a0 = buf.accept(make_flow_frame(&rid_a, None, 0), t0()).unwrap();
         assert_eq!(ready_a0.len(), 2);
         assert_eq!(ready_a0[0].seq, 0);
         assert_eq!(ready_a0[1].seq, 1);
 
-        let ready_b1 = buf.accept(make_flow_frame(&rid_b, None, 1)).unwrap();
+        let ready_b1 = buf.accept(make_flow_frame(&rid_b, None, 1), t0()).unwrap();
         assert_eq!(ready_b1.len(), 1);
     }
 
     // TEST457: cleanup_flow removes state; new frames start at seq 0
     #[test]
     fn test457_reorder_buffer_cleanup() {
-        let mut buf = ReorderBuffer::new(64);
+        let mut buf = ReorderBuffer::new(64, t0());
         let rid = MessageId::new_uuid();
 
-        buf.accept(make_flow_frame(&rid, None, 0)).unwrap();
-        buf.accept(make_flow_frame(&rid, None, 1)).unwrap();
+        buf.accept(make_flow_frame(&rid, None, 0), t0()).unwrap();
+        buf.accept(make_flow_frame(&rid, None, 1), t0()).unwrap();
 
         let key = FlowKey {
             rid: rid.clone(),
@@ -3349,7 +3487,7 @@ mod tests {
         };
         buf.cleanup_flow(&key);
 
-        let ready = buf.accept(make_flow_frame(&rid, None, 0)).unwrap();
+        let ready = buf.accept(make_flow_frame(&rid, None, 0), t0()).unwrap();
         assert_eq!(ready.len(), 1);
         assert_eq!(ready[0].seq, 0);
     }
@@ -3357,7 +3495,7 @@ mod tests {
     // TEST458: Non-flow frames bypass reorder entirely
     #[test]
     fn test458_reorder_buffer_non_flow_bypass() {
-        let mut buf = ReorderBuffer::new(64);
+        let mut buf = ReorderBuffer::new(64, t0());
 
         let hello = Frame::new(FrameType::Hello, MessageId::Uint(0));
         let hb = Frame::new(FrameType::Heartbeat, MessageId::new_uuid());
@@ -3365,22 +3503,22 @@ mod tests {
         let state = Frame::new(FrameType::RelayState, MessageId::Uint(0));
 
         assert_eq!(
-            buf.accept(hello).unwrap().len(),
+            buf.accept(hello, t0()).unwrap().len(),
             1,
             "Hello must bypass reorder"
         );
         assert_eq!(
-            buf.accept(hb).unwrap().len(),
+            buf.accept(hb, t0()).unwrap().len(),
             1,
             "Heartbeat must bypass reorder"
         );
         assert_eq!(
-            buf.accept(notify).unwrap().len(),
+            buf.accept(notify, t0()).unwrap().len(),
             1,
             "RelayNotify must bypass reorder"
         );
         assert_eq!(
-            buf.accept(state).unwrap().len(),
+            buf.accept(state, t0()).unwrap().len(),
             1,
             "RelayState must bypass reorder"
         );
@@ -3389,16 +3527,16 @@ mod tests {
     // TEST459: Terminal END frame flows through correctly
     #[test]
     fn test459_reorder_buffer_end_frame() {
-        let mut buf = ReorderBuffer::new(64);
+        let mut buf = ReorderBuffer::new(64, t0());
         let rid = MessageId::new_uuid();
 
         let mut req = Frame::new(FrameType::Req, rid.clone());
         req.seq = 0;
-        buf.accept(req).unwrap();
+        buf.accept(req, t0()).unwrap();
 
         let mut end = Frame::end(rid.clone(), None);
         end.seq = 1;
-        let ready = buf.accept(end).unwrap();
+        let ready = buf.accept(end, t0()).unwrap();
         assert_eq!(ready.len(), 1);
         assert_eq!(ready[0].frame_type, FrameType::End);
         assert_eq!(ready[0].seq, 1);
@@ -3407,12 +3545,12 @@ mod tests {
     // TEST460: Terminal ERR frame flows through correctly
     #[test]
     fn test460_reorder_buffer_err_frame() {
-        let mut buf = ReorderBuffer::new(64);
+        let mut buf = ReorderBuffer::new(64, t0());
         let rid = MessageId::new_uuid();
 
         let mut req = Frame::new(FrameType::Req, rid.clone());
         req.seq = 0;
-        buf.accept(req).unwrap();
+        buf.accept(req, t0()).unwrap();
 
         let mut err = Frame::err(
             rid.clone(),
@@ -3422,7 +3560,7 @@ mod tests {
             None,
         );
         err.seq = 1;
-        let ready = buf.accept(err).unwrap();
+        let ready = buf.accept(err, t0()).unwrap();
         assert_eq!(ready.len(), 1);
         assert_eq!(ready[0].frame_type, FrameType::Err);
         assert_eq!(ready[0].seq, 1);
@@ -3646,15 +3784,15 @@ mod tests {
         assert_eq!(chunk2.seq, 1, "flow seq must be contiguous across a Credit");
 
         // ReorderBuffer returns Credit immediately even while the flow is gapped
-        let mut buffer = ReorderBuffer::new(8);
+        let mut buffer = ReorderBuffer::new(8, t0());
         let mut gapped = Frame::chunk(rid.clone(), "s1".to_string(), 5, vec![3], 5, 1);
         gapped.seq = 5;
         assert!(
-            buffer.accept(gapped).unwrap().is_empty(),
+            buffer.accept(gapped, t0()).unwrap().is_empty(),
             "out-of-order flow frame must be buffered"
         );
         let credit = Frame::credit(rid, Some("s1".to_string()), 4, CreditDirection::Response);
-        let delivered = buffer.accept(credit).unwrap();
+        let delivered = buffer.accept(credit, t0()).unwrap();
         assert_eq!(
             delivered.len(),
             1,
@@ -3783,7 +3921,7 @@ mod tests {
     #[test]
     fn test7026_reorder_flushes_pre_terminal_before_cleanup() {
         let rid = MessageId::new_uuid();
-        let mut buffer = ReorderBuffer::new(8);
+        let mut buffer = ReorderBuffer::new(8, t0());
 
         let mk = |seq: u64, ftype: FrameType| -> Frame {
             let mut f = Frame::new(ftype, rid.clone());
@@ -3792,17 +3930,17 @@ mod tests {
         };
 
         // seq 0 delivers immediately.
-        let delivered = buffer.accept(mk(0, FrameType::Chunk)).unwrap();
+        let delivered = buffer.accept(mk(0, FrameType::Chunk), t0()).unwrap();
         assert_eq!(delivered.len(), 1);
 
         // seq 2 (chunk) and seq 3 (END) arrive out of order — both buffered,
         // nothing delivered, no premature cleanup possible.
-        assert!(buffer.accept(mk(2, FrameType::Chunk)).unwrap().is_empty());
-        assert!(buffer.accept(mk(3, FrameType::End)).unwrap().is_empty());
+        assert!(buffer.accept(mk(2, FrameType::Chunk), t0()).unwrap().is_empty());
+        assert!(buffer.accept(mk(3, FrameType::End), t0()).unwrap().is_empty());
 
         // The gap fills: seq 1 arrives → 1, 2, 3(END) all deliver in order.
         // The terminal is DELIVERED strictly after every pre-terminal frame.
-        let delivered = buffer.accept(mk(1, FrameType::Chunk)).unwrap();
+        let delivered = buffer.accept(mk(1, FrameType::Chunk), t0()).unwrap();
         let seqs: Vec<u64> = delivered.iter().map(|f| f.seq).collect();
         assert_eq!(seqs, vec![1, 2, 3]);
         assert_eq!(delivered.last().unwrap().frame_type, FrameType::End);
@@ -3811,7 +3949,7 @@ mod tests {
         // the flow state resets and a fresh flow under the same key starts
         // cleanly at seq 0.
         buffer.cleanup_flow(&FlowKey::from_frame(&delivered[2]));
-        let fresh = buffer.accept(mk(0, FrameType::Chunk)).unwrap();
+        let fresh = buffer.accept(mk(0, FrameType::Chunk), t0()).unwrap();
         assert_eq!(fresh.len(), 1, "cleaned flow accepts a fresh seq 0");
     }
 
@@ -4001,42 +4139,42 @@ mod tests {
     // TEST507: ReorderBuffer isolates flows by XID (routing_id) - same RID different XIDs
     #[test]
     fn test507_reorder_buffer_xid_isolation() {
-        let mut buf = ReorderBuffer::new(64);
+        let mut buf = ReorderBuffer::new(64, t0());
         let rid = MessageId::new_uuid();
         let xid_a = MessageId::new_uuid();
         let xid_b = MessageId::new_uuid();
 
         // Flow A (rid, xid_a): receive seq 1 first
-        let ready_a1 = buf.accept(make_flow_frame(&rid, Some(&xid_a), 1)).unwrap();
+        let ready_a1 = buf.accept(make_flow_frame(&rid, Some(&xid_a), 1), t0()).unwrap();
         assert!(ready_a1.is_empty(), "xid_a seq 1 buffered");
 
         // Flow B (rid, xid_b): receive seq 0 (different flow, should deliver immediately)
-        let ready_b0 = buf.accept(make_flow_frame(&rid, Some(&xid_b), 0)).unwrap();
+        let ready_b0 = buf.accept(make_flow_frame(&rid, Some(&xid_b), 0), t0()).unwrap();
         assert_eq!(ready_b0.len(), 1, "xid_b seq 0 delivers immediately");
         assert_eq!(ready_b0[0].seq, 0);
 
         // Flow A: receive seq 0, should deliver 0+1
-        let ready_a0 = buf.accept(make_flow_frame(&rid, Some(&xid_a), 0)).unwrap();
+        let ready_a0 = buf.accept(make_flow_frame(&rid, Some(&xid_a), 0), t0()).unwrap();
         assert_eq!(ready_a0.len(), 2, "xid_a delivers 0 and buffered 1");
         assert_eq!(ready_a0[0].seq, 0);
         assert_eq!(ready_a0[1].seq, 1);
 
         // Verify both flows are independent
-        let ready_b1 = buf.accept(make_flow_frame(&rid, Some(&xid_b), 1)).unwrap();
+        let ready_b1 = buf.accept(make_flow_frame(&rid, Some(&xid_b), 1), t0()).unwrap();
         assert_eq!(ready_b1.len(), 1);
     }
 
     // TEST508: ReorderBuffer rejects duplicate seq already in buffer
     #[test]
     fn test508_reorder_buffer_duplicate_buffered_seq() {
-        let mut buf = ReorderBuffer::new(64);
+        let mut buf = ReorderBuffer::new(64, t0());
         let rid = MessageId::new_uuid();
 
         // Buffer seq 1 (waiting for seq 0)
-        buf.accept(make_flow_frame(&rid, None, 1)).unwrap();
+        buf.accept(make_flow_frame(&rid, None, 1), t0()).unwrap();
 
         // Try to buffer seq 1 again - this is a duplicate
-        let result = buf.accept(make_flow_frame(&rid, None, 1));
+        let result = buf.accept(make_flow_frame(&rid, None, 1), t0());
         assert!(result.is_err(), "duplicate buffered seq must fail");
         let err = result.unwrap_err().to_string();
         assert!(
@@ -4049,23 +4187,23 @@ mod tests {
     // TEST509: ReorderBuffer handles large seq gaps without DOS
     #[test]
     fn test509_reorder_buffer_large_gap_rejected() {
-        let mut buf = ReorderBuffer::new(64);
+        let mut buf = ReorderBuffer::new(64, t0());
         let rid = MessageId::new_uuid();
 
-        buf.accept(make_flow_frame(&rid, None, 0)).unwrap();
+        buf.accept(make_flow_frame(&rid, None, 0), t0()).unwrap();
 
         // Try to send seq 1000 - huge gap that would require buffering 999 frames
         // This should fail because we can't buffer that many frames
-        buf.accept(make_flow_frame(&rid, None, 2)).unwrap(); // buffer 1 frame
-        buf.accept(make_flow_frame(&rid, None, 3)).unwrap(); // buffer 2 frames
+        buf.accept(make_flow_frame(&rid, None, 2), t0()).unwrap(); // buffer 1 frame
+        buf.accept(make_flow_frame(&rid, None, 3), t0()).unwrap(); // buffer 2 frames
 
         // Keep adding until we hit the limit
         for seq in 4..=65 {
-            buf.accept(make_flow_frame(&rid, None, seq)).unwrap();
+            buf.accept(make_flow_frame(&rid, None, seq), t0()).unwrap();
         }
 
         // This should overflow the buffer
-        let result = buf.accept(make_flow_frame(&rid, None, 66));
+        let result = buf.accept(make_flow_frame(&rid, None, 66), t0());
         assert!(
             result.is_err(),
             "large gap causing buffer overflow must fail"
@@ -4081,31 +4219,31 @@ mod tests {
     // TEST510: ReorderBuffer with multiple interleaved gaps fills correctly
     #[test]
     fn test510_reorder_buffer_multiple_gaps() {
-        let mut buf = ReorderBuffer::new(64);
+        let mut buf = ReorderBuffer::new(64, t0());
         let rid = MessageId::new_uuid();
 
         // Send: 0, 3, 5, then fill the gaps
-        let ready0 = buf.accept(make_flow_frame(&rid, None, 0)).unwrap();
+        let ready0 = buf.accept(make_flow_frame(&rid, None, 0), t0()).unwrap();
         assert_eq!(ready0.len(), 1);
 
-        let ready3 = buf.accept(make_flow_frame(&rid, None, 3)).unwrap();
+        let ready3 = buf.accept(make_flow_frame(&rid, None, 3), t0()).unwrap();
         assert!(ready3.is_empty(), "seq 3 buffered");
 
-        let ready5 = buf.accept(make_flow_frame(&rid, None, 5)).unwrap();
+        let ready5 = buf.accept(make_flow_frame(&rid, None, 5), t0()).unwrap();
         assert!(ready5.is_empty(), "seq 5 buffered");
 
         // Fill gap with seq 1
-        let ready1 = buf.accept(make_flow_frame(&rid, None, 1)).unwrap();
+        let ready1 = buf.accept(make_flow_frame(&rid, None, 1), t0()).unwrap();
         assert_eq!(ready1.len(), 1, "only seq 1 delivered, still missing 2");
 
         // Fill gap with seq 2 - should deliver 2, 3 (but not 5, still missing 4)
-        let ready2 = buf.accept(make_flow_frame(&rid, None, 2)).unwrap();
+        let ready2 = buf.accept(make_flow_frame(&rid, None, 2), t0()).unwrap();
         assert_eq!(ready2.len(), 2, "delivers 2 and 3");
         assert_eq!(ready2[0].seq, 2);
         assert_eq!(ready2[1].seq, 3);
 
         // Fill final gap with seq 4 - should deliver 4, 5
-        let ready4 = buf.accept(make_flow_frame(&rid, None, 4)).unwrap();
+        let ready4 = buf.accept(make_flow_frame(&rid, None, 4), t0()).unwrap();
         assert_eq!(ready4.len(), 2, "delivers 4 and 5");
         assert_eq!(ready4[0].seq, 4);
         assert_eq!(ready4[1].seq, 5);
@@ -4114,12 +4252,12 @@ mod tests {
     // TEST511: ReorderBuffer cleanup with buffered frames discards them
     #[test]
     fn test511_reorder_buffer_cleanup_with_buffered_frames() {
-        let mut buf = ReorderBuffer::new(64);
+        let mut buf = ReorderBuffer::new(64, t0());
         let rid = MessageId::new_uuid();
 
-        buf.accept(make_flow_frame(&rid, None, 0)).unwrap();
-        buf.accept(make_flow_frame(&rid, None, 2)).unwrap(); // buffered
-        buf.accept(make_flow_frame(&rid, None, 3)).unwrap(); // buffered
+        buf.accept(make_flow_frame(&rid, None, 0), t0()).unwrap();
+        buf.accept(make_flow_frame(&rid, None, 2), t0()).unwrap(); // buffered
+        buf.accept(make_flow_frame(&rid, None, 3), t0()).unwrap(); // buffered
 
         let key = FlowKey {
             rid: rid.clone(),
@@ -4128,29 +4266,29 @@ mod tests {
         buf.cleanup_flow(&key);
 
         // After cleanup, seq 0 should work again (flow reset)
-        let ready = buf.accept(make_flow_frame(&rid, None, 0)).unwrap();
+        let ready = buf.accept(make_flow_frame(&rid, None, 0), t0()).unwrap();
         assert_eq!(ready.len(), 1);
         assert_eq!(ready[0].seq, 0);
 
         // And buffered frames 2,3 were discarded (seq 1 is now expected)
-        let ready1 = buf.accept(make_flow_frame(&rid, None, 1)).unwrap();
+        let ready1 = buf.accept(make_flow_frame(&rid, None, 1), t0()).unwrap();
         assert_eq!(ready1.len(), 1);
     }
 
     // TEST512: ReorderBuffer delivers burst of consecutive buffered frames
     #[test]
     fn test512_reorder_buffer_burst_delivery() {
-        let mut buf = ReorderBuffer::new(64);
+        let mut buf = ReorderBuffer::new(64, t0());
         let rid = MessageId::new_uuid();
 
         // Buffer seq 1-10 (all waiting for seq 0)
         for seq in 1..=10 {
-            let ready = buf.accept(make_flow_frame(&rid, None, seq)).unwrap();
+            let ready = buf.accept(make_flow_frame(&rid, None, seq), t0()).unwrap();
             assert!(ready.is_empty(), "seq {} buffered", seq);
         }
 
         // Now send seq 0 - should deliver all 11 frames at once
-        let ready = buf.accept(make_flow_frame(&rid, None, 0)).unwrap();
+        let ready = buf.accept(make_flow_frame(&rid, None, 0), t0()).unwrap();
         assert_eq!(ready.len(), 11, "delivers seq 0 plus 10 buffered frames");
         for (i, frame) in ready.iter().enumerate() {
             assert_eq!(frame.seq, i as u64, "frame {} has correct seq", i);
@@ -4160,7 +4298,7 @@ mod tests {
     // TEST513: ReorderBuffer different frame types in same flow maintain order
     #[test]
     fn test513_reorder_buffer_mixed_types_same_flow() {
-        let mut buf = ReorderBuffer::new(64);
+        let mut buf = ReorderBuffer::new(64, t0());
         let rid = MessageId::new_uuid();
 
         // Create different frame types with same RID
@@ -4172,10 +4310,10 @@ mod tests {
         chunk.seq = 0;
 
         // Send out of order: REQ(1), LOG(2), then CHUNK(0)
-        buf.accept(req).unwrap(); // buffered
-        buf.accept(log).unwrap(); // buffered
+        buf.accept(req, t0()).unwrap(); // buffered
+        buf.accept(log, t0()).unwrap(); // buffered
 
-        let ready = buf.accept(chunk).unwrap();
+        let ready = buf.accept(chunk, t0()).unwrap();
         assert_eq!(ready.len(), 3, "all three frames delivered in order");
         assert_eq!(ready[0].frame_type, FrameType::Chunk);
         assert_eq!(ready[1].frame_type, FrameType::Req);
@@ -4185,13 +4323,13 @@ mod tests {
     // TEST514: ReorderBuffer with XID cleanup doesn't affect different XID
     #[test]
     fn test514_reorder_buffer_xid_cleanup_isolation() {
-        let mut buf = ReorderBuffer::new(64);
+        let mut buf = ReorderBuffer::new(64, t0());
         let rid = MessageId::new_uuid();
         let xid_a = MessageId::new_uuid();
         let xid_b = MessageId::new_uuid();
 
-        buf.accept(make_flow_frame(&rid, Some(&xid_a), 0)).unwrap();
-        buf.accept(make_flow_frame(&rid, Some(&xid_b), 0)).unwrap();
+        buf.accept(make_flow_frame(&rid, Some(&xid_a), 0), t0()).unwrap();
+        buf.accept(make_flow_frame(&rid, Some(&xid_b), 0), t0()).unwrap();
 
         // Cleanup flow A
         let key_a = FlowKey {
@@ -4201,12 +4339,12 @@ mod tests {
         buf.cleanup_flow(&key_a);
 
         // Flow B should still expect seq 1
-        let ready = buf.accept(make_flow_frame(&rid, Some(&xid_b), 1)).unwrap();
+        let ready = buf.accept(make_flow_frame(&rid, Some(&xid_b), 1), t0()).unwrap();
         assert_eq!(ready.len(), 1);
         assert_eq!(ready[0].seq, 1);
 
         // Flow A was reset, seq 0 works again
-        let ready_a = buf.accept(make_flow_frame(&rid, Some(&xid_a), 0)).unwrap();
+        let ready_a = buf.accept(make_flow_frame(&rid, Some(&xid_a), 0), t0()).unwrap();
         assert_eq!(ready_a.len(), 1);
     }
 
@@ -4214,16 +4352,16 @@ mod tests {
     #[test]
     fn test515_reorder_buffer_overflow_error_details() {
         let max_buffer = 3;
-        let mut buf = ReorderBuffer::new(max_buffer);
+        let mut buf = ReorderBuffer::new(max_buffer, t0());
         let rid = MessageId::new_uuid();
 
         // Fill buffer to capacity
         for seq in 1..=3 {
-            buf.accept(make_flow_frame(&rid, None, seq)).unwrap();
+            buf.accept(make_flow_frame(&rid, None, seq), t0()).unwrap();
         }
 
         // Overflow
-        let result = buf.accept(make_flow_frame(&rid, None, 4));
+        let result = buf.accept(make_flow_frame(&rid, None, 4), t0());
         assert!(result.is_err());
 
         let err = result.unwrap_err().to_string();
@@ -4239,15 +4377,15 @@ mod tests {
     // TEST516: ReorderBuffer stale error includes diagnostic information
     #[test]
     fn test516_reorder_buffer_stale_error_details() {
-        let mut buf = ReorderBuffer::new(64);
+        let mut buf = ReorderBuffer::new(64, t0());
         let rid = MessageId::new_uuid();
 
-        buf.accept(make_flow_frame(&rid, None, 0)).unwrap();
-        buf.accept(make_flow_frame(&rid, None, 1)).unwrap();
-        buf.accept(make_flow_frame(&rid, None, 2)).unwrap();
+        buf.accept(make_flow_frame(&rid, None, 0), t0()).unwrap();
+        buf.accept(make_flow_frame(&rid, None, 1), t0()).unwrap();
+        buf.accept(make_flow_frame(&rid, None, 2), t0()).unwrap();
 
         // Send stale seq 1
-        let result = buf.accept(make_flow_frame(&rid, None, 1));
+        let result = buf.accept(make_flow_frame(&rid, None, 1), t0());
         assert!(result.is_err());
 
         let err = result.unwrap_err().to_string();
@@ -4294,11 +4432,11 @@ mod tests {
     // TEST518: ReorderBuffer handles zero-length ready vec correctly
     #[test]
     fn test518_reorder_buffer_empty_ready_vec() {
-        let mut buf = ReorderBuffer::new(64);
+        let mut buf = ReorderBuffer::new(64, t0());
         let rid = MessageId::new_uuid();
 
         // Send seq 1 first - should return empty vec (buffered)
-        let ready = buf.accept(make_flow_frame(&rid, None, 1)).unwrap();
+        let ready = buf.accept(make_flow_frame(&rid, None, 1), t0()).unwrap();
         assert!(ready.is_empty(), "buffered frame returns empty vec");
         assert_eq!(ready.len(), 0, "explicit length check");
     }
@@ -4306,42 +4444,42 @@ mod tests {
     // TEST519: ReorderBuffer state persists across accept calls
     #[test]
     fn test519_reorder_buffer_state_persistence() {
-        let mut buf = ReorderBuffer::new(64);
+        let mut buf = ReorderBuffer::new(64, t0());
         let rid = MessageId::new_uuid();
 
         // First call: establish expected_seq = 0, buffer seq 2
-        buf.accept(make_flow_frame(&rid, None, 2)).unwrap();
+        buf.accept(make_flow_frame(&rid, None, 2), t0()).unwrap();
 
         // Second call: send seq 1, should still be buffered (missing 0)
-        let ready = buf.accept(make_flow_frame(&rid, None, 1)).unwrap();
+        let ready = buf.accept(make_flow_frame(&rid, None, 1), t0()).unwrap();
         assert!(ready.is_empty(), "seq 1 buffered, still waiting for seq 0");
 
         // Third call: send seq 0, should deliver 0, 1, 2
-        let ready = buf.accept(make_flow_frame(&rid, None, 0)).unwrap();
+        let ready = buf.accept(make_flow_frame(&rid, None, 0), t0()).unwrap();
         assert_eq!(ready.len(), 3, "state persisted correctly");
     }
 
     // TEST520: ReorderBuffer max_buffer_per_flow is per-flow not global
     #[test]
     fn test520_reorder_buffer_per_flow_limit() {
-        let mut buf = ReorderBuffer::new(2); // max 2 buffered per flow
+        let mut buf = ReorderBuffer::new(2, t0()); // max 2 buffered per flow
         let rid_a = MessageId::new_uuid();
         let rid_b = MessageId::new_uuid();
 
         // Flow A: buffer 2 frames (at limit)
-        buf.accept(make_flow_frame(&rid_a, None, 1)).unwrap();
-        buf.accept(make_flow_frame(&rid_a, None, 2)).unwrap();
+        buf.accept(make_flow_frame(&rid_a, None, 1), t0()).unwrap();
+        buf.accept(make_flow_frame(&rid_a, None, 2), t0()).unwrap();
 
         // Flow B: can still buffer 2 frames (separate limit)
-        buf.accept(make_flow_frame(&rid_b, None, 1)).unwrap();
-        buf.accept(make_flow_frame(&rid_b, None, 2)).unwrap();
+        buf.accept(make_flow_frame(&rid_b, None, 1), t0()).unwrap();
+        buf.accept(make_flow_frame(&rid_b, None, 2), t0()).unwrap();
 
         // Flow A: overflow
-        let result = buf.accept(make_flow_frame(&rid_a, None, 3));
+        let result = buf.accept(make_flow_frame(&rid_a, None, 3), t0());
         assert!(result.is_err(), "flow A overflows");
 
         // Flow B: also overflow
-        let result = buf.accept(make_flow_frame(&rid_b, None, 3));
+        let result = buf.accept(make_flow_frame(&rid_b, None, 3), t0());
         assert!(result.is_err(), "flow B also overflows");
     }
 
