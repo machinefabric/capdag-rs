@@ -690,7 +690,7 @@
     "Lean.Elab.Structure",
     "Lungo.Attr.Names"
   ],
-  "declarations": 2478,
+  "declarations": 2492,
   "exports": [
     {
       "lean_name": "CapDAG.Bifaci.Credit.Gate.acquire",
@@ -774,42 +774,63 @@
       "module": "CapDAG.Bifaci.Flow",
       "rust_path": "bifaci::flow::frame_type::code",
       "lean_type": "CapDAG.Bifaci.Flow.FrameType → Nat",
-      "source": "CapDAG/Bifaci/Flow.lean:38:1"
+      "source": "CapDAG/Bifaci/Flow.lean:43:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Flow.FrameType.isFlow",
       "module": "CapDAG.Bifaci.Flow",
       "rust_path": "bifaci::flow::frame_type::is_flow",
       "lean_type": "CapDAG.Bifaci.Flow.FrameType → Bool",
-      "source": "CapDAG/Bifaci/Flow.lean:75:1"
+      "source": "CapDAG/Bifaci/Flow.lean:80:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Flow.FrameType.isTerminal",
       "module": "CapDAG.Bifaci.Flow",
       "rust_path": "bifaci::flow::frame_type::is_terminal",
       "lean_type": "CapDAG.Bifaci.Flow.FrameType → Bool",
-      "source": "CapDAG/Bifaci/Flow.lean:81:1"
+      "source": "CapDAG/Bifaci/Flow.lean:86:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Flow.FrameType.ofCode",
       "module": "CapDAG.Bifaci.Flow",
       "rust_path": "bifaci::flow::frame_type::of_code",
       "lean_type": "Nat → Option CapDAG.Bifaci.Flow.FrameType",
-      "source": "CapDAG/Bifaci/Flow.lean:56:1"
+      "source": "CapDAG/Bifaci/Flow.lean:61:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Flow.Reorder.accept",
       "module": "CapDAG.Bifaci.Flow",
       "rust_path": "bifaci::flow::reorder::accept",
-      "lean_type": "CapDAG.Bifaci.Flow.Reorder → Nat → Nat → CapDAG.Bifaci.Flow.Accepted",
-      "source": "CapDAG/Bifaci/Flow.lean:127:1"
+      "lean_type": "CapDAG.Bifaci.Flow.Reorder → Nat → Nat → Nat → CapDAG.Bifaci.Flow.Accepted",
+      "source": "CapDAG/Bifaci/Flow.lean:172:1"
+    },
+    {
+      "lean_name": "CapDAG.Bifaci.Flow.Reorder.due",
+      "module": "CapDAG.Bifaci.Flow",
+      "rust_path": "bifaci::flow::reorder::due",
+      "lean_type": "CapDAG.Bifaci.Flow.Reorder → Option Nat",
+      "source": "CapDAG/Bifaci/Flow.lean:113:1"
+    },
+    {
+      "lean_name": "CapDAG.Bifaci.Flow.Reorder.overdue",
+      "module": "CapDAG.Bifaci.Flow",
+      "rust_path": "bifaci::flow::reorder::overdue",
+      "lean_type": "CapDAG.Bifaci.Flow.Reorder → Nat → Option Nat",
+      "source": "CapDAG/Bifaci/Flow.lean:118:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Flow.Reorder.start",
       "module": "CapDAG.Bifaci.Flow",
       "rust_path": "bifaci::flow::reorder::start",
       "lean_type": "CapDAG.Bifaci.Flow.Reorder",
-      "source": "CapDAG/Bifaci/Flow.lean:95:1"
+      "source": "CapDAG/Bifaci/Flow.lean:110:1"
+    },
+    {
+      "lean_name": "CapDAG.Bifaci.Flow.gapDeadline",
+      "module": "CapDAG.Bifaci.Flow",
+      "rust_path": "bifaci::flow::gap_deadline",
+      "lean_type": "Nat",
+      "source": "CapDAG/Bifaci/Flow.lean:93:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Hold.Held.initial",
