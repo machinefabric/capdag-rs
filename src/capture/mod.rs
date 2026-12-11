@@ -22,10 +22,17 @@
 //! without the feature — is a HARD, named error, never a silent empty
 //! feed.
 
+pub mod devices;
 pub mod synthetic;
 
+// The Linux listings' logic is built everywhere, so its tests run on every
+// platform; only a Linux capture build reads real devices with it.
+#[cfg_attr(not(all(feature = "capture", target_os = "linux")), allow(dead_code))]
+mod alsa;
 #[cfg(all(feature = "capture", target_os = "macos"))]
 mod avfoundation;
+#[cfg_attr(not(all(feature = "capture", target_os = "linux")), allow(dead_code))]
+mod v4l2;
 #[cfg(feature = "capture")]
 pub mod microphone;
 #[cfg(feature = "capture")]
@@ -38,6 +45,7 @@ use crate::bifaci::cartridge_runtime::RuntimeError;
 use crate::bifaci::live_feed::{bridge_feed, LiveFeedSelector, OpenedFeed, MEDIA_LIVE_SYNTHETIC};
 use crate::urn::media_urn::MediaUrn;
 
+pub use devices::{CaptureChoice, CaptureSetting, DevicePart, LiveDevice, LiveDeviceList};
 pub use synthetic::MEDIA_FEED_FRAMES;
 
 /// The microphone reference family (stable regardless of the `capture`
@@ -130,6 +138,51 @@ pub fn open(
     }
 }
 
+/// The devices of the kind a live reference names, on this machine: what a
+/// client offers for the selector's `device`, with the capture settings each
+/// accepts. A family with no capture backend here — a platform or build
+/// without one — answers why it is unavailable; a reference that is not a
+/// device family is a hard, named error (a cartridge's own family is listed
+/// by its `listed_by` cap, not here).
+pub fn list_devices(reference_urn: &str) -> Result<LiveDeviceList, RuntimeError> {
+    let reference = MediaUrn::from_string(reference_urn).map_err(|e| {
+        RuntimeError::Handler(format!(
+            "live-feed reference URN '{}' is not a valid media URN: {}",
+            reference_urn, e
+        ))
+    })?;
+    let backend = backend_for(&reference).ok_or_else(|| {
+        RuntimeError::Handler(format!(
+            "no capture backend lists devices for live reference '{}' — it is not a \
+             known device family (microphone, webcam, synthetic)",
+            reference_urn
+        ))
+    })?;
+    match backend {
+        Backend::Synthetic => LiveDeviceList::of("synthetic feed", vec![LiveDevice {
+            id: "synthetic".to_string(),
+            name: "Synthetic test feed".to_string(),
+            is_default: true,
+            settings: Vec::new(),
+            part: None,
+        }]),
+        #[cfg(feature = "capture")]
+        Backend::Microphone => microphone::list_devices(),
+        #[cfg(feature = "capture")]
+        Backend::Webcam => webcam::list_devices(),
+        #[cfg(not(feature = "capture"))]
+        Backend::Microphone => Ok(LiveDeviceList::unavailable(
+            "microphone",
+            "this build has no device capture (capdag built without the 'capture' feature)",
+        )),
+        #[cfg(not(feature = "capture"))]
+        Backend::Webcam => Ok(LiveDeviceList::unavailable(
+            "camera",
+            "this build has no device capture (capdag built without the 'capture' feature)",
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,6 +216,26 @@ mod tests {
             Some(MEDIA_FEED_FRAMES)
         );
         assert_eq!(content_urn_for(&urn("media:live;doesnotexist")), None);
+    }
+
+    // TEST23709: every device family lists its devices; the synthetic feed
+    // lists its one, and a reference outside the device families is refused,
+    // naming it (a cartridge's family is listed by its own cap).
+    #[test]
+    fn test23709_list_devices_dispatches_by_family() {
+        let synthetic = list_devices(MEDIA_LIVE_SYNTHETIC).expect("the synthetic feed lists");
+        assert_eq!(synthetic.devices.len(), 1);
+        assert!(synthetic.devices[0].is_default);
+        let err = list_devices("media:live;market-quotes").unwrap_err().to_string();
+        assert!(err.contains("media:live;market-quotes") && err.contains("not a known device family"), "{err}");
+        for reference in [MICROPHONE_REFERENCE, WEBCAM_REFERENCE] {
+            let list = list_devices(reference).expect("a device family lists");
+            if cfg!(all(feature = "capture", any(target_os = "macos", target_os = "linux"))) {
+                assert!(list.unavailable.is_none(), "{reference} is captured here");
+            } else {
+                assert!(list.unavailable.is_some() && list.devices.is_empty(), "{reference} says why it is not");
+            }
+        }
     }
 
     // TEST1458: the synthetic backend delivers through the same bridge every

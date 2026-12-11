@@ -17,9 +17,11 @@
 //! `sink.fail` — never a silent short feed.
 //!
 //! Selector contract:
-//! - `device`: the avdevice url (e.g. `default`, `hw:0` on alsa;
-//!   `:default`, `:1` or `:<name>` on avfoundation). Defaults to the
-//!   system's default input: alsa's `default`, avfoundation's `:default`.
+//! - `device`: the stable id [`list_devices`] gives the microphone: its
+//!   AVFoundation `uniqueID` on macOS, its ALSA PCM name by card id
+//!   (`plughw:CARD=PCH,DEV=0`, or `default`) on Linux. Absent, capture
+//!   records from the system's default input: alsa's `default`,
+//!   avfoundation's `:default`.
 //! - `params.sample_rate` (default 48000), `params.channels` (default 1):
 //!   requested capture format — the format ACTUALS ride the stream meta.
 //! - `params.ring`: how many captured buffers the feed holds for a consumer
@@ -28,9 +30,9 @@
 //!   silently ignored.
 //!
 //! The stream meta's `device` says what was opened: on macOS, the name of
-//! the system's default input when the selector names no device; otherwise
-//! the device url the selector gave.
+//! the input opened; on Linux, the ALSA PCM name.
 
+use super::devices::LiveDeviceList;
 use crate::bifaci::live_feed::{LiveFeedItem, LiveFeedSelector, LiveFeedSink};
 use crate::bifaci::cartridge_runtime::RuntimeError;
 use ffmpeg_bundle as ff;
@@ -73,36 +75,69 @@ fn input_format_name() -> &'static str {
     }
 }
 
-/// The platform's default-device url when the selector names none.
-fn default_device() -> &'static str {
-    #[cfg(target_os = "linux")]
-    {
-        "default"
-    }
+/// The avdevice url that opens the microphone the selector names, and the
+/// name the stream meta records for it.
+fn resolve_device(selector: &LiveFeedSelector) -> Result<(String, String), RuntimeError> {
     #[cfg(target_os = "macos")]
     {
-        // avfoundation: no video, and the system's default audio input
-        // (`defaultDeviceWithMediaType:`). `:0` would be the first device in
-        // AVFoundation's own list, which need not be the default input.
-        ":default"
+        use super::avfoundation::{capture_name, default_device_name, DeviceMedia};
+        // avfoundation: no video, and the input by name. With none named, the
+        // system's default input (`defaultDeviceWithMediaType:`): `:0` would
+        // be the first device in AVFoundation's own list, which need not be
+        // the default input.
+        match &selector.device {
+            None => Ok((":default".to_string(), default_device_name(DeviceMedia::Audio)?)),
+            Some(id) => {
+                let name = capture_name(DeviceMedia::Audio, id)?;
+                Ok((format!(":{name}"), name))
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // An ALSA PCM name is both the stable id and what alsa opens.
+        let pcm = selector.device.clone().unwrap_or_else(|| "default".to_string());
+        Ok((pcm.clone(), pcm))
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
-        ""
+        let _ = selector;
+        Err(RuntimeError::Handler(
+            "this platform has no microphone capture".to_string(),
+        ))
     }
 }
 
-/// What the capture opens, as the stream meta's `device` records it: on
-/// macOS with no device named, the default input's name; otherwise the url.
-fn opened_device_name(selector: &LiveFeedSelector, url: &str) -> Result<String, RuntimeError> {
+/// The microphones this machine has, the system default first. A platform
+/// with no microphone capture says so.
+pub fn list_devices() -> Result<LiveDeviceList, RuntimeError> {
     #[cfg(target_os = "macos")]
     {
-        if selector.device.is_none() {
-            return super::avfoundation::default_device_name(super::avfoundation::DeviceMedia::Audio);
-        }
+        use super::avfoundation::{list, DeviceMedia};
+        use super::devices::{microphone_settings, LiveDevice};
+        let (devices, default_id) = list(DeviceMedia::Audio)?;
+        LiveDeviceList::of(
+            "microphone",
+            devices
+                .into_iter()
+                .map(|device| LiveDevice {
+                    is_default: default_id.as_deref() == Some(device.unique_id.as_str()),
+                    id: device.unique_id,
+                    name: device.name,
+                    settings: microphone_settings(),
+                    part: None,
+                })
+                .collect(),
+        )
     }
-    let _ = selector;
-    Ok(url.to_string())
+    #[cfg(target_os = "linux")]
+    {
+        super::alsa::listing(&super::alsa::captures()?)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        Ok(LiveDeviceList::unavailable("microphone", "this platform has no microphone capture"))
+    }
 }
 
 /// Open the microphone the selector names and start capturing into `sink`.
@@ -144,14 +179,10 @@ pub fn open(
     let format_name = input_format_name();
     if format_name.is_empty() {
         return Err(RuntimeError::Handler(
-            "no microphone capture backend is built for this platform".to_string(),
+            "this platform has no microphone capture".to_string(),
         ));
     }
-    let device = selector
-        .device
-        .clone()
-        .unwrap_or_else(|| default_device().to_string());
-    let device_name = opened_device_name(selector, &device)?;
+    let (device, device_name) = resolve_device(selector)?;
 
     // Open on THIS thread so a bad device fails the resolution, not the
     // capture thread; then hand the opened input to the capture thread.
