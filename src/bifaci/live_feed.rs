@@ -204,6 +204,10 @@ impl LiveFeedSink {
                     self.shared.runtime_overruns.fetch_add(1, Ordering::Relaxed);
                 }
                 OverrunPolicy::Fail => {
+                    // The item the full ring refuses is lost to the overrun
+                    // that ends the feed: it is counted like any other.
+                    self.shared.overruns.fetch_add(1, Ordering::Relaxed);
+                    self.shared.runtime_overruns.fetch_add(1, Ordering::Relaxed);
                     state.failed = Some(format!(
                         "FEED_OVERRUN: capture ring full at item seq={} — the consumer's \
                          window lagged reality and the feed declared on_overrun=fail",
@@ -1036,5 +1040,34 @@ mod tests {
         assert_eq!(delivered, (0..delivered.len() as u8).collect::<Vec<_>>(), "in order from the first");
         assert!(opened.handle.is_closed());
         drop(kept_sink);
+    }
+
+    // TEST7448: under on_overrun=fail, the item a full ring refuses is lost
+    // to the overrun that ends the feed, and is counted as one: the feed's
+    // tally and the runtime-wide counter each say one item was lost, and the
+    // stream ends with the FEED_OVERRUN error naming it.
+    #[tokio::test]
+    async fn test7448_a_feed_that_fails_on_overrun_counts_the_item_it_refused() {
+        let selector = LiveFeedSelector::parse(br#"{"on_overrun":"fail","params":{"ring":2}}"#).expect("the selector parses");
+        let runtime_overruns = Arc::new(AtomicU64::new(0));
+        let mut opened = bridge_feed(selector, Arc::clone(&runtime_overruns), |_, sink| {
+            // The feeder starts once the device is open, so nothing drains
+            // the ring yet: two items fill it and the third is refused.
+            assert!(sink.push(LiveFeedItem { payload: vec![0], pts_us: 0, capture_ts_us: 0 }));
+            assert!(sink.push(LiveFeedItem { payload: vec![1], pts_us: 1, capture_ts_us: 1 }));
+            assert!(!sink.push(LiveFeedItem { payload: vec![2], pts_us: 2, capture_ts_us: 2 }), "a full ring under fail ends the feed");
+            Ok(None)
+        })
+        .expect("the feed opens");
+
+        let ended = opened.rx.recv().await.expect("the feed ends with its error");
+        let error = ended.expect_err("the overrun ends the feed as an error").to_string();
+        assert!(error.contains("FEED_OVERRUN") && error.contains("seq=2"), "{error}");
+        assert!(opened.rx.recv().await.is_none(), "nothing follows the error");
+
+        let tally = opened.handle.clone().of_source(MEDIA_LIVE_SYNTHETIC, None).tally().expect("a bound handle tallies");
+        assert_eq!((tally.items, tally.bytes, tally.overruns), (0, 0, 1), "the refused item is the one lost");
+        assert_eq!(opened.handle.overruns(), 1);
+        assert_eq!(runtime_overruns.load(Ordering::SeqCst), 1, "the runtime-wide counter counts it too");
     }
 }
