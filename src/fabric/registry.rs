@@ -5737,9 +5737,10 @@ mod concurrent_cache_tests {
     }
 
     // TEST1990: many readers and writers on one cache entry at once: every
-    // read finds no entry or one whole entry a writer wrote, never part of one
-    // and never an error, and no temporary file is left behind. The readers
-    // read for as long as any writer writes, so every write overlaps reads.
+    // read finds one whole entry a writer wrote, never part of one, never none
+    // and never an error, and no temporary file is left behind. The entry is
+    // there before the readers start, and they read for as long as any writer
+    // writes, so every replacement overlaps reads.
     #[test]
     fn test1990_concurrent_readers_and_writers_never_see_a_torn_entry() {
         use std::sync::atomic::{AtomicBool, AtomicUsize};
@@ -5750,13 +5751,14 @@ mod concurrent_cache_tests {
         let writing = AtomicUsize::new(variants.len());
         let reads = AtomicUsize::new(0);
         let done = AtomicBool::new(false);
+        store(&cache_dir, &variants[0]);
 
         let failures: Vec<String> = std::thread::scope(|scope| {
             let mut handles = Vec::new();
             for cap in &variants {
                 let (cache_dir, writing, done) = (&cache_dir, &writing, &done);
                 handles.push(scope.spawn(move || {
-                    for _ in 0..400 {
+                    for _ in 0..1_000 {
                         store(cache_dir, cap);
                     }
                     if writing.fetch_sub(1, Ordering::SeqCst) == 1 {
@@ -5772,15 +5774,16 @@ mod concurrent_cache_tests {
                     while !done.load(Ordering::SeqCst) {
                         reads.fetch_add(1, Ordering::Relaxed);
                         match load_pinned_entries(cache_dir, manifest) {
-                            Ok(entries) => {
-                                if let Some(cap) = entries.caps.values().next() {
+                            Ok(entries) => match entries.caps.values().next() {
+                                Some(cap) => {
                                     if !variants.iter().any(|v| {
                                         v.title == cap.title && v.documentation == cap.documentation
                                     }) {
                                         failures.push(format!("read a cap no writer wrote: {}", cap.title));
                                     }
                                 }
-                            }
+                                None => failures.push("found no entry while it was being replaced".to_string()),
+                            },
                             Err(error) => failures.push(error.to_string()),
                         }
                     }

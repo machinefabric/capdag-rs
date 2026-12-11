@@ -28,10 +28,14 @@
 //!   definition another wrote under other rules.
 //!
 //! - **An entry is replaced whole.** It is written to a temporary file in the
-//!   folder it belongs in and renamed over the entry, so a reader sees the old
-//!   entry or the new one, never part of one ([`crate::cache_file`]). A
-//!   temporary file is named `.<entry>.<pid>-<n>.tmp`; one a killed writer
-//!   left behind is never read, and `capdag cache clear` removes it.
+//!   folder it belongs in and renamed over the entry in one step, so a reader
+//!   finds the old entry or the new one, never part of one and never none:
+//!   with `rename(2)` on Unix, and on Windows with a rename of POSIX
+//!   semantics, which, unlike the ordinary replacing rename, never lets a
+//!   reader find the entry missing or pending deletion ([`crate::cache_file`]
+//!   says how). A temporary file is named `.<entry>.<pid>-<n>.tmp`; one a
+//!   killed writer left behind is never read, and `capdag cache clear`
+//!   removes it.
 //!
 //! An entry that is there and cannot be read, or does not parse, or is not
 //! the definition its path names, is corrupt: it is an error naming the file,
