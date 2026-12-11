@@ -952,9 +952,10 @@ impl CartridgeManager {
         }
     }
 
-    /// The same manager, fetching its registry with `client` — one that
-    /// trusts the certificate authorities a deployment serves its registries
-    /// under.
+    /// The same manager, fetching its registry and the cartridge artifacts it
+    /// installs with `client` — one that trusts the certificate authorities a
+    /// deployment serves its registries and artifacts under, and goes through
+    /// the proxy it is set up for.
     pub fn with_http_client(mut self, client: reqwest::Client) -> Self {
         self.cartridge_repo = self.cartridge_repo.with_http_client(client);
         self
@@ -1614,7 +1615,7 @@ impl CartridgeManager {
                 .join(format!(".download-{}-{}", cartridge_id, std::process::id())),
         )?;
         for artifact in &artifacts {
-            let bytes = fetch_artifact(artifact).await?;
+            let bytes = fetch_artifact(&self.cartridge_repo, artifact).await?;
             artifact
                 .verify(&release_keys, &registry_url, &bytes)
                 .map_err(ExecutionError::CartridgeDownloadFailed)?;
@@ -1776,43 +1777,28 @@ impl Artifact {
     }
 }
 
-/// Fetch an artifact's bytes from the URL its manifest commits to. The
+/// Fetch an artifact's bytes from the URL its manifest commits to, with the
+/// client the registry is read with — the one a deployment hands the manager
+/// — so an artifact served under the deployment's own certificate authority,
+/// or behind its proxy, is reached as the registry that names it is. The
 /// manifest also pins the artifact's sha256: appending it as a query param
 /// keys any CDN cache to the CONTENT, so a republished (byte-different)
 /// artifact at the same path gets a new cache entry instead of serving the
 /// stale object until TTL expiry. No URL derivation: a wrong URL fails
 /// against the URL the publisher actually committed to.
-async fn fetch_artifact(artifact: &Artifact) -> Result<Vec<u8>, ExecutionError> {
+async fn fetch_artifact(repo: &CartridgeRepo, artifact: &Artifact) -> Result<Vec<u8>, ExecutionError> {
     let download_url = format!(
         "{}{}sha256={}",
         artifact.url,
         if artifact.url.contains('?') { "&" } else { "?" },
         artifact.sha256
     );
-    let response = reqwest::get(&download_url).await.map_err(|e| {
+    repo.fetch_artifact(&download_url).await.map_err(|e| {
         ExecutionError::CartridgeDownloadFailed(format!(
             "Download of the {} failed: {}",
             artifact.what, e
         ))
-    })?;
-    if !response.status().is_success() {
-        return Err(ExecutionError::CartridgeDownloadFailed(format!(
-            "HTTP {} from {} (the {})",
-            response.status(),
-            download_url,
-            artifact.what
-        )));
-    }
-    Ok(response
-        .bytes()
-        .await
-        .map_err(|e| {
-            ExecutionError::CartridgeDownloadFailed(format!(
-                "Reading the {} failed: {}",
-                artifact.what, e
-            ))
-        })?
-        .to_vec())
+    })
 }
 
 /// The folder a download is assembled in. Removed when dropped, unless it was

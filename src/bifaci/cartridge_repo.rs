@@ -787,8 +787,15 @@ impl CartridgeRepo {
         expected_fabric_url: impl Into<String>,
         charter_trust: mg_srel::CharterTrust,
     ) -> Self {
+        // The client fetches cartridge binaries and libraries as well as
+        // manifests, and an artifact has no bound on its size: a total-request
+        // timeout would cut a large one off on a slow link however steadily it
+        // arrives. A
+        // connection that cannot be made, or one that stops delivering, is
+        // what fails.
         let http_client = Client::builder()
-            .timeout(Duration::from_secs(30))
+            .connect_timeout(Duration::from_secs(30))
+            .read_timeout(Duration::from_secs(30))
             .user_agent("CapDAG/1.0.0")
             .build()
             .expect("Failed to create HTTP client");
@@ -807,11 +814,48 @@ impl CartridgeRepo {
         }
     }
 
-    /// The same repo, fetching registries with `client` — one that trusts the
-    /// certificate authorities a deployment serves its registries under.
+    /// The same repo, fetching registries and the artifacts they name with
+    /// `client` — one that trusts the certificate authorities a deployment
+    /// serves its registries and artifacts under, and goes through the proxy
+    /// it is set up for.
     pub fn with_http_client(mut self, client: Client) -> Self {
         self.http_client = client;
         self
+    }
+
+    /// The bytes of an artifact a registry's manifest names (a cartridge's
+    /// binary or a library it loads), fetched from `url` with the client this
+    /// repo reads its registries with, so an artifact is reached wherever its
+    /// registry is. A transport failure says what happened on the connection
+    /// (a certificate refused, a connection refused); a status other than
+    /// success names it and the URL. Nothing here vouches for the bytes: the
+    /// caller verifies them against the manifest before using them.
+    pub async fn fetch_artifact(&self, url: &str) -> Result<Vec<u8>> {
+        if self.offline_flag.load(Ordering::Relaxed) {
+            return Err(CartridgeRepoError::NetworkBlocked(format!(
+                "Network access blocked by policy — cannot fetch {url}"
+            )));
+        }
+        let transport = |error: reqwest::Error| {
+            // reqwest's own text names the URL; the source chain says what
+            // happened on the connection.
+            let mut detail = error.to_string();
+            let mut source = std::error::Error::source(&error);
+            while let Some(inner) = source {
+                detail.push_str(": ");
+                detail.push_str(&inner.to_string());
+                source = inner.source();
+            }
+            CartridgeRepoError::HttpError(format!("Failed to fetch {url}: {detail}"))
+        };
+        let response = self.http_client.get(url).send().await.map_err(transport)?;
+        if !response.status().is_success() {
+            return Err(CartridgeRepoError::StatusError {
+                url: url.to_string(),
+                status: response.status().as_u16(),
+            });
+        }
+        Ok(response.bytes().await.map_err(transport)?.to_vec())
     }
 
     /// The verified charter of a registry this repo has synced, by anchor.
