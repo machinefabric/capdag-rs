@@ -24,6 +24,8 @@
 
 pub mod synthetic;
 
+#[cfg(all(feature = "capture", target_os = "macos"))]
+mod avfoundation;
 #[cfg(feature = "capture")]
 pub mod microphone;
 #[cfg(feature = "capture")]
