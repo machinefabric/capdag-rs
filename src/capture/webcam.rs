@@ -15,9 +15,10 @@
 //! `sink.fail` — never a silent short feed.
 //!
 //! Selector contract:
-//! - `device`: the avdevice url (e.g. `/dev/video0` on v4l2; `default`,
-//!   `1` or a camera's name on avfoundation). Defaults to `/dev/video0` on
-//!   v4l2 and to the system's default camera on avfoundation.
+//! - `device`: the stable id [`list_devices`] gives the camera: its
+//!   AVFoundation `uniqueID` on macOS, its udev link (`/dev/v4l/by-id/…`) on
+//!   Linux. Absent, capture opens the system's default camera on
+//!   avfoundation and, on v4l2, the camera with the lowest node number.
 //! - `params.width` / `params.height` (requested capture size) and
 //!   `params.framerate` (requested rate). All optional — the device's
 //!   defaults apply; the format ACTUALS ride the stream meta.
@@ -27,10 +28,10 @@
 //!   silently ignored.
 //!
 //! The stream meta's `device` says what was opened: on macOS, the name of
-//! the system's default camera when the selector names no device; otherwise
-//! the device url the selector gave.
+//! the camera opened; on Linux, the device path.
 
 use anyhow::Result;
+use super::devices::LiveDeviceList;
 use crate::bifaci::cartridge_runtime::RuntimeError;
 use crate::bifaci::live_feed::{LiveFeedItem, LiveFeedSelector, LiveFeedSink};
 use ffmpeg_bundle as ff;
@@ -69,36 +70,76 @@ fn input_format_name() -> &'static str {
     }
 }
 
-/// The platform's default-device url when the selector names none.
-fn default_device() -> &'static str {
-    #[cfg(target_os = "linux")]
-    {
-        "/dev/video0"
-    }
+/// The avdevice url that opens the camera the selector names, and the name
+/// the stream meta records for it.
+fn resolve_device(selector: &LiveFeedSelector) -> Result<(String, String), RuntimeError> {
     #[cfg(target_os = "macos")]
     {
-        // avfoundation: the system's default camera
-        // (`defaultDeviceWithMediaType:`). `0` would be the first device in
-        // AVFoundation's own list, which need not be the default camera.
-        "default"
+        use super::avfoundation::{capture_name, default_device_name, DeviceMedia};
+        // avfoundation: the camera by name. With none named, the system's
+        // default camera (`defaultDeviceWithMediaType:`): `0` would be the
+        // first device in AVFoundation's own list, which need not be the
+        // default camera.
+        match &selector.device {
+            None => Ok(("default".to_string(), default_device_name(DeviceMedia::Video)?)),
+            Some(id) => {
+                let name = capture_name(DeviceMedia::Video, id)?;
+                Ok((name.clone(), name))
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // A udev link (or node) is both the stable id and what v4l2 opens.
+        let path = match &selector.device {
+            Some(id) => id.clone(),
+            None => list_devices()?
+                .devices
+                .into_iter()
+                .find(|device| device.is_default)
+                .map(|device| device.id)
+                .ok_or_else(|| RuntimeError::Handler("this machine has no camera".to_string()))?,
+        };
+        Ok((path.clone(), path))
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
-        ""
+        let _ = selector;
+        Err(RuntimeError::Handler("this platform has no camera capture".to_string()))
     }
 }
 
-/// What the capture opens, as the stream meta's `device` records it: on
-/// macOS with no device named, the default camera's name; otherwise the url.
-fn opened_device_name(selector: &LiveFeedSelector, url: &str) -> Result<String, RuntimeError> {
+/// The cameras this machine has, the default first. A platform with no
+/// camera capture says so.
+pub fn list_devices() -> Result<LiveDeviceList, RuntimeError> {
     #[cfg(target_os = "macos")]
     {
-        if selector.device.is_none() {
-            return super::avfoundation::default_device_name(super::avfoundation::DeviceMedia::Video);
-        }
+        use super::avfoundation::{list, DeviceMedia};
+        use super::devices::{camera_settings, LiveDevice};
+        let (devices, default_id) = list(DeviceMedia::Video)?;
+        LiveDeviceList::of(
+            "camera",
+            devices
+                .into_iter()
+                .map(|device| LiveDevice {
+                    is_default: default_id.as_deref() == Some(device.unique_id.as_str()),
+                    settings: camera_settings(&device.modes),
+                    part: None,
+                    id: device.unique_id,
+                    name: device.name,
+                })
+                .collect(),
+        )
     }
-    let _ = selector;
-    Ok(url.to_string())
+    #[cfg(target_os = "linux")]
+    {
+        let (nodes, links) = super::v4l2::nodes()?;
+        super::v4l2::listing(&nodes, &links)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        Ok(LiveDeviceList::unavailable("camera", "this platform has no camera capture"))
+    }
 }
 
 /// The frame rate asked for when the selector names none.
@@ -160,15 +201,11 @@ pub fn open(
     let format_name = input_format_name();
     if format_name.is_empty() {
         return Err(RuntimeError::Handler(
-            "no webcam capture backend is built for this platform".to_string(),
+            "this platform has no camera capture".to_string(),
         ));
     }
-    let device = selector
-        .device
-        .clone()
-        .unwrap_or_else(|| default_device().to_string());
+    let (device, device_name) = resolve_device(selector)?;
     let framerate = framerate.or_else(default_framerate);
-    let device_name = opened_device_name(selector, &device)?;
 
     // Open on THIS thread so a bad device fails the resolution, not the
     // capture thread; then hand the opened input to the capture thread.

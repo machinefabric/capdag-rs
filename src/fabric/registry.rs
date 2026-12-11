@@ -2218,7 +2218,7 @@ impl FabricRegistry {
             {
                 continue;
             }
-            return match self.named_opener(&def_urn).await? {
+            return match self.named_cap(&def_urn, "opened_by").await? {
                 Some(cap) => Ok(Some(cap)),
                 None => Err(FabricRegistryError::CacheError(format!(
                     "live output '{def_urn}' names no cap that opens it (metadata.opened_by)"
@@ -2228,25 +2228,25 @@ impl FabricRegistry {
         Ok(None)
     }
 
-    /// The cap the live definition `def_urn` names in `metadata.opened_by`,
-    /// `None` when it names none. One that is no cap URN string, or no cap of
-    /// this fabric, is a fabric defect and an error.
-    async fn named_opener(&self, def_urn: &str) -> Result<Option<crate::Cap>, FabricRegistryError> {
+    /// The cap the live definition `def_urn` names in `metadata.<key>`
+    /// (`opened_by`, `listed_by`), `None` when it names none. One that is no
+    /// cap URN string, or no cap of this fabric, is a fabric defect and an
+    /// error.
+    async fn named_cap(&self, def_urn: &str, key: &str) -> Result<Option<crate::Cap>, FabricRegistryError> {
         let spec = self.get_media_def(def_urn).await?;
-        let Some(opened_by) = spec.metadata.as_ref().and_then(|m| m.get("opened_by")) else {
+        let Some(named) = spec.metadata.as_ref().and_then(|m| m.get(key)) else {
             return Ok(None);
         };
-        let opened_by = opened_by.as_str().ok_or_else(|| {
+        let named = named.as_str().ok_or_else(|| {
             FabricRegistryError::CacheError(format!(
-                "live media def '{}' has a metadata.opened_by that is not a cap URN string: \
-                 {opened_by}",
+                "live media def '{}' has a metadata.{key} that is not a cap URN string: {named}",
                 spec.urn
             ))
         })?;
-        let cap = self.get_cap(opened_by).await.map_err(|e| {
+        let cap = self.get_cap(named).await.map_err(|e| {
             FabricRegistryError::CacheError(format!(
-                "live media def '{}' names '{opened_by}' as the cap that opens it, and the \
-                 fabric has no such cap: {e}",
+                "live media def '{}' names '{named}' in metadata.{key}, and the fabric has no \
+                 such cap: {e}",
                 spec.urn
             ))
         })?;
@@ -2287,7 +2287,49 @@ impl FabricRegistry {
             if !matches {
                 continue;
             }
-            return self.named_opener(&def_urn).await;
+            return self.named_cap(&def_urn, "opened_by").await;
+        }
+        Ok(None)
+    }
+
+    /// The cap a host asks for the choices of a CARTRIDGE's live family — its
+    /// instruments, streams, sources — that a selector's `device` names
+    /// (`metadata.listed_by` on the matching live source def, by urn
+    /// equivalence). It takes no input (`media:void`) and answers a
+    /// [`LiveDeviceList`](crate::capture::LiveDeviceList) record. `Ok(None)`
+    /// when no live source matches the reference or the def names no lister —
+    /// a device family is listed by the host's own capture backends. A named
+    /// lister that is no cap URN, no cap of this fabric, or a cap that takes an
+    /// input, is a fabric defect and an error.
+    pub async fn live_source_listed_by(
+        &self,
+        reference_urn: &crate::MediaUrn,
+    ) -> Result<Option<crate::Cap>, FabricRegistryError> {
+        for (def_urn, _, _) in self.live_source_defs().await? {
+            let matches = crate::MediaUrn::from_string(&def_urn)
+                .map_err(|e| FabricRegistryError::ParseError(format!("live source '{def_urn}': {e}")))?
+                .is_equivalent(reference_urn);
+            if !matches {
+                continue;
+            }
+            let Some(cap) = self.named_cap(&def_urn, "listed_by").await? else {
+                return Ok(None);
+            };
+            let void = crate::MediaUrn::from_string(crate::urn::media_urn::MEDIA_VOID)
+                .expect("MEDIA_VOID is a valid MediaUrn");
+            let takes_nothing = cap
+                .urn
+                .in_media_urn()
+                .map_err(|e| FabricRegistryError::ParseError(format!("cap '{}': {e}", cap.urn)))?
+                .is_equivalent(&void);
+            if !takes_nothing {
+                return Err(FabricRegistryError::CacheError(format!(
+                    "live media def '{def_urn}' names '{}' in metadata.listed_by, and that cap \
+                     takes an input: a lister takes none (in=media:void)",
+                    cap.urn
+                )));
+            }
+            return Ok(Some(cap));
         }
         Ok(None)
     }
@@ -5638,6 +5680,56 @@ mod parity_port_tests {
         assert!(
             registry.live_source_opened_by(&socket).await.unwrap().is_none(),
             "a live output is not opened as a source"
+        );
+    }
+
+    // TEST23710: a cartridge's live family names the cap that lists its
+    // choices in metadata.listed_by; a device family names none (the host's
+    // capture lists it); a lister that takes an input is a fabric defect,
+    // refused naming the definition and the cap.
+    #[tokio::test]
+    async fn test23710_a_live_source_names_the_cap_that_lists_its_choices() {
+        const LIST: &str = "media:enc=utf8;fmt=json;live-device-list;record";
+        const QUOTE: &str = "media:enc=utf8;fmt=json;market-quote;record";
+        let lister_urn = format!(r#"cap:in="media:void";list-market-quote-feeds;out="{LIST}""#);
+        let wrong_urn = format!(r#"cap:in="{QUOTE}";list-from-quote;out="{LIST}""#);
+        let live = |urn: &str, metadata: serde_json::Value| StoredMediaDef {
+            urn: urn.to_string(),
+            version: 1,
+            media_type: "application/x-live-feed-reference".to_string(),
+            title: format!("{urn} feed"),
+            metadata: Some(metadata),
+            ..Default::default()
+        };
+        let cap = |urn: &str, alias: &str| {
+            let mut cap = crate::Cap::new(crate::CapUrn::from_string(urn).unwrap(), alias.to_string(), vec![alias.to_string()]);
+            cap.version = 1;
+            cap
+        };
+        let registry = FabricRegistry::new_for_test();
+        registry
+            .add_caps_to_cache(vec![cap(&lister_urn, "list-market-quote-feeds"), cap(&wrong_urn, "list-from-quote")])
+            .unwrap();
+        registry
+            .insert_cached_media_def_for_test(live("media:audio;live;microphone", serde_json::json!({ "direction": "in", "content": "media:audio;audio-frames;pcm" })))
+            .unwrap();
+        registry
+            .insert_cached_media_def_for_test(live("media:live;market-quotes", serde_json::json!({ "direction": "in", "content": QUOTE, "listed_by": lister_urn })))
+            .unwrap();
+        registry
+            .insert_cached_media_def_for_test(live("media:live;wrong-lister", serde_json::json!({ "direction": "in", "content": QUOTE, "listed_by": wrong_urn })))
+            .unwrap();
+
+        let quotes = crate::MediaUrn::from_string("media:live;market-quotes").unwrap();
+        let named = registry.live_source_listed_by(&quotes).await.unwrap().expect("the family names its lister");
+        assert!(named.urn.is_equivalent(&crate::CapUrn::from_string(&lister_urn).unwrap()));
+        let microphone = crate::MediaUrn::from_string("media:audio;live;microphone").unwrap();
+        assert!(registry.live_source_listed_by(&microphone).await.unwrap().is_none(), "a device family names no lister");
+        let wrong = crate::MediaUrn::from_string("media:live;wrong-lister").unwrap();
+        let refused = registry.live_source_listed_by(&wrong).await.expect_err("a lister that takes an input is refused");
+        assert!(
+            refused.to_string().contains("media:live;wrong-lister") && refused.to_string().contains("takes an input"),
+            "{refused}"
         );
     }
 
