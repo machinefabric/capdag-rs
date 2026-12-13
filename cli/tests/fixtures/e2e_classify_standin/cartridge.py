@@ -29,6 +29,7 @@ from capdag.bifaci.manifest import CapManifest, default_group
 from capdag.cap.definition import Cap, CapArg, CapOutput, CliFlagSource, StdinSource
 from capdag.standard.caps import identity_cap
 from capdag.urn.cap_urn import CapUrn
+from capdag.urn.media_urn import MediaUrn
 from ops import DryContext, Op, OpMetadata, WetContext
 
 
@@ -36,11 +37,11 @@ from ops import DryContext, Op, OpMetadata, WetContext
 # stub's ever diverge, the peer call stops routing and this fixture is the place
 # that says so.
 CLASSIFY_CAP = (
-    'cap:classify;constrained;in="media:enc=utf8";language=en;'
+    'cap:classify;constrained;in="media:enc=utf8;text=prose";language=en;'
     'out="media:enc=utf8;fmt=json;record;semantic-judgment"'
 )
 
-ITEM_MEDIA = "media:enc=utf8"
+ITEM_MEDIA = "media:enc=utf8;text=prose"
 LABELS_MEDIA = "media:enc=utf8;label-set"
 JUDGMENT_MEDIA = "media:enc=utf8;fmt=json;record;semantic-judgment"
 
@@ -59,10 +60,13 @@ class ClassifyOp(Op):
 
         item = None
         labels = None
+        item_media = MediaUrn.from_string(ITEM_MEDIA)
+        labels_media = MediaUrn.from_string(LABELS_MEDIA)
         for media_urn, data, _meta in streams:
-            if media_urn.startswith(LABELS_MEDIA):
+            arrived = MediaUrn.from_string(media_urn)
+            if arrived.is_equivalent(labels_media):
                 labels = data.decode("utf-8")
-            elif media_urn.startswith(ITEM_MEDIA):
+            elif arrived.is_equivalent(item_media):
                 item = data.decode("utf-8")
         if item is None:
             raise RuntimeError(
