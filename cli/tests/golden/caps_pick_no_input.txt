@@ -2,7 +2,9 @@ $ capdag --no-input caps --pick dag
 exit: 2
 --- stdout ---
 --- stderr ---
-error: 8 options for a capability, and nobody to ask
+error: 10 options for a capability, and nobody to ask
+  '[in -> ask -> out]'  Test DAG (test-dag-ask) · enc=utf8 → dag-asked;enc=utf8
+  '[in -> fail -> out]'  Test DAG (test-dag-fail) · enc=utf8 → dag-failed;enc=utf8
   '[in -> flaky -> out]'  Test DAG (test-dag-flaky) · enc=utf8 → dag-flaky;enc=utf8
   '[in -> join -> out]'  Test DAG (test-dag-join) · enc=utf8 → dag-joined;enc=utf8
   '[in -> pair -> out]'  Test DAG (test-dag-pair) · enc=utf8 → dag-pair;enc=utf8

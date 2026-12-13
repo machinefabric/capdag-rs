@@ -192,12 +192,34 @@ impl RuntimeError {
     }
 
     /// The LEAF human reason — the origin's own message for classified
-    /// failures, the Display chain otherwise.
+    /// failures, a handler's own message for its unclassified failure, the
+    /// Display text otherwise.
     pub fn failure_reason(&self) -> String {
         match self {
             RuntimeError::Classified { message, .. } => message.clone(),
             RuntimeError::Stream(StreamError::RemoteError { message, .. }) => message.clone(),
+            RuntimeError::Handler(message) => message.clone(),
             other => other.to_string(),
+        }
+    }
+
+    /// This failure, as the failure of the handler it happened in, with
+    /// `context` saying what the handler was doing. A classified failure — a
+    /// peer's ERR among them — keeps its identity: the handler fails with its
+    /// code, class, message and argument, and `context` with the failure's own
+    /// text is the chain, which the runtime says under `-v` only. Any other is
+    /// the handler's own failure, said with its context.
+    pub fn wrapped(self, context: impl std::fmt::Display) -> ops_rs::OpError {
+        match self.failure_code() {
+            Some(code) => ops_rs::OpError::WrappedClassified {
+                chain: format!("{context}: {self}"),
+                code: code.to_string(),
+                class: self.attribution_class(),
+                reason: self.failure_reason(),
+                arg_urn: self.failure_arg_urn().map(str::to_string),
+                hint: self.failure_hint().map(str::to_string),
+            },
+            None => ops_rs::OpError::ExecutionFailed(format!("{context}: {}", self.failure_reason())),
         }
     }
 
@@ -266,7 +288,7 @@ impl From<RuntimeError> for ops_rs::OpError {
                 arg_urn: e.failure_arg_urn().map(str::to_string),
                 hint: e.failure_hint().map(str::to_string),
             },
-            None => ops_rs::OpError::ExecutionFailed(e.to_string()),
+            None => ops_rs::OpError::ExecutionFailed(e.failure_reason()),
         }
     }
 }
@@ -463,6 +485,27 @@ pub enum StreamError {
 
     #[error("Protocol error: {0}")]
     Protocol(String),
+}
+
+impl StreamError {
+    /// This failure of a peer call, as the failure of the handler that made
+    /// the call, with `context` saying what the call was for. A peer's ERR
+    /// keeps its identity, so the handler fails as the peer did
+    /// ([`RuntimeError::wrapped`]); any other stream failure is the
+    /// handler's own.
+    pub fn wrapped(self, context: impl std::fmt::Display) -> ops_rs::OpError {
+        match self {
+            StreamError::RemoteError { code, class, message, arg_urn, hint } => ops_rs::OpError::WrappedClassified {
+                chain: format!("{context}: Remote error [{code}]: {message}"),
+                code,
+                class,
+                reason: message,
+                arg_urn,
+                hint,
+            },
+            other => ops_rs::OpError::ExecutionFailed(format!("{context}: {other}")),
+        }
+    }
 }
 
 /// A peer's ERR frame as the structural error it is, or what is wrong with
@@ -5559,7 +5602,7 @@ fn is_identity_request(cap_urn: &str) -> bool {
 fn handler_err_frame(request_id: &MessageId, e: &RuntimeError) -> Frame {
     let frame = Frame::err(
         request_id.clone(),
-        e.failure_code().unwrap_or("HANDLER_ERROR"),
+        e.failure_code().unwrap_or(crate::EngineCode::HandlerError.as_str()),
         e.attribution_class(),
         &e.failure_reason(),
         e.failure_arg_urn(),
@@ -5587,23 +5630,40 @@ async fn dispatch_op(
     let logs = req.output().progress_sender();
     let performed = crate::bifaci::cartridge_log::in_request(logs, op.perform(&mut dry, &mut wet)).await;
     let result = performed.map_err(|e| {
-        // Classified failures keep their declared identity across the
-        // Op→Runtime boundary (docs/failure-taxonomy.md); everything else
-        // is the handler's own problem — Internal via Handler.
-        match e.failure_code() {
-            Some(code) => RuntimeError::Classified {
-                code: code.to_string(),
-                class: e.attribution_class(),
-                message: e.failure_reason(),
-                arg_urn: e.failure_arg_urn().map(str::to_string),
-                hint: e.failure_hint().map(str::to_string),
-            },
-            None => RuntimeError::Handler(e.to_string()),
+        // A failure wrapped in what the handler was doing says that chain
+        // as a diagnostic of the request, at info: a person sees it under
+        // `-v`, and the ERR carries the innermost message alone.
+        if let OpError::WrappedClassified { chain, class, reason, .. } = &e {
+            if chain != reason {
+                req.output().log("info", *class, chain);
+            }
         }
+        handler_failure(e)
     });
 
     result?;
     req.outputs.finish().await
+}
+
+/// A handler's failure as the runtime sends it. Classified failures keep
+/// their declared identity across the Op→Runtime boundary
+/// (docs/failure-taxonomy.md), with the innermost message; everything else is
+/// the handler's own problem — Internal via Handler — said in the handler's
+/// own words, without the op layer's wording around them.
+fn handler_failure(e: OpError) -> RuntimeError {
+    match e.failure_code() {
+        Some(code) => RuntimeError::Classified {
+            code: code.to_string(),
+            class: e.attribution_class(),
+            message: e.failure_reason(),
+            arg_urn: e.failure_arg_urn().map(str::to_string),
+            hint: e.failure_hint().map(str::to_string),
+        },
+        None => RuntimeError::Handler(match e {
+            OpError::ExecutionFailed(message) => message,
+            other => other.to_string(),
+        }),
+    }
 }
 
 /// Outcome of pushing one frame through the terminal gate + writer.
@@ -7375,7 +7435,7 @@ impl CartridgeRuntime {
                         None => {
                             let mut err_frame = Frame::err(
                                 frame.id,
-                                "INVALID_REQUEST",
+                                crate::EngineCode::InvalidRequest.as_str(),
                                 crate::failure::AttributionClass::Internal,
                                 "Request missing cap URN",
                                 None,
@@ -7391,7 +7451,7 @@ impl CartridgeRuntime {
                         Err(e) => {
                             let mut err_frame = Frame::err(
                                 frame.id.clone(),
-                                "INVALID_REQUEST",
+                                crate::EngineCode::InvalidRequest.as_str(),
                                 crate::failure::AttributionClass::Internal,
                                 &format!("Request cap URN '{}' does not parse: {}", cap_urn, e),
                                 None,
@@ -7405,7 +7465,7 @@ impl CartridgeRuntime {
                             // deployment/manifest mismatch — Environment.
                             let mut err_frame = Frame::err(
                                 frame.id.clone(),
-                                "NO_HANDLER",
+                                crate::EngineCode::NoHandler.as_str(),
                                 crate::failure::AttributionClass::Environment,
                                 &format!("No handler registered for cap: {}", cap_urn),
                                 None,
@@ -7423,7 +7483,7 @@ impl CartridgeRuntime {
                     if self.policy.current().is_none() && !is_identity_request(&cap_urn) {
                         let mut err_frame = Frame::err(
                             frame.id,
-                            "PROTOCOL_VIOLATION",
+                            crate::EngineCode::ProtocolViolation.as_str(),
                             crate::failure::AttributionClass::Internal,
                             &format!(
                                 "request for '{}' arrived before the host sent its policy; \
@@ -7440,7 +7500,7 @@ impl CartridgeRuntime {
                     if frame.payload.as_ref().map_or(false, |p| !p.is_empty()) {
                         let mut err_frame = Frame::err(
                             frame.id,
-                            "PROTOCOL_ERROR",
+                            crate::EngineCode::ProtocolError.as_str(),
                             crate::failure::AttributionClass::Internal,
                             "REQ frame must have empty payload - use STREAM_START for arguments",
                             None,
@@ -7772,7 +7832,7 @@ impl CartridgeRuntime {
                 FrameType::Hello => {
                     let err_frame = Frame::err(
                         frame.id,
-                        "PROTOCOL_ERROR",
+                        crate::EngineCode::ProtocolError.as_str(),
                         crate::failure::AttributionClass::Internal,
                         "Unexpected HELLO after handshake",
                         None,
@@ -7897,7 +7957,7 @@ impl HeartbeatResponder {
             if let Err(reason) = applied {
                 return Frame::err(
                     frame.id.clone(),
-                    "UNKNOWN_POOL",
+                    crate::EngineCode::UnknownPool.as_str(),
                     crate::failure::AttributionClass::Internal,
                     &format!("desired capacities refused: {reason}"),
                     None,
@@ -14739,6 +14799,127 @@ mod tests {
             other => panic!("expected the handler's failure, got {other:?}"),
         }
         assert!(frames.lock().unwrap().is_empty(), "nothing is sent for a request that failed");
+    }
+
+    /// A handler that fails as it is told, for the failure-path tests.
+    struct FailsWith(std::sync::Mutex<Option<OpError>>);
+
+    #[async_trait]
+    impl Op<()> for FailsWith {
+        async fn perform(&self, _dry: &mut DryContext, _wet: &mut WetContext) -> OpResult<()> {
+            Err(self.0.lock().unwrap().take().expect("the failure is given once"))
+        }
+        fn metadata(&self) -> OpMetadata {
+            OpMetadata::builder("FailsWith").build()
+        }
+    }
+
+    /// Run a handler that fails with `failure`: what the request fails with,
+    /// and the diagnostics it logged, as (level, class, message).
+    async fn failed_with(failure: OpError) -> (RuntimeError, Vec<(String, crate::failure::AttributionClass, String)>) {
+        let (sender, frames) = MockFrameSender::new();
+        let output = OutputStream::new(
+            Arc::new(sender),
+            "stream-1".to_string(),
+            "media:test".to_string(),
+            MessageId::new_uuid(),
+            None,
+            DEFAULT_MAX_CHUNK,
+        );
+        let op = Box::new(FailsWith(std::sync::Mutex::new(Some(failure))));
+        let error = dispatch_op(op, empty_input(), ResponseOutputs::undeclared(output), no_peer(), full_network())
+            .await
+            .expect_err("the handler fails");
+        let logged = frames
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|frame| frame.frame_type == FrameType::Log)
+            .filter_map(|frame| match frame.log_record() {
+                Ok(crate::LogRecord::Diagnostic { level, message, class, .. }) => {
+                    Some((level.to_string(), class, message.to_string()))
+                }
+                _ => None,
+            })
+            .collect();
+        (error, logged)
+    }
+
+    // TEST24002: a handler that fails because a cap it asked failed fails as
+    // that cap did: the peer's code, class, argument, hint and its message
+    // alone in the ERR. What the handler was doing, with the peer's failure,
+    // is the chain, logged at info so a person sees it under -v only.
+    #[tokio::test]
+    async fn test24002_a_peers_failure_is_the_handlers_with_the_chain_at_info() {
+        let peer = StreamError::RemoteError {
+            code: "MODEL_DOWNLOAD_FAILED".to_string(),
+            class: crate::failure::AttributionClass::Environment,
+            message: "the connection was reset".to_string(),
+            arg_urn: Some("media:model-spec;enc=utf8".to_string()),
+            hint: None,
+        };
+        let (error, logged) = failed_with(peer.wrapped("asking download-model for hf:org/model")).await;
+        assert_eq!(error.failure_code(), Some("MODEL_DOWNLOAD_FAILED"));
+        assert_eq!(error.attribution_class(), crate::failure::AttributionClass::Environment);
+        assert_eq!(error.failure_reason(), "the connection was reset", "the ERR says the innermost message alone");
+        assert_eq!(error.failure_arg_urn(), Some("media:model-spec;enc=utf8"));
+        assert_eq!(error.failure_hint(), None, "a peer that gave no hint lends none");
+        assert_eq!(
+            logged,
+            vec![(
+                "info".to_string(),
+                crate::failure::AttributionClass::Environment,
+                "asking download-model for hf:org/model: Remote error [MODEL_DOWNLOAD_FAILED]: the connection was reset"
+                    .to_string()
+            )],
+            "the chain is said once, at info"
+        );
+
+        // A runtime failure of the call that carries a code — a peer's ERR
+        // reached through the runtime's own error — keeps it the same way,
+        // the peer's hint included.
+        let through_runtime = RuntimeError::Stream(StreamError::RemoteError {
+            code: "NO_HANDLER".to_string(),
+            class: crate::failure::AttributionClass::Environment,
+            message: "no cartridge provides cap:x".to_string(),
+            arg_urn: None,
+            hint: Some("capdag cartridge install xcartridge".to_string()),
+        });
+        let (error, logged) = failed_with(through_runtime.wrapped("asking cap:x")).await;
+        assert_eq!(error.failure_code(), Some("NO_HANDLER"));
+        assert_eq!(error.failure_reason(), "no cartridge provides cap:x");
+        assert_eq!(error.failure_hint(), Some("capdag cartridge install xcartridge"));
+        assert_eq!(logged.len(), 1, "the chain is logged: {logged:?}");
+        assert!(logged[0].2.starts_with("asking cap:x: "), "{logged:?}");
+    }
+
+    // TEST24003: a failure nobody classified is the handler's own,
+    // HANDLER_ERROR and internal, said in the handler's words: no op-layer or
+    // runtime wording wraps it, and nothing is logged for it. Wrapped in
+    // context, it says the context and its own reason once.
+    #[tokio::test]
+    async fn test24003_an_unclassified_failure_is_said_in_the_handlers_words() {
+        let (error, logged) = failed_with(OpError::ExecutionFailed("the page is empty".to_string())).await;
+        assert_eq!(error.failure_code(), None, "sent as HANDLER_ERROR");
+        assert_eq!(error.attribution_class(), crate::failure::AttributionClass::Internal);
+        assert_eq!(error.failure_reason(), "the page is empty");
+        assert!(logged.is_empty(), "nothing is logged for it: {logged:?}");
+
+        let runtime = RuntimeError::Handler("the page is empty".to_string());
+        match OpError::from(runtime) {
+            OpError::ExecutionFailed(message) => assert_eq!(
+                message, "the page is empty",
+                "a handler's own failure crosses to the op layer without the runtime's wording"
+            ),
+            other => panic!("expected the handler's own failure, got {other:?}"),
+        }
+        let (error, _) =
+            failed_with(RuntimeError::Handler("the page is empty".to_string()).wrapped("reading page 3")).await;
+        assert_eq!(error.failure_reason(), "reading page 3: the page is empty");
+
+        let (error, _) = failed_with(StreamError::Closed.wrapped("asking cap:x")).await;
+        assert_eq!(error.failure_code(), None);
+        assert_eq!(error.failure_reason(), "asking cap:x: Stream closed");
     }
 
     // TEST7358: a cartridge that inspects no file answers adapter selection

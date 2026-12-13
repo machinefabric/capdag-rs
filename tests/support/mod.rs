@@ -511,7 +511,7 @@ impl Machines {
         std::fs::create_dir_all(&cartridge_dir).expect("Failed to create cartridge dir");
         let runtime = CliRuntime::new(
             cartridge_dir,
-            None, // no registry URL — dev binaries only, no network
+            capdag::orchestrator::RegistryReach::NoRegistry, // dev binaries only, no network
             capdag::CartridgeChannel::Release,
             capdag::FABRIC_MANIFEST_VERSION,
             std::iter::once(testcartridge_bin(&self.tag))

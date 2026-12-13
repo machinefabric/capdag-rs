@@ -4090,7 +4090,10 @@ impl RelaySwitch {
         match arrived {
             Arrived::Kept => {}
             Arrived::Overflowed(request, refusal) => {
-                warn!(
+                // The caller is answered with an ERR saying why, which is how
+                // the failure reaches a person; this is the switch's own
+                // account of it, a diagnostic.
+                info!(
                     cap = %request.cap_urn, kept = request.frames.len(),
                     "[RelaySwitch] held peer request sent more than its hold keeps — ended"
                 );
@@ -4126,7 +4129,10 @@ impl RelaySwitch {
             // Cancelled, overflowed, or its caller's master died meanwhile.
             None => Ok(()),
             Some(Released::Fail(request, mut err)) => {
-                warn!(cap = %request.cap_urn, "[RelaySwitch] held peer request's provider was not brought — ended");
+                // The caller is answered with an ERR saying why, which is how
+                // the failure reaches a person; this is the switch's own
+                // account of it, a diagnostic.
+                info!(cap = %request.cap_urn, "[RelaySwitch] held peer request's provider was not brought — ended");
                 let _ = self.write_to_master_idx_raw(request.source_idx, &mut err).await;
                 Ok(())
             }
@@ -4181,7 +4187,7 @@ impl RelaySwitch {
                 );
                 let mut err_frame = Frame::err(
                     frame.id.clone(),
-                    "INVALID_REQUEST",
+                    crate::EngineCode::InvalidRequest.as_str(),
                     crate::failure::AttributionClass::Internal,
                     &invalid.to_string(),
                     None,
@@ -4217,7 +4223,7 @@ impl RelaySwitch {
             // mismatch — Environment (docs/failure-taxonomy.md).
             let mut err_frame = Frame::err(
                 frame.id.clone(),
-                "NO_HANDLER",
+                crate::EngineCode::NoHandler.as_str(),
                 crate::failure::AttributionClass::Environment,
                 &if replayed {
                     format!(
@@ -4822,7 +4828,7 @@ impl RelaySwitch {
             // Environment (docs/failure-taxonomy.md).
             let mut err_frame = Frame::err(
                 rid.clone(),
-                "MASTER_DIED",
+                crate::EngineCode::MasterDied.as_str(),
                 crate::failure::AttributionClass::Environment,
                 &format!("Relay master {} connection closed: {}", master_idx, reason),
                 None,
@@ -5184,7 +5190,7 @@ async fn bring_provider(
     let provision = match tokio::time::timeout(deadline, provider.provision(cap_urn)).await {
         Err(_) => {
             return Settlement::Expired(PeerRefusal {
-                code: crate::bifaci::peer_hold::PEER_PROVIDER_TIMEOUT.to_string(),
+                code: crate::EngineCode::PeerProviderTimeout.as_str().to_string(),
                 class: crate::failure::AttributionClass::Environment,
                 message: format!(
                     "no cartridge providing {cap_urn} was found within {} s",
@@ -5205,7 +5211,7 @@ async fn bring_provider(
             Ok(Err(refusal)) => return Err(refusal),
             Err(join) => {
                 return Err(PeerRefusal {
-                    code: "PEER_PROVIDER_FAILED".to_string(),
+                    code: crate::EngineCode::PeerProviderFailed.as_str().to_string(),
                     class: crate::failure::AttributionClass::Internal,
                     message: format!("bringing the provider of {cap_urn} stopped: {join}"),
                     hint: None,
@@ -5215,7 +5221,7 @@ async fn bring_provider(
         loop {
             let Some(switch) = switch.upgrade() else {
                 return Err(PeerRefusal {
-                    code: "PEER_PROVIDER_FAILED".to_string(),
+                    code: crate::EngineCode::PeerProviderFailed.as_str().to_string(),
                     class: crate::failure::AttributionClass::Internal,
                     message: "the relay switch closed while the provider was brought".to_string(),
                     hint: None,

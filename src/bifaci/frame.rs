@@ -424,13 +424,6 @@ pub struct CancelReason {
     pub force_kill: bool,
 }
 
-/// Terminal code of a cancel attributed to the operator.
-pub const CANCEL_CODE_CANCELLED: &str = "CANCELLED";
-/// Terminal code of a cancel that is collateral of a failure elsewhere in the run.
-pub const CANCEL_CODE_ABORTED_COLLATERAL: &str = "ABORTED_COLLATERAL";
-/// Terminal code of a cancel the host decided on its own.
-pub const CANCEL_CODE_ABORTED: &str = "ABORTED";
-
 impl CancelReason {
     /// An unattributed cancel: it cancels, and its terminal says only that.
     pub fn unattributed(force_kill: bool) -> Self {
@@ -441,7 +434,7 @@ impl CancelReason {
     pub fn user(force_kill: bool) -> Self {
         Self {
             class: Some(crate::failure::AttributionClass::User),
-            code: Some(CANCEL_CODE_CANCELLED.to_string()),
+            code: Some(crate::EngineCode::Cancelled.as_str().to_string()),
             message: Some("Cancelled by user".to_string()),
             force_kill,
         }
@@ -452,7 +445,7 @@ impl CancelReason {
     pub fn collateral(class: crate::failure::AttributionClass, detail: impl Into<String>) -> Self {
         Self {
             class: Some(class),
-            code: Some(CANCEL_CODE_ABORTED_COLLATERAL.to_string()),
+            code: Some(crate::EngineCode::AbortedCollateral.as_str().to_string()),
             message: Some(detail.into()),
             force_kill: false,
         }
@@ -464,7 +457,7 @@ impl CancelReason {
     pub fn host(class: crate::failure::AttributionClass, detail: impl Into<String>, force_kill: bool) -> Self {
         Self {
             class: Some(class),
-            code: Some(CANCEL_CODE_ABORTED.to_string()),
+            code: Some(crate::EngineCode::Aborted.as_str().to_string()),
             message: Some(detail.into()),
             force_kill,
         }
@@ -477,7 +470,7 @@ impl CancelReason {
 
     /// The terminal ERR code a request cancelled under this reason ends with.
     pub fn terminal_code(&self) -> &str {
-        self.code.as_deref().unwrap_or(CANCEL_CODE_CANCELLED)
+        self.code.as_deref().unwrap_or(crate::EngineCode::Cancelled.as_str())
     }
 
     /// The terminal ERR class: the reason's own, or `internal` when none was
@@ -488,20 +481,22 @@ impl CancelReason {
 
     /// The terminal ERR message for a request cancelled under this reason.
     pub fn terminal_message(&self) -> String {
-        match (self.code.as_deref(), self.message.as_deref()) {
-            (None, Some(message)) => format!("Request cancelled: {message}"),
-            (Some(CANCEL_CODE_ABORTED_COLLATERAL), Some(detail)) => {
+        use crate::EngineCode;
+        let engine = self.code.as_deref().and_then(EngineCode::from_wire);
+        match (self.code.as_deref(), engine, self.message.as_deref()) {
+            (None, _, Some(message)) => format!("Request cancelled: {message}"),
+            (_, Some(EngineCode::AbortedCollateral), Some(detail)) => {
                 format!("Request aborted as collateral of a failure elsewhere in the run: {detail}")
             }
-            (Some(CANCEL_CODE_ABORTED_COLLATERAL), None) => {
+            (_, Some(EngineCode::AbortedCollateral), None) => {
                 "Request aborted as collateral of a failure elsewhere in the run".to_string()
             }
-            (Some(CANCEL_CODE_ABORTED), Some(detail)) => format!("Request aborted by the host: {detail}"),
-            (Some(CANCEL_CODE_ABORTED), None) => "Request aborted by the host".to_string(),
-            (Some(CANCEL_CODE_CANCELLED), Some(message)) => message.to_string(),
-            (Some(code), Some(message)) => format!("{code}: {message}"),
-            (Some(code), None) => format!("Request cancelled ({code})"),
-            (None, None) => "Request cancelled".to_string(),
+            (_, Some(EngineCode::Aborted), Some(detail)) => format!("Request aborted by the host: {detail}"),
+            (_, Some(EngineCode::Aborted), None) => "Request aborted by the host".to_string(),
+            (_, Some(EngineCode::Cancelled), Some(message)) => message.to_string(),
+            (Some(code), _, Some(message)) => format!("{code}: {message}"),
+            (Some(code), _, None) => format!("Request cancelled ({code})"),
+            (None, _, None) => "Request cancelled".to_string(),
         }
     }
 

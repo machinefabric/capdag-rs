@@ -543,7 +543,7 @@ fn kept_size(frames: &[Frame]) -> (u64, u64) {
 #[test]
 fn test7125_peer_holds_follow_the_model() {
     use crate::bifaci::peer_hold::{
-        holds, Arrived, Holds, PeerHoldBound, PeerRefusal, Released, Settlement, PEER_HOLD_OVERFLOW,
+        holds, Arrived, Holds, PeerHoldBound, PeerRefusal, Released, Settlement,
     };
     let table = rows("hold");
     let rid = MessageId::Uint(1);
@@ -604,7 +604,7 @@ fn test7125_peer_holds_follow_the_model() {
                         match h.arrive(frame) {
                             Arrived::Kept => "kept".to_string(),
                             Arrived::Overflowed(request, refusal) => {
-                                if kept_size(&request.frames) != kept || refusal.code != PEER_HOLD_OVERFLOW {
+                                if kept_size(&request.frames) != kept || refusal.code != crate::EngineCode::PeerHoldOverflow.as_str() {
                                     format!("overflow keeping {:?}", kept_size(&request.frames))
                                 } else {
                                     "overflow".to_string()

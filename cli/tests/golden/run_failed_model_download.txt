@@ -1,0 +1,9 @@
+$ capdag run download-fails.machine in.txt --dev-bin <cartridge>
+exit: 1
+--- stdout ---
+--- stderr ---
+✗ in.txt  1 step · <time> · failed
+  ask failed
+error: ask could not download its model
+  the connection was reset after 1.0 of 2.5 GB
+hint: check the connection, and run it again: what was downloaded is kept

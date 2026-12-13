@@ -1,6 +1,8 @@
 $ capdag caps
 exit: 0
 --- stdout ---
+ask                    Test DAG (test-dag-ask) (enc=utf8 → dag-asked;enc=utf8)
+fail                   Test DAG (test-dag-fail) (enc=utf8 → dag-failed;enc=utf8)
 flaky                  Test DAG (test-dag-flaky) (enc=utf8 → dag-flaky;enc=utf8)
 join                   Test DAG (test-dag-join) (enc=utf8 → dag-joined;enc=utf8)
 pair                   Test DAG (test-dag-pair) (enc=utf8 → dag-pair;enc=utf8)
@@ -31,4 +33,4 @@ test-unbounded-ticker  Test Unbounded Ticker (Unbounded Output Stream) (count-sp
 words                  Test DAG (test-dag-words) (enc=utf8 → dag-word;enc=utf8)
 --- stderr ---
 
-28 capabilities. More about one: capdag info <alias>
+30 capabilities. More about one: capdag info <alias>

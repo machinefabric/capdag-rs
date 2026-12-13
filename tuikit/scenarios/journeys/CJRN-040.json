@@ -13,8 +13,8 @@
       "expect": {
         "exit": 1,
         "shown": [
-          "summarize-en failed",
-          "the model ran out of memory on page 2"
+          "summarize-en ran out of memory for its model",
+          "GPU out of memory during prefill"
         ]
       }
     },
@@ -22,10 +22,10 @@
       "expect": {
         "exit": 1,
         "shown": [
-          "error: machine: page 2: the model ran out of memory",
-          "✗ report.pdf  2 steps · 1 item",
+                    "✗ report.pdf  2 steps · 1 item",
           "summarize-en cancelled (2/3 pages, 1 failed)",
-          "error: summarize-en failed"
+          "error: summarize-en ran out of memory for its model",
+          "hint: free GPU or host memory, or choose a smaller model, and run it again"
         ]
       }
     },
@@ -33,7 +33,8 @@
       "expect": {
         "exit": 1,
         "stdout": [
-          "\"problem\":\"summarize-en failed\"",
+          "\"problem\":\"summarize-en ran out of memory for its model\"",
+          "\"code\":\"GPU_OUT_OF_MEMORY\"",
           "\"outcome\":\"failed\""
         ]
       }

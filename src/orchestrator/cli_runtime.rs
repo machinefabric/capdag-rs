@@ -100,12 +100,36 @@ pub struct CliRuntime {
     map_failure_policy: MapFailurePolicy,
 }
 
+/// Whether a run can reach a cartridge registry for a cartridge that is not
+/// on this machine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RegistryReach {
+    /// The registry at this address: a cartridge a run needs that is not here
+    /// is found and installed from it.
+    Registry(String),
+    /// The run is offline: it uses the cartridges on this machine, and asks no
+    /// registry for another.
+    Offline,
+    /// This build names no registry: it uses the cartridges on this machine.
+    NoRegistry,
+}
+
+impl RegistryReach {
+    /// The registry's address, when one is reached.
+    pub fn url(&self) -> Option<&str> {
+        match self {
+            RegistryReach::Registry(url) => Some(url),
+            RegistryReach::Offline | RegistryReach::NoRegistry => None,
+        }
+    }
+}
+
 /// Where a [`CliRuntime`]'s cartridges come from: dev binaries, its registry
 /// (installed, or installed when a run needs them), and the bundle beside the
 /// binary.
 struct CartridgeSources {
     cartridge_dir: PathBuf,
-    registry_url: Option<String>,
+    registry: RegistryReach,
     channel: CartridgeChannel,
     fabric_manifest_version: u32,
     dev_binaries: Vec<PathBuf>,
@@ -149,7 +173,7 @@ impl CliRuntime {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         cartridge_dir: PathBuf,
-        registry_url: Option<String>,
+        registry: RegistryReach,
         channel: CartridgeChannel,
         fabric_manifest_version: u32,
         dev_binaries: Vec<PathBuf>,
@@ -164,7 +188,7 @@ impl CliRuntime {
         Self {
             sources: Arc::new(CartridgeSources {
                 cartridge_dir,
-                registry_url,
+                registry,
                 channel,
                 fabric_manifest_version,
                 dev_binaries,
@@ -409,7 +433,7 @@ impl CliHost {
         if self.manager.is_none() {
             let mut manager = CartridgeManager::new(
                 sources.cartridge_dir.clone(),
-                sources.registry_url.clone(),
+                sources.registry.url().map(str::to_string),
                 sources.channel,
                 sources.fabric_manifest_version,
                 sources.dev_binaries.clone(),
@@ -500,7 +524,7 @@ impl CliHost {
                 let bundled = discover_bundled_cartridges(
                     dir,
                     sources.channel,
-                    sources.registry_url.as_deref(),
+                    sources.registry.url(),
                     sources.fabric_manifest_version,
                 )
                 .await?;
@@ -747,7 +771,7 @@ impl PeerProvider for CliPeerProvider {
             manager
                 .peer_provider_of(cap_urn)
                 .await
-                .map_err(|e| not_provided(cap_urn, &e))?
+                .map_err(|e| not_provided(&self.sources.registry, cap_urn, &e))?
         };
         let on_expiry = not_ready_in_time(&source, cap_urn, CLI_PEER_HOLD.deadline);
         let weak = self.host.clone();
@@ -778,7 +802,7 @@ fn hinted(refusal: PeerRefusal, hint: String) -> PeerRefusal {
 
 fn run_over(cap_urn: &str) -> PeerRefusal {
     refusal(
-        "PEER_PROVIDER_FAILED",
+        crate::EngineCode::PeerProviderFailed.as_str(),
         crate::failure::AttributionClass::Internal,
         format!("the run ended before a cartridge providing {cap_urn} was started"),
     )
@@ -787,7 +811,7 @@ fn run_over(cap_urn: &str) -> PeerRefusal {
 fn registry_unreadable(cap_urn: &str, error: &ExecutionError) -> PeerRefusal {
     hinted(
         refusal(
-            "CARTRIDGE_REGISTRY_UNAVAILABLE",
+            crate::EngineCode::CartridgeRegistryUnavailable.as_str(),
             crate::failure::AttributionClass::Environment,
             format!(
                 "no cartridge this run hosts provides {cap_urn}, and the cartridge registry \
@@ -798,15 +822,25 @@ fn registry_unreadable(cap_urn: &str, error: &ExecutionError) -> PeerRefusal {
     )
 }
 
-fn not_provided(cap_urn: &str, error: &ExecutionError) -> PeerRefusal {
-    match error {
-        ExecutionError::CartridgeNotFound { .. } => refusal(
-            "NO_HANDLER",
+fn not_provided(registry: &RegistryReach, cap_urn: &str, error: &ExecutionError) -> PeerRefusal {
+    match (error, registry) {
+        (ExecutionError::CartridgeNotFound { .. }, RegistryReach::Registry(_)) => refusal(
+            crate::EngineCode::NoHandler.as_str(),
             crate::failure::AttributionClass::Environment,
             format!("no cartridge — bundled, installed or in the registry — provides {cap_urn}"),
         ),
-        other => refusal(
-            "PEER_PROVIDER_FAILED",
+        (ExecutionError::CartridgeNotFound { .. }, RegistryReach::Offline) => refusal(
+            crate::EngineCode::CartridgeOffline.as_str(),
+            crate::failure::AttributionClass::Environment,
+            format!("no cartridge on this machine provides {cap_urn}, and the run is offline, so the registry was not asked for one"),
+        ),
+        (ExecutionError::CartridgeNotFound { .. }, RegistryReach::NoRegistry) => refusal(
+            crate::EngineCode::NoHandler.as_str(),
+            crate::failure::AttributionClass::Environment,
+            format!("no cartridge on this machine provides {cap_urn}, and this build names no cartridge registry"),
+        ),
+        (other, _) => refusal(
+            crate::EngineCode::PeerProviderFailed.as_str(),
             crate::failure::AttributionClass::Internal,
             format!("finding the cartridge that provides {cap_urn} failed: {other}"),
         ),
@@ -817,7 +851,7 @@ fn install_failed(id: &str, cap_urn: &str, error: &ExecutionError) -> PeerRefusa
     if let Some((refused, dir)) = error.refused_cartridge() {
         return hinted(
             refusal(
-                "CARTRIDGE_REFUSED",
+                crate::EngineCode::CartridgeRefused.as_str(),
                 crate::failure::AttributionClass::Environment,
                 format!(
                     "the installed {refused} in {}, which provides {cap_urn}, cannot be used: {}",
@@ -830,7 +864,7 @@ fn install_failed(id: &str, cap_urn: &str, error: &ExecutionError) -> PeerRefusa
     }
     hinted(
         refusal(
-            "CARTRIDGE_INSTALL_FAILED",
+            crate::EngineCode::CartridgeInstallFailed.as_str(),
             crate::failure::AttributionClass::Environment,
             format!("{id} provides {cap_urn} and is not installed, and installing it failed: {error}"),
         ),
@@ -840,7 +874,7 @@ fn install_failed(id: &str, cap_urn: &str, error: &ExecutionError) -> PeerRefusa
 
 fn start_failed(source: &PeerSource, cap_urn: &str, error: &ExecutionError) -> PeerRefusal {
     refusal(
-        "CARTRIDGE_UNAVAILABLE",
+        crate::EngineCode::CartridgeUnavailable.as_str(),
         error.attribution_class(),
         format!("{}, which provides {cap_urn}, could not be started: {error}", provider_name(source)),
     )
@@ -867,7 +901,7 @@ fn not_ready_in_time(source: &PeerSource, cap_urn: &str, deadline: std::time::Du
     PeerRefusal {
         hint,
         ..refusal(
-            crate::bifaci::peer_hold::PEER_PROVIDER_TIMEOUT,
+            crate::EngineCode::PeerProviderTimeout.as_str(),
             crate::failure::AttributionClass::Environment,
             message,
         )

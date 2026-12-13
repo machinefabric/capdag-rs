@@ -31,8 +31,7 @@
           "report · 2.summary.txt"
         ],
         "shown": [
-          "warning: machine: page 2: the model ran out of memory",
-          "failed, and tolerated: summarize-en (item 2) [resource] — the model ran out of memory on page 2",
+          "failed, and tolerated: summarize-en (item 2) [resource/GPU_OUT_OF_MEMORY] — GPU out of memory during prefill",
           "· tolerated"
         ],
         "absent": [

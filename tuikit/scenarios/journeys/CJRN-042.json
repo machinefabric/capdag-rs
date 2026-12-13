@@ -3,7 +3,7 @@
   "world": "failing",
   "args": ["model", "pull", "hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf"],
   "modes": {
-    "inline": { "expect": { "exit": 1, "shown": ["model-download failed", "connection reset"] } },
-    "plain": { "expect": { "exit": 1, "shown": ["✗ model-download  1 step", "was cut off at 1.0 of 2.5 GB: connection reset"] } }
+    "inline": { "expect": { "exit": 1, "shown": ["was not downloaded", "error decoding response body"] } },
+    "plain": { "expect": { "exit": 1, "shown": ["✓ model-download  1 step", "error: 'hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf' was not downloaded", "  HTTP error: error decoding response body", "hint: check the model spec and the connection, and run it again: what was downloaded is kept"] } }
   }
 }

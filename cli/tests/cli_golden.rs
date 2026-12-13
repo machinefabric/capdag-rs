@@ -43,6 +43,13 @@ const CHILD_ARGV: &str = "CAPDAG_GOLDEN_ARGV";
 /// Set in a case's own process: the test cartridge, whose caps the registry
 /// holds.
 const CHILD_CARTRIDGE: &str = "CAPDAG_GOLDEN_CARTRIDGE";
+/// Set in a case's own process when the case binds the engine to a
+/// cartridge registry: its URL.
+const CHILD_BOUND: &str = "CAPDAG_GOLDEN_BOUND";
+/// Set in a case's own process when it plays a world's journey on the
+/// engine: the world, whose fabric snapshot the commands resolve against in
+/// place of the test cartridge's own registry.
+const CHILD_WORLD: &str = "CAPDAG_GOLDEN_WORLD";
 /// The descriptor a case's process finds its real stdout on: the test
 /// harness writes its own lines on descriptor 1 before the case runs, so the
 /// command's stdout is handed over apart and put in place by the case.
@@ -65,6 +72,8 @@ const CAP_ALIASES: &[(&str, &str)] = &[
     ("join", "test-dag-join"),
     ("pair", "test-dag-pair"),
     ("flaky", "test-dag-flaky"),
+    ("fail", "test-dag-fail"),
+    ("ask", "test-dag-ask"),
 ];
 
 /// A text file, as the fabric defines it: what `.txt` is detected as.
@@ -187,8 +196,22 @@ fn run_child_if_asked() {
         .build()
         .expect("a runtime for the command")
         .block_on(async move {
-            let registry = golden_registry(&cartridge);
+            let registry = match std::env::var(CHILD_WORLD) {
+                Ok(world) => {
+                    let scenarios = capdag_tuikit::scenario::world::Scenarios::bundled();
+                    let world = scenarios.world(&world).expect("the journey's world");
+                    scenarios
+                        .fabric(&world.fabric)
+                        .and_then(|snapshot| snapshot.registry())
+                        .expect("the world's fabric snapshot opens as a registry")
+                }
+                Err(_) => golden_registry(&cartridge),
+            };
             let host = capdag_cli::engine::EngineHost::on_registry(registry);
+            let host = match std::env::var(CHILD_BOUND) {
+                Ok(url) => host.bound_to(url),
+                Err(_) => host,
+            };
             capdag_tuikit::cli::run_command_line(argv, Arc::new(host)).await
         });
     let _ = std::io::stdout().flush();
@@ -229,11 +252,19 @@ struct Case {
     /// Bytes piped on stdin (pipes only).
     stdin: Option<&'static str>,
     steps: &'static [Step],
+    /// The cartridge registry the engine is bound to, in place of the
+    /// build's (which is none).
+    bound: Option<&'static str>,
 }
 
 impl Case {
     const fn pipes(name: &'static str, args: &'static [&'static str]) -> Self {
-        Case { name, mode: Mode::Pipes, args, stdin: None, steps: &[] }
+        Case { name, mode: Mode::Pipes, args, stdin: None, steps: &[], bound: None }
+    }
+
+    /// This case with the engine bound to the cartridge registry at `url`.
+    const fn bound_to(self, url: &'static str) -> Self {
+        Case { bound: Some(url), ..self }
     }
 }
 
@@ -261,6 +292,12 @@ const FILES: &[(&str, &str)] = &[
     ("slow.machine", "[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[(doc, delay-ms=4000) -> shout -> loud]\n"),
     ("broken.machine", "[words cap:in=\"media:enc=utf8\";test-dag-words;out=\"media:dag-word;enc=utf8\"]\n[doc -> words -> w\n"),
     ("unknown.machine", "[doc -> nosuch -> w]\n"),
+    // A cap that asks another for its answer, and fails as that one does: a
+    // model cartridge's download that failed, and a cap no cartridge provides.
+    ("download-fails.machine", "[ask cap:in=\"media:enc=utf8\";test-dag-ask;out=\"media:dag-asked;enc=utf8\"]\n[(doc, code=\"MODEL_DOWNLOAD_FAILED\", class=\"environment\", message=\"the connection was reset after 1.0 of 2.5 GB\") -> ask -> answer]\n"),
+    ("asks-nobody.machine", "[ask cap:in=\"media:enc=utf8\";test-dag-ask;out=\"media:dag-asked;enc=utf8\"]\n[(doc, whom=\"test-dag-nobody\") -> ask -> answer]\n"),
+    // A handler's failure nobody classified.
+    ("fails.machine", "[fail cap:in=\"media:enc=utf8\";test-dag-fail;out=\"media:dag-failed;enc=utf8\"]\n[(doc, message=\"the page table is corrupt\") -> fail -> nothing]\n"),
 ];
 
 const DEV: &str = "--dev-bin";
@@ -304,6 +341,7 @@ static CASES: &[Case] = &[
     Case {
         name: "caps_pick_inline",
         mode: Mode::Inline,
+        bound: None,
         args: &["caps", "--pick", "dag"],
         stdin: None,
         steps: &[Step::Wait("shout"), Step::Look("the picker"), Step::Press(DOWN), Step::Press(ENTER)],
@@ -328,6 +366,7 @@ static CASES: &[Case] = &[
     Case {
         name: "graph_terminal",
         mode: Mode::FullScreen,
+        bound: None,
         args: &["graph", "say.machine"],
         stdin: None,
         steps: &[],
@@ -337,6 +376,7 @@ static CASES: &[Case] = &[
     Case {
         name: "view_full_screen",
         mode: Mode::FullScreen,
+        bound: None,
         args: &["view", "loud.machine"],
         stdin: None,
         steps: &[
@@ -352,6 +392,7 @@ static CASES: &[Case] = &[
     Case {
         name: "edit_full_screen",
         mode: Mode::FullScreen,
+        bound: None,
         args: &["edit", "say.machine"],
         stdin: None,
         steps: &[
@@ -390,6 +431,13 @@ static CASES: &[Case] = &[
     Case::pipes("run_cartridge_warning_plain", &["run", "warns.machine", "in.txt", "--progress", "plain", DEV, CARTRIDGE]),
     Case::pipes("run_cartridge_warning_json", &["--json", "run", "warns.machine", "in.txt", DEV, CARTRIDGE]),
     Case::pipes("run_cartridge_warning_quiet", &["-q", "run", "faults.machine", "in.txt", DEV, CARTRIDGE]),
+    // ── A step's failure: one sentence, its cause, and the next step ──
+    Case::pipes("run_failed_model_download", &["run", "download-fails.machine", "in.txt", DEV, CARTRIDGE]),
+    Case::pipes("run_failed_cartridge_missing", &["run", "asks-nobody.machine", "in.txt", DEV, CARTRIDGE]),
+    Case::pipes("run_failed_offline", &["--offline", "run", "asks-nobody.machine", "in.txt", DEV, CARTRIDGE])
+        .bound_to("https://cartridges.golden.invalid"),
+    Case::pipes("run_failed_handler", &["run", "fails.machine", "in.txt", DEV, CARTRIDGE]),
+    Case::pipes("run_failed_model_download_json", &["--json", "run", "download-fails.machine", "in.txt", DEV, CARTRIDGE]),
     Case::pipes("run_machine_constant", &["run", "say.machine", DEV, CARTRIDGE]),
     Case::pipes("run_machine_missing_input", &["run", "loud.machine", DEV, CARTRIDGE]),
     Case::pipes("run_machine_bad_option", &["run", "loud.machine", "in.txt", "--shout", DEV, CARTRIDGE]),
@@ -402,6 +450,7 @@ static CASES: &[Case] = &[
     Case {
         name: "run_stdin",
         mode: Mode::Pipes,
+        bound: None,
         args: &["run", "[doc -> shout -> loud]", "-", DEV, CARTRIDGE],
         stdin: Some("from a pipe"),
         steps: &[],
@@ -409,6 +458,7 @@ static CASES: &[Case] = &[
     Case {
         name: "run_machine_inline",
         mode: Mode::Inline,
+        bound: None,
         args: &["run", "loud.machine", "in.txt", DEV, CARTRIDGE],
         stdin: None,
         steps: &[],
@@ -416,6 +466,7 @@ static CASES: &[Case] = &[
     Case {
         name: "run_machine_inline_refused",
         mode: Mode::Inline,
+        bound: None,
         args: &["run", "refuses-last.machine", "in.txt", DEV, CARTRIDGE],
         stdin: None,
         steps: &[],
@@ -423,6 +474,7 @@ static CASES: &[Case] = &[
     Case {
         name: "run_cartridge_warning_inline",
         mode: Mode::Inline,
+        bound: None,
         args: &["run", "warns.machine", "in.txt", DEV, CARTRIDGE],
         stdin: None,
         steps: &[Step::Wait("the shout is loud")],
@@ -430,6 +482,7 @@ static CASES: &[Case] = &[
     Case {
         name: "run_stopped_inline",
         mode: Mode::Inline,
+        bound: None,
         args: &["run", "slow.machine", "in.txt", "other.txt", DEV, CARTRIDGE],
         stdin: None,
         steps: &[Step::Wait("shout"), Step::Press(CTRL_C)],
@@ -437,6 +490,7 @@ static CASES: &[Case] = &[
     Case {
         name: "run_aborted_inline",
         mode: Mode::Inline,
+        bound: None,
         args: &["run", "slow.machine", "in.txt", DEV, CARTRIDGE],
         stdin: None,
         steps: &[Step::Wait("shout"), Step::Press(CTRL_C), Step::Wait("Stopping"), Step::Press(CTRL_C)],
@@ -454,6 +508,7 @@ static CASES: &[Case] = &[
     Case {
         name: "dry_run_inline",
         mode: Mode::Inline,
+        bound: None,
         args: &["run", "in.txt", "--dry-run", DEV, CARTRIDGE],
         stdin: None,
         steps: &[
@@ -467,6 +522,7 @@ static CASES: &[Case] = &[
     Case {
         name: "run_planned_inline",
         mode: Mode::Inline,
+        bound: None,
         args: &["run", "in.txt", "-o", "out", DEV, CARTRIDGE],
         stdin: None,
         steps: &[
@@ -536,6 +592,9 @@ fn record(case: &Case, test: &str) -> String {
         .env("HTTP_PROXY", "http://127.0.0.1:9")
         .env(CHILD_ARGV, serde_json::to_string(&argv).unwrap())
         .env(CHILD_CARTRIDGE, &cartridge);
+    if let Some(url) = case.bound {
+        command.env(CHILD_BOUND, url);
+    }
     if case.mode != Mode::Pipes {
         command.env("TERM", "xterm-256color");
     }
@@ -1301,3 +1360,170 @@ static FAULT: Case = Case::pipes("run_cartridge_fault", &["run", "faults.machine
 /// which differs from run to run, so it is read for the cartridge's lines and
 /// kept as no record.
 static VERBOSE_WARNING: Case = Case::pipes("run_cartridge_warning_verbose", &["-v", "run", "warns.machine", "in.txt", DEV, CARTRIDGE]);
+
+// TEST24006: a step whose model download failed is said as that, with what
+// the download said, and the next step is to check the connection: a
+// failure the cap it asked gave is the step's failure, its code kept.
+#[test]
+fn test24006_run_failed_model_download() { golden("test24006_run_failed_model_download", "run_failed_model_download") }
+
+// TEST24007: a step that needs a cap no cartridge provides says so, naming
+// the cap, and the next step is to see what the step needs.
+#[test]
+fn test24007_run_failed_cartridge_missing() { golden("test24007_run_failed_cartridge_missing", "run_failed_cartridge_missing") }
+
+// TEST24008: offline, a step that needs a cartridge not on this machine says
+// that the run was offline, and the next step is to drop --offline: the
+// registry, which the engine is bound to, was not asked.
+#[test]
+fn test24008_run_failed_offline() { golden("test24008_run_failed_offline", "run_failed_offline") }
+
+// TEST24009: a handler's failure nobody classified is the cartridge's, said
+// in its own words, and only it asks to be reported.
+#[test]
+fn test24009_run_failed_handler() { golden("test24009_run_failed_handler", "run_failed_handler") }
+
+// TEST24010: under --json the failure record carries the code and the
+// message the cap that failed gave, and the problem the person is told.
+#[test]
+fn test24010_run_failed_model_download_json() {
+    golden("test24010_run_failed_model_download_json", "run_failed_model_download_json")
+}
+
+// TEST24011: every failure a run's step ends with is said in one form: an
+// `error:` line naming the step, at most two lines of context, and a `hint:`
+// line with the next step, which asks to report it only for a failure that
+// is ours. Held for a model download that failed, a cartridge missing, a
+// handler's failure, input refused and an offline run.
+#[test]
+fn test24011_a_failure_is_one_sentence_its_cause_and_the_next_step() {
+    run_child_if_asked();
+    for (name, step, ours) in [
+        ("run_failed_model_download", "ask", false),
+        ("run_failed_cartridge_missing", "ask", false),
+        ("run_failed_handler", "fail", true),
+        ("run_machine_refused", "shout", false),
+        ("run_failed_offline", "ask", false),
+    ] {
+        let got = record(case(name), "test24011_a_failure_is_one_sentence_its_cause_and_the_next_step");
+        let said: Vec<&str> = got
+            .split("--- stderr ---\n")
+            .nth(1)
+            .unwrap_or_else(|| panic!("{name} says nothing on stderr:\n{got}"))
+            .lines()
+            .skip_while(|line| !line.starts_with("error: "))
+            .collect();
+        let (error, rest) = said.split_first().unwrap_or_else(|| panic!("{name} says no error:\n{got}"));
+        assert!(error.starts_with(&format!("error: {step} ")), "{name}: the error names the step {step}: {error}");
+        let (hint, context) = rest.split_last().unwrap_or_else(|| panic!("{name} gives no next step:\n{got}"));
+        assert!(hint.starts_with("hint: "), "{name}: the last line is the next step:\n{got}");
+        assert!(
+            !context.is_empty() && context.len() <= 2,
+            "{name}: one or two lines of context, not {}:\n{got}",
+            context.len()
+        );
+        assert!(context.iter().all(|line| line.starts_with("  ")), "{name}: the context is indented:\n{got}");
+        assert_eq!(hint.contains("report it"), ours, "{name}: only a failure that is ours asks to be reported: {hint}");
+        for chain in ["Remote error", "Handler error", "Op execution failed", "asking cap:"] {
+            assert!(!got.contains(chain), "{name}: no chain is said without -v ({chain}):\n{got}");
+        }
+    }
+}
+
+// TEST24012: what a step was doing when the cap it asked failed — the chain
+// down to that cap's failure — is said at -v, as the step's info, and not
+// without it.
+#[test]
+fn test24012_the_chain_is_said_at_verbose_only() {
+    run_child_if_asked();
+    let chain = "info: ask: asking cap:";
+    let cause = "Remote error [MODEL_DOWNLOAD_FAILED]: the connection was reset after 1.0 of 2.5 GB";
+    let plain = record(case("run_failed_model_download"), "test24012_the_chain_is_said_at_verbose_only");
+    assert!(!plain.contains(chain) && !plain.contains(cause), "no chain without -v:\n{plain}");
+    let verbose = record(&VERBOSE_DOWNLOAD, "test24012_the_chain_is_said_at_verbose_only");
+    let line = verbose
+        .lines()
+        .find(|line| line.starts_with(chain))
+        .unwrap_or_else(|| panic!("the chain is said at -v:\n{verbose}"));
+    assert!(line.contains("test-dag-fail") && line.ends_with(cause), "the chain reaches the failure: {line}");
+    assert!(verbose.contains("error: ask could not download its model"), "the error is said the same:\n{verbose}");
+}
+
+/// `run_failed_model_download` at -v: read for the chain, kept as no record.
+static VERBOSE_DOWNLOAD: Case =
+    Case::pipes("run_failed_model_download_verbose", &["-v", "run", "download-fails.machine", "in.txt", DEV, CARTRIDGE]);
+
+// TEST24015: a world's failures are the engine's. Every journey of the `dag`
+// world — the test cartridge's caps failing — is played on the real engine
+// too, running the test cartridge against the world's own fabric snapshot,
+// in each mode it declares on pipes, and comes to what it says there: the
+// same exit, the same error, context and next step. A world whose failure
+// text drifted from the engine's fails here.
+#[test]
+fn test24015_the_dag_worlds_journeys_come_to_the_same_on_the_engine() {
+    run_child_if_asked();
+    use capdag_tuikit::scenario::journey::Mode as JourneyMode;
+    use capdag_tuikit::scenario::play::{unmet, Played};
+    let scenarios = capdag_tuikit::scenario::world::Scenarios::bundled();
+    let world = scenarios.world("dag").expect("the dag world");
+    let journeys: Vec<_> = scenarios
+        .journeys()
+        .expect("the journeys are listed")
+        .into_iter()
+        .map(|id| (id.clone(), scenarios.journey(&id).expect("every journey is valid")))
+        .filter(|(_, journey)| journey.world == "dag")
+        .collect();
+    assert!(journeys.len() >= 2, "the dag world has its journeys");
+    let cartridge = support::testcartridge_bin(TAG);
+    let mut failures = Vec::new();
+    for (id, journey) in journeys {
+        for (mode, leg) in &journey.modes {
+            assert!(
+                matches!(mode, JourneyMode::Plain | JourneyMode::Json),
+                "{id}: a journey played on the engine is played on pipes, not in {} mode",
+                mode.name()
+            );
+            let scratch = tempfile::TempDir::new().expect("a scratch directory");
+            let root = std::fs::canonicalize(scratch.path()).expect("the scratch directory's real path");
+            let (work, home) = (root.join("work"), root.join("home"));
+            std::fs::create_dir_all(&work).unwrap();
+            std::fs::create_dir_all(&home).unwrap();
+            world.write_files(&work).expect("the world's files are written");
+            let mut argv = vec!["capdag".to_string()];
+            if *mode == JourneyMode::Json {
+                argv.push("--json".to_string());
+            }
+            argv.extend(journey.args.iter().cloned());
+            argv.extend([DEV.to_string(), cartridge.display().to_string()]);
+            let mut command = Command::new(std::env::current_exe().expect("this test's own executable"));
+            command
+                .args(["test24015_the_dag_worlds_journeys_come_to_the_same_on_the_engine", "--exact", "--nocapture", "--test-threads", "1"])
+                .current_dir(&work)
+                .env_clear()
+                .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+                .env("HOME", &home)
+                .env("TMPDIR", &root)
+                .env("LANG", "C.UTF-8")
+                .env("LC_ALL", "C.UTF-8")
+                .env("CI", "1")
+                .env("HTTPS_PROXY", "http://127.0.0.1:9")
+                .env("HTTP_PROXY", "http://127.0.0.1:9")
+                .env(CHILD_ARGV, serde_json::to_string(&argv).unwrap())
+                .env(CHILD_CARTRIDGE, &cartridge)
+                .env(CHILD_WORLD, "dag");
+            let (code, stdout, stderr, _) = run_on_pipes(command, None);
+            let played = Played { code, stdout, shown: stderr.unwrap_or_default() };
+            let unmet = unmet(&leg.expect, &played, &work);
+            if !unmet.is_empty() {
+                failures.push(format!(
+                    "{id} in {} mode, on the engine: {}\n--- stdout ---\n{}\n--- shown ---\n{}",
+                    mode.name(),
+                    unmet.join("; "),
+                    played.stdout,
+                    played.shown
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}

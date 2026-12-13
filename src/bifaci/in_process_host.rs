@@ -164,7 +164,7 @@ impl ResponseWriter {
     ) {
         let media_urn = match self.response_label(label) {
             Ok(media_urn) => media_urn,
-            Err(refused) => return self.emit_error("HANDLER_ERROR", &refused),
+            Err(refused) => return self.emit_error(crate::EngineCode::HandlerError.as_str(), &refused),
         };
         let stream_id = "result".to_string();
 
@@ -255,7 +255,7 @@ impl ResponseWriter {
     ) {
         let media_urn = match self.response_label(label) {
             Ok(media_urn) => media_urn,
-            Err(refused) => return self.emit_error("HANDLER_ERROR", &refused),
+            Err(refused) => return self.emit_error(crate::EngineCode::HandlerError.as_str(), &refused),
         };
         let stream_id = "result".to_string();
 
@@ -942,7 +942,7 @@ impl InProcessCartridgeHost {
                         None => {
                             let mut err = Frame::err(
                                 rid,
-                                "PROTOCOL_ERROR",
+                                crate::EngineCode::ProtocolError.as_str(),
                                 crate::failure::AttributionClass::Internal,
                                 "REQ missing cap URN",
                                 None,
@@ -958,7 +958,7 @@ impl InProcessCartridgeHost {
                         Err(e) => {
                             let mut err = Frame::err(
                                 rid,
-                                "INVALID_REQUEST",
+                                crate::EngineCode::InvalidRequest.as_str(),
                                 crate::failure::AttributionClass::Internal,
                                 &format!("REQ cap '{cap_urn}' is no cap URN: {e}"),
                                 None,
@@ -987,7 +987,7 @@ impl InProcessCartridgeHost {
                         .map(crate::bifaci::relay_switch::CartridgeAddress::from_meta)
                     {
                         None => Some((
-                            "PROTOCOL_VIOLATION",
+                            crate::EngineCode::ProtocolViolation.as_str(),
                             format!(
                                 "request for '{cap_urn}' names no cartridge ('{}'): the switch addresses \
                                  every call to its cartridge",
@@ -995,17 +995,17 @@ impl InProcessCartridgeHost {
                             ),
                         )),
                         Some(Err(e)) => Some((
-                            "PROTOCOL_VIOLATION",
+                            crate::EngineCode::ProtocolViolation.as_str(),
                             format!("request for '{cap_urn}' {e}: the switch addresses every call to its cartridge"),
                         )),
                         Some(Ok(target)) if target != address => Some((
-                            "CARTRIDGE_NOT_FOUND",
+                            crate::EngineCode::CartridgeNotFound.as_str(),
                             format!("Cartridge '{target}' not found on this host"),
                         )),
                         Some(Ok(_)) => None,
                     };
                     if let Some((code, message)) = refusal {
-                        let class = if code == "CARTRIDGE_NOT_FOUND" {
+                        let class = if code == crate::EngineCode::CartridgeNotFound.as_str() {
                             crate::failure::AttributionClass::Environment
                         } else {
                             crate::failure::AttributionClass::Internal
@@ -1025,7 +1025,7 @@ impl InProcessCartridgeHost {
                     if !is_identity && policy.current().is_none() {
                         let mut err = Frame::err(
                             rid,
-                            "PROTOCOL_VIOLATION",
+                            crate::EngineCode::ProtocolViolation.as_str(),
                             crate::failure::AttributionClass::Internal,
                             &format!(
                                 "request for '{cap_urn}' arrived before the switch sent its policy"
@@ -1050,7 +1050,7 @@ impl InProcessCartridgeHost {
                                 // is a deployment mismatch — Environment.
                                 let mut err = Frame::err(
                                     rid,
-                                    "NO_HANDLER",
+                                    crate::EngineCode::NoHandler.as_str(),
                                     crate::failure::AttributionClass::Environment,
                                     &format!("no handler for cap: {}", cap_urn),
                                     None,
@@ -1260,7 +1260,7 @@ impl InProcessCartridgeHost {
                             Err(reason) => {
                                 let err = Frame::err(
                                     frame.id,
-                                    "UNKNOWN_POOL",
+                                    crate::EngineCode::UnknownPool.as_str(),
                                     crate::failure::AttributionClass::Internal,
                                     &format!("desired capacities refused: {reason}"),
                                     None,
@@ -1275,7 +1275,7 @@ impl InProcessCartridgeHost {
                         }) {
                             let err = Frame::err(
                                 frame.id,
-                                "UNKNOWN_POOL",
+                                crate::EngineCode::UnknownPool.as_str(),
                                 crate::failure::AttributionClass::Internal,
                                 &format!(
                                     "desired capacities refused: unknown pool '{unknown}'"

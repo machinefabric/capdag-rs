@@ -70,7 +70,7 @@ pub use cli_output::{
     UnsavedContent,
     UnsavedItem,
 };
-pub use cli_runtime::{CliRunScope, CliRuntime, TransientSink, CLI_PEER_HOLD, CLI_UNSCOPED_FLOW};
+pub use cli_runtime::{CliRunScope, CliRuntime, RegistryReach, TransientSink, CLI_PEER_HOLD, CLI_UNSCOPED_FLOW};
 pub use cli_session::{
     finish_strand, spawn_strand, EmitTarget, EmittedOutput, PlannedStrand, StrandFailure,
     StrandHandle, StrandNote, StrandReport, StrandRun,

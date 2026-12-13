@@ -1593,16 +1593,9 @@ pub fn explain(registry: &FabricRegistry, strand: &StrandPlan, error: &Execution
     let unnamed = names::Unnamed::default();
     let name = step.as_deref().map(|urn| unnamed.name(names::cap_urn(registry, urn), urn));
     let reason = one_line(&error.failure_reason());
-    use capdag::failure::AttributionClass;
     let class = error.attribution_class();
-    let problem = match (&name, class) {
-        (Some(step), AttributionClass::Input) => format!("{step} refused its input"),
-        (Some(step), AttributionClass::User) => format!("{step} was cancelled"),
-        (Some(step), _) => format!("{step} failed"),
-        (None, AttributionClass::User) => "the run was cancelled".to_string(),
-        (None, _) => "the run failed".to_string(),
-    };
-    let mut cli = CliError::failed(problem).context(reason);
+    let said = super::failure::said_of(error.failure_code(), class, name.as_deref());
+    let mut cli = CliError::failed(said.problem).context(reason);
     // Under --json the record carries the failure as its source declared it:
     // the run's one record of it.
     cli.failure = Some(serde_json::json!({
@@ -1625,25 +1618,15 @@ pub fn explain(registry: &FabricRegistry, strand: &StrandPlan, error: &Execution
             cli = cli.context(format!("step: {urn}"));
         }
         if let Some(code) = error.failure_code() {
-            cli = cli.context(format!("code: {code} ({})", error.attribution_class()));
+            cli = cli.context(format!("code: {code} ({class})"));
         }
     }
     // The failure's own next step, when its emit source said one — a peer's
     // refusal its step forwarded names the command that installs what is
-    // missing — and otherwise the one its class points to.
-    if let Some(hint) = error.failure_hint() {
-        return cli.hint(hint);
+    // missing — and otherwise the one its code points to.
+    if let Some(hint) = error.failure_hint().map(str::to_string).or(said.hint) {
+        cli = cli.hint(hint);
     }
-    cli = match (class, &name) {
-        (AttributionClass::Input, Some(step)) => cli.hint(format!("see what {step} takes: capdag info {step}")),
-        (AttributionClass::Environment, Some(step)) => {
-            cli.hint(format!("see which cartridge provides {step}, and whether it is installed: capdag info {step}"))
-        }
-        (AttributionClass::Resource, _) => cli.hint("free memory or disk, or run fewer items at once, and run it again"),
-        (AttributionClass::User, _) => cli,
-        (_, Some(step)) => cli.hint(format!("run it again with -v to see what {step}'s cartridge said; if it fails the same way, report it")),
-        (_, None) => cli.hint("run it again with -v; if it fails the same way, report it"),
-    };
     unnamed.said_in(cli)
 }
 
@@ -1681,7 +1664,7 @@ mod tests {
     // TEST20152: a step whose cartridge's ERR carried a hint — a peer's
     // refusal it forwarded, naming the command that installs the cartridge
     // the peer call needed — ends with that hint as its `hint:` line, not the
-    // one its class would point to. Without a hint, the class's says it.
+    // one its code would point to. Without a hint, the code's says it.
     #[test]
     fn test20152_a_failure_that_carries_a_hint_is_shown_with_it() {
         let registry = FabricRegistry::new_for_test();
@@ -1707,8 +1690,8 @@ mod tests {
         assert!(shown.contains("ggufcartridge provides the inference cap"), "{shown}");
 
         let plain = explain(&registry, &strand, &failure(None), false);
-        let hint = plain.hint.expect("an Environment failure points somewhere");
-        assert!(hint.starts_with("see which cartridge provides "), "{hint}");
+        let hint = plain.hint.expect("CARTRIDGE_INSTALL_FAILED points somewhere");
+        assert!(hint.starts_with("check the connection, then see which cartridge it is and install it: "), "{hint}");
     }
 
     fn feeds_stopped() -> StopInputsOutcome {

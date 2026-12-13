@@ -1,0 +1,9 @@
+$ capdag run asks-nobody.machine in.txt --dev-bin <cartridge>
+exit: 1
+--- stdout ---
+--- stderr ---
+✗ in.txt  1 step · <time> · failed
+  ask failed
+error: ask needs a capability no cartridge provides
+  no cartridge on this machine provides cap:in="media:enc=utf8";test-dag-nobody;out="media:dag-failed;enc=utf8", and this build names no cartridge registry
+hint: see what ask needs: capdag info ask

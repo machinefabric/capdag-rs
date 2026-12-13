@@ -23,7 +23,7 @@ use crate::bifaci::in_process_host::{
 use crate::bifaci::io::{FrameReader, FrameWriter};
 use crate::bifaci::local_socket::UnixStream;
 use crate::bifaci::peer_hold::{
-    PeerHoldBound, PeerProvider, PeerProvision, PeerRefusal, PEER_HOLD_OVERFLOW,
+    PeerHoldBound, PeerProvider, PeerProvision, PeerRefusal,
 };
 use crate::bifaci::relay::RelaySlave;
 use crate::bifaci::relay_switch::RelaySwitch;
@@ -414,7 +414,7 @@ async fn test465_held_call_ends_at_its_deadline_and_the_late_provider_serves_the
 }
 
 // TEST466: A hold keeps no more frames than its bound: a call that sends more
-// while it is held ends with PEER_HOLD_OVERFLOW, and is never replayed.
+// while it is held ends with and is never replayed.
 #[tokio::test]
 async fn test466_held_call_past_its_frame_bound_ends() {
     // REQ, STREAM_START, CHUNK, STREAM_END and END are five frames.
@@ -427,7 +427,7 @@ async fn test466_held_call_past_its_frame_bound_ends() {
     .await;
 
     let answer = run_caller(&switch, "hello").await;
-    assert!(answer.starts_with(&format!("err:{PEER_HOLD_OVERFLOW}:")), "{answer}");
+    assert!(answer.starts_with(&format!("err:{}:", crate::EngineCode::PeerHoldOverflow)), "{answer}");
     assert!(answer.contains("more than 4 frames"), "{answer}");
     tokio::time::sleep(Duration::from_millis(600)).await;
     assert_eq!(provider.unwrap().upper.served.load(Ordering::SeqCst), 0);
@@ -446,7 +446,7 @@ async fn test467_held_call_past_its_byte_bound_ends() {
 
     // 400 copies of "hello" is 2000 bytes, over the 1024 a hold keeps.
     let answer = run_caller(&switch, "hello").await;
-    assert!(answer.starts_with(&format!("err:{PEER_HOLD_OVERFLOW}:")), "{answer}");
+    assert!(answer.starts_with(&format!("err:{}:", crate::EngineCode::PeerHoldOverflow)), "{answer}");
     assert!(answer.contains("1024 bytes"), "{answer}");
     tokio::time::sleep(Duration::from_millis(600)).await;
     assert_eq!(provider.unwrap().upper.served.load(Ordering::SeqCst), 0);

@@ -1,10 +1,12 @@
 $ capdag caps --pick dag
 exit: 0
 --- stdout ---
-[in -> join -> out]
+[in -> fail -> out]
 --- screen: the picker ---
-Choose a capability:   8/8
-› flaky                Test DAG (test-dag-flaky) · enc=utf8 → dag-flaky;enc=utf8
+Choose a capability:   10/10
+› ask                  Test DAG (test-dag-ask) · enc=utf8 → dag-asked;enc=utf8
+  fail                 Test DAG (test-dag-fail) · enc=utf8 → dag-failed;enc=utf8
+  flaky                Test DAG (test-dag-flaky) · enc=utf8 → dag-flaky;enc=utf8
   join                 Test DAG (test-dag-join) · enc=utf8 → dag-joined;enc=utf8
   pair                 Test DAG (test-dag-pair) · enc=utf8 → dag-pair;enc=utf8
   say                  Test DAG (test-dag-say) · void → dag-said;enc=utf8

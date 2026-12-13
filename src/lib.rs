@@ -35,6 +35,7 @@ pub mod capture;
 pub mod cartridge_discovery;
 pub mod cartridge_registry_version;
 pub mod dev;
+pub mod engine_code;
 pub mod fabric;
 pub mod fabric_manifest_version;
 /// The proved model's executable surface for caps — dispatch, acceptance,
@@ -64,6 +65,8 @@ pub mod urn;
 // the leaf `ops` crate; re-exported here as the cartridge-contract surface.
 pub use ops_rs::failure;
 pub use ops_rs::failure::AttributionClass;
+pub use engine_code::EngineCode;
+pub use llm::model_code::ModelCode;
 
 // URN types. A tag is the constraint it writes — tagged-urn's own type, as
 // CapUrn's and MediaUrn's tag accessors take and give it — and TaggedUrn is
@@ -164,7 +167,7 @@ pub use bifaci::cartridge_runtime::{
 };
 pub use bifaci::credit::{CreditClosed, CreditGate, CreditRouter};
 pub use bifaci::policy::{
-    HostPolicy, LivePolicy, NetworkAccess, NetworkPolicy, NetworkRefused, Reach, NETWORK_POLICY_CODE,
+    HostPolicy, LivePolicy, NetworkAccess, NetworkPolicy, NetworkRefused, Reach,
 };
 pub use bifaci::decode_chunk_payload;
 pub use bifaci::frame::{

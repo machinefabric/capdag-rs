@@ -1,0 +1,32 @@
+{
+  "title": "A step runs out of a resource, said the same on the world as on the engine",
+  "world": "dag",
+  "args": [
+    "run",
+    "flaky.machine",
+    "in.txt"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 1,
+        "shown": [
+          "✗ in.txt  1 step",
+          "error: test-dag-flaky ran out of memory or disk",
+          "  'journey' failed on attempt 1",
+          "hint: free memory or disk, and run it again"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 1,
+        "stdout": [
+          "\"problem\":\"test-dag-flaky ran out of memory or disk\"",
+          "\"class\":\"resource\"",
+          "\"code\":\"FLAKY\""
+        ]
+      }
+    }
+  }
+}
