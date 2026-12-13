@@ -66,13 +66,26 @@ fn python_runtime_available() -> bool {
         .unwrap_or(false)
 }
 
-/// Make a Python project's environment, `.venv`, from the interpreter that has
-/// the cartridge's dependencies, seeing that interpreter's packages: the
-/// environment `capdag dev install` runs a Python cartridge on.
+/// Make a Python project's environment, `.venv`, as a developer does, and let
+/// it see the packages of the interpreter that has the cartridge's
+/// dependencies: the environment `capdag dev install` runs a Python cartridge
+/// on. That interpreter may itself be an environment, whose packages
+/// `--system-site-packages` would not reach (a new environment's base is the
+/// installation beneath it), so a `.pth` file, which Python reads at startup,
+/// adds its package directories as site directories: their own `.pth` files
+/// are read too, which is how an editable install is found.
 fn make_environment(project: &Path) {
+    const MAKE: &str = "import os, pathlib, sys, sysconfig, venv
+target = sys.argv[1]
+venv.create(target, with_pip=False, symlinks=os.name != 'nt')
+seen = sorted({sysconfig.get_paths()[k] for k in ('purelib', 'platlib')})
+inside = sysconfig.get_paths(vars={'base': target, 'platbase': target})['purelib']
+pathlib.Path(inside).mkdir(parents=True, exist_ok=True)
+pathlib.Path(inside, 'the-tests-interpreter.pth').write_text(''.join('import site; site.addsitedir(%r)\\n' % p for p in seen))
+";
     let (interpreter, _) = capdag::bifaci::launch::launcher(Path::new("cartridge.py"));
     let status = Command::new(interpreter)
-        .args(["-m", "venv", "--without-pip", "--system-site-packages"])
+        .args(["-c", MAKE])
         .arg(project.join(".venv"))
         .env_remove("PYTHONPATH")
         .status()
