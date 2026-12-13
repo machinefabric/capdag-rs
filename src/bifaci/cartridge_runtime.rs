@@ -4103,10 +4103,12 @@ impl LiveFeedContext {
             .families
             .open(reference_urn, selector, Arc::clone(&self.overruns_total))
             .map_err(|e| StreamError::Protocol(e.to_string()))?;
-        self.handles
-            .lock()
-            .unwrap()
-            .push(opened.handle.for_stream(stream_id));
+        self.handles.lock().unwrap().push(
+            opened
+                .handle
+                .for_stream(stream_id)
+                .of_source(reference_urn, opened.stream_meta.as_ref()),
+        );
         // A sequence input that streams is fed the feed live. One that does
         // not reads the feed whole (decision 23): its items are spooled as
         // they arrive, and given as one bounded sequence once the feed ends —
@@ -5734,6 +5736,7 @@ fn spawn_handler(
     let credit_router = credit_router.clone();
     let live_feed_overruns = Arc::clone(live_feed_overruns);
     let live_feed_handles = Arc::clone(live_feed_handles);
+    let opened_feeds = Arc::clone(&live_feed_handles);
     let live_families = Arc::clone(live_families);
 
     tokio::spawn(async move {
@@ -5831,6 +5834,21 @@ fn spawn_handler(
             );
             let _ = done_tx.send(request_id);
             return;
+        }
+
+        // What each live feed the request opened delivered, said before the
+        // terminal, which ends what the host reads of the request: the run
+        // records it as the source the feed was (13.2 §Reference Media).
+        let tallies: Vec<crate::bifaci::live_feed::LiveFeedTally> = opened_feeds
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|handle| handle.tally())
+            .collect();
+        for tally in tallies {
+            let mut log = tally.log_frame(request_id.clone());
+            log.routing_id = routing_id.clone();
+            let _ = sender.send(&log);
         }
 
         match result {
@@ -9827,6 +9845,113 @@ mod tests {
                 None => break,
             }
         }
+    }
+
+    /// Every frame a handler of the drain cap sends for one request: given the
+    /// synthetic feed under `selector`, or no input at all.
+    async fn drain_request_frames(selector: Option<&str>) -> Vec<Frame> {
+        const DRAIN: &str = "cap:drain;in=\"media:feed-frames\";out=\"media:enc=utf8;fmt=json;record\"";
+        let manifest: CapManifest = serde_json::from_str(LIVE_FEED_MANIFEST).expect("live-feed manifest must parse");
+        let (raw_tx, raw_rx) = crossbeam_channel::unbounded();
+        let rid = MessageId::new_uuid();
+        match selector {
+            Some(selector) => send_live_reference(&raw_tx, &rid, selector),
+            None => raw_tx.send(Frame::end(rid.clone(), None)).unwrap(),
+        }
+        drop(raw_tx);
+        let (output_tx, mut output_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (done_tx, mut done_rx) = tokio::sync::mpsc::unbounded_channel();
+        let factory: OpFactory = Arc::new(|| Box::new(EchoOp::default()) as Box<dyn Op<()>>);
+        spawn_handler(
+            raw_rx,
+            factory,
+            DRAIN.to_string(),
+            DRAIN,
+            rid.clone(),
+            None,
+            &output_tx,
+            &Arc::new(Mutex::new(HashMap::new())),
+            &manifest,
+            &Arc::new(crate::bifaci::live_feed::LiveFamilies::default()),
+            Limits::default().max_chunk,
+            &done_tx,
+            &Arc::new(crate::bifaci::stats::DropCounters::new()),
+            &crate::bifaci::credit::CreditRouter::new(),
+            1_000_000,
+            &Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            &Arc::new(Mutex::new(Vec::new())),
+            TerminalClaim::open(),
+            &LivePolicy::with(HostPolicy::new(NetworkPolicy::Full)),
+        );
+        assert_eq!(done_rx.recv().await, Some(rid), "the handler finishes");
+        drop(output_tx);
+        let mut frames = Vec::new();
+        while let Some(frame) = output_rx.recv().await {
+            frames.push(frame);
+        }
+        frames
+    }
+
+    // TEST7447: a request that opened a live feed says what the feed
+    // delivered before its terminal: one `info` LOG whose meta carries the
+    // tally under `live_feed` — the reference, the items and bytes its
+    // consumer was given, the items lost to overrun — sent ahead of END, so
+    // the host reads it as part of the request and records it as the run's
+    // source. A request that opened no feed says none; a `live_feed` entry
+    // that is not a whole tally is refused, naming what is wrong.
+    #[tokio::test]
+    async fn test7447_a_request_reports_its_live_feeds_tally_before_its_terminal() {
+        use crate::bifaci::live_feed::LiveFeedTally;
+        let tallies = |frames: &[Frame]| -> Vec<(usize, LiveFeedTally)> {
+            frames
+                .iter()
+                .enumerate()
+                .filter(|(_, frame)| frame.frame_type == FrameType::Log)
+                .filter_map(|(at, frame)| {
+                    LiveFeedTally::from_meta(frame.meta.as_ref()?)
+                        .expect("a live_feed entry is a whole tally")
+                        .map(|tally| (at, tally))
+                })
+                .collect()
+        };
+
+        let frames = drain_request_frames(Some(r#"{"params":{"items":5,"interval_ms":1,"item_bytes":4}}"#)).await;
+        let reported = tallies(&frames);
+        assert_eq!(
+            reported.iter().map(|(_, tally)| tally.clone()).collect::<Vec<_>>(),
+            vec![LiveFeedTally {
+                reference_urn: "media:live;synthetic".to_string(),
+                device: None,
+                items: 5,
+                bytes: 20,
+                overruns: 0,
+            }],
+            "one tally: the five 4-byte items the consumer was given"
+        );
+        let (log_at, _) = reported[0];
+        assert_eq!(frames[log_at].log_level(), Some("info"));
+        let end_at = frames
+            .iter()
+            .position(|frame| frame.frame_type == FrameType::End)
+            .expect("the request ends");
+        assert!(log_at < end_at, "the tally comes before END: {log_at} vs {end_at}");
+
+        let frames = drain_request_frames(None).await;
+        assert!(tallies(&frames).is_empty(), "a request with no feed reports none");
+
+        let mut meta = StreamMeta::new();
+        meta.insert(
+            LiveFeedTally::META_KEY.to_string(),
+            ciborium::Value::Map(vec![
+                (ciborium::Value::Text("reference".into()), ciborium::Value::Text("media:live;synthetic".into())),
+                (ciborium::Value::Text("items".into()), ciborium::Value::Text("five".into())),
+                (ciborium::Value::Text("bytes".into()), ciborium::Value::Integer(20.into())),
+                (ciborium::Value::Text("overruns".into()), ciborium::Value::Integer(0.into())),
+            ]),
+        );
+        let refused = LiveFeedTally::from_meta(&meta).expect_err("a count that is text is refused");
+        assert!(refused.contains("live_feed.items"), "{refused}");
+        assert_eq!(LiveFeedTally::from_meta(&StreamMeta::new()), Ok(None), "no entry, no tally");
     }
 
     // TEST7433: a cap that takes a sequence without streaming reads a live
