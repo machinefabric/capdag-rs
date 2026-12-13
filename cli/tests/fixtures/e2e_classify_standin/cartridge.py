@@ -13,9 +13,11 @@ keyword rule instead of a model, and the e2e supplies it with `--dev-bin` — th
 affordance that substitutes a local cartridge binary, so the host is assembled
 the way production assembles it with one participant swapped.
 
-It is NOT a dev cartridge and is never installed with `capdag dev install`; the
-only dev cartridge in that test is the scaffolded one. What it proves is the wiring — that the peer
-call routes, that arguments arrive addressed by media URN, and that progress the
+In that test it is not a dev cartridge; the only dev cartridge there is the
+scaffolded one. The stub CLI suite installs it with `capdag dev install`, in a
+project of its own with its own environment, to answer the run each language's
+printed next steps end with. What it proves is the wiring — that the peer call
+routes, that arguments arrive addressed by media URN, and that progress the
 peer reports is forwarded — none of which depends on the answer coming from
 inference.
 """
