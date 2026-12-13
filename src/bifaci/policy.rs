@@ -20,9 +20,6 @@ use ops_rs::failure::AttributionClass;
 /// The wire key a Policy frame's `meta` names the network policy by.
 pub const POLICY_META_NETWORK: &str = "network";
 
-/// The code a call the policy does not allow fails with.
-pub const NETWORK_POLICY_CODE: &str = "NETWORK_POLICY";
-
 /// How far a cartridge may reach on the network. The operator's setting, in
 /// the same three words both apps and the engine use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -142,8 +139,8 @@ impl NetworkRefused {
     /// The code the handler ends with.
     pub fn code(&self) -> &'static str {
         match self {
-            NetworkRefused::Policy { .. } => NETWORK_POLICY_CODE,
-            NetworkRefused::NoPolicy { .. } => "NETWORK_POLICY_UNSET",
+            NetworkRefused::Policy { .. } => crate::EngineCode::NetworkPolicy.as_str(),
+            NetworkRefused::NoPolicy { .. } => crate::EngineCode::NetworkPolicyUnset.as_str(),
         }
     }
 

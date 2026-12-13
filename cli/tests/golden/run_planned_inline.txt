@@ -11,15 +11,15 @@ type to filter · ↑↓ move · Enter choose · Esc cancel
 --- screen: the machine ---
 Choose the machine:   32/32
 › [(input=value) -> join -> (output=value_2)]  1 step · needs a cartridge download
+  [(input=value) -> ask -> (output=value_2)] [(input=value_2) -> join -> (output=value_3)]  2 steps
+  [(input=value) -> fail -> (output=value_2)] [(input=value_2) -> join -> (output=value_3)]  2 steps
   [(input=value) -> flaky -> (output=value_2)] [(input=value_2) -> join -> (output=value_3)]  2 step
   [(left=value) -> pair -> (output=value_2)] [(input=value_2) -> join -> (output=value_3)]  2 steps
   [(input=value) -> shout -> (output=value_2)] [(input=value_2) -> join -> (output=value_3)]  2 step
   [(input=value) -> words -> (output=value_2)] [(input=value_2) -> join -> (output=value_3)]  2 step
-  [(input=value) -> flaky -> (output=value_2)] [(left=value_2) -> pair -> (output=value_3)] [(input=
-  [(input=value) -> flaky -> (output=value_2)] [(input=value_2) -> shout -> (output=value_3)] [(inpu
-  [(input=value) -> flaky -> (output=value_2)] [(input=value_2) -> words -> (output=value_3)] [(inpu
-  [(left=value) -> pair -> (output=value_2)] [(input=value_2) -> flaky -> (output=value_3)] [(input=
-  [(left=value) -> pair -> (output=value_2)] [(input=value_2) -> shout -> (output=value_3)] [(input=
+  [(input=value) -> ask -> (output=value_2)] [(input=value_2) -> fail -> (output=value_3)] [(input=v
+  [(input=value) -> ask -> (output=value_2)] [(input=value_2) -> flaky -> (output=value_3)] [(input=
+  [(input=value) -> ask -> (output=value_2)] [(left=value_2) -> pair -> (output=value_3)] [(input=va
 type to filter · ↑↓ move · Enter choose · Esc cancel
 --- screen: at the end ---
 Run it again with: capdag run '[(input=value) -> join -> (output=value_2)]' --input value=@in.txt -o out --dev-bin <cartridge>

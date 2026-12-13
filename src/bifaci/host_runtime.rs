@@ -1097,9 +1097,9 @@ impl ManagedCartridge {
                 )
             });
         Some(match refused {
-            Some(error) => ("CARTRIDGE_REFUSED", error.message.clone()),
+            Some(error) => (crate::EngineCode::CartridgeRefused.as_str(), error.message.clone()),
             None => (
-                "CARTRIDGE_UNAVAILABLE",
+                crate::EngineCode::CartridgeUnavailable.as_str(),
                 format!("Cartridge '{target}' failed handshake and cannot be spawned"),
             ),
         })
@@ -2106,7 +2106,7 @@ impl CartridgeHostRuntime {
                 if self.policy.is_none() {
                     let mut err = Frame::err(
                         frame.id.clone(),
-                        "PROTOCOL_VIOLATION",
+                        crate::EngineCode::ProtocolViolation.as_str(),
                         crate::failure::AttributionClass::Internal,
                         &format!(
                             "request for '{cap_urn}' reached a host that has not been given a policy; \
@@ -2145,7 +2145,7 @@ impl CartridgeHostRuntime {
                         };
                         let mut err = Frame::err(
                             frame.id.clone(),
-                            "PROTOCOL_VIOLATION",
+                            crate::EngineCode::ProtocolViolation.as_str(),
                             crate::failure::AttributionClass::Internal,
                             &format!("request for '{cap_urn}' {why}: the switch addresses every call to its cartridge"),
                             None,
@@ -2174,7 +2174,7 @@ impl CartridgeHostRuntime {
                     outbound_tx.send(err).map_err(|_| AsyncHostError::SendError)
                 };
                 let Some(cartridge_idx) = named else {
-                    return refuse("CARTRIDGE_NOT_FOUND", &format!("Cartridge '{target}' not found on this host"));
+                    return refuse(crate::EngineCode::CartridgeNotFound.as_str(), &format!("Cartridge '{target}' not found on this host"));
                 };
                 if let Some((code, message)) = self.cartridges[cartridge_idx].named_refusal(&target) {
                     return refuse(code, &message);
@@ -2194,7 +2194,7 @@ impl CartridgeHostRuntime {
                         // with that reason recorded against it.
                         let mut err = Frame::err(
                             frame.id.clone(),
-                            "CARTRIDGE_REFUSED",
+                            crate::EngineCode::CartridgeRefused.as_str(),
                             crate::failure::AttributionClass::Environment,
                             why,
                             None,
@@ -2362,7 +2362,7 @@ impl CartridgeHostRuntime {
                     // failure — Environment (docs/failure-taxonomy.md).
                     let mut err = Frame::err(
                         frame.id.clone(),
-                        "CARTRIDGE_DIED",
+                        crate::EngineCode::CartridgeDied.as_str(),
                         crate::failure::AttributionClass::Environment,
                         death_msg,
                         None,
@@ -3002,7 +3002,7 @@ impl CartridgeHostRuntime {
                     format!("{what} stderr:\n{stderr_content}")
                 };
                 Some((
-                    "CARTRIDGE_DIED",
+                    crate::EngineCode::CartridgeDied.as_str(),
                     crate::failure::AttributionClass::Environment,
                     error_message,
                 ))
@@ -3029,7 +3029,7 @@ impl CartridgeHostRuntime {
                     )
                 };
                 Some((
-                    "OOM_KILLED",
+                    crate::EngineCode::OomKilled.as_str(),
                     crate::failure::AttributionClass::Resource,
                     error_message,
                 ))
@@ -3054,7 +3054,7 @@ impl CartridgeHostRuntime {
                 // replacement), so the class is `environment` — declared here,
                 // at the emit source, per docs/failure-taxonomy.md.
                 Some((
-                    "CARTRIDGE_RETIRED",
+                    crate::EngineCode::CartridgeRetired.as_str(),
                     crate::failure::AttributionClass::Environment,
                     format!(
                         "Cartridge {} retired: it is no longer in the host's desired roster.",
@@ -3063,7 +3063,7 @@ impl CartridgeHostRuntime {
                 ))
             }
             Some(ShutdownReason::HeartbeatTimeout) => Some((
-                "CARTRIDGE_UNHEALTHY",
+                crate::EngineCode::CartridgeUnhealthy.as_str(),
                 crate::failure::AttributionClass::Environment,
                 "Cartridge stopped responding to heartbeats".to_string(),
             )),

@@ -1,0 +1,9 @@
+$ capdag run fails.machine in.txt --dev-bin <cartridge>
+exit: 1
+--- stdout ---
+--- stderr ---
+✗ in.txt  1 step · <time> · failed
+  fail failed
+error: fail failed
+  the page table is corrupt
+hint: run it again with -v to see what fail's cartridge said; if it fails the same way, report it

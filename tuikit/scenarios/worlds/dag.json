@@ -1,0 +1,63 @@
+{
+  "description": "The test cartridge's caps failing as the engine runs them: every journey here is played on the real engine with the test cartridge too, so what the world says of a failure is what the engine says",
+  "fabric": "capdag.json",
+  "cartridge_registry": "https://cartridges.capdag.com",
+  "installed": [
+    {
+      "id": "testcartridge",
+      "version": "1.0.0",
+      "caps": [
+        "test-dag-shout",
+        "test-dag-flaky"
+      ]
+    }
+  ],
+  "files": {
+    "brave.txt": "brave",
+    "in.txt": "hello brave world\n",
+    "refuses.machine": "[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[(doc, fail-on=\"brave\") -> shout -> loud]\n",
+    "flaky.machine": "[flaky cap:in=\"media:enc=utf8\";test-dag-flaky;out=\"media:dag-flaky;enc=utf8\"]\n[(doc, key=\"journey\", failures=3, class=\"resource\") -> flaky -> answer]\n"
+  },
+  "runs": {
+    "test-dag-shout": {
+      "signals": [
+        {
+          "step": {
+            "step": "test-dag-shout",
+            "progress": 0.0
+          }
+        }
+      ],
+      "end": {
+        "failed": {
+          "step": "test-dag-shout",
+          "failure": {
+            "class": "input",
+            "code": "SHOUT_REFUSED",
+            "message": "'brave' is not shouted"
+          }
+        }
+      }
+    },
+    "test-dag-flaky": {
+      "signals": [
+        {
+          "step": {
+            "step": "test-dag-flaky",
+            "progress": 0.0
+          }
+        }
+      ],
+      "end": {
+        "failed": {
+          "step": "test-dag-flaky",
+          "failure": {
+            "class": "resource",
+            "code": "FLAKY",
+            "message": "'journey' failed on attempt 1"
+          }
+        }
+      }
+    }
+  }
+}

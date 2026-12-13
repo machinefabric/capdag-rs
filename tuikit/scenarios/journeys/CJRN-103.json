@@ -1,0 +1,32 @@
+{
+  "title": "A step refuses its input, said the same on the world as on the engine",
+  "world": "dag",
+  "args": [
+    "run",
+    "refuses.machine",
+    "brave.txt"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 1,
+        "shown": [
+          "✗ brave.txt  1 step",
+          "error: test-dag-shout refused its input",
+          "  'brave' is not shouted",
+          "hint: see what test-dag-shout takes: capdag info test-dag-shout"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 1,
+        "stdout": [
+          "\"problem\":\"test-dag-shout refused its input\"",
+          "\"code\":\"SHOUT_REFUSED\"",
+          "\"hint\":\"see what test-dag-shout takes: capdag info test-dag-shout\""
+        ]
+      }
+    }
+  }
+}

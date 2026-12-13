@@ -1,5 +1,5 @@
 {
-  "description": "A day where things fail: a page's summary fails and the machine with it, an encrypted PDF, a download cut off, no update to be had",
+  "description": "A day where things fail: the GPU runs out of memory summarising a page and the machine fails with it, an encrypted PDF, a download cut off, no update to be had",
   "fabric": "capdag.json",
   "cartridge_registry": "https://cartridges.capdag.com",
   "bundled": [
@@ -30,12 +30,11 @@
         { "outcomes": { "map": "summarize-en", "ended": [{ "item": 0, "ok": true }] } },
         { "progress": { "value": 0.78, "message": "Completed 1/3" } },
         { "wait": 400 },
-        { "log": { "step": "summarize-en", "level": "error", "message": "page 2: the model ran out of memory" } },
-        { "outcomes": { "map": "summarize-en", "ended": [{ "item": 0, "ok": true }, { "item": 1, "ok": false, "error": "the model ran out of memory on page 2" }] } },
+                { "outcomes": { "map": "summarize-en", "ended": [{ "item": 0, "ok": true }, { "item": 1, "ok": false, "error": "GPU out of memory during prefill (prompt: 1834 tokens): CUDA error: out of memory. Another process may be holding GPU memory (check `nvidia-smi`), or this prompt's working set exceeds the device \u2014 free memory or reduce the context." }] } },
         { "progress": { "value": 0.89, "message": "Completed 2/3" } }
       ],
       "end": {
-        "failed": { "step": "summarize-en", "failure": { "class": "resource", "message": "the model ran out of memory on page 2" } }
+        "failed": { "step": "summarize-en", "failure": { "class": "resource", "code": "GPU_OUT_OF_MEMORY", "message": "GPU out of memory during prefill (prompt: 1834 tokens): CUDA error: out of memory. Another process may be holding GPU memory (check `nvidia-smi`), or this prompt's working set exceeds the device \u2014 free memory or reduce the context." } }
       }
     },
     "disbind-pdf": {
@@ -45,7 +44,7 @@
         { "wait": 300 }
       ],
       "end": {
-        "failed": { "step": "disbind-pdf", "failure": { "class": "input", "code": "encrypted", "message": "the document is encrypted, and no password was given" } }
+        "failed": { "step": "disbind-pdf", "failure": { "class": "input", "code": "INPUT_REQUIRED", "message": "the PDF is password-protected, and no password was given", "arg_urn": "media:enc=utf8;pdf-password;secret" } }
       }
     },
     "model-download": {
@@ -56,10 +55,10 @@
         { "step": { "step": "model-download", "progress": 0.4 } },
         { "progress": { "value": 0.4, "message": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf: 1.0 of 2.5 GB" } },
         { "wait": 600 },
-        { "log": { "step": "model-download", "level": "error", "message": "the connection to huggingface.co was reset" } }
+        { "log": { "step": "model-download", "level": "error", "message": "Download failed: HTTP error: error decoding response body" } }
       ],
       "end": {
-        "failed": { "step": "model-download", "failure": { "class": "environment", "message": "the download of Qwen3-4B-Instruct-2507-Q4_K_M.gguf was cut off at 1.0 of 2.5 GB: connection reset" } }
+        "completed": { "outputs": { "download-result": "{\"success\":false,\"model_spec\":\"hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf\",\"path\":null,\"error\":\"HTTP error: error decoding response body\",\"applied_filters\":null,\"refined\":null}" } }
       }
     }
   },

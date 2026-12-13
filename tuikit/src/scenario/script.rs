@@ -114,19 +114,28 @@ pub enum Outcome {
     Skipped { absent: Vec<String> },
 }
 
-/// A failure, as its source declares it.
+/// A failure, as its source declares it: the code and class an ERR frame
+/// carries (every one carries a code), the source's own message, and the
+/// argument it is about when the source says. A world's failure is one a
+/// real cartridge or the engine gives, in its words.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Failure {
     pub class: AttributionClass,
-    #[serde(default)]
-    pub code: Option<String>,
+    pub code: String,
     pub message: String,
+    #[serde(default)]
+    pub arg_urn: Option<String>,
 }
 
 impl Failure {
     fn step_failure(&self) -> StepFailure {
-        StepFailure { class: self.class, code: self.code.clone(), message: self.message.clone(), arg_urn: None }
+        StepFailure {
+            class: self.class,
+            code: Some(self.code.clone()),
+            message: self.message.clone(),
+            arg_urn: self.arg_urn.clone(),
+        }
     }
 }
 
@@ -425,10 +434,10 @@ pub async fn play(
                 step_token_id: token.clone(),
                 source: Box::new(ExecutionError::CartridgeExecutionFailed {
                     cap_urn: urn.clone(),
-                    code: failure.code,
+                    code: Some(failure.code),
                     class: failure.class,
                     details: failure.message,
-                    arg_urn: None,
+                    arg_urn: failure.arg_urn,
                 }),
             })
         }

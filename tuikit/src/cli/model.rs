@@ -260,8 +260,12 @@ async fn pull(ctx: &Ctx, spec: &str) -> CliResult<Exit> {
         cap_value(ctx, "model-download", Some(spec.as_bytes().to_vec()), vec![pattern], Some(ProgressChoice::Auto)).await?;
     let response = json("model-download", &bytes)?;
     if response["success"].as_bool() != Some(true) {
+        // download-model ends a download that failed with a record saying
+        // why, in its words, and no code: the spec and the connection are
+        // what a person can check, and a download run again resumes.
         return Err(CliError::failed(format!("'{spec}' was not downloaded"))
-            .context(response["error"].as_str().unwrap_or("model-download gave no reason").to_string()));
+            .context(response["error"].as_str().unwrap_or("model-download gave no reason").to_string())
+            .hint("check the model spec and the connection, and run it again: what was downloaded is kept"));
     }
     if ctx.term.json {
         emit_record(&serde_json::json!({ "type": "model_downloaded", "spec": spec, "result": response }));

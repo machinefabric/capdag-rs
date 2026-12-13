@@ -1,6 +1,8 @@
 $ capdag --json caps
 exit: 0
 --- stdout ---
+{"alias":"ask","gives":"dag-asked;enc=utf8","takes":"enc=utf8","title":"Test DAG (test-dag-ask)","type":"cap","urn":"cap:in=\"media:enc=utf8\";out=\"media:dag-asked;enc=utf8\";test-dag-ask"}
+{"alias":"fail","gives":"dag-failed;enc=utf8","takes":"enc=utf8","title":"Test DAG (test-dag-fail)","type":"cap","urn":"cap:in=\"media:enc=utf8\";out=\"media:dag-failed;enc=utf8\";test-dag-fail"}
 {"alias":"flaky","gives":"dag-flaky;enc=utf8","takes":"enc=utf8","title":"Test DAG (test-dag-flaky)","type":"cap","urn":"cap:in=\"media:enc=utf8\";out=\"media:dag-flaky;enc=utf8\";test-dag-flaky"}
 {"alias":"join","gives":"dag-joined;enc=utf8","takes":"enc=utf8","title":"Test DAG (test-dag-join)","type":"cap","urn":"cap:in=\"media:enc=utf8\";out=\"media:dag-joined;enc=utf8\";test-dag-join"}
 {"alias":"pair","gives":"dag-pair;enc=utf8","takes":"enc=utf8","title":"Test DAG (test-dag-pair)","type":"cap","urn":"cap:in=\"media:enc=utf8\";out=\"media:dag-pair;enc=utf8\";test-dag-pair"}

@@ -1,6 +1,7 @@
 //! Talking to a language model.
 //!
-//! [`protocol`] holds the canonical types for the LLM media defs — one half of
+//! [`model_code`] names the codes every model cartridge fails with for the
+//! same reason. [`protocol`] holds the canonical types for the LLM media defs — one half of
 //! a definition capdag itself declares, which is why they belong here rather
 //! than in a package that could version away from them. [`prompt`] decides how
 //! a downloaded model wants its input framed, from the dim profile
@@ -12,6 +13,7 @@
 //! it: page ranges are [`crate::pages`], and the shared HTTP retry policy is
 //! [`crate::net_retry`].
 
+pub mod model_code;
 pub mod protocol;
 pub mod prompt;
 pub mod structured_queries;

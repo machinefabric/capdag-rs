@@ -239,7 +239,7 @@ impl Holds {
 
     fn overflow_refusal(&self, cap_urn: &str) -> PeerRefusal {
         PeerRefusal {
-            code: PEER_HOLD_OVERFLOW.to_string(),
+            code: crate::EngineCode::PeerHoldOverflow.as_str().to_string(),
             class: crate::failure::AttributionClass::Resource,
             message: format!(
                 "the peer call to {cap_urn} sent more than {} frames or {} bytes while the \
@@ -250,8 +250,3 @@ impl Holds {
     }
 }
 
-/// The ERR code of a held request that sent more than its hold keeps.
-pub const PEER_HOLD_OVERFLOW: &str = "PEER_HOLD_OVERFLOW";
-/// The ERR code of a held request whose provider was not there in time and
-/// whose provider had not said what it was bringing.
-pub const PEER_PROVIDER_TIMEOUT: &str = "PEER_PROVIDER_TIMEOUT";

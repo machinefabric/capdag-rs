@@ -12,7 +12,7 @@ use capdag::bifaci::live_feed::{StopInputsError, StopInputsOutcome};
 use capdag::cartridge_discovery::{discover_cartridges, DiscoveredCartridge, DiscoveryIdentity};
 use capdag::fabric::registry::{FabricRegistry, FabricRegistryError, RegistryConfig};
 use capdag::input_resolver::{CartridgeAdapterInvoker, RelaySwitchAdapterInvoker};
-use capdag::orchestrator::cli_runtime::CliRuntime;
+use capdag::orchestrator::cli_runtime::{CliRuntime, RegistryReach};
 use capdag::orchestrator::cli_session::{finish_strand, spawn_strand, EmitTarget, PlannedStrand, StrandHandle, StrandReport};
 use capdag::orchestrator::executor::{BundledProvider, CartridgeAdapterGroups, CartridgeManager, HostableCartridge};
 use capdag::orchestrator::machine_plan::StrandPlan;
@@ -42,16 +42,26 @@ pub struct EngineHost {
     /// A registry opened already, which every command resolves against in
     /// place of the fabric: what a test of the commands gives them.
     registry: Option<Arc<FabricRegistry>>,
+    /// The cartridge registry the engine is bound to: this build's
+    /// ([`BAKED_REGISTRY_URL`]), or none for a build bound to none.
+    cartridge_registry: Option<String>,
 }
 
 impl EngineHost {
     pub fn new() -> Self {
-        Self { registry: None }
+        Self { registry: None, cartridge_registry: BAKED_REGISTRY_URL.map(str::to_string) }
     }
 
-    /// An engine whose commands resolve against `registry`, opened already.
+    /// An engine whose commands resolve against `registry`, opened already,
+    /// bound to this build's cartridge registry.
     pub fn on_registry(registry: Arc<FabricRegistry>) -> Self {
-        Self { registry: Some(registry) }
+        Self { registry: Some(registry), ..Self::new() }
+    }
+
+    /// This engine, bound to the cartridge registry at `url` in place of this
+    /// build's: what a test of a run that would reach for one gives it.
+    pub fn bound_to(self, url: impl Into<String>) -> Self {
+        Self { cartridge_registry: Some(url.into()), ..self }
     }
 
     fn user_cartridge_dir(&self) -> Result<PathBuf, HostError> {
@@ -216,7 +226,7 @@ impl Host for EngineHost {
     }
 
     fn cartridge_registry(&self) -> Option<String> {
-        BAKED_REGISTRY_URL.map(str::to_string)
+        self.cartridge_registry.clone()
     }
 
     fn has_bundle(&self) -> bool {
@@ -230,7 +240,7 @@ impl Host for EngineHost {
         capdag::orchestrator::executor::discover_bundled_cartridges(
             &dir,
             BUILD_CHANNEL,
-            BAKED_REGISTRY_URL,
+            self.cartridge_registry.as_deref(),
             capdag::FABRIC_MANIFEST_VERSION,
         )
         .await
@@ -243,7 +253,7 @@ impl Host for EngineHost {
         capdag::orchestrator::executor::bundled_providers_of(
             &dir,
             BUILD_CHANNEL,
-            BAKED_REGISTRY_URL,
+            self.cartridge_registry.as_deref(),
             capdag::FABRIC_MANIFEST_VERSION,
             cap,
         )
@@ -260,7 +270,7 @@ impl Host for EngineHost {
         capdag::orchestrator::executor::bundled_cartridge_adapter_groups(
             &dir,
             BUILD_CHANNEL,
-            BAKED_REGISTRY_URL,
+            self.cartridge_registry.as_deref(),
             capdag::FABRIC_MANIFEST_VERSION,
             registry,
         )
@@ -270,7 +280,7 @@ impl Host for EngineHost {
     async fn installed_cartridges(&self) -> Result<Vec<DiscoveredCartridge>, HostError> {
         let identity = DiscoveryIdentity {
             channel: BUILD_CHANNEL,
-            registry_url: BAKED_REGISTRY_URL.map(str::to_string),
+            registry_url: self.cartridge_registry.clone(),
             fabric_manifest_version: capdag::FABRIC_MANIFEST_VERSION,
             cartridge_registry_version: capdag::CARTRIDGE_REGISTRY_VERSION,
             signing_environment: capdag::SIGNING_ENVIRONMENT.map(str::to_string),
@@ -291,7 +301,7 @@ impl Host for EngineHost {
     async fn cartridge_store(&self) -> Result<Box<dyn CartridgeStore>, HostError> {
         let mut manager = CartridgeManager::new(
             self.user_cartridge_dir()?,
-            BAKED_REGISTRY_URL.map(str::to_string),
+            self.cartridge_registry.clone(),
             BUILD_CHANNEL,
             capdag::FABRIC_MANIFEST_VERSION,
             Vec::new(),
@@ -351,7 +361,13 @@ impl Host for EngineHost {
     fn runtime(&self, setup: RunSetup) -> Result<Arc<dyn RunHost>, HostError> {
         let runtime = CliRuntime::new(
             self.user_cartridge_dir()?,
-            if setup.offline { None } else { BAKED_REGISTRY_URL.map(str::to_string) },
+            // Offline matters only to a build that has a registry to reach:
+            // one bound to none has nowhere else to look either way.
+            match (&self.cartridge_registry, setup.offline) {
+                (Some(_), true) => RegistryReach::Offline,
+                (Some(url), false) => RegistryReach::Registry(url.clone()),
+                (None, _) => RegistryReach::NoRegistry,
+            },
             BUILD_CHANNEL,
             capdag::FABRIC_MANIFEST_VERSION,
             setup.dev_binaries,

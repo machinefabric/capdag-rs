@@ -18,6 +18,7 @@ pub mod dev;
 pub mod dry_run;
 pub mod error;
 pub mod explain;
+pub mod failure;
 pub mod formal;
 pub mod graph;
 pub mod host;

@@ -7,169 +7,154 @@ exit: 0
      [(input=value) -> shout -> (output=value_2)]
 
   2. 2 steps · needs a cartridge download
-     [(input=value) -> flaky -> (output=value_2)]
+     [(input=value) -> ask -> (output=value_2)]
      [(input=value_2) -> shout -> (output=value_3)]
 
   3. 2 steps · needs a cartridge download
-     [(input=value) -> join -> (output=value_2)]
+     [(input=value) -> fail -> (output=value_2)]
      [(input=value_2) -> shout -> (output=value_3)]
 
   4. 2 steps · needs a cartridge download
-     [(left=value) -> pair -> (output=value_2)]
+     [(input=value) -> flaky -> (output=value_2)]
      [(input=value_2) -> shout -> (output=value_3)]
 
   5. 2 steps · needs a cartridge download
+     [(input=value) -> join -> (output=value_2)]
+     [(input=value_2) -> shout -> (output=value_3)]
+
+  6. 2 steps · needs a cartridge download
+     [(left=value) -> pair -> (output=value_2)]
+     [(input=value_2) -> shout -> (output=value_3)]
+
+  7. 2 steps · needs a cartridge download
      [(input=value) -> words -> (output=value_2)]
      [(input=value_2) -> shout -> (output=value_3)]
 
-  6. 3 steps · needs a cartridge download
-     [(input=value) -> flaky -> (output=value_2)]
-     [(input=value_2) -> join -> (output=value_3)]
-     [(input=value_3) -> shout -> (output=value_4)]
-
-  7. 3 steps · needs a cartridge download
-     [(input=value) -> flaky -> (output=value_2)]
-     [(left=value_2) -> pair -> (output=value_3)]
-     [(input=value_3) -> shout -> (output=value_4)]
-
   8. 3 steps · needs a cartridge download
-     [(input=value) -> flaky -> (output=value_2)]
-     [(input=value_2) -> words -> (output=value_3)]
+     [(input=value) -> ask -> (output=value_2)]
+     [(input=value_2) -> fail -> (output=value_3)]
      [(input=value_3) -> shout -> (output=value_4)]
 
   9. 3 steps · needs a cartridge download
-     [(input=value) -> join -> (output=value_2)]
+     [(input=value) -> ask -> (output=value_2)]
      [(input=value_2) -> flaky -> (output=value_3)]
      [(input=value_3) -> shout -> (output=value_4)]
 
  10. 3 steps · needs a cartridge download
-     [(input=value) -> join -> (output=value_2)]
-     [(left=value_2) -> pair -> (output=value_3)]
-     [(input=value_3) -> shout -> (output=value_4)]
-
- 11. 3 steps · needs a cartridge download
-     [(input=value) -> join -> (output=value_2)]
-     [(input=value_2) -> words -> (output=value_3)]
-     [(input=value_3) -> shout -> (output=value_4)]
-
- 12. 3 steps · needs a cartridge download
-     [(left=value) -> pair -> (output=value_2)]
-     [(input=value_2) -> flaky -> (output=value_3)]
-     [(input=value_3) -> shout -> (output=value_4)]
-
- 13. 3 steps · needs a cartridge download
-     [(left=value) -> pair -> (output=value_2)]
+     [(input=value) -> ask -> (output=value_2)]
      [(input=value_2) -> join -> (output=value_3)]
      [(input=value_3) -> shout -> (output=value_4)]
 
- 14. 3 steps · needs a cartridge download
-     [(left=value) -> pair -> (output=value_2)]
+ 11. 3 steps · needs a cartridge download
+     [(input=value) -> ask -> (output=value_2)]
+     [(left=value_2) -> pair -> (output=value_3)]
+     [(input=value_3) -> shout -> (output=value_4)]
+
+ 12. 3 steps · needs a cartridge download
+     [(input=value) -> ask -> (output=value_2)]
      [(input=value_2) -> words -> (output=value_3)]
      [(input=value_3) -> shout -> (output=value_4)]
 
+ 13. 3 steps · needs a cartridge download
+     [(input=value) -> fail -> (output=value_2)]
+     [(input=value_2) -> ask -> (output=value_3)]
+     [(input=value_3) -> shout -> (output=value_4)]
+
+ 14. 3 steps · needs a cartridge download
+     [(input=value) -> fail -> (output=value_2)]
+     [(input=value_2) -> flaky -> (output=value_3)]
+     [(input=value_3) -> shout -> (output=value_4)]
+
  15. 3 steps · needs a cartridge download
-     [(input=value) -> words -> (output=value_2)]
+     [(input=value) -> fail -> (output=value_2)]
      [(input=value_2) -> join -> (output=value_3)]
      [(input=value_3) -> shout -> (output=value_4)]
 
  16. 3 steps · needs a cartridge download
-     [(input=value) -> words -> (output=value_2)]
-     [(input=value_2) -> flaky -> (output=value_3)]
+     [(input=value) -> fail -> (output=value_2)]
+     [(left=value_2) -> pair -> (output=value_3)]
      [(input=value_3) -> shout -> (output=value_4)]
 
  17. 3 steps · needs a cartridge download
-     [(input=value) -> words -> (output=value_2)]
+     [(input=value) -> fail -> (output=value_2)]
+     [(input=value_2) -> words -> (output=value_3)]
+     [(input=value_3) -> shout -> (output=value_4)]
+
+ 18. 3 steps · needs a cartridge download
+     [(input=value) -> flaky -> (output=value_2)]
+     [(input=value_2) -> ask -> (output=value_3)]
+     [(input=value_3) -> shout -> (output=value_4)]
+
+ 19. 3 steps · needs a cartridge download
+     [(input=value) -> flaky -> (output=value_2)]
+     [(input=value_2) -> fail -> (output=value_3)]
+     [(input=value_3) -> shout -> (output=value_4)]
+
+ 20. 3 steps · needs a cartridge download
+     [(input=value) -> flaky -> (output=value_2)]
+     [(input=value_2) -> join -> (output=value_3)]
+     [(input=value_3) -> shout -> (output=value_4)]
+
+ 21. 3 steps · needs a cartridge download
+     [(input=value) -> flaky -> (output=value_2)]
      [(left=value_2) -> pair -> (output=value_3)]
      [(input=value_3) -> shout -> (output=value_4)]
 
- 18. 4 steps · needs a cartridge download
-     [(input=value) -> flaky -> (output=value_2)]
-     [(input=value_2) -> join -> (output=value_3)]
-     [(left=value_3) -> pair -> (output=value_4)]
-     [(input=value_4) -> shout -> (output=value_5)]
+ 22. 3 steps · needs a cartridge download
+     [(input=value) -> join -> (output=value_2)]
+     [(input=value_2) -> ask -> (output=value_3)]
+     [(input=value_3) -> shout -> (output=value_4)]
 
- 19. 4 steps · needs a cartridge download
-     [(input=value) -> flaky -> (output=value_2)]
-     [(input=value_2) -> join -> (output=value_3)]
-     [(input=value_3) -> words -> (output=value_4)]
-     [(input=value_4) -> shout -> (output=value_5)]
+ 23. 3 steps · needs a cartridge download
+     [(input=value) -> join -> (output=value_2)]
+     [(input=value_2) -> fail -> (output=value_3)]
+     [(input=value_3) -> shout -> (output=value_4)]
 
- 20. 4 steps · needs a cartridge download
-     [(input=value) -> flaky -> (output=value_2)]
-     [(left=value_2) -> pair -> (output=value_3)]
-     [(input=value_3) -> join -> (output=value_4)]
-     [(input=value_4) -> shout -> (output=value_5)]
-
- 21. 4 steps · needs a cartridge download
-     [(input=value) -> flaky -> (output=value_2)]
-     [(left=value_2) -> pair -> (output=value_3)]
-     [(input=value_3) -> words -> (output=value_4)]
-     [(input=value_4) -> shout -> (output=value_5)]
-
- 22. 4 steps · needs a cartridge download
-     [(input=value) -> flaky -> (output=value_2)]
-     [(input=value_2) -> words -> (output=value_3)]
-     [(input=value_3) -> join -> (output=value_4)]
-     [(input=value_4) -> shout -> (output=value_5)]
-
- 23. 4 steps · needs a cartridge download
-     [(input=value) -> flaky -> (output=value_2)]
-     [(input=value_2) -> words -> (output=value_3)]
-     [(left=value_3) -> pair -> (output=value_4)]
-     [(input=value_4) -> shout -> (output=value_5)]
-
- 24. 4 steps · needs a cartridge download
+ 24. 3 steps · needs a cartridge download
      [(input=value) -> join -> (output=value_2)]
      [(input=value_2) -> flaky -> (output=value_3)]
-     [(left=value_3) -> pair -> (output=value_4)]
-     [(input=value_4) -> shout -> (output=value_5)]
+     [(input=value_3) -> shout -> (output=value_4)]
 
- 25. 4 steps · needs a cartridge download
-     [(input=value) -> join -> (output=value_2)]
-     [(input=value_2) -> flaky -> (output=value_3)]
-     [(input=value_3) -> words -> (output=value_4)]
-     [(input=value_4) -> shout -> (output=value_5)]
-
- 26. 4 steps · needs a cartridge download
+ 25. 3 steps · needs a cartridge download
      [(input=value) -> join -> (output=value_2)]
      [(left=value_2) -> pair -> (output=value_3)]
-     [(input=value_3) -> flaky -> (output=value_4)]
-     [(input=value_4) -> shout -> (output=value_5)]
+     [(input=value_3) -> shout -> (output=value_4)]
 
- 27. 4 steps · needs a cartridge download
-     [(input=value) -> join -> (output=value_2)]
-     [(left=value_2) -> pair -> (output=value_3)]
-     [(input=value_3) -> words -> (output=value_4)]
-     [(input=value_4) -> shout -> (output=value_5)]
+ 26. 3 steps · needs a cartridge download
+     [(left=value) -> pair -> (output=value_2)]
+     [(input=value_2) -> ask -> (output=value_3)]
+     [(input=value_3) -> shout -> (output=value_4)]
 
- 28. 4 steps · needs a cartridge download
-     [(input=value) -> join -> (output=value_2)]
-     [(input=value_2) -> words -> (output=value_3)]
-     [(input=value_3) -> flaky -> (output=value_4)]
-     [(input=value_4) -> shout -> (output=value_5)]
+ 27. 3 steps · needs a cartridge download
+     [(left=value) -> pair -> (output=value_2)]
+     [(input=value_2) -> fail -> (output=value_3)]
+     [(input=value_3) -> shout -> (output=value_4)]
 
- 29. 4 steps · needs a cartridge download
-     [(input=value) -> join -> (output=value_2)]
-     [(input=value_2) -> words -> (output=value_3)]
-     [(left=value_3) -> pair -> (output=value_4)]
-     [(input=value_4) -> shout -> (output=value_5)]
-
- 30. 4 steps · needs a cartridge download
+ 28. 3 steps · needs a cartridge download
      [(left=value) -> pair -> (output=value_2)]
      [(input=value_2) -> flaky -> (output=value_3)]
-     [(input=value_3) -> join -> (output=value_4)]
-     [(input=value_4) -> shout -> (output=value_5)]
+     [(input=value_3) -> shout -> (output=value_4)]
+
+ 29. 3 steps · needs a cartridge download
+     [(left=value) -> pair -> (output=value_2)]
+     [(input=value_2) -> join -> (output=value_3)]
+     [(input=value_3) -> shout -> (output=value_4)]
+
+ 30. 3 steps · needs a cartridge download
+     [(input=value) -> words -> (output=value_2)]
+     [(input=value_2) -> join -> (output=value_3)]
+     [(input=value_3) -> shout -> (output=value_4)]
 
  31. 4 steps · needs a cartridge download
-     [(left=value) -> pair -> (output=value_2)]
-     [(input=value_2) -> flaky -> (output=value_3)]
-     [(input=value_3) -> words -> (output=value_4)]
+     [(input=value) -> ask -> (output=value_2)]
+     [(input=value_2) -> fail -> (output=value_3)]
+     [(input=value_3) -> flaky -> (output=value_4)]
      [(input=value_4) -> shout -> (output=value_5)]
 
  32. 4 steps · needs a cartridge download
-     [(left=value) -> pair -> (output=value_2)]
-     [(input=value_2) -> join -> (output=value_3)]
-     [(input=value_3) -> flaky -> (output=value_4)]
+     [(input=value) -> ask -> (output=value_2)]
+     [(input=value_2) -> fail -> (output=value_3)]
+     [(input=value_3) -> join -> (output=value_4)]
      [(input=value_4) -> shout -> (output=value_5)]
 --- stderr ---
 
