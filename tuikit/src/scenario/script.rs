@@ -429,6 +429,7 @@ pub async fn play(
                     class: failure.class,
                     details: failure.message,
                     arg_urn: None,
+                    hint: None,
                 }),
             })
         }
