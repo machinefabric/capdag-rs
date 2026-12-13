@@ -551,6 +551,7 @@ fn test7125_peer_holds_follow_the_model() {
         code: "NO_PROVIDER".to_string(),
         class: crate::failure::AttributionClass::Resource,
         message: "no cartridge provides cap:op=a".to_string(),
+        hint: None,
     };
     let mut wrong = Vec::new();
     'rows: for row in table {

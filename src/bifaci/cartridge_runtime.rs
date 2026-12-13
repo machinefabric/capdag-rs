@@ -98,6 +98,10 @@ pub enum RuntimeError {
         /// "not about one argument"; no layer ever infers it downstream
         /// (docs/failure-taxonomy.md).
         arg_urn: Option<String>,
+        /// What a person does next, when the emit source can say: the
+        /// command that brings what is missing. Carried to the ERR frame's
+        /// `hint` and from there to whoever shows the failure.
+        hint: Option<String>,
     },
 
     #[error("Cap URN parse error: {0}")]
@@ -176,6 +180,17 @@ impl RuntimeError {
         }
     }
 
+    /// What a person does next, when the emit source said — or, for a peer's
+    /// error forwarded unchanged, when the peer's ERR said. `None` everywhere
+    /// else — never a guess.
+    pub fn failure_hint(&self) -> Option<&str> {
+        match self {
+            RuntimeError::Classified { hint, .. } => hint.as_deref(),
+            RuntimeError::Stream(StreamError::RemoteError { hint, .. }) => hint.as_deref(),
+            _ => None,
+        }
+    }
+
     /// The LEAF human reason — the origin's own message for classified
     /// failures, the Display chain otherwise.
     pub fn failure_reason(&self) -> String {
@@ -201,6 +216,7 @@ impl RuntimeError {
             class,
             message: message.into(),
             arg_urn: None,
+            hint: None,
         }
     }
 
@@ -214,6 +230,21 @@ impl RuntimeError {
             RuntimeError::Classified { arg_urn, .. } => *arg_urn = Some(urn.into()),
             other => panic!(
                 "with_arg_urn on unclassified RuntimeError::{:?} — attribute at a classified emit source only",
+                other
+            ),
+        }
+        self
+    }
+
+    /// Say what a person does next about a classified failure — the command
+    /// that brings what is missing. Only classified variants carry a hint;
+    /// calling this on any other variant is a contract violation and panics
+    /// (a hint without a classification cannot reach the wire).
+    pub fn with_hint(mut self, text: impl Into<String>) -> Self {
+        match &mut self {
+            RuntimeError::Classified { hint, .. } => *hint = Some(text.into()),
+            other => panic!(
+                "with_hint on unclassified RuntimeError::{:?} — give a hint at a classified emit source only",
                 other
             ),
         }
@@ -233,6 +264,7 @@ impl From<RuntimeError> for ops_rs::OpError {
                 class: e.attribution_class(),
                 message: e.failure_reason(),
                 arg_urn: e.failure_arg_urn().map(str::to_string),
+                hint: e.failure_hint().map(str::to_string),
             },
             None => ops_rs::OpError::ExecutionFailed(e.to_string()),
         }
@@ -395,18 +427,21 @@ impl FrameStdout {
 pub type StreamMeta = BTreeMap<String, ciborium::Value>;
 
 /// Errors that can occur during stream operations.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum StreamError {
     /// The peer's ERR frame, kept STRUCTURAL: its machine-readable code, the
     /// failure class the peer's frame declared (docs/failure-taxonomy.md),
     /// its message, and the peer's argument attribution when its frame
-    /// carried one — never folded into prose.
+    /// carried one, and its hint when it gave one — never folded into prose.
+    /// A handler that cannot go on without the peer's answer returns this
+    /// error as it came (`?`), so its own ERR is the peer's.
     #[error("Remote error [{code}]: {message}")]
     RemoteError {
         code: String,
         class: crate::failure::AttributionClass,
         message: String,
         arg_urn: Option<String>,
+        hint: Option<String>,
     },
 
     #[error("Stream closed")]
@@ -430,17 +465,9 @@ pub enum StreamError {
     Protocol(String),
 }
 
-fn remote_error_fields(
-    frame: &Frame,
-) -> Result<
-    (
-        String,
-        crate::failure::AttributionClass,
-        String,
-        Option<String>,
-    ),
-    String,
-> {
+/// A peer's ERR frame as the structural error it is, or what is wrong with
+/// the frame.
+fn remote_error(frame: &Frame) -> Result<StreamError, String> {
     let code = frame
         .error_code()
         .ok_or_else(|| "ERR frame missing required text code".to_string())?
@@ -451,7 +478,8 @@ fn remote_error_fields(
         .to_string();
     let class = frame.attribution_class()?;
     let arg_urn = frame.attribution_arg_urn()?.map(str::to_string);
-    Ok((code, class, message, arg_urn))
+    let hint = frame.error_hint()?.map(str::to_string);
+    Ok(StreamError::RemoteError { code, class, message, arg_urn, hint })
 }
 
 /// Allows sending frames directly through the output channel.
@@ -840,6 +868,23 @@ impl PeerResponse {
         ));
         // Dropping `tx` here closes the channel so `recv()` returns None
         // after the single data item.
+        drop(tx);
+        Self {
+            rx,
+            grants: Vec::new(),
+        }
+    }
+
+    /// Construct a `PeerResponse` that ends with `error` before any data,
+    /// for use by stubbed peer invokers in tests: a peer that answered with
+    /// an ERR yields exactly one `Data(Err(error))` item, then closes.
+    ///
+    /// Production code MUST NOT call this, for the reason
+    /// [`PeerResponse::synthetic_text`] gives.
+    #[doc(hidden)]
+    pub fn synthetic_error(error: StreamError) -> Self {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let _ = tx.send((PeerResponseItem::Data(Err(error), None), None));
         drop(tx);
         Self {
             rx,
@@ -2752,15 +2797,19 @@ impl FrameSender for CliFrameSender {
                 Ok(())
             }
             FrameType::Err => {
-                let (code, class, message, arg_urn) =
-                    remote_error_fields(&frame).map_err(RuntimeError::Protocol)?;
-                // Keep the frame's declared code/class/message structural —
+                let StreamError::RemoteError { code, class, message, arg_urn, hint } =
+                    remote_error(&frame).map_err(RuntimeError::Protocol)?
+                else {
+                    unreachable!("remote_error builds a RemoteError")
+                };
+                // Keep the frame's declared code/class/message/hint structural —
                 // CLI mode still owes the caller the real failure identity.
                 Err(RuntimeError::Classified {
                     code,
                     class,
                     message,
                     arg_urn,
+                    hint,
                 })
             }
             _ => {
@@ -4747,8 +4796,8 @@ fn demux_multi_stream(
                 }
 
                 FrameType::Err => {
-                    let (code, class, message, arg_urn) = match remote_error_fields(&frame) {
-                        Ok(fields) => fields,
+                    let error = match remote_error(&frame) {
+                        Ok(error) => error,
                         Err(message) => {
                             for (_, tx) in &stream_channels {
                                 let _ = tx.send(Err(StreamError::Protocol(message.clone())));
@@ -4759,20 +4808,10 @@ fn demux_multi_stream(
                     };
                     // Error all open streams
                     for (_, tx) in &stream_channels {
-                        let _ = tx.send(Err(StreamError::RemoteError {
-                            code: code.clone(),
-                            class,
-                            message: message.clone(),
-                            arg_urn: arg_urn.clone(),
-                        }));
+                        let _ = tx.send(Err(error.clone()));
                     }
                     stream_channels.clear();
-                    let _ = streams_tx.send(Err(StreamError::RemoteError {
-                        code,
-                        class,
-                        message,
-                        arg_urn,
-                    }));
+                    let _ = streams_tx.send(Err(error));
                     break;
                 }
 
@@ -5015,25 +5054,14 @@ fn demux_peer_response(
                 // by the order check above.
                 FrameType::End => break,
                 FrameType::Err => {
-                    let (code, class, message, arg_urn) = match remote_error_fields(&frame) {
-                        Ok(fields) => fields,
+                    let error = match remote_error(&frame) {
+                        Ok(error) => error,
                         Err(message) => {
                             let _ = item_tx.send(protocol(message));
                             break;
                         }
                     };
-                    let _ = item_tx.send((
-                        PeerResponseItem::Data(
-                            Err(StreamError::RemoteError {
-                                code,
-                                class,
-                                message,
-                                arg_urn,
-                            }),
-                            None,
-                        ),
-                        None,
-                    ));
+                    let _ = item_tx.send((PeerResponseItem::Data(Err(error), None), None));
                     break;
                 }
                 _ => {}
@@ -5521,6 +5549,25 @@ fn is_identity_request(cap_urn: &str) -> bool {
 
 /// Dispatch an Op with a Request via WetContext.
 /// Ends every output on success (see [`ResponseOutputs::finish`]).
+/// The ERR frame a failed handler ends its request with: the failure's
+/// DECLARED identity (docs/failure-taxonomy.md) — code, class and argument
+/// attribution from the emit source when classified, HANDLER_ERROR/Internal/
+/// unattributed when the handler never declared one — and its hint when the
+/// emit source, or the peer whose error the handler forwarded, gave one.
+fn handler_err_frame(request_id: &MessageId, e: &RuntimeError) -> Frame {
+    let frame = Frame::err(
+        request_id.clone(),
+        e.failure_code().unwrap_or("HANDLER_ERROR"),
+        e.attribution_class(),
+        &e.failure_reason(),
+        e.failure_arg_urn(),
+    );
+    match e.failure_hint() {
+        Some(hint) => frame.with_hint(hint),
+        None => frame,
+    }
+}
+
 async fn dispatch_op(
     op: Box<dyn Op<()>>,
     input: InputPackage,
@@ -5547,6 +5594,7 @@ async fn dispatch_op(
                 class: e.attribution_class(),
                 message: e.failure_reason(),
                 arg_urn: e.failure_arg_urn().map(str::to_string),
+                hint: e.failure_hint().map(str::to_string),
             },
             None => RuntimeError::Handler(e.to_string()),
         }
@@ -5789,13 +5837,7 @@ fn spawn_handler(
                     request_id,
                     e
                 );
-                let mut err_frame = Frame::err(
-                    request_id.clone(),
-                    e.failure_code().unwrap_or("HANDLER_ERROR"),
-                    e.attribution_class(),
-                    &e.failure_reason(),
-                    e.failure_arg_urn(),
-                );
+                let mut err_frame = handler_err_frame(&request_id, &e);
                 err_frame.routing_id = routing_id;
                 if terminal.for_handler() {
                     let _ = sender.send(&err_frame);
@@ -5858,18 +5900,7 @@ fn spawn_handler(
                     request_id,
                     e
                 );
-                // The ERR frame carries the failure's DECLARED identity
-                // (docs/failure-taxonomy.md): the code, class, and argument
-                // attribution from the emit source when classified,
-                // HANDLER_ERROR/Internal/unattributed when the handler never
-                // declared one.
-                let mut err_frame = Frame::err(
-                    request_id.clone(),
-                    e.failure_code().unwrap_or("HANDLER_ERROR"),
-                    e.attribution_class(),
-                    &e.failure_reason(),
-                    e.failure_arg_urn(),
-                );
+                let mut err_frame = handler_err_frame(&request_id, &e);
                 err_frame.routing_id = routing_id;
                 let _ = sender.send(&err_frame);
             }
@@ -14401,6 +14432,60 @@ mod tests {
             data.start(false, None).unwrap();
             assert_eq!(starts(&frames)[0].1, stated.to_string());
         }
+    }
+
+    /// A handler whose peer call ended with `refusal`, which it cannot go
+    /// on without: it returns the peer's error as it came.
+    struct ForwardingOp {
+        refusal: StreamError,
+    }
+
+    #[async_trait]
+    impl Op<()> for ForwardingOp {
+        async fn perform(&self, _dry: &mut DryContext, _wet: &mut WetContext) -> OpResult<()> {
+            Err(RuntimeError::Stream(self.refusal.clone()).into())
+        }
+        fn metadata(&self) -> OpMetadata {
+            OpMetadata::builder("ForwardingOp").build()
+        }
+    }
+
+    // TEST7204: a handler that cannot go on without its peer's answer, and
+    // returns the peer's error as it came, ends its request with the peer's
+    // ERR — its code, class, message and hint — across the op boundary, not
+    // a HANDLER_ERROR of its own. A peer refused for a cartridge that is not
+    // installed thus names the command that installs it.
+    #[tokio::test]
+    async fn test7204_a_forwarded_peer_error_ends_the_request_as_the_peers_err() {
+        let refusal = StreamError::RemoteError {
+            code: "CARTRIDGE_INSTALL_FAILED".to_string(),
+            class: crate::failure::AttributionClass::Environment,
+            message: "ggufcartridge provides the inference cap and is not installed, and installing it failed"
+                .to_string(),
+            arg_urn: None,
+            hint: Some("capdag cartridge install ggufcartridge".to_string()),
+        };
+        let (tx, rx) = crossbeam_channel::unbounded();
+        drop(tx);
+        let error = dispatch_op(
+            Box::new(ForwardingOp { refusal }),
+            demux_multi_stream(rx, None, None, None),
+            ResponseOutputs::undeclared(OutputStream::discarding()),
+            Arc::new(NoPeerInvoker),
+            full_network(),
+        )
+        .await
+        .expect_err("the handler failed");
+
+        let frame = handler_err_frame(&MessageId::new_uuid(), &error);
+        assert_eq!(frame.error_code(), Some("CARTRIDGE_INSTALL_FAILED"));
+        assert_eq!(frame.attribution_class(), Ok(crate::failure::AttributionClass::Environment));
+        assert_eq!(
+            frame.error_message(),
+            Some("ggufcartridge provides the inference cap and is not installed, and installing it failed")
+        );
+        assert_eq!(frame.error_hint(), Ok(Some("capdag cartridge install ggufcartridge")));
+        assert_eq!(frame.attribution_arg_urn(), Ok(None));
     }
 
     /// An op that writes two residual rows and nothing else, or fails.
