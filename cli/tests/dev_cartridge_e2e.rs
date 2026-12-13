@@ -22,11 +22,12 @@
 //! itself, with arguments addressed by media URN and the peer's progress
 //! forwarded through the caller.
 //!
-//! It REQUIRES a Python runtime with `capdag`, `cbor2`, and `ops` importable —
-//! the scaffolded cartridge is launched via its `#!/usr/bin/env python3` shebang,
-//! so `python3` on PATH must have them. Under a workspace test run the machinefabric conda
-//! env provides all three; the test fails loudly (never silently skips) if they
-//! are missing.
+//! It REQUIRES a Python runtime with `capdag`, `cbor2`, and `ops` importable.
+//! A Python cartridge runs on its project's own environment (`.venv`), so each
+//! project here is given one made from that runtime with its packages visible
+//! (`--system-site-packages`), as a developer makes one and installs capdag
+//! into it. Under a workspace test run the machinefabric env provides all
+//! three; the test fails loudly (never silently skips) if they are missing.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -63,6 +64,20 @@ fn python_runtime_available() -> bool {
         .status()
         .map(|s| s.success())
         .unwrap_or(false)
+}
+
+/// Make a Python project's environment, `.venv`, from the interpreter that has
+/// the cartridge's dependencies, seeing that interpreter's packages: the
+/// environment `capdag dev install` runs a Python cartridge on.
+fn make_environment(project: &Path) {
+    let (interpreter, _) = capdag::bifaci::launch::launcher(Path::new("cartridge.py"));
+    let status = Command::new(interpreter)
+        .args(["-m", "venv", "--without-pip", "--system-site-packages"])
+        .arg(project.join(".venv"))
+        .env_remove("PYTHONPATH")
+        .status()
+        .expect("the interpreter starts");
+    assert!(status.success(), "making {}'s environment failed", project.display());
 }
 
 /// Run the capdag binary with `args` (and optional piped stdin), returning
@@ -144,6 +159,7 @@ fn test8110_dev_cartridge_create_install_run_update() {
         proj.join("cartridge.py").is_file(),
         "scaffold wrote cartridge.py"
     );
+    make_environment(&proj);
 
     // 2. Install it under the local `dev` slug.
     let (_, ok, err) = run_capdag(
@@ -286,6 +302,7 @@ fn test8107_the_command_asks_the_cartridge_that_inspects_a_file() {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&entry, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
+    make_environment(&project);
     let (_, ok, err) = run_capdag(&home, &["dev", "install", project.to_str().unwrap()], None);
     assert!(ok, "`dev install` of the inspecting cartridge failed: {err}");
 
@@ -394,6 +411,7 @@ fn test8511_a_step_two_installed_cartridges_serve_runs_on_the_one_the_router_cho
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&entry, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
+        make_environment(&project);
         let (_, ok, err) = run_capdag(&home, &["dev", "install", project.to_str().unwrap()], None);
         assert!(ok, "`dev install` of {name} failed: {err}");
     }

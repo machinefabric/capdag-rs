@@ -586,7 +586,7 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
             world.forget_needs(m);
             return Ok(state);
         }
-        f::Stage::Capability | f::Stage::Model => {
+        f::Stage::Capability | f::Stage::Model | f::Stage::Language => {
             return Err(CliError::failed("a run was asked a question of another command")
                 .hint("report it: a run asks only what its line leaves open"))
         }

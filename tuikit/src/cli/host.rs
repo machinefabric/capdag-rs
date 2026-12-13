@@ -140,11 +140,12 @@ pub trait Host: Send + Sync {
     /// The dev cartridge whose cap has alias `alias`, and its directory.
     fn find_dev_cap(&self, alias: &str) -> Result<Option<(Cap, PathBuf)>, HostError>;
 
-    /// A cartridge project's built entry point.
-    fn dev_project_entry(&self, project: &Path) -> Result<PathBuf, HostError>;
+    /// A cartridge project's built entry point, and the interpreter of the
+    /// project's environment it runs on, for a language that runs on one.
+    fn dev_project_entry(&self, project: &Path) -> Result<capdag::dev::ProjectEntry, HostError>;
 
     /// What a built entry point says it provides: it is started and asked.
-    fn dev_entry_manifest(&self, entry: &Path) -> Result<CapManifest, HostError>;
+    fn dev_entry_manifest(&self, entry: &capdag::dev::ProjectEntry) -> Result<CapManifest, HostError>;
 
     /// Install a built cartridge project under the dev slot, replacing what was
     /// there: answers its version directory.

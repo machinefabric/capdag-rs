@@ -19,6 +19,11 @@ pub struct Journey {
     pub world: String,
     /// The capdag command line, after `capdag`.
     pub args: Vec<String>,
+    /// The directory among the world's files the command is run in, as a
+    /// person runs `capdag dev install` in their project's (default: the
+    /// world's top).
+    #[serde(default)]
+    pub dir: Option<String>,
     /// Each mode it is run in, and how it goes there.
     pub modes: BTreeMap<Mode, Leg>,
 }

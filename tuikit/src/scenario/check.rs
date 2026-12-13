@@ -59,7 +59,7 @@ async fn check_world(scenarios: &Scenarios, name: &str) -> Result<(), Vec<String
     let at = |e: String| vec![format!("world {name}: {e}")];
     let world = scenarios.world(name).map_err(at)?;
     let fabric = scenarios.fabric(&world.fabric).map_err(at)?;
-    let host = ScenarioHost::new(name, world.clone(), fabric, std::path::Path::new("/nonexistent"), 1.0).map_err(at)?;
+    let host = ScenarioHost::new(name, world.clone(), fabric, std::path::Path::new("/nonexistent"), std::path::Path::new("/nonexistent"), 1.0).map_err(at)?;
     let registry = host.registry();
     let mut wrong = Vec::new();
     // A world's files with an extension are of file types its snapshot

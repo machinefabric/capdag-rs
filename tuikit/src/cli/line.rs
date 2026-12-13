@@ -686,7 +686,8 @@ impl<'a> World<'a> {
         }
         let mut caps = Vec::new();
         for binary in &self.dev_bins {
-            let manifest = self.ctx.host.dev_entry_manifest(binary).map_err(|e| {
+            let entry = capdag::dev::ProjectEntry::starting_itself(binary.clone());
+            let manifest = self.ctx.host.dev_entry_manifest(&entry).map_err(|e| {
                 CliError::failed(format!("--dev-bin {}: what it provides could not be read", binary.display()))
                     .context(e.to_string())
             })?;

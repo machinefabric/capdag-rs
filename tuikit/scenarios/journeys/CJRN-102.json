@@ -1,0 +1,53 @@
+{
+  "title": "Start a cartridge project with no language given: pick one at the terminal, or be told which there are",
+  "world": "builder",
+  "args": [
+    "dev",
+    "new",
+    "sentiment2"
+  ],
+  "modes": {
+    "inline": {
+      "keys": [
+        {
+          "wait": "Python"
+        },
+        {
+          "type": "rust"
+        },
+        {
+          "press": "Enter"
+        }
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "./sentiment2"
+        ]
+      }
+    },
+    "plain": {
+      "expect": {
+        "exit": 2,
+        "shown": [
+          "4 options for the language, and nobody to ask",
+          "--lang python  Python",
+          "--lang rust  Rust",
+          "--lang go  Go",
+          "--lang swift  Swift",
+          "give one with --lang <value>"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 2,
+        "stdout": [
+          "\"type\":\"choice\"",
+          "\"of\":\"the language\"",
+          "\"value\":\"swift\""
+        ]
+      }
+    }
+  }
+}

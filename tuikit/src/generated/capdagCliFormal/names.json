@@ -924,6 +924,18 @@
     "renamed": false
   },
   {
+    "lean_name": "CapdagCli.Command.devNew.languageGiven",
+    "kind": "field",
+    "rust_path": "Command::DevNew.language_given",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Command.devNew.languages",
+    "kind": "field",
+    "rust_path": "Command::DevNew.languages",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.Command.devInstall",
     "kind": "constructor",
     "rust_path": "Command::DevInstall",
@@ -1563,6 +1575,12 @@
     "lean_name": "CapdagCli.Stage.model",
     "kind": "constructor",
     "rust_path": "Stage::Model",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Stage.language",
+    "kind": "constructor",
+    "rust_path": "Stage::Language",
     "renamed": true
   },
   {

@@ -52,26 +52,39 @@ pub struct Watching {
 
 impl Player {
     /// The command line that runs `journey` in `mode`: this binary on the
-    /// world, in `dir`.
-    fn command(&self, journey: &Journey, mode: Mode, dir: &Path) -> Command {
+    /// world, its files in `dir`, in the directory among them the journey
+    /// names.
+    fn command(&self, journey: &Journey, mode: Mode, dir: &Path) -> Result<Command, String> {
+        let at = match &journey.dir {
+            Some(place) => {
+                let at = dir.join(place);
+                if !at.is_dir() {
+                    return Err(format!("the journey runs in {place}, which is no directory of its world's files"));
+                }
+                at
+            }
+            None => dir.to_path_buf(),
+        };
         let mut command = Command::new(&self.exe);
         command
             .arg("--scenarios")
             .arg(&self.scenarios.dir)
-            .args(["--world", &journey.world, "--speed", &self.speed.to_string(), "--"]);
+            .args(["--world", &journey.world, "--world-dir"])
+            .arg(dir)
+            .args(["--speed", &self.speed.to_string(), "--"]);
         if mode == Mode::Json {
             command.arg("--json");
         }
         // What the command keeps in a temporary directory is kept in the
         // journey's, and goes with it.
-        command.args(&journey.args).current_dir(dir).env("TMPDIR", dir);
+        command.args(&journey.args).current_dir(at).env("TMPDIR", dir);
         if mode.on_terminal() {
             // A person's terminal: no CI to make the command keep to plain lines.
             command.env_remove("CI").env("TERM", "xterm-256color");
         } else {
             command.env("CI", "1");
         }
-        command
+        Ok(command)
     }
 
     /// Play `journey` in `mode` in `dir`, the world's files written there.
@@ -82,7 +95,7 @@ impl Player {
             .ok_or_else(|| format!("the journey is not played in {} mode", mode.name()))?;
         let world = self.scenarios.world(&journey.world)?;
         world.write_files(dir)?;
-        let command = self.command(journey, mode, dir);
+        let command = self.command(journey, mode, dir)?;
         match mode {
             Mode::Plain | Mode::Json => on_pipes(command, watching.is_some()),
             Mode::FullScreen | Mode::Inline => {

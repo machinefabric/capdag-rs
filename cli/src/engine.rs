@@ -326,11 +326,11 @@ impl Host for EngineHost {
         capdag::dev::find_dev_cap_by_alias(&self.user_cartridge_dir()?, alias).map_err(HostError::engine)
     }
 
-    fn dev_project_entry(&self, project: &Path) -> Result<PathBuf, HostError> {
+    fn dev_project_entry(&self, project: &Path) -> Result<capdag::dev::ProjectEntry, HostError> {
         capdag::dev::project_entry(project).map_err(HostError::engine)
     }
 
-    fn dev_entry_manifest(&self, entry: &Path) -> Result<CapManifest, HostError> {
+    fn dev_entry_manifest(&self, entry: &capdag::dev::ProjectEntry) -> Result<CapManifest, HostError> {
         capdag::dev::read_entry_manifest(entry).map_err(HostError::engine)
     }
 

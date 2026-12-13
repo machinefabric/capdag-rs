@@ -35,6 +35,9 @@ pub struct ScenarioHost {
     world: World,
     fabric: FabricSnapshot,
     registry: Arc<FabricRegistry>,
+    /// Where the world's files are: a project is named by its place among
+    /// them, wherever the command runs.
+    files: PathBuf,
     /// Where the world's cartridges are said to be.
     root: PathBuf,
     /// How much faster than the scripts' waits runs go.
@@ -44,9 +47,10 @@ pub struct ScenarioHost {
 }
 
 impl ScenarioHost {
-    /// Serve world `name`, its cartridges said to be under `root`, its runs
-    /// played `speed` times as fast as their scripts' waits.
-    pub fn new(name: &str, world: World, fabric: FabricSnapshot, root: &Path, speed: f64) -> Result<Self, String> {
+    /// Serve world `name`, its files in `files`, its cartridges said to be
+    /// under `root`, its runs played `speed` times as fast as their scripts'
+    /// waits.
+    pub fn new(name: &str, world: World, fabric: FabricSnapshot, files: &Path, root: &Path, speed: f64) -> Result<Self, String> {
         if !(speed > 0.0) {
             return Err(format!("a speed is a number above 0, and {speed} is not"));
         }
@@ -56,6 +60,7 @@ impl ScenarioHost {
             world,
             fabric,
             registry,
+            files: files.to_path_buf(),
             root: root.to_path_buf(),
             speed,
             removed: Mutex::new(Vec::new()),
@@ -103,12 +108,27 @@ impl ScenarioHost {
 
     /// The world's project in the directory `project`, as `capdag dev install`
     /// is given it: `.`, `sentiment`, `./sentiment`.
+    /// The project at `project`, by its place among the world's files: from
+    /// the directory the command runs in, `.` and `..` read as the engine
+    /// reads them, so a project is the same one by any path that reaches it.
     fn dev_project(&self, project: &Path) -> Result<&DevProject, HostError> {
-        let parts: Vec<String> = project
-            .components()
-            .filter(|part| !matches!(part, std::path::Component::CurDir))
-            .map(|part| part.as_os_str().to_string_lossy().into_owned())
-            .collect();
+        let unreadable = |what: &Path, e: std::io::Error| HostError::Engine(format!("{} cannot be read: {e}", what.display()));
+        let files = std::fs::canonicalize(&self.files).map_err(|e| unreadable(&self.files, e))?;
+        let here = std::env::current_dir().map_err(|e| unreadable(Path::new("."), e))?;
+        let mut at = PathBuf::new();
+        for part in here.join(project).components() {
+            match part {
+                std::path::Component::CurDir => {}
+                std::path::Component::ParentDir => {
+                    at.pop();
+                }
+                other => at.push(other),
+            }
+        }
+        let place = at
+            .strip_prefix(&files)
+            .map_err(|_| HostError::Engine(format!("{} is not among the world's files", project.display())))?;
+        let parts: Vec<String> = place.components().map(|part| part.as_os_str().to_string_lossy().into_owned()).collect();
         let key = if parts.is_empty() { ".".to_string() } else { parts.join("/") };
         self.world
             .dev_projects
@@ -339,15 +359,15 @@ impl Host for ScenarioHost {
         Ok(None)
     }
 
-    fn dev_project_entry(&self, project: &Path) -> Result<PathBuf, HostError> {
+    fn dev_project_entry(&self, project: &Path) -> Result<capdag::dev::ProjectEntry, HostError> {
         match self.dev_project(project)? {
-            DevProject::Built { .. } => Ok(project.join("cartridge")),
+            DevProject::Built { .. } => Ok(capdag::dev::ProjectEntry::starting_itself(project.join("cartridge"))),
             DevProject::Unbuilt(reason) => Err(HostError::Engine(reason.clone())),
         }
     }
 
-    fn dev_entry_manifest(&self, entry: &Path) -> Result<CapManifest, HostError> {
-        let project = entry.parent().unwrap_or(Path::new("."));
+    fn dev_entry_manifest(&self, entry: &capdag::dev::ProjectEntry) -> Result<CapManifest, HostError> {
+        let project = entry.path.parent().unwrap_or(Path::new("."));
         let DevProject::Built { name, version, caps, own_caps } = self.dev_project(project)? else {
             return Err(HostError::Engine(format!("{} is not built", project.display())));
         };

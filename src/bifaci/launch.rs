@@ -107,6 +107,19 @@ pub fn command(entry: &Path) -> std::process::Command {
     command
 }
 
+/// A command that runs a script entry on the interpreter named, by its path:
+/// a Python cartridge in development runs on its project's own environment's
+/// interpreter, whichever `python3` the platform would find. Tells it the
+/// level this process listens at, as [`command`] does.
+pub fn command_on(interpreter: &Path, entry: &Path) -> std::process::Command {
+    let mut command = std::process::Command::new(interpreter);
+    command.arg(entry).env(
+        crate::bifaci::cartridge_log::LOG_LEVEL_ENV,
+        crate::bifaci::cartridge_log::LogLevel::of_this_process().as_str(),
+    );
+    command
+}
+
 /// The same, for the async host.
 pub fn tokio_command(entry: &Path) -> tokio::process::Command {
     let (program, leading) = launcher(entry);

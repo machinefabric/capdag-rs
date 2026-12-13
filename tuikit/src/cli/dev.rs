@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 use capdag::FabricRegistry;
 
+use super::ask::{self, Answered, Choice, Question};
 use super::ctx::{self, Ctx};
 use super::error::{CliError, CliResult, Exit};
 use super::formal as f;
@@ -15,14 +16,15 @@ pub enum Command {
     /// Start a cartridge project in any language capdag scaffolds
     #[command(after_help = "Examples:\n  \
         capdag dev new sentiment --lang rust       a Rust project in ./sentiment\n  \
-        capdag dev new carts/sentiment --lang python")]
+        capdag dev new carts/sentiment --lang python\n  \
+        capdag dev new sentiment                   asks which language, on a terminal")]
     New {
         /// Where to make it; its last part is the cartridge's name
         #[arg(value_name = "PATH")]
         path: PathBuf,
-        /// The language to write it in
+        /// The language to write it in; asked on a terminal when left out
         #[arg(long, value_name = "LANGUAGE", value_parser = languages())]
-        lang: String,
+        lang: Option<String>,
     },
     /// Install a cartridge project for local runs, under the `dev` slot
     #[command(after_help = "Examples:\n  \
@@ -67,7 +69,9 @@ fn languages() -> clap::builder::PossibleValuesParser {
 /// The command as the model knows it, before its own facts are known.
 pub fn placeholder(command: &Command) -> f::Command {
     match command {
-        Command::New { .. } => f::Command::DevNew { nameable: true },
+        Command::New { .. } => {
+            f::Command::DevNew { nameable: true, language_given: true, languages: f::Choices::Many }
+        }
         Command::Install { .. } => f::Command::DevInstall,
         Command::HashDir { .. } => f::Command::DevHashDir { dir_there: true },
         Command::BundleManifest { .. } => f::Command::DevBundleManifest { root_there: true },
@@ -75,10 +79,16 @@ pub fn placeholder(command: &Command) -> f::Command {
     }
 }
 
-/// What the model decides of a `dev` command with its facts.
-fn decided(ctx: &Ctx, command: &Command) -> CliResult<()> {
+/// What the model decides of a `dev` command with its facts: an error for a
+/// line it ends, and otherwise its verdict, which for `dev new` with no
+/// language is to ask which, or to name them.
+fn decided(ctx: &Ctx, command: &Command) -> CliResult<f::CliVerdict> {
     let modelled = match command {
-        Command::New { path, .. } => f::Command::DevNew { nameable: path.file_name().is_some() },
+        Command::New { path, lang } => f::Command::DevNew {
+            nameable: path.file_name().is_some(),
+            language_given: lang.is_some(),
+            languages: f::choices::of_count(f::nat(capdag::dev::stub_languages().len())),
+        },
         Command::Install { .. } => f::Command::DevInstall,
         Command::HashDir { dir } => f::Command::DevHashDir { dir_there: dir.is_dir() },
         Command::BundleManifest { root, .. } => f::Command::DevBundleManifest { root_there: root.is_dir() },
@@ -94,17 +104,19 @@ fn decided(ctx: &Ctx, command: &Command) -> CliResult<()> {
         f::CliVerdict::Refused { r } => {
             Err(super::say::with_exit(CliError::usage(format!("{subject}: {}", f::says(r))), &verdict))
         }
+        f::CliVerdict::Is { v: f::Verdict::Asks { s: f::Stage::Language } }
+        | f::CliVerdict::Is { v: f::Verdict::Names { s: f::Stage::Language } } => Ok(verdict),
         other => match super::ends(other) {
             Some(error) => Err(error),
-            None => Ok(()),
+            None => Ok(verdict),
         },
     }
 }
 
 pub async fn dev(ctx: &Ctx, command: Command) -> CliResult<Exit> {
-    decided(ctx, &command)?;
+    let verdict = decided(ctx, &command)?;
     match command {
-        Command::New { path, lang } => new(ctx, &path, &lang),
+        Command::New { path, lang } => new(ctx, &path, lang.as_deref(), &verdict).await,
         Command::Install { dir } => install(ctx, &dir).await,
         Command::HashDir { dir } => {
             let hash = capdag::hash_cartridge_directory(&dir).map_err(|e| {
@@ -118,8 +130,40 @@ pub async fn dev(ctx: &Ctx, command: Command) -> CliResult<Exit> {
     }
 }
 
-fn new(ctx: &Ctx, path: &std::path::Path, lang: &str) -> CliResult<Exit> {
-    let language = capdag::dev::stub_language(lang).expect("clap admits only the languages the stubs declare");
+/// The language a project is written in: the one `--lang` gave, or, as the
+/// model decided, the one a person picks, or none when nobody can be asked,
+/// which names every language and the flag that gives one.
+async fn language(
+    ctx: &Ctx,
+    lang: Option<&str>,
+    verdict: &f::CliVerdict,
+) -> CliResult<&'static capdag::dev::stubs_generated::StubLanguage> {
+    if let Some(lang) = lang {
+        return Ok(capdag::dev::stub_language(lang).expect("clap admits only the languages the stubs declare"));
+    }
+    let languages = capdag::dev::stub_languages();
+    let choices: Vec<Choice> = languages
+        .iter()
+        .map(|l| Choice { label: l.id.to_string(), detail: l.display.to_string(), urn: None, value: l.id.to_string() })
+        .collect();
+    let question = Question { what: "the language".into(), flag: "--lang ".into() };
+    match verdict {
+        f::CliVerdict::Is { v: f::Verdict::Asks { s: f::Stage::Language } } => {
+            match ask::pick(ctx, &question, &choices).await? {
+                Answered::Given(at) => Ok(&languages[at]),
+                Answered::Declined => Err(ask::declined()),
+            }
+        }
+        f::CliVerdict::Is { v: f::Verdict::Names { s: f::Stage::Language } } => {
+            Err(super::say::with_exit(ask::named(ctx, &question, &choices), verdict))
+        }
+        other => Err(CliError::failed(format!("dev new with no language came to {other:?}"))
+            .hint("report it: with no --lang, the command asks which language or names them")),
+    }
+}
+
+async fn new(ctx: &Ctx, path: &std::path::Path, lang: Option<&str>, verdict: &f::CliVerdict) -> CliResult<Exit> {
+    let language = language(ctx, lang, verdict).await?;
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -136,12 +180,9 @@ fn new(ctx: &Ctx, path: &std::path::Path, lang: &str) -> CliResult<Exit> {
     }
     eprintln!("Made the {} cartridge '{name}' at {}", language.display, project.display());
     eprintln!("Next:");
-    eprintln!("  cd {}", project.display());
-    for step in language.build {
-        eprintln!("  {}", step.replace(capdag::dev::stubs_generated::STUB_PLACEHOLDER, &name));
+    for step in capdag::dev::next_steps(language, &name, &project) {
+        eprintln!("  {step}");
     }
-    eprintln!("  capdag dev install");
-    eprintln!("  echo \"I love this\" | capdag run '[in -> {name} -> out]' -");
     outln!("{}", project.display());
     Ok(Exit::Ok)
 }

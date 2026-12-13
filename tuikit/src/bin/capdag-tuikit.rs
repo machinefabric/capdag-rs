@@ -32,6 +32,10 @@ struct Kit {
     /// Run the capdag command line after `--` on this world
     #[arg(long, value_name = "WORLD")]
     world: Option<String>,
+    /// Where the world's files are, when the command runs in one of its
+    /// directories (default: the working directory)
+    #[arg(long, value_name = "DIR", requires = "world")]
+    world_dir: Option<PathBuf>,
     /// How many times as fast as their scripts' waits runs go
     #[arg(long, value_name = "N", default_value_t = 1.0, global = true)]
     speed: f64,
@@ -88,7 +92,7 @@ fn main() {
     let scenarios = kit.scenarios.clone().map(Scenarios::at).unwrap_or_else(Scenarios::bundled);
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("a runtime for the kit");
     let code = match (kit.command, kit.world) {
-        (None, Some(world)) => runtime.block_on(run_on_world(&scenarios, &world, kit.speed, kit.capdag)),
+        (None, Some(world)) => runtime.block_on(run_on_world(&scenarios, &world, kit.world_dir, kit.speed, kit.capdag)),
         (Some(_), Some(_)) => fail("--world runs a capdag command line, after `--`; it takes no kit command"),
         (None, None) => fail("give a kit command (list, journey, world) or --world <W> -- <capdag args>; --help says more"),
         (Some(command), None) if !kit.capdag.is_empty() => {
@@ -122,13 +126,16 @@ fn fail(message: &str) -> i32 {
 }
 
 /// The capdag command line `args` on world `name`, in the working directory.
-async fn run_on_world(scenarios: &Scenarios, name: &str, speed: f64, args: Vec<String>) -> i32 {
+async fn run_on_world(scenarios: &Scenarios, name: &str, world_dir: Option<PathBuf>, speed: f64, args: Vec<String>) -> i32 {
     let host = match scenarios
         .world(name)
         .and_then(|world| scenarios.fabric(&world.fabric).map(|fabric| (world, fabric)))
         .and_then(|(world, fabric)| {
-            let root = std::env::current_dir().map_err(|e| e.to_string())?.join(".capdag-world");
-            ScenarioHost::new(name, world, fabric, &root, speed)
+            let files = match world_dir {
+                Some(dir) => dir,
+                None => std::env::current_dir().map_err(|e| format!("the working directory cannot be read: {e}"))?,
+            };
+            ScenarioHost::new(name, world, fabric, &files, &files.join(".capdag-world"), speed)
         }) {
         Ok(host) => host,
         Err(e) => return fail(&e),

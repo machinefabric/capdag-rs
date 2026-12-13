@@ -42,6 +42,16 @@ pub enum DevError {
     InvalidName(String),
     AlreadyExists(PathBuf),
     NoEntry(PathBuf),
+    /// The project's language runs on the project's own environment, and the
+    /// project has none: its interpreter is not there.
+    NoEnvironment {
+        project: PathBuf,
+        interpreter: PathBuf,
+        setup: Vec<String>,
+    },
+    /// The path the installed entry is written at is already taken by a file
+    /// or directory of the project.
+    EntryTaken(PathBuf),
     AmbiguousEntry {
         project: PathBuf,
         found: Vec<PathBuf>,
@@ -111,6 +121,20 @@ impl std::fmt::Display for DevError {
                  not the sources. Create the project with `capdag dev new`.",
                 p.display(),
                 stub_entry_candidates_description(p)
+            ),
+            DevError::NoEnvironment { project, interpreter, setup } => write!(
+                f,
+                "'{}' has no environment to run its cartridge on: {} is not there. Make it in \
+                 the project's directory with: {}",
+                project.display(),
+                interpreter.display(),
+                setup.join("; ")
+            ),
+            DevError::EntryTaken(p) => write!(
+                f,
+                "'{}' is where `capdag dev install` writes the cartridge's entry, and the project \
+                 has a file or directory of that name: rename it",
+                p.display()
             ),
             DevError::AmbiguousEntry { project, found } => write!(
                 f,
@@ -261,6 +285,32 @@ pub fn stub_entry_file(language: &stubs_generated::StubLanguage, name: &str) -> 
     format!("{entry}{}", crate::bifaci::launch::executable_suffix())
 }
 
+/// The commands, run in the project before its build, that install a
+/// language's runtime, as spelled on this platform.
+pub fn stub_setup(language: &stubs_generated::StubLanguage) -> &'static [&'static str] {
+    if cfg!(target_os = "windows") {
+        language.setup_windows
+    } else {
+        language.setup_unix
+    }
+}
+
+/// What `capdag dev new` tells a person to run once it has made the project at
+/// `project_dir`, in order: `cd` into it, the language's setup for this
+/// platform, its build, and the steps every language shares. Every capdag
+/// prints these, and each runs as printed.
+pub fn next_steps(
+    language: &stubs_generated::StubLanguage,
+    name: &str,
+    project_dir: &Path,
+) -> Vec<String> {
+    std::iter::once(format!("cd {}", project_dir.display()))
+        .chain(stub_setup(language).iter().map(|step| render(step, name)))
+        .chain(language.build.iter().map(|step| render(step, name)))
+        .chain(stubs_generated::STUB_NEXT.iter().map(|step| render(step, name)))
+        .collect()
+}
+
 /// Scaffold a new cartridge project named `name` under `parent_dir`, in
 /// `language`. Returns the created project directory.
 ///
@@ -332,13 +382,39 @@ fn make_executable(_path: &Path) -> Result<(), DevError> {
 // Manifest reading — run `<entry> manifest` and parse the CapManifest JSON.
 // ---------------------------------------------------------------------------
 
+/// A cartridge entry, and the interpreter it runs on when that is its
+/// project's own environment's rather than whichever the platform finds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectEntry {
+    pub path: PathBuf,
+    /// The interpreter of the project's environment, for a language whose
+    /// runtime is installed into one ([`stubs_generated::StubLanguage::venv`]).
+    pub interpreter: Option<PathBuf>,
+}
+
+impl ProjectEntry {
+    /// An entry that starts itself, as an installed one does.
+    pub fn starting_itself(path: PathBuf) -> Self {
+        ProjectEntry { path, interpreter: None }
+    }
+
+    fn command(&self) -> std::process::Command {
+        match &self.interpreter {
+            Some(interpreter) => crate::bifaci::launch::command_on(interpreter, &self.path),
+            // Through the launcher: a `.py` entry is run under its
+            // interpreter, since Windows cannot execute one. See `bifaci::launch`.
+            None => crate::bifaci::launch::command(&self.path),
+        }
+    }
+}
+
 /// Run a cartridge entry's `manifest` subcommand and parse the printed
 /// `CapManifest` JSON. Every cartridge (any language) prints the same wire
 /// shape, so a Python cartridge's output deserializes into the Rust type.
-pub fn read_entry_manifest(entry: &Path) -> Result<CapManifest, DevError> {
-    // Through the launcher: a scaffolded Python cartridge is a `.py`, and
-    // Windows cannot execute one. See `bifaci::launch`.
-    let output = crate::bifaci::launch::command(entry)
+pub fn read_entry_manifest(project_entry: &ProjectEntry) -> Result<CapManifest, DevError> {
+    let entry = &project_entry.path;
+    let output = project_entry
+        .command()
         .arg("manifest")
         .output()
         .map_err(|e| DevError::ManifestSpawn {
@@ -370,10 +446,19 @@ pub fn read_entry_manifest(entry: &Path) -> Result<CapManifest, DevError> {
 /// `capdag dev new <path>` creates the directory `<path>`, its last part the name,
 /// and every rendered path is seeded from that name, so the directory IS the
 /// name. Reading it back is how `capdag dev install` knows what a compiled entry is called without being told.
-fn project_name(project_dir: &Path) -> Result<&str, DevError> {
-    project_dir
+///
+/// The name is read from the directory the path RESOLVES to, not from how the
+/// path is spelled: `capdag dev new` says `cd <project>` and then `capdag dev
+/// install`, whose directory is `.`, and `.` (like `src/..`) has no last part
+/// of its own.
+fn project_name(project_dir: &Path) -> Result<String, DevError> {
+    let resolved = fs::canonicalize(project_dir).map_err(|e| {
+        io_err(&format!("reading the project directory '{}'", project_dir.display()), e)
+    })?;
+    resolved
         .file_name()
         .and_then(|n| n.to_str())
+        .map(str::to_string)
         .ok_or_else(|| DevError::NoEntry(project_dir.to_path_buf()))
 }
 
@@ -385,31 +470,102 @@ fn stub_entry_candidates_description(project_dir: &Path) -> String {
     };
     stub_languages()
         .iter()
-        .map(|l| format!("{} ({})", stub_entry(l, name), l.display))
+        .map(|l| format!("{} ({})", stub_entry(l, &name), l.display))
         .collect::<Vec<_>>()
         .join(", ")
 }
 
-/// The project's entry path, discovered across every scaffoldable language and
-/// verified to exist.
+/// The project's entry, discovered across every scaffoldable language and
+/// verified to exist, with the interpreter of the project's environment for a
+/// language that runs on one.
 ///
 /// A project is ONE cartridge, so finding two entries is an error rather than a
 /// silent pick: installing whichever language happened to sort first would be a
 /// coin flip the developer never sees.
-pub fn project_entry(project_dir: &Path) -> Result<PathBuf, DevError> {
+///
+/// A language whose runtime is installed into the project's environment
+/// (Python) runs on that environment's interpreter, never on whichever the
+/// platform finds first: a system Python refuses a package install, and an
+/// activated environment only lasts as long as the shell that activated it.
+/// A project without the environment is refused, naming the commands that
+/// make it.
+pub fn project_entry(project_dir: &Path) -> Result<ProjectEntry, DevError> {
     let name = project_name(project_dir)?;
-    let found: Vec<PathBuf> = stub_languages()
+    let found: Vec<(&stubs_generated::StubLanguage, PathBuf)> = stub_languages()
         .iter()
-        .map(|l| project_dir.join(stub_entry_file(l, name)))
-        .filter(|p| p.is_file())
+        .map(|l| (l, project_dir.join(stub_entry_file(l, &name))))
+        .filter(|(_, p)| p.is_file())
         .collect();
-    match found.len() {
-        1 => Ok(found.into_iter().next().expect("length checked")),
-        0 => Err(DevError::NoEntry(project_dir.to_path_buf())),
-        _ => Err(DevError::AmbiguousEntry {
-            project: project_dir.to_path_buf(),
-            found,
-        }),
+    let (language, path) = match found.len() {
+        1 => found.into_iter().next().expect("length checked"),
+        0 => return Err(DevError::NoEntry(project_dir.to_path_buf())),
+        _ => {
+            return Err(DevError::AmbiguousEntry {
+                project: project_dir.to_path_buf(),
+                found: found.into_iter().map(|(_, p)| p).collect(),
+            })
+        }
+    };
+    let interpreter = match language.venv {
+        None => None,
+        Some(venv) => {
+            let interpreter = environment_interpreter(&project_dir.join(venv));
+            if !interpreter.is_file() {
+                return Err(DevError::NoEnvironment {
+                    project: project_dir.to_path_buf(),
+                    interpreter,
+                    setup: stub_setup(language).iter().map(|s| render(s, &name)).collect(),
+                });
+            }
+            Some(interpreter)
+        }
+    };
+    Ok(ProjectEntry { path, interpreter })
+}
+
+/// The interpreter of a Python environment: where `python -m venv` puts it on
+/// this platform.
+fn environment_interpreter(venv: &Path) -> PathBuf {
+    if cfg!(target_os = "windows") {
+        venv.join("Scripts").join("python.exe")
+    } else {
+        venv.join("bin").join("python")
+    }
+}
+
+/// The entry `capdag dev install` writes for a cartridge that runs on its
+/// project's environment: a launcher, named after the project, that starts
+/// that environment's interpreter, by absolute path, on the installed copy of
+/// the cartridge's own entry beside it. Answers its file name and contents.
+///
+/// The installed cartridge then starts the same way from any shell and from
+/// any host — the desktop apps' engine included — with no environment
+/// activated, and its `cartridge.json` names an entry like any other.
+fn environment_launcher(name: &str, interpreter: &Path, script: &str) -> (String, String) {
+    if cfg!(target_os = "windows") {
+        // `%` starts a variable in a batch file, so a literal one is doubled.
+        let interpreter = interpreter.display().to_string().replace('%', "%%");
+        let script = script.replace('/', "\\").replace('%', "%%");
+        (
+            format!("{name}.cmd"),
+            format!(
+                "@echo off\r\n\
+                 rem Written by `capdag dev install`: the cartridge runs on its project's environment.\r\n\
+                 \"{interpreter}\" \"%~dp0{script}\" %*\r\n"
+            ),
+        )
+    } else {
+        let quote = |text: &str| format!("'{}'", text.replace('\'', "'\\''"));
+        (
+            name.to_string(),
+            format!(
+                "#!/bin/sh\n\
+                 # Written by `capdag dev install`: the cartridge runs on its project's environment.\n\
+                 exec {} \"${{0%/*}}\"/{} \"$@\"\n",
+                quote(&interpreter.display().to_string()),
+                quote(script)
+            ),
+        )
     }
 }
 
@@ -476,7 +632,8 @@ pub fn stage_dev_cartridge(
     // install — a compiled cartridge's entry lives under its build directory
     // (`target/release/<name>`), which the tree copy preserves, so the two are
     // the same relative path.
-    let project_entry_path = project_entry(project_dir)?;
+    let found = project_entry(project_dir)?;
+    let project_entry_path = found.path.clone();
     let relative_entry = project_entry_path
         .strip_prefix(project_dir)
         .expect("project_entry returns a path inside the project")
@@ -507,6 +664,31 @@ pub fn stage_dev_cartridge(
         })?;
     }
     make_executable(&installed_entry)?;
+
+    // An entry that runs on the project's environment is started by a
+    // launcher naming that environment's interpreter, and the install
+    // records the launcher as its entry. The interpreter is named by an
+    // absolute path, so the launcher works from any directory, and no link
+    // on the way to it is resolved: an environment is found from where its
+    // interpreter is, not from what it links to.
+    let relative_entry = match &found.interpreter {
+        None => relative_entry,
+        Some(interpreter) => {
+            let interpreter = std::path::absolute(interpreter).map_err(|e| {
+                io_err(&format!("naming the interpreter '{}' by an absolute path", interpreter.display()), e)
+            })?;
+            let name = project_name(project_dir)?;
+            let (launcher, contents) = environment_launcher(&name, &interpreter, &relative_entry);
+            let launcher_path = version_dir.join(&launcher);
+            if launcher_path.exists() {
+                return Err(DevError::EntryTaken(launcher_path));
+            }
+            fs::write(&launcher_path, contents)
+                .map_err(|e| io_err(&format!("writing the cartridge entry '{}'", launcher_path.display()), e))?;
+            make_executable(&launcher_path)?;
+            launcher
+        }
+    };
 
     let cj = crate::CartridgeJson {
         name: manifest.name.clone(),
@@ -608,7 +790,7 @@ pub fn find_dev_cap_by_alias(
         if !entry.is_file() {
             continue;
         }
-        let manifest = read_entry_manifest(&entry)?;
+        let manifest = read_entry_manifest(&ProjectEntry::starting_itself(entry))?;
         for group in &manifest.cap_groups {
             for cap in &group.caps {
                 if cap.get_aliases().iter().any(|a| a == alias) {
@@ -927,7 +1109,25 @@ mod tests {
         let path = dir.join(stub_entry(python, dir_name));
         fs::write(&path, script).unwrap();
         make_executable(&path).unwrap();
+        write_fixture_environment(dir);
         path
+    }
+
+    /// Give a Python project the environment its cartridge runs on: an
+    /// interpreter at `.venv/bin/python` that is the platform's `python3`,
+    /// linked. A real one is made by `python3 -m venv`; what is under test here
+    /// is that the project's own interpreter is the one started, by its path.
+    #[cfg(unix)]
+    fn write_fixture_environment(project: &Path) -> PathBuf {
+        let python3 = std::env::split_paths(&std::env::var_os("PATH").expect("PATH is set"))
+            .map(|dir| dir.join("python3"))
+            .find(|candidate| candidate.is_file())
+            .expect("the tests run where python3 is on PATH");
+        let venv = stub_language("python").and_then(|l| l.venv).expect("python runs on a venv");
+        let interpreter = environment_interpreter(&project.join(venv));
+        fs::create_dir_all(interpreter.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&python3, &interpreter).unwrap();
+        interpreter
     }
 
     // TEST7156: read_entry_manifest + stage_dev_cartridge + find_dev_cap_by_alias
@@ -960,6 +1160,13 @@ mod tests {
                 "proj"
             ))
             .is_file());
+        // The project's environment is not copied: the installed entry is the
+        // launcher that starts it.
+        assert!(!version_dir.join(".venv").exists());
+        let record =
+            crate::CartridgeJson::read_from_dir(&version_dir, &crate::bifaci::charter::RegistryFolder::Dev)
+                .unwrap();
+        assert_eq!(record.entry, "proj");
 
         let found = find_dev_cap_by_alias(&user_dir, "greet").unwrap();
         let (cap, dir) = found.expect("dev cap resolvable by alias");
@@ -967,6 +1174,58 @@ mod tests {
         assert!(cap.get_aliases().iter().any(|a| a == "greet"));
         // An alias no dev cartridge advertises resolves to nothing.
         assert!(find_dev_cap_by_alias(&user_dir, "nope").unwrap().is_none());
+    }
+
+    // TEST7109: a Python cartridge runs on its project's own environment. A
+    // project without one is refused, naming the interpreter it lacks and the
+    // commands that make it; with one, its manifest is read on that
+    // interpreter, and `dev install` installs a launcher as the entry, which
+    // starts that interpreter by its absolute path, so the installed cartridge
+    // answers with no `python3` on PATH and from another directory.
+    #[cfg(unix)]
+    #[test]
+    fn test7109_a_python_cartridge_runs_on_its_projects_environment() {
+        let root = temp_root("environment");
+        let project = root.join("tagger");
+        fs::create_dir_all(&project).unwrap();
+        let urn = "cap:tag;in=\"media:enc=utf8\";out=\"media:enc=utf8;tagged\"";
+        write_stub_entry(&project, "tagger", "tag", urn);
+        let python = stub_language("python").expect("the contract must cover python");
+        let venv = project.join(python.venv.expect("python runs on a venv"));
+
+        // Without the environment.
+        fs::rename(&venv, root.join("aside")).unwrap();
+        let err = project_entry(&project).expect_err("a Python project with no environment is refused");
+        assert!(matches!(err, DevError::NoEnvironment { .. }), "{err}");
+        let text = err.to_string();
+        assert!(text.contains(&environment_interpreter(&venv).display().to_string()), "{text}");
+        for step in stub_setup(python) {
+            assert!(text.contains(step), "{step} is not named: {text}");
+        }
+        fs::rename(root.join("aside"), &venv).unwrap();
+
+        // With it.
+        let entry = project_entry(&project).unwrap();
+        assert_eq!(entry.interpreter.as_deref(), Some(environment_interpreter(&venv).as_path()));
+        let manifest = read_entry_manifest(&entry).unwrap();
+        let version_dir = stage_dev_cartridge(&project, &manifest, &root.join("cartridges"), 7).unwrap();
+        let record =
+            crate::CartridgeJson::read_from_dir(&version_dir, &crate::bifaci::charter::RegistryFolder::Dev)
+                .unwrap();
+        assert_eq!(record.entry, "tagger", "the launcher, named after the project, is the entry");
+        let elsewhere = root.join("elsewhere");
+        fs::create_dir_all(&elsewhere).unwrap();
+        let installed = ProjectEntry::starting_itself(version_dir.join(&record.entry));
+        let output = installed
+            .command()
+            .arg("manifest")
+            .current_dir(&elsewhere)
+            .env("PATH", "")
+            .output()
+            .expect("the launcher starts");
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let answered = CapManifest::from_advertised(&output.stdout).unwrap();
+        assert_eq!(answered.name, "tagger");
     }
 
     // TEST12716: a manifest a cartridge entry prints is held to the definition
@@ -989,7 +1248,7 @@ mod tests {
         let err = read_entry_manifest(&entry).expect_err("an invalid definition must be refused");
         match &err {
             DevError::ManifestInvalid { entry: named, reason } => {
-                assert_eq!(named, &entry);
+                assert_eq!(named, &entry.path);
                 assert!(reason.contains("RULE21") && reason.contains("greet"), "{reason}");
             }
             other => panic!("expected ManifestInvalid, got {other}"),
@@ -1065,6 +1324,31 @@ mod tests {
         assert!(text.contains("`capdag dev install`"), "{text}");
         assert!(text.contains("set registry_url to null"), "{text}");
         assert!(!root.join("c").exists(), "nothing was staged");
+    }
+
+    // TEST7108: a project is named by the directory it IS, not by how the path
+    // to it is spelled. `capdag dev new` prints `cd <project>` and then
+    // `capdag dev install`, whose directory is `.`, and a path such as `.` or
+    // `src/..` has no last part of its own: the entry is still found, under the
+    // name of the directory the path resolves to.
+    #[cfg(unix)]
+    #[test]
+    fn test7108_a_project_reached_by_a_path_with_no_name_of_its_own_is_found() {
+        let root = temp_root("unnamed-path");
+        let python = stub_language("python").expect("the contract must cover python");
+        let project = scaffold_cartridge("sentiment", python, &root).unwrap();
+        write_fixture_environment(&project);
+        fs::create_dir_all(project.join("src")).unwrap();
+        for spelled in [project.join("."), project.join("src").join("..")] {
+            let entry = project_entry(&spelled)
+                .unwrap_or_else(|e| panic!("{} names the project: {e}", spelled.display()));
+            assert_eq!(
+                fs::canonicalize(&entry.path).unwrap(),
+                fs::canonicalize(project.join(stub_entry(python, "sentiment"))).unwrap(),
+                "{} finds the project's own entry",
+                spelled.display()
+            );
+        }
     }
 
     // TEST7166: a project with no cartridge entry is refused. The error names
@@ -1410,6 +1694,13 @@ mod tests {
             contract["placeholder"].as_str(),
             Some(stubs_generated::STUB_PLACEHOLDER)
         );
+        let next: Vec<&str> = contract["next"]
+            .as_array()
+            .expect("canonical `next` is not a list")
+            .iter()
+            .map(|step| step.as_str().expect("a next step is a string"))
+            .collect();
+        assert_eq!(next, stubs_generated::STUB_NEXT, "vendored next steps differ from canonical");
         let languages = contract["languages"]
             .as_object()
             .expect("canonical `languages` is not an object");
@@ -1424,6 +1715,16 @@ mod tests {
                 panic!("vendored language {} is not in the canonical contract", vendored.id)
             });
             assert_eq!(spec["entry"].as_str(), Some(vendored.entry), "{}", vendored.id);
+            assert_eq!(spec["venv"].as_str(), vendored.venv, "{}", vendored.id);
+            for (platform, setup) in [("unix", vendored.setup_unix), ("windows", vendored.setup_windows)] {
+                let declared: Vec<&str> = spec["setup"][platform]
+                    .as_array()
+                    .unwrap_or_else(|| panic!("{}: canonical `setup.{platform}` is not a list", vendored.id))
+                    .iter()
+                    .map(|step| step.as_str().expect("a setup step is a string"))
+                    .collect();
+                assert_eq!(declared, setup, "{} setup.{platform}", vendored.id);
+            }
             let declared = spec["files"]
                 .as_array()
                 .unwrap_or_else(|| panic!("{}: canonical `files` is not a list", vendored.id));

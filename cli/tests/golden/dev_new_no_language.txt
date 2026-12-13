@@ -1,0 +1,10 @@
+$ capdag dev new made-cartridge
+exit: 2
+--- stdout ---
+--- stderr ---
+error: 4 options for the language, and nobody to ask
+  --lang python  Python
+  --lang rust  Rust
+  --lang go  Go
+  --lang swift  Swift
+hint: give one with --lang <value>

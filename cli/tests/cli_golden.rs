@@ -487,6 +487,7 @@ static CASES: &[Case] = &[
     Case::pipes("cache_clear_json", &["--json", "cache", "clear"]),
     Case::pipes("cache_refresh_offline", &["--offline", "cache", "refresh"]),
     Case::pipes("dev_new", &["dev", "new", "made-cartridge", "--lang", "python"]),
+    Case::pipes("dev_new_no_language", &["dev", "new", "made-cartridge"]),
     Case::pipes("self_update_offline", &["--offline", "self", "update"]),
 ];
 
@@ -1212,6 +1213,11 @@ fn test22276_cache_refresh_offline() { golden("test22276_cache_refresh_offline",
 // TEST22277: `dev new` scaffolds a cartridge project and says what to do next.
 #[test]
 fn test22277_dev_new() { golden("test22277_dev_new", "dev_new") }
+
+// TEST22300: `dev new` with no --lang and nobody to ask names every language
+// a project can be written in and the flag that gives one, exit 2.
+#[test]
+fn test22300_dev_new_no_language() { golden("test22300_dev_new_no_language", "dev_new_no_language") }
 
 // TEST22278: `self update` offline is refused.
 #[test]
