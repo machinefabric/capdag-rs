@@ -210,6 +210,24 @@
     "renamed": false
   },
   {
+    "lean_name": "CapDAG.Registry.Install.Build",
+    "kind": "type",
+    "rust_path": "registry::install::Build",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.Choice",
+    "kind": "type",
+    "rust_path": "registry::install::Choice",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.Listed",
+    "kind": "type",
+    "rust_path": "registry::install::Listed",
+    "renamed": false
+  },
+  {
     "lean_name": "CapDAG.Run.Control.RunAct",
     "kind": "type",
     "rust_path": "run::control::RunAct",
@@ -748,6 +766,12 @@
     "kind": "function",
     "rust_path": "exec::within_complete",
     "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.resolve",
+    "kind": "function",
+    "rust_path": "registry::install::resolve",
+    "renamed": false
   },
   {
     "lean_name": "CapDAG.Run.Control.admits",
@@ -1792,6 +1816,90 @@
     "kind": "constructor",
     "rust_path": "Illegal::NoneNotInside",
     "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.Build.mk",
+    "kind": "constructor",
+    "rust_path": "registry::install::Build",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.Build.platform",
+    "kind": "field",
+    "rust_path": "registry::install::Build.platform",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.Build.manifest",
+    "kind": "field",
+    "rust_path": "registry::install::Build.manifest",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.Build.installable",
+    "kind": "field",
+    "rust_path": "registry::install::Build.installable",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.Choice.current",
+    "kind": "constructor",
+    "rust_path": "registry::install::Choice::Current",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.Choice.current.version",
+    "kind": "field",
+    "rust_path": "registry::install::Choice::Current.version",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.Choice.outdated",
+    "kind": "constructor",
+    "rust_path": "registry::install::Choice::Outdated",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.Choice.outdated.version",
+    "kind": "field",
+    "rust_path": "registry::install::Choice::Outdated.version",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.Choice.noPlatform",
+    "kind": "constructor",
+    "rust_path": "registry::install::Choice::NoPlatform",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.Choice.otherManifests",
+    "kind": "constructor",
+    "rust_path": "registry::install::Choice::OtherManifests",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.Choice.otherManifests.manifests",
+    "kind": "field",
+    "rust_path": "registry::install::Choice::OtherManifests.manifests",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.Listed.mk",
+    "kind": "constructor",
+    "rust_path": "registry::install::Listed",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.Listed.version",
+    "kind": "field",
+    "rust_path": "registry::install::Listed.version",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.Listed.builds",
+    "kind": "field",
+    "rust_path": "registry::install::Listed.builds",
+    "renamed": false
   },
   {
     "lean_name": "CapDAG.Run.Control.RunAct.none",

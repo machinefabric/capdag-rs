@@ -686,11 +686,12 @@
     "CapDAG.Run.Control",
     "CapDAG.Run.Step",
     "CapDAG.Detect",
+    "CapDAG.Registry.Install",
     "Lean.Data.Iterators.Producers.PersistentHashMap",
     "Lean.Elab.Structure",
     "Lungo.Attr.Names"
   ],
-  "declarations": 2478,
+  "declarations": 2598,
   "exports": [
     {
       "lean_name": "CapDAG.Bifaci.Credit.Gate.acquire",
@@ -1251,6 +1252,13 @@
       "rust_path": "exec::within_complete",
       "lean_type": "TaggedUrn.Exec.Wf → TaggedUrn.Exec.Wf → Bool",
       "source": "CapDAG/Exec.lean:209:1"
+    },
+    {
+      "lean_name": "CapDAG.Registry.Install.resolve",
+      "module": "CapDAG.Registry.Install",
+      "rust_path": "registry::install::resolve",
+      "lean_type": "String → List CapDAG.Registry.Install.Listed → String → Nat → CapDAG.Registry.Install.Choice",
+      "source": "CapDAG/Registry/Install.lean:78:1"
     },
     {
       "lean_name": "CapDAG.Run.Control.admits",

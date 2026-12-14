@@ -321,6 +321,17 @@ pub struct CartridgeRegistryResponse {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CartridgeBuild {
     pub platform: String,
+    /// The fabric manifest version this build was built against. A host
+    /// admits a cartridge only at its own fabric manifest version, so it
+    /// installs only a build recorded at that version
+    /// ([`CartridgeInfo::resolve_for_host`]). `None` when the manifest does
+    /// not declare it; validation refuses that, and 0, naming the build.
+    #[serde(
+        rename = "fabricManifestVersion",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub fabric_manifest_version: Option<u32>,
     /// Per-format installer list (`.pkg`/`.deb`/`.rpm`/`.msi`/`.exe`): what
     /// installs the build, and the only field read for it. `None` when the
     /// manifest does not declare it; validation refuses that by name, and an
@@ -430,109 +441,195 @@ pub fn host_platform() -> String {
     format!("{os}-{arch}")
 }
 
+/// What a host installs a registry cartridge from: the desktop apps install
+/// an installer package ([`CartridgeBuild::primary_package`]), the `capdag`
+/// CLI the signed pure binary ([`CartridgeBuild::binary`]). A build without
+/// it is not installable by that host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallFrom {
+    Package,
+    Binary,
+}
+
+impl CartridgeBuild {
+    /// Whether this build carries what a host installing from `from` needs.
+    pub fn installable_from(&self, from: InstallFrom) -> bool {
+        match from {
+            InstallFrom::Package => self.primary_package().is_some(),
+            InstallFrom::Binary => self.binary.is_some(),
+        }
+    }
+}
+
 /// Host-compatibility status of a registry cartridge, resolved against a
-/// specific host platform string and the engine's baked fabric manifest
-/// version. Mirrors the proto `CartridgeCompatibilityStatus`.
+/// host's platform and the fabric manifest version it is built against.
+/// Mirrors the proto `CartridgeCompatibilityStatus`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompatStatus {
-    /// The latest version has a build for this host platform — install as-is.
+    /// The latest version has an installable build for this host's platform
+    /// and fabric manifest — install it.
     Compatible,
-    /// The latest version has no host build, but an older version does;
+    /// The latest version has no such build, but an older version does;
     /// `resolved_version` names that older version. Install it, mark outdated.
     CompatibleOutdated,
-    /// No version has a build for this host platform. Nothing to install.
+    /// No version has such a build. Nothing to install; the reason says
+    /// whether the platform has no build at all or only builds for other
+    /// fabric manifests, naming them.
     Incompatible,
 }
 
-/// The resolved verdict the engine attaches to an available cartridge: which
-/// version/package the host should install (if any) and a human reason when
-/// it is not the latest-and-greatest. Computed once server-side so both
-/// clients render identically without re-deriving platform/version logic.
+/// The resolved verdict a host attaches to an available cartridge: which
+/// version and build it installs (if any) and a human reason when it is not
+/// the latest. Computed once server-side so both clients render identically
+/// without re-deriving platform, manifest or version logic.
 #[derive(Debug, Clone)]
 pub struct CartridgeCompatibilityResolution {
     pub status: CompatStatus,
     pub host_platform: String,
-    /// Newest version that has a build for this host (None when Incompatible).
+    /// The fabric manifest version the host is built against, which the
+    /// resolved build records.
+    pub host_fabric_manifest_version: u32,
+    /// Newest version that has an installable build for this host (None when
+    /// Incompatible).
     pub resolved_version: Option<String>,
-    /// Host-preferred installer package within `resolved_version` (None when
-    /// Incompatible). Cloned from the registry data.
-    pub resolved_package: Option<CartridgeDistributionInfo>,
+    /// That version's build for this host (None when Incompatible). Cloned
+    /// from the registry data.
+    pub resolved_build: Option<CartridgeBuild>,
     /// Explanation, set whenever status is not `Compatible`.
     pub reason: Option<String>,
 }
 
 impl CartridgeInfo {
-    /// Find this cartridge's build for `host_platform` within a given version,
-    /// if any. The host package within it is then chosen by
-    /// [`CartridgeBuild::primary_package`].
+    /// The build of `version` a host on `host_platform` at fabric manifest
+    /// `host_fabric_manifest_version` installs from `from`, if that version
+    /// holds one.
     fn build_for_host<'a>(
         &'a self,
         version: &str,
         host_platform: &str,
+        host_fabric_manifest_version: u32,
+        from: InstallFrom,
     ) -> Option<&'a CartridgeBuild> {
-        self.versions
-            .get(version)
-            .and_then(|v| v.builds.iter().find(|b| b.platform == host_platform))
+        self.versions.get(version).and_then(|v| {
+            v.builds.iter().find(|b| {
+                b.platform == host_platform
+                    && b.fabric_manifest_version == Some(host_fabric_manifest_version)
+                    && b.installable_from(from)
+            })
+        })
     }
 
-    /// Resolve which version/package this host should install, scanning
-    /// versions newest-first (`available_versions` is the authoritative
-    /// newest-first ordering). The newest version with a host build wins:
-    ///   * it IS the latest version → `Compatible`
+    /// Resolve which version and build a host installs: of the versions,
+    /// newest first (`available_versions` is the authoritative newest-first
+    /// ordering), the newest holding a build for `host_platform`, recorded at
+    /// the host's own fabric manifest version, that carries what the host
+    /// installs from. A host admits a cartridge only at its own fabric
+    /// manifest version, so it never installs a build for another one. The
+    /// decision is the proved model's (`CapDAG.Registry.Install.resolve`):
+    ///   * the version found IS the latest → `Compatible`
     ///   * it is older than the latest → `CompatibleOutdated`
-    ///   * no version has a host build → `Incompatible`
+    ///   * none holds one → `Incompatible`, saying whether the platform has no
+    ///     installable build at all or only builds for other manifests, and
+    ///     naming those
     ///
-    /// `host_platform` is normally [`host_platform()`]; passed in so the
-    /// resolution is unit-testable for arbitrary hosts.
+    /// `host_platform` is normally [`host_platform()`] and
+    /// `host_fabric_manifest_version` [`crate::FABRIC_MANIFEST_VERSION`];
+    /// both are passed in so the resolution is unit-testable for any host.
     ///
-    /// "Latest" is `self.version` — the same field [`Self::build_for_platform`]
-    /// trusts — not `available_versions.first()`. They must agree; if they do
-    /// not, that is a registry transformer bug, and the host build found at
-    /// `self.version` still classifies as `Compatible` while any other found
-    /// version classifies as `CompatibleOutdated`. We do not paper over a
-    /// `self.version` with no host build by silently calling it latest.
-    pub fn resolve_for_host(&self, host_platform: &str) -> CartridgeCompatibilityResolution {
+    /// "Latest" is `self.version`, not `available_versions.first()`. They
+    /// must agree; if they do not, that is a registry transformer bug, and a
+    /// build found at `self.version` still classifies as `Compatible` while
+    /// any other found version classifies as `CompatibleOutdated`.
+    ///
+    /// A build that records no fabric manifest is read as built for 0, a
+    /// version no host is built against: validation refuses such a build in
+    /// a manifest, so it reaches no host.
+    pub fn resolve_for_host(
+        &self,
+        host_platform: &str,
+        host_fabric_manifest_version: u32,
+        from: InstallFrom,
+    ) -> CartridgeCompatibilityResolution {
+        use crate::formal::registry::install as model;
+        let listed: lungo::List<model::Listed> = self
+            .available_versions
+            .iter()
+            .filter_map(|ver| {
+                self.versions.get(ver).map(|data| model::Listed {
+                    version: ver.clone(),
+                    builds: data
+                        .builds
+                        .iter()
+                        .map(|b| model::Build {
+                            platform: b.platform.clone(),
+                            manifest: lungo::Nat::from(b.fabric_manifest_version.unwrap_or(0)),
+                            installable: b.installable_from(from),
+                        })
+                        .collect(),
+                })
+            })
+            .collect();
         let latest = self.version.as_str();
-
-        for ver in &self.available_versions {
-            let Some(build) = self.build_for_host(ver, host_platform) else {
-                continue;
-            };
-            // primary_package() returns None only when the build declares no
-            // packages or an empty list. That is a malformed registry build; skip it
-            // rather than resolve to a version the host cannot actually
-            // download, and keep scanning older versions for a usable one.
-            let Some(pkg) = build.primary_package().cloned() else {
-                continue;
-            };
-            if ver == latest {
-                return CartridgeCompatibilityResolution {
-                    status: CompatStatus::Compatible,
-                    host_platform: host_platform.to_string(),
-                    resolved_version: Some(ver.clone()),
-                    resolved_package: Some(pkg),
-                    reason: None,
-                };
-            }
-            return CartridgeCompatibilityResolution {
-                status: CompatStatus::CompatibleOutdated,
+        let choice = model::resolve(
+            latest.to_string(),
+            listed,
+            host_platform.to_string(),
+            lungo::Nat::from(host_fabric_manifest_version),
+        );
+        let resolved = |status: CompatStatus, version: String, reason: Option<String>| {
+            let build = self
+                .build_for_host(&version, host_platform, host_fabric_manifest_version, from)
+                .cloned()
+                .unwrap_or_else(|| {
+                    panic!(
+                        "the install model chose {} v{version}, which holds no installable \
+                         {host_platform} build for fabric manifest \
+                         {host_fabric_manifest_version}",
+                        self.id
+                    )
+                });
+            CartridgeCompatibilityResolution {
+                status,
                 host_platform: host_platform.to_string(),
-                resolved_version: Some(ver.clone()),
-                resolved_package: Some(pkg),
-                reason: Some(format!(
-                    "Latest {latest} has no {host_platform} build; newest compatible is {ver}"
-                )),
-            };
-        }
-
-        CartridgeCompatibilityResolution {
+                host_fabric_manifest_version,
+                resolved_version: Some(version),
+                resolved_build: Some(build),
+                reason,
+            }
+        };
+        let nothing = |reason: String| CartridgeCompatibilityResolution {
             status: CompatStatus::Incompatible,
             host_platform: host_platform.to_string(),
+            host_fabric_manifest_version,
             resolved_version: None,
-            resolved_package: None,
-            reason: Some(format!(
-                "No installable {host_platform} build available in any version"
+            resolved_build: None,
+            reason: Some(reason),
+        };
+        match choice {
+            model::Choice::Current { version } => resolved(CompatStatus::Compatible, version, None),
+            model::Choice::Outdated { version } => {
+                let reason = format!(
+                    "Latest {latest} has no {host_platform} build for fabric manifest \
+                     {host_fabric_manifest_version}; newest for it is {version}"
+                );
+                resolved(CompatStatus::CompatibleOutdated, version, Some(reason))
+            }
+            model::Choice::NoPlatform => nothing(format!(
+                "No installable {host_platform} build of {} in any version",
+                self.id
             )),
+            model::Choice::OtherManifests { manifests } => {
+                let manifests: Vec<String> = manifests
+                    .iter()
+                    .map(|m| m.to_string())
+                    .collect();
+                nothing(format!(
+                    "No installable {host_platform} build of {} for fabric manifest \
+                     {host_fabric_manifest_version}; its builds are for manifest {}",
+                    self.id,
+                    manifests.join(", ")
+                ))
+            }
         }
     }
 }
@@ -804,13 +901,6 @@ impl CartridgeInfo {
     /// Check if cartridge is signed (has team_id and signed_at)
     pub fn is_signed(&self) -> bool {
         !self.team_id.is_empty() && !self.signed_at.is_empty()
-    }
-
-    /// Get the build for a specific platform from the latest version.
-    pub fn build_for_platform(&self, platform: &str) -> Option<&CartridgeBuild> {
-        self.versions
-            .get(&self.version)
-            .and_then(|v| v.builds.iter().find(|b| b.platform == platform))
     }
 
     /// Get all platforms available across all versions.
@@ -1813,6 +1903,22 @@ impl CartridgeRepoServer {
                     id, version, i
                 )));
             }
+            match build.fabric_manifest_version {
+                None => {
+                    return Err(CartridgeRepoError::ParseError(format!(
+                        "Cartridge {} v{}: build[{}] ({}) declares no `fabricManifestVersion`",
+                        id, version, i, build.platform
+                    )));
+                }
+                Some(0) => {
+                    return Err(CartridgeRepoError::ParseError(format!(
+                        "Cartridge {} v{}: build[{}] ({}) records fabric manifest 0, which names \
+                         no manifest; a build is built against manifest 1 or later",
+                        id, version, i, build.platform
+                    )));
+                }
+                Some(_) => {}
+            }
             let packages = match &build.packages {
                 None => {
                     return Err(CartridgeRepoError::ParseError(format!(
@@ -2120,6 +2226,7 @@ pub(crate) mod tests {
             min_app_version: String::new(),
             builds: vec![CartridgeBuild {
                 platform: "darwin-arm64".to_string(),
+                fabric_manifest_version: Some(crate::FABRIC_MANIFEST_VERSION),
                 packages: Some(vec![CartridgeDistributionInfo {
                     name: pkg_name.to_string(),
                     sha256: "abc123".to_string(),
@@ -2486,7 +2593,7 @@ pub(crate) mod tests {
     #[test]
     fn test7400_a_build_without_packages_is_refused_whatever_package_it_carries() {
         let only_package = version_with_build(
-            r#"{"platform": "linux-x86_64",
+            r#"{"platform": "linux-x86_64", "fabricManifestVersion": 23,
                 "package": {"name": "c-1.2.3.deb", "url": "https://x/c-1.2.3.deb", "sha256": "aa", "size": 1}}"#,
         );
         assert!(only_package.builds[0].packages.is_none(), "an absent packages[] is read as absent");
@@ -2507,7 +2614,7 @@ pub(crate) mod tests {
     #[test]
     fn test7401_a_build_with_empty_packages_is_refused() {
         let empty = version_with_build(
-            r#"{"platform": "darwin-arm64", "packages": [],
+            r#"{"platform": "darwin-arm64", "fabricManifestVersion": 23, "packages": [],
                 "package": {"name": "c-1.2.3.pkg", "url": "https://x/c-1.2.3.pkg", "sha256": "aa", "size": 1}}"#,
         );
         assert!(empty.builds[0].primary_package().is_none(), "the singular package is read by no one");
@@ -2527,7 +2634,7 @@ pub(crate) mod tests {
     #[test]
     fn test7402_a_build_with_packages_and_package_uses_packages() {
         let both = version_with_build(
-            r#"{"platform": "linux-x86_64",
+            r#"{"platform": "linux-x86_64", "fabricManifestVersion": 23,
                 "package": {"name": "legacy.deb", "url": "https://x/legacy.deb", "sha256": "dead", "size": 1},
                 "packages": [
                     {"name": "c.rpm", "url": "https://x/c.rpm", "sha256": "a", "size": 2, "format": "rpm"},
@@ -2544,7 +2651,7 @@ pub(crate) mod tests {
     #[test]
     fn test7403_a_package_without_format_is_refused() {
         let no_format = version_with_build(
-            r#"{"platform": "linux-x86_64",
+            r#"{"platform": "linux-x86_64", "fabricManifestVersion": 23,
                 "packages": [{"name": "c.deb", "url": "https://x/c.deb", "sha256": "a", "size": 1}]}"#,
         );
         let package = &no_format.builds[0].packages.as_ref().unwrap()[0];
@@ -2574,6 +2681,7 @@ pub(crate) mod tests {
         let build = |binary: bool, libraries: &[&str]| {
             let mut fields = vec![
                 r#""platform": "linux-x86_64""#.to_string(),
+                r#""fabricManifestVersion": 23"#.to_string(),
                 r#""packages": [{"name": "c.deb", "url": "https://x/c.deb", "sha256": "a", "size": 1, "format": "deb"}]"#
                     .to_string(),
             ];
@@ -2700,27 +2808,6 @@ pub(crate) mod tests {
         assert!(!cartridge.is_signed());
     }
 
-    // TEST322: CartridgeInfo.build_for_platform() returns the build that
-    // matches the requested platform string and None otherwise.
-    #[test]
-    fn test322_cartridge_info_build_for_platform() {
-        let cartridge = build_cartridge_info("testcartridge", "Test", vec![]);
-
-        let build = cartridge.build_for_platform("darwin-arm64");
-        assert!(build.is_some());
-        assert_eq!(
-            build.unwrap().primary_package().unwrap().name,
-            "testcartridge-1.0.0.pkg"
-        );
-
-        let no_build = cartridge.build_for_platform("linux-x86_64");
-        assert!(no_build.is_none());
-
-        let mut empty_cartridge = build_cartridge_info("empty", "Empty", vec![]);
-        empty_cartridge.versions = HashMap::new();
-        assert!(empty_cartridge.build_for_platform("darwin-arm64").is_none());
-    }
-
     // ----------------------------------------------------------------------
     // Host-compatibility resolution (resolve_for_host).
     // ----------------------------------------------------------------------
@@ -2731,9 +2818,11 @@ pub(crate) mod tests {
         platform: &str,
         format: &str,
         pkg_name: &str,
+        fabric_manifest_version: u32,
     ) -> CartridgeBuild {
         CartridgeBuild {
             platform: platform.to_string(),
+            fabric_manifest_version: Some(fabric_manifest_version),
             packages: Some(vec![CartridgeDistributionInfo {
                 name: pkg_name.to_string(),
                 sha256: "deadbeef".to_string(),
@@ -2749,10 +2838,10 @@ pub(crate) mod tests {
     /// Construct a cartridge whose versions/platform-builds are fully
     /// specified by the caller. `versions` is given newest-first; `version`
     /// (the "latest" field) is set to the first entry. Each version lists the
-    /// (platform, format, pkg_name) builds it ships.
+    /// (platform, format, pkg_name, fabric manifest) builds it ships.
     fn cartridge_with_versions(
         id: &str,
-        versions: Vec<(&str, Vec<(&str, &str, &str)>)>,
+        versions: Vec<(&str, Vec<(&str, &str, &str, u32)>)>,
     ) -> CartridgeInfo {
         let mut version_map = HashMap::new();
         let mut available = Vec::new();
@@ -2766,7 +2855,9 @@ pub(crate) mod tests {
                     min_app_version: String::new(),
                     builds: builds
                         .iter()
-                        .map(|(plat, fmt, name)| build_for_platform_with_format(plat, fmt, name))
+                        .map(|(plat, fmt, name, manifest)| {
+                            build_for_platform_with_format(plat, fmt, name, *manifest)
+                        })
                         .collect(),
                     notes_url: None,
                 },
@@ -2806,19 +2897,19 @@ pub(crate) mod tests {
                 (
                     "1.2.0",
                     vec![
-                        ("darwin-arm64", "pkg", "c-1.2.0.pkg"),
-                        ("linux-x86_64", "deb", "c-1.2.0.deb"),
+                        ("darwin-arm64", "pkg", "c-1.2.0.pkg", 23),
+                        ("linux-x86_64", "deb", "c-1.2.0.deb", 23),
                     ],
                 ),
-                ("1.1.0", vec![("darwin-arm64", "pkg", "c-1.1.0.pkg")]),
+                ("1.1.0", vec![("darwin-arm64", "pkg", "c-1.1.0.pkg", 23)]),
             ],
         );
 
-        let r = cartridge.resolve_for_host("linux-x86_64");
+        let r = cartridge.resolve_for_host("linux-x86_64", 23, InstallFrom::Package);
         assert_eq!(r.status, CompatStatus::Compatible);
         assert_eq!(r.resolved_version.as_deref(), Some("1.2.0"));
-        assert_eq!(r.resolved_package.as_ref().unwrap().name, "c-1.2.0.deb");
-        assert_eq!(r.resolved_package.as_ref().unwrap().format.as_deref(), Some("deb"));
+        assert_eq!(r.resolved_build.as_ref().unwrap().primary_package().unwrap().name, "c-1.2.0.deb");
+        assert_eq!(r.resolved_build.as_ref().unwrap().primary_package().unwrap().format.as_deref(), Some("deb"));
         assert!(r.reason.is_none(), "Compatible carries no reason");
         assert_eq!(r.host_platform, "linux-x86_64");
     }
@@ -2832,24 +2923,24 @@ pub(crate) mod tests {
             "c",
             vec![
                 // Latest 1.3.0 ships only macOS.
-                ("1.3.0", vec![("darwin-arm64", "pkg", "c-1.3.0.pkg")]),
+                ("1.3.0", vec![("darwin-arm64", "pkg", "c-1.3.0.pkg", 23)]),
                 // 1.2.0 still shipped Linux.
                 (
                     "1.2.0",
                     vec![
-                        ("darwin-arm64", "pkg", "c-1.2.0.pkg"),
-                        ("linux-x86_64", "deb", "c-1.2.0.deb"),
+                        ("darwin-arm64", "pkg", "c-1.2.0.pkg", 23),
+                        ("linux-x86_64", "deb", "c-1.2.0.deb", 23),
                     ],
                 ),
-                ("1.1.0", vec![("linux-x86_64", "deb", "c-1.1.0.deb")]),
+                ("1.1.0", vec![("linux-x86_64", "deb", "c-1.1.0.deb", 23)]),
             ],
         );
 
-        let r = cartridge.resolve_for_host("linux-x86_64");
+        let r = cartridge.resolve_for_host("linux-x86_64", 23, InstallFrom::Package);
         assert_eq!(r.status, CompatStatus::CompatibleOutdated);
         // Newest-with-host-build is 1.2.0, NOT the oldest 1.1.0 that also has it.
         assert_eq!(r.resolved_version.as_deref(), Some("1.2.0"));
-        assert_eq!(r.resolved_package.as_ref().unwrap().name, "c-1.2.0.deb");
+        assert_eq!(r.resolved_build.as_ref().unwrap().primary_package().unwrap().name, "c-1.2.0.deb");
         let reason = r.reason.expect("outdated carries a reason");
         assert!(
             reason.contains("1.3.0"),
@@ -2868,15 +2959,15 @@ pub(crate) mod tests {
         let cartridge = cartridge_with_versions(
             "c",
             vec![
-                ("1.2.0", vec![("darwin-arm64", "pkg", "c-1.2.0.pkg")]),
-                ("1.1.0", vec![("darwin-arm64", "pkg", "c-1.1.0.pkg")]),
+                ("1.2.0", vec![("darwin-arm64", "pkg", "c-1.2.0.pkg", 23)]),
+                ("1.1.0", vec![("darwin-arm64", "pkg", "c-1.1.0.pkg", 23)]),
             ],
         );
 
-        let r = cartridge.resolve_for_host("windows-x86_64");
+        let r = cartridge.resolve_for_host("windows-x86_64", 23, InstallFrom::Package);
         assert_eq!(r.status, CompatStatus::Incompatible);
         assert!(r.resolved_version.is_none());
-        assert!(r.resolved_package.is_none());
+        assert!(r.resolved_build.is_none());
         assert!(r.reason.as_deref().unwrap().contains("windows-x86_64"));
     }
 
@@ -2889,19 +2980,133 @@ pub(crate) mod tests {
             "c",
             vec![
                 // Latest has a linux build entry but we strip its installer below.
-                ("2.0.0", vec![("linux-x86_64", "deb", "c-2.0.0.deb")]),
-                ("1.0.0", vec![("linux-x86_64", "deb", "c-1.0.0.deb")]),
+                ("2.0.0", vec![("linux-x86_64", "deb", "c-2.0.0.deb", 23)]),
+                ("1.0.0", vec![("linux-x86_64", "deb", "c-1.0.0.deb", 23)]),
             ],
         );
         // Make 2.0.0's linux build ship nothing installable.
         let v2 = cartridge.versions.get_mut("2.0.0").unwrap();
         v2.builds[0].packages = Some(Vec::new());
 
-        let r = cartridge.resolve_for_host("linux-x86_64");
+        let r = cartridge.resolve_for_host("linux-x86_64", 23, InstallFrom::Package);
         // 2.0.0 is skipped (no installer); newest USABLE host build is 1.0.0.
         assert_eq!(r.status, CompatStatus::CompatibleOutdated);
         assert_eq!(r.resolved_version.as_deref(), Some("1.0.0"));
-        assert_eq!(r.resolved_package.as_ref().unwrap().name, "c-1.0.0.deb");
+        assert_eq!(r.resolved_build.as_ref().unwrap().primary_package().unwrap().name, "c-1.0.0.deb");
+    }
+
+    // TEST7406: a host installs only a build for its own fabric manifest: the
+    // newest version built for another manifest is passed over for an older
+    // one built for the host's, and a host at the newer manifest takes the
+    // newest. A host never installs what it would refuse to attach.
+    #[test]
+    fn test7406_resolve_for_host_passes_over_a_build_for_another_fabric_manifest() {
+        let cartridge = cartridge_with_versions(
+            "pdfcartridge",
+            vec![
+                (
+                    "1.406.0",
+                    vec![
+                        ("linux-x86_64", "deb", "pdfcartridge-1.406.0.deb", 23),
+                        ("darwin-arm64", "pkg", "pdfcartridge-1.406.0.pkg", 23),
+                    ],
+                ),
+                (
+                    "1.405.1007",
+                    vec![
+                        ("linux-x86_64", "deb", "pdfcartridge-1.405.1007.deb", 21),
+                        ("darwin-arm64", "pkg", "pdfcartridge-1.405.1007.pkg", 21),
+                    ],
+                ),
+            ],
+        );
+
+        let old_host = cartridge.resolve_for_host("linux-x86_64", 21, InstallFrom::Package);
+        assert_eq!(old_host.status, CompatStatus::CompatibleOutdated);
+        assert_eq!(old_host.resolved_version.as_deref(), Some("1.405.1007"));
+        let build = old_host.resolved_build.as_ref().unwrap();
+        assert_eq!(build.fabric_manifest_version, Some(21));
+        assert_eq!(build.primary_package().unwrap().name, "pdfcartridge-1.405.1007.deb");
+        assert_eq!(
+            old_host.reason.as_deref(),
+            Some(
+                "Latest 1.406.0 has no linux-x86_64 build for fabric manifest 21; newest for it \
+                 is 1.405.1007"
+            )
+        );
+
+        let new_host = cartridge.resolve_for_host("linux-x86_64", 23, InstallFrom::Package);
+        assert_eq!(new_host.status, CompatStatus::Compatible);
+        assert_eq!(new_host.resolved_version.as_deref(), Some("1.406.0"));
+        assert_eq!(new_host.resolved_build.as_ref().unwrap().fabric_manifest_version, Some(23));
+    }
+
+    // TEST7407: when the platform's builds are all for other fabric
+    // manifests, nothing is installed and the reason names the host's
+    // manifest and the ones there are, each once, in the order the versions
+    // list them; a platform with no build says so.
+    #[test]
+    fn test7407_resolve_for_host_installs_nothing_built_for_another_manifest() {
+        let cartridge = cartridge_with_versions(
+            "pdfcartridge",
+            vec![
+                ("1.406.0", vec![("linux-x86_64", "deb", "pdfcartridge-1.406.0.deb", 23)]),
+                ("1.405.1007", vec![("linux-x86_64", "deb", "pdfcartridge-1.405.1007.deb", 21)]),
+                ("1.404.1005", vec![("linux-x86_64", "deb", "pdfcartridge-1.404.1005.deb", 21)]),
+            ],
+        );
+
+        let r = cartridge.resolve_for_host("linux-x86_64", 22, InstallFrom::Package);
+        assert_eq!(r.status, CompatStatus::Incompatible);
+        assert!(r.resolved_version.is_none());
+        assert!(r.resolved_build.is_none());
+        assert_eq!(
+            r.reason.as_deref(),
+            Some(
+                "No installable linux-x86_64 build of pdfcartridge for fabric manifest 22; its \
+                 builds are for manifest 23, 21"
+            )
+        );
+
+        let none = cartridge.resolve_for_host("windows-x86_64", 23, InstallFrom::Package);
+        assert_eq!(none.status, CompatStatus::Incompatible);
+        assert_eq!(
+            none.reason.as_deref(),
+            Some("No installable windows-x86_64 build of pdfcartridge in any version")
+        );
+    }
+
+    // TEST7408: a build that records no fabric manifest, or manifest 0, is
+    // refused, naming the cartridge, the version, the build and its platform.
+    #[test]
+    fn test7408_a_build_without_a_fabric_manifest_is_refused() {
+        let package = r#""packages": [{"name": "c-1.2.3.deb", "url": "https://x/c-1.2.3.deb", "sha256": "aa", "size": 1, "format": "deb"}]"#;
+        let absent = version_with_build(&format!(r#"{{"platform": "linux-x86_64", {package}}}"#));
+        assert!(absent.builds[0].fabric_manifest_version.is_none());
+        let err = CartridgeRepoServer::validate_version_data("pdfcartridge", "1.2.3", &absent).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            CartridgeRepoError::ParseError(
+                "Cartridge pdfcartridge v1.2.3: build[0] (linux-x86_64) declares no `fabricManifestVersion`"
+                    .to_string()
+            )
+            .to_string()
+        );
+
+        let zero = version_with_build(&format!(
+            r#"{{"platform": "linux-x86_64", "fabricManifestVersion": 0, {package}}}"#
+        ));
+        let err = CartridgeRepoServer::validate_version_data("pdfcartridge", "1.2.3", &zero).unwrap_err();
+        assert!(
+            err.to_string().contains("build[0] (linux-x86_64) records fabric manifest 0"),
+            "{err}"
+        );
+
+        let recorded = version_with_build(&format!(
+            r#"{{"platform": "linux-x86_64", "fabricManifestVersion": 23, {package}}}"#
+        ));
+        assert_eq!(recorded.builds[0].fabric_manifest_version, Some(23));
+        CartridgeRepoServer::validate_version_data("pdfcartridge", "1.2.3", &recorded).unwrap();
     }
 
     // TEST1853: host_platform() returns a normalized {os}-{arch} string with
