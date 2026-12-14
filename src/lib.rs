@@ -209,7 +209,7 @@ pub use bifaci::cartridge_repo::{
     CartridgeCompatibilityResolution, CartridgeDistributionInfo, CartridgeInfo, CartridgeLibraryInfo,
     CartridgeRegistry,
     CartridgeRegistryChannels, CartridgeRegistryEntry, CartridgeRegistryResponse, CartridgeRepo,
-    CartridgeRepoError, CartridgeSuggestion, CartridgeVersionData, CompatStatus,
+    CartridgeRepoError, CartridgeSuggestion, CartridgeVersionData, CompatStatus, InstallFrom,
     CARTRIDGE_REGISTRY_SCHEMA_VERSION,
 };
 pub use ops_rs::{DryContext, Op, OpError, OpMetadata, OpResult, WetContext};

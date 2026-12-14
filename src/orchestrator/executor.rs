@@ -1495,15 +1495,23 @@ impl CartridgeManager {
         }))
     }
 
-    /// The signed artifacts of a cartridge's host-platform build: its pure
-    /// binary and the libraries it loads, or the hard error for a build that
-    /// publishes no binary. There is NO installer fallback: the pure binary is
-    /// the only artifact this execution path runs.
+    /// The build of a cartridge this host installs, and its signed
+    /// artifacts: its pure binary and the libraries it loads. The build is
+    /// the one [`crate::bifaci::cartridge_repo::CartridgeInfo::resolve_for_host`]
+    /// resolves: of the newest version holding a build for this platform,
+    /// recorded at this host's fabric manifest version, that publishes a
+    /// signed binary. A host admits a cartridge only at its own fabric
+    /// manifest version, so a build recorded at another one is never
+    /// installed: when no version holds one, this is a hard error naming the
+    /// manifests the platform's builds are for. There is NO installer
+    /// fallback: the pure binary is the only artifact this execution path
+    /// runs.
     async fn registry_artifacts(
         &self,
         registry_url: &str,
         cartridge_id: &str,
-    ) -> Result<(crate::bifaci::cartridge_repo::CartridgeInfo, Vec<Artifact>), ExecutionError> {
+    ) -> Result<(RegistryBuild, Vec<Artifact>), ExecutionError> {
+        use crate::bifaci::cartridge_repo::InstallFrom;
         let cartridge_info = self
             .cartridge_repo
             .get_cartridge(registry_url, self.channel, cartridge_id)
@@ -1516,28 +1524,51 @@ impl CartridgeManager {
             })?;
 
         let platform = detect_platform();
-        let build = cartridge_info
-            .build_for_platform(&platform)
-            .ok_or_else(|| {
-                ExecutionError::CartridgeDownloadFailed(format!(
-                    "Cartridge {} v{} has no build for platform '{}'. Available: {:?}",
-                    cartridge_id,
-                    cartridge_info.version,
-                    platform,
-                    cartridge_info.available_platforms()
-                ))
-            })?;
-
+        let resolution =
+            cartridge_info.resolve_for_host(&platform, self.fabric_manifest_version, InstallFrom::Binary);
+        let (Some(version), Some(build)) = (resolution.resolved_version, resolution.resolved_build) else {
+            // A build for this host that ships only installer packages is
+            // named as such: this path installs the signed pure binary alone.
+            let packaged = cartridge_info.resolve_for_host(
+                &platform,
+                self.fabric_manifest_version,
+                InstallFrom::Package,
+            );
+            if let Some(version) = packaged.resolved_version {
+                return Err(ExecutionError::CartridgeDownloadFailed(format!(
+                    "Cartridge {cartridge_id} v{version} for '{platform}' publishes no signed \
+                     pure-binary artifact — refusing installer fallback."
+                )));
+            }
+            let reason = resolution.reason.unwrap_or_else(|| {
+                panic!("BUG: a resolution that installs nothing carries a reason, for {cartridge_id}")
+            });
+            return Err(ExecutionError::CartridgeDownloadFailed(format!(
+                "{reason}. The capdag CLI installs a build's signed pure binary, built for this \
+                 host's fabric manifest {}.",
+                self.fabric_manifest_version
+            )));
+        };
+        let built_for = build.fabric_manifest_version.ok_or_else(|| {
+            ExecutionError::CartridgeDownloadFailed(format!(
+                "Cartridge {cartridge_id} v{version} for '{platform}' records no fabric manifest"
+            ))
+        })?;
+        if built_for != self.fabric_manifest_version {
+            return Err(ExecutionError::CartridgeDownloadFailed(format!(
+                "Cartridge {cartridge_id} v{version} for '{platform}' was built for fabric \
+                 manifest {built_for}, and this host reads {}",
+                self.fabric_manifest_version
+            )));
+        }
         let binary = build.binary.as_ref().ok_or_else(|| {
             ExecutionError::CartridgeDownloadFailed(format!(
-                "Cartridge {} v{} for '{}' publishes no signed pure-binary artifact — \
-                 refusing installer fallback. Re-publish the version under the signing \
-                 regime: a published release build of cartridge {}.",
-                cartridge_id, cartridge_info.version, platform, cartridge_id
+                "Cartridge {cartridge_id} v{version} for '{platform}' publishes no signed \
+                 pure-binary artifact — refusing installer fallback."
             ))
         })?;
         let artifacts = Artifact::of_build(cartridge_id, binary, &build.libraries);
-        Ok((cartridge_info, artifacts))
+        Ok((RegistryBuild { version, fabric_manifest_version: built_for }, artifacts))
     }
 
     /// The release keys a download from `registry_url` is verified under:
@@ -1575,7 +1606,7 @@ impl CartridgeManager {
         installed: &InstalledCartridge,
     ) -> Result<(), ExecutionError> {
         let registry_url = self.registry_url_required(cartridge_id)?.to_string();
-        let (_info, artifacts) = self.registry_artifacts(&registry_url, cartridge_id).await?;
+        let (_build, artifacts) = self.registry_artifacts(&registry_url, cartridge_id).await?;
         let release_keys = self.release_keys(&registry_url, cartridge_id).await?;
         // An installed artifact that cannot be read, or does not verify, is a
         // deployment problem — Environment.
@@ -1621,7 +1652,7 @@ impl CartridgeManager {
     async fn download_cartridge(&self, cartridge_id: &str) -> Result<InstalledCartridge, ExecutionError> {
         let registry_url = self.registry_url_required(cartridge_id)?.to_string();
         let release_keys = self.release_keys(&registry_url, cartridge_id).await?;
-        let (cartridge_info, artifacts) = self.registry_artifacts(&registry_url, cartridge_id).await?;
+        let (resolved, artifacts) = self.registry_artifacts(&registry_url, cartridge_id).await?;
 
         // A hidden folder at the top of the cartridges root, named for this
         // process: no host scans it (each scans `{slug}/v{N}/{channel}`), and
@@ -1645,7 +1676,7 @@ impl CartridgeManager {
         let binary = &artifacts[0];
         let cj = crate::CartridgeJson {
             name: cartridge_id.to_string(),
-            version: cartridge_info.version.clone(),
+            version: resolved.version.clone(),
             channel: self.channel,
             registry_url: Some(registry_url.clone()),
             entry: binary.installed_as.clone(),
@@ -1656,7 +1687,9 @@ impl CartridgeManager {
             source_url: binary.url.clone(),
             package_sha256: binary.sha256.clone(),
             package_size: binary.size,
-            fabric_manifest_version: self.fabric_manifest_version,
+            // The manifest the build records it was built for, never this
+            // host's own: what is installed says what it is.
+            fabric_manifest_version: resolved.fabric_manifest_version,
         };
         cj.write_to_dir(&staging.path).map_err(|e| {
             ExecutionError::CartridgeDownloadFailed(format!(
@@ -1684,11 +1717,19 @@ impl CartridgeManager {
             .join(self.channel.as_str())
             .join(cartridge_id);
         fs::create_dir_all(&name_dir)?;
-        let version_dir = name_dir.join(&cartridge_info.version);
+        let version_dir = name_dir.join(&resolved.version);
         let entry_point = version_dir.join(&binary.installed_as);
         staging.place(&version_dir)?;
         Ok(InstalledCartridge { version_dir, entry_point })
     }
+}
+
+/// The registry build a host installs: its version, and the fabric manifest
+/// version the build records it was built for.
+#[derive(Debug, Clone)]
+struct RegistryBuild {
+    version: String,
+    fabric_manifest_version: u32,
 }
 
 /// One signed artifact of a registry build, as its manifest describes it: the
