@@ -837,6 +837,9 @@ impl CartridgeRef {
 #[derive(Debug, Clone)]
 struct DevCartridge {
     version_dir: Option<PathBuf>,
+    /// The interpreter its install recorded for a script entry
+    /// ([`crate::CartridgeJson::interpreter`]); `None` for a bare binary.
+    interpreter: Option<PathBuf>,
     manifest: CapManifest,
 }
 
@@ -892,7 +895,7 @@ impl CartridgeManager {
         // version, hosted by that directory and the entry point its
         // cartridge.json names under it. A file is a bare binary, and so is
         // each executable file in a directory without cartridge.json.
-        let mut resolved: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
+        let mut resolved: Vec<(PathBuf, Option<PathBuf>, Option<PathBuf>)> = Vec::new();
         // Dev cartridges resolved via this code path always live under
         // the dev tree, so the folder they are held to is `dev`.
         // Registry-installed cartridges go through CartridgeManager's
@@ -900,12 +903,12 @@ impl CartridgeManager {
         let dev_folder = crate::bifaci::charter::RegistryFolder::Dev;
         for p in dev_binaries {
             if p.is_file() {
-                resolved.push((p, None));
+                resolved.push((p, None, None));
             } else if p.is_dir() {
                 match CartridgeJson::read_from_dir(&p, &dev_folder) {
                     Ok(cj) => {
                         let entry_point = cj.resolve_entry_point(&p);
-                        resolved.push((entry_point, Some(p)));
+                        resolved.push((entry_point, Some(p), cj.interpreter_path()));
                     }
                     Err(crate::bifaci::cartridge_json::CartridgeJsonError::NotFound(_)) => {
                         // No cartridge.json — treat each executable file as a separate binary cartridge
@@ -918,7 +921,7 @@ impl CartridgeManager {
                                         use std::os::unix::fs::PermissionsExt;
                                         if let Ok(meta) = std::fs::metadata(&path) {
                                             if meta.permissions().mode() & 0o111 != 0 {
-                                                resolved.push((path, None));
+                                                resolved.push((path, None, None));
                                             }
                                         }
                                     }
@@ -946,11 +949,12 @@ impl CartridgeManager {
             fabric_manifest_version,
             dev_cartridges: resolved
                 .into_iter()
-                .map(|(entry_point, version_dir)| {
+                .map(|(entry_point, version_dir, interpreter)| {
                     (
                         entry_point,
                         DevCartridge {
                             version_dir,
+                            interpreter,
                             manifest: CapManifest::new(
                                 String::new(),
                                 String::new(),
@@ -980,7 +984,8 @@ impl CartridgeManager {
 
         let dev_paths: Vec<PathBuf> = self.dev_cartridges.keys().cloned().collect();
         for bin_path in &dev_paths {
-            match self.discover_manifest(bin_path).await {
+            let interpreter = self.dev_cartridges[bin_path].interpreter.clone();
+            match self.discover_manifest(bin_path, interpreter.as_deref()).await {
                 Ok(manifest) => {
                     self.dev_cartridges
                         .get_mut(bin_path)
@@ -1071,13 +1076,17 @@ impl CartridgeManager {
         })
     }
 
-    async fn discover_manifest(&self, bin_path: &Path) -> Result<CapManifest, ExecutionError> {
+    async fn discover_manifest(
+        &self,
+        bin_path: &Path,
+        interpreter: Option<&Path>,
+    ) -> Result<CapManifest, ExecutionError> {
         // Through the launcher, like every other start of a cartridge: a dev
         // cartridge's entry may be a script, and Windows cannot execute one —
         // this was the one start that still named the entry as the program,
         // and a Python dev cartridge failed here with "%1 is not a valid Win32
         // application". See `bifaci::launch`.
-        let mut child = crate::bifaci::launch::tokio_command(bin_path)
+        let mut child = crate::bifaci::launch::tokio_command(bin_path, interpreter)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
@@ -1202,7 +1211,8 @@ impl CartridgeManager {
                 })
             }
             CartridgeRef::Installed(InstalledCartridge { version_dir, entry_point }) => {
-                let manifest = self.discover_manifest(&entry_point).await?;
+                // A registry install records no interpreter: its entry is a program.
+                let manifest = self.discover_manifest(&entry_point, None).await?;
                 Ok(HostableCartridge {
                     entry_point,
                     version_dir: Some(version_dir),
@@ -1657,6 +1667,7 @@ impl CartridgeManager {
             package_sha256: binary.sha256.clone(),
             package_size: binary.size,
             fabric_manifest_version: self.fabric_manifest_version,
+            interpreter: None,
         };
         cj.write_to_dir(&staging.path).map_err(|e| {
             ExecutionError::CartridgeDownloadFailed(format!(
@@ -2153,6 +2164,7 @@ impl ExecutionContext {
                     // recorded each time it starts the cartridge.
                     Some(recorded) => host.register_cartridge_dir(
                         path,
+                        provenance.interpreter_path().as_deref(),
                         version_dir,
                         &provenance.name,
                         provenance.channel,
@@ -2163,6 +2175,7 @@ impl ExecutionContext {
                     ),
                     None => host.register_cartridge(
                         path,
+                        provenance.interpreter_path().as_deref(),
                         &provenance.name,
                         &provenance.version,
                         provenance.channel,
@@ -2188,7 +2201,7 @@ impl ExecutionContext {
                         path.display()
                     )));
                 }
-                host.register_cartridge(path, name, version, *channel, None, cap_groups);
+                host.register_cartridge(path, None, name, version, *channel, None, cap_groups);
             }
         }
 

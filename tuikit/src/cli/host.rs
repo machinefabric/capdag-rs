@@ -143,15 +143,21 @@ pub trait Host: Send + Sync {
     /// A cartridge project's built entry point.
     fn dev_project_entry(&self, project: &Path) -> Result<PathBuf, HostError>;
 
-    /// What a built entry point says it provides: it is started and asked.
-    fn dev_entry_manifest(&self, entry: &Path) -> Result<CapManifest, HostError>;
+    /// The interpreter a project's entry runs under when it is a script: the
+    /// project venv's, else PATH's. `None` for an entry that runs itself.
+    fn dev_project_interpreter(&self, project: &Path, entry: &Path) -> Result<Option<PathBuf>, HostError>;
+
+    /// What a built entry point says it provides: it is started, under
+    /// `interpreter` when it is a script, and asked.
+    fn dev_entry_manifest(&self, entry: &Path, interpreter: Option<&Path>) -> Result<CapManifest, HostError>;
 
     /// Install a built cartridge project under the dev slot, replacing what was
     /// there: answers its version directory.
     fn install_dev_cartridge(&self, project: &Path, manifest: &CapManifest) -> Result<PathBuf, HostError>;
 
-    /// What a staged cartridge advertises: it is started once for its HELLO.
-    async fn probe_cap_groups(&self, entry: &Path) -> Result<Vec<CapGroup>, HostError>;
+    /// What a staged cartridge advertises: it is started once, under the
+    /// interpreter its record names when it is a script, for its HELLO.
+    async fn probe_cap_groups(&self, entry: &Path, interpreter: Option<&Path>) -> Result<Vec<CapGroup>, HostError>;
 
     /// Replace the command with its channel's latest release, installed only
     /// when the release chains to this build's roots.

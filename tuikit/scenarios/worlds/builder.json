@@ -15,6 +15,7 @@
   ],
   "files": {
     "nowhere/cartridge": "the nowhere project's binary\n",
+    "sentiment/cartridge": "the sentiment project's binary\n",
     "nowhere-bin/cartridge": "the nowhere-bin project's binary\n",
     "report.pdf": "%PDF-1.7\n",
     "staged/dev/v15/nightly/pdfcartridge/1.42.0/cartridge.json": "{\"name\":\"pdfcartridge\",\"version\":\"1.42.0\",\"channel\":\"nightly\",\"registry_url\":null,\"entry\":\"cartridge\",\"installed_at\":\"2026-11-16T00:00:00Z\",\"installed_from\":\"bundle\",\"fabric_manifest_version\":15}\n",

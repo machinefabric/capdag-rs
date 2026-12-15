@@ -1,0 +1,22 @@
+{
+  "title": "A project started with no language is told which languages there are",
+  "world": "builder",
+  "args": ["dev", "new", "sentiment4"],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 2,
+        "shown": [
+          "dev new needs the language to write sentiment4 in: --lang <LANGUAGE> [possible values: python, rust, go, swift]",
+          "capdag dev new sentiment4 --lang python"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 2,
+        "stdout": ["\"problem\":\"dev new needs the language to write sentiment4 in"]
+      }
+    }
+  }
+}

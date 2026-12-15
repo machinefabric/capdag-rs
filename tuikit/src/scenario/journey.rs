@@ -19,6 +19,11 @@ pub struct Journey {
     pub world: String,
     /// The capdag command line, after `capdag`.
     pub args: Vec<String>,
+    /// The folder of the world the command is run in, relative to the world's
+    /// own: where a person has `cd`ed to, as a command's printed next steps
+    /// tell them to. The world's folder when absent.
+    #[serde(default)]
+    pub cwd: Option<String>,
     /// Each mode it is run in, and how it goes there.
     pub modes: BTreeMap<Mode, Leg>,
 }

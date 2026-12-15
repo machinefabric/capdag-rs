@@ -21,8 +21,12 @@ pub enum Command {
         #[arg(value_name = "PATH")]
         path: PathBuf,
         /// The language to write it in
+        ///
+        /// Required, with no default: a default would make one command mean
+        /// different projects as the languages grow. Optional to the parser
+        /// so that a line without it is told which languages there are.
         #[arg(long, value_name = "LANGUAGE", value_parser = languages())]
-        lang: String,
+        lang: Option<String>,
     },
     /// Install a cartridge project for local runs, under the `dev` slot
     #[command(after_help = "Examples:\n  \
@@ -104,7 +108,7 @@ fn decided(ctx: &Ctx, command: &Command) -> CliResult<()> {
 pub async fn dev(ctx: &Ctx, command: Command) -> CliResult<Exit> {
     decided(ctx, &command)?;
     match command {
-        Command::New { path, lang } => new(ctx, &path, &lang),
+        Command::New { path, lang } => new(ctx, &path, lang.as_deref()),
         Command::Install { dir } => install(ctx, &dir).await,
         Command::HashDir { dir } => {
             let hash = capdag::hash_cartridge_directory(&dir).map_err(|e| {
@@ -118,7 +122,16 @@ pub async fn dev(ctx: &Ctx, command: Command) -> CliResult<Exit> {
     }
 }
 
-fn new(ctx: &Ctx, path: &std::path::Path, lang: &str) -> CliResult<Exit> {
+fn new(ctx: &Ctx, path: &std::path::Path, lang: Option<&str>) -> CliResult<Exit> {
+    let Some(lang) = lang else {
+        let ids: Vec<&str> = capdag::dev::stub_languages().iter().map(|l| l.id).collect();
+        return Err(CliError::usage(format!(
+            "dev new needs the language to write {} in: --lang <LANGUAGE> [possible values: {}]",
+            path.display(),
+            ids.join(", ")
+        ))
+        .hint(format!("capdag dev new {} --lang {}", path.display(), ids[0])));
+    };
     let language = capdag::dev::stub_language(lang).expect("clap admits only the languages the stubs declare");
     let name = path
         .file_name()
@@ -137,7 +150,7 @@ fn new(ctx: &Ctx, path: &std::path::Path, lang: &str) -> CliResult<Exit> {
     eprintln!("Made the {} cartridge '{name}' at {}", language.display, project.display());
     eprintln!("Next:");
     eprintln!("  cd {}", project.display());
-    for step in language.build {
+    for step in capdag::dev::stub_setup(language).iter().chain(language.build) {
         eprintln!("  {}", step.replace(capdag::dev::stubs_generated::STUB_PLACEHOLDER, &name));
     }
     eprintln!("  capdag dev install");
@@ -152,9 +165,13 @@ async fn install(ctx: &Ctx, dir: &std::path::Path) -> CliResult<Exit> {
             .context(e.to_string())
             .hint("build it first, as `capdag dev new` said; then run this again")
     })?;
+    let interpreter = ctx
+        .host
+        .dev_project_interpreter(dir, &entry)
+        .map_err(|e| CliError::failed("the cartridge's interpreter could not be found").context(e.to_string()))?;
     let manifest = ctx
         .host
-        .dev_entry_manifest(&entry)
+        .dev_entry_manifest(&entry, interpreter.as_deref())
         .map_err(|e| CliError::failed("the cartridge's manifest could not be read").context(e.to_string()))?;
     // A dev cartridge may declare caps the fabric does not know, but none of
     // its aliases may mean another cap upstream, and the types its caps name
@@ -232,7 +249,7 @@ async fn bundle_manifest(ctx: &Ctx, root: &std::path::Path, environment: &str) -
     for (key, dir) in staged_dirs(root)? {
         let record = cartridge_record(&dir)?;
         let entry = record.resolve_entry_point(&dir);
-        let cap_groups = ctx.host.probe_cap_groups(&entry).await.map_err(|e| {
+        let cap_groups = ctx.host.probe_cap_groups(&entry, record.interpreter_path().as_deref()).await.map_err(|e| {
             CliError::failed(format!("{} {} could not be asked for its caps", record.name, record.version))
                 .context(e.to_string())
                 .hint("the manifest is recorded before the cartridges are signed for their platform; a cartridge signed into the macOS app sandbox cannot be started outside its app")

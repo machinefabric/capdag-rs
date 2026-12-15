@@ -165,6 +165,17 @@ pub struct CartridgeJson {
     /// "discovered but incompatible" without loading it.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub fabric_manifest_version: u32,
+    /// The interpreter that runs a script entry, as an absolute path.
+    ///
+    /// `capdag dev install` records it for a script cartridge: the
+    /// interpreter of the project's own venv (`.venv`), else the one PATH
+    /// held when it read the cartridge's manifest. It is the interpreter that
+    /// has the cartridge's runtime installed, so every host starts the entry
+    /// under it ([`crate::bifaci::launch::launcher`]), from any shell and
+    /// under any app. Only a dev install records one; absent means the entry
+    /// is a program itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interpreter: Option<String>,
 }
 
 fn is_zero(v: &u64) -> bool {
@@ -272,6 +283,8 @@ impl<'de> Deserialize<'de> for CartridgeJson {
             package_size: u64,
             #[serde(default)]
             fabric_manifest_version: u32,
+            #[serde(default)]
+            interpreter: Option<String>,
         }
         let inner =
             serde_json::from_value::<CartridgeJsonInner>(value).map_err(D::Error::custom)?;
@@ -287,6 +300,7 @@ impl<'de> Deserialize<'de> for CartridgeJson {
             package_sha256: inner.package_sha256,
             package_size: inner.package_size,
             fabric_manifest_version: inner.fabric_manifest_version,
+            interpreter: inner.interpreter,
         })
     }
 }
@@ -312,6 +326,20 @@ pub enum CartridgeJsonError {
     EntryPointNotExecutable { path: PathBuf, entry: String },
     #[error("cartridge.json at {path}: entry path '{entry}' escapes version directory")]
     EntryPathEscape { path: PathBuf, entry: String },
+    /// `interpreter` is recorded by a dev install alone: a published
+    /// cartridge's entry is what its registry signed, and runs as itself.
+    #[error(
+        "cartridge.json at {path}: interpreter '{interpreter}' is recorded, but only a dev install \
+         records one, and this one names the registry {registry_url}"
+    )]
+    InterpreterNotDev { path: PathBuf, interpreter: String, registry_url: String },
+    #[error("cartridge.json at {path}: interpreter '{interpreter}' is not an absolute path")]
+    InterpreterNotAbsolute { path: PathBuf, interpreter: String },
+    #[error(
+        "cartridge.json at {path}: interpreter '{interpreter}' does not exist; run \
+         `capdag dev install` in the project again"
+    )]
+    InterpreterMissing { path: PathBuf, interpreter: String },
     #[error("failed to write cartridge.json at {path}: {source}")]
     WriteFailed {
         path: PathBuf,
@@ -392,6 +420,28 @@ impl CartridgeJson {
             });
         }
 
+        if let Some(interpreter) = &cartridge_json.interpreter {
+            if let Some(registry_url) = &cartridge_json.registry_url {
+                return Err(CartridgeJsonError::InterpreterNotDev {
+                    path: json_path,
+                    interpreter: interpreter.clone(),
+                    registry_url: registry_url.clone(),
+                });
+            }
+            if !Path::new(interpreter).is_absolute() {
+                return Err(CartridgeJsonError::InterpreterNotAbsolute {
+                    path: json_path,
+                    interpreter: interpreter.clone(),
+                });
+            }
+            if !Path::new(interpreter).is_file() {
+                return Err(CartridgeJsonError::InterpreterMissing {
+                    path: json_path,
+                    interpreter: interpreter.clone(),
+                });
+            }
+        }
+
         // Validate entry point exists
         let entry_path = version_dir.join(&cartridge_json.entry);
         if !entry_path.exists() {
@@ -448,6 +498,11 @@ impl CartridgeJson {
     /// Resolve the absolute path to the entry point binary.
     pub fn resolve_entry_point(&self, version_dir: &Path) -> PathBuf {
         version_dir.join(&self.entry)
+    }
+
+    /// The interpreter the entry runs under, when the install recorded one.
+    pub fn interpreter_path(&self) -> Option<PathBuf> {
+        self.interpreter.as_ref().map(PathBuf::from)
     }
 
     /// Write this `cartridge.json` to a version directory.
@@ -579,6 +634,7 @@ mod tests {
             package_sha256: "abc123".to_string(),
             package_size: 12345,
             fabric_manifest_version: 0,
+            interpreter: None,
         };
 
         let json = serde_json::to_string_pretty(&cj).unwrap();
@@ -611,6 +667,7 @@ mod tests {
             package_sha256: "abc123".to_string(),
             package_size: 12345,
             fabric_manifest_version: 0,
+            interpreter: None,
         };
         let json = serde_json::to_string(&cj).unwrap();
         // Wire form is lowercase (matches CartridgeChannel's
@@ -685,6 +742,7 @@ mod tests {
             package_sha256: String::new(),
             package_size: 0,
             fabric_manifest_version: 0,
+            interpreter: None,
         };
 
         let json = serde_json::to_string(&cj).unwrap();
@@ -746,6 +804,7 @@ mod tests {
             package_sha256: String::new(),
             package_size: 0,
             fabric_manifest_version: 0,
+            interpreter: None,
         };
         let serialized = serde_json::to_string(&cj).unwrap();
         assert!(
@@ -825,6 +884,7 @@ mod tests {
             package_sha256: String::new(),
             package_size: 0,
             fabric_manifest_version: 0,
+            interpreter: None,
         };
         let json = serde_json::to_string_pretty(&cj).unwrap();
         std::fs::write(dir.path().join("cartridge.json"), &json).unwrap();
@@ -856,6 +916,7 @@ mod tests {
             package_sha256: String::new(),
             package_size: 0,
             fabric_manifest_version: 0,
+            interpreter: None,
         };
         let json = serde_json::to_string_pretty(&cj).unwrap();
         std::fs::write(dir.path().join("cartridge.json"), &json).unwrap();
@@ -888,6 +949,7 @@ mod tests {
             package_sha256: String::new(),
             package_size: 0,
             fabric_manifest_version: 0,
+            interpreter: None,
         };
         cj.write_to_dir(dir.path()).unwrap();
 
@@ -923,6 +985,7 @@ mod tests {
             package_sha256: String::new(),
             package_size: 0,
             fabric_manifest_version: 0,
+            interpreter: None,
         };
         cj.write_to_dir(dir.path()).unwrap();
 
@@ -971,6 +1034,7 @@ mod tests {
             package_sha256: String::new(),
             package_size: 0,
             fabric_manifest_version: 0,
+            interpreter: None,
         };
         cj.write_to_dir(dir.path()).unwrap();
 
@@ -1007,6 +1071,7 @@ mod tests {
             package_sha256: String::new(),
             package_size: 0,
             fabric_manifest_version: 0,
+            interpreter: None,
         };
         cj.write_to_dir(dir.path()).unwrap();
 
@@ -1042,11 +1107,61 @@ mod tests {
             package_sha256: String::new(),
             package_size: 0,
             fabric_manifest_version: 0,
+            interpreter: None,
         };
         cj.write_to_dir(dir.path()).unwrap();
 
         let loaded = CartridgeJson::read_from_dir(dir.path(), &RegistryFolder::Dev).unwrap();
         assert!(loaded.is_dev_install());
+    }
+
+    // TEST7452: the interpreter a dev install records is held to what it is:
+    // an absolute path to an interpreter that is there, in a dev install. One
+    // that is gone says to install again; a relative one, or one in a
+    // registry's install (whose entry is the program its registry signed), is
+    // refused, naming the field.
+    #[test]
+    #[cfg(unix)]
+    fn test7452_a_recorded_interpreter_is_held_to_a_dev_install_and_an_absolute_path_that_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let entry = dir.path().join("cartridge.py");
+        std::fs::write(&entry, b"print('manifest')\n").unwrap();
+        std::fs::set_permissions(&entry, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let interpreter = dir.path().join("python");
+        std::fs::write(&interpreter, b"#!/bin/sh\n").unwrap();
+        let record = |interpreter: &str, registry_url: Option<&str>| CartridgeJson {
+            name: "tagger".to_string(),
+            version: "0.1.0".to_string(),
+            entry: "cartridge.py".to_string(),
+            installed_at: "2026-12-15T00:00:00Z".to_string(),
+            installed_from: Some(CartridgeInstallSource::Dev),
+            channel: CartridgeChannel::Nightly,
+            registry_url: registry_url.map(str::to_string),
+            source_url: String::new(),
+            package_sha256: String::new(),
+            package_size: 0,
+            fabric_manifest_version: 0,
+            interpreter: Some(interpreter.to_string()),
+        };
+
+        let recorded = interpreter.display().to_string();
+        record(&recorded, None).write_to_dir(dir.path()).unwrap();
+        let loaded = CartridgeJson::read_from_dir(dir.path(), &RegistryFolder::Dev).unwrap();
+        assert_eq!(loaded.interpreter_path(), Some(interpreter.clone()));
+
+        record("python3", None).write_to_dir(dir.path()).unwrap();
+        let err = CartridgeJson::read_from_dir(dir.path(), &RegistryFolder::Dev).unwrap_err();
+        assert!(matches!(err, CartridgeJsonError::InterpreterNotAbsolute { .. }), "{err}");
+
+        let gone = dir.path().join("gone").join("python").display().to_string();
+        record(&gone, None).write_to_dir(dir.path()).unwrap();
+        let err = CartridgeJson::read_from_dir(dir.path(), &RegistryFolder::Dev).unwrap_err();
+        assert!(matches!(err, CartridgeJsonError::InterpreterMissing { .. }), "{err}");
+        assert!(err.to_string().contains("capdag dev install"), "{err}");
+
+        record(&recorded, Some(TEST_REGISTRY)).write_to_dir(dir.path()).unwrap();
+        let err = CartridgeJson::read_from_dir(dir.path(), &registry_folder()).unwrap_err();
+        assert!(matches!(err, CartridgeJsonError::InterpreterNotDev { .. }), "{err}");
     }
 
     // TEST1248: Cartridge directory hashes stay stable across metadata changes and change on content edits.

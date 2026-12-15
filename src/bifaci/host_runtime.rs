@@ -451,6 +451,10 @@ pub enum ShutdownReason {
 #[derive(Debug, Clone)]
 pub struct RegisteredDirSpec {
     pub entry_point: PathBuf,
+    /// The interpreter a script entry is started under, as its install
+    /// recorded it ([`crate::DiscoveredCartridge::Directory`]'s
+    /// `interpreter`); `None` for a program.
+    pub interpreter: Option<PathBuf>,
     pub version_dir: PathBuf,
     pub id: String,
     pub channel: crate::bifaci::cartridge_repo::CartridgeChannel,
@@ -733,6 +737,10 @@ struct ManagedCartridge {
     /// Path to the cartridge entry point binary (empty for attached/pre-connected cartridges).
     /// For directory cartridges this is the resolved entry point from cartridge.json.
     path: PathBuf,
+    /// The interpreter a script entry is started under, as its install
+    /// recorded it ([`crate::CartridgeJson::interpreter`]); `None` for a
+    /// program, and for an attached cartridge.
+    interpreter: Option<PathBuf>,
     /// Version directory for directory-based cartridges.
     /// When set, identity hashing uses the full directory tree.
     /// When None, this is a legacy probe-based registration (cartridges path).
@@ -844,6 +852,7 @@ impl ManagedCartridge {
     /// silently merge release/nightly or different-registry artefacts.
     fn new_registered_binary(
         path: PathBuf,
+        interpreter: Option<PathBuf>,
         name: String,
         version: String,
         channel: crate::bifaci::cartridge_repo::CartridgeChannel,
@@ -854,6 +863,7 @@ impl ManagedCartridge {
             installed_cartridge_record_from_binary(&path, name, version, channel, registry_url);
         Self {
             path,
+            interpreter,
             cartridge_dir: None,
             bundle_sha256: None,
             process: None,
@@ -901,6 +911,7 @@ impl ManagedCartridge {
     /// it from the path.
     fn new_registered_dir(
         entry_point: PathBuf,
+        interpreter: Option<PathBuf>,
         cartridge_dir: PathBuf,
         id: String,
         channel: crate::bifaci::cartridge_repo::CartridgeChannel,
@@ -987,6 +998,7 @@ impl ManagedCartridge {
             };
         Self {
             path: entry_point,
+            interpreter,
             cartridge_dir: Some(cartridge_dir),
             bundle_sha256,
             process: None,
@@ -1028,6 +1040,7 @@ impl ManagedCartridge {
     ) -> Self {
         Self {
             path: PathBuf::new(),
+            interpreter: None,
             cartridge_dir: None,
             bundle_sha256: None,
             process: None,
@@ -1682,6 +1695,7 @@ impl CartridgeHostRuntime {
     pub fn register_cartridge(
         &mut self,
         path: &Path,
+        interpreter: Option<&Path>,
         name: &str,
         version: &str,
         channel: crate::bifaci::cartridge_repo::CartridgeChannel,
@@ -1691,6 +1705,7 @@ impl CartridgeHostRuntime {
         let groups_owned = cap_groups.to_vec();
         let cartridge = ManagedCartridge::new_registered_binary(
             path.to_path_buf(),
+            interpreter.map(Path::to_path_buf),
             name.to_string(),
             version.to_string(),
             channel,
@@ -1788,6 +1803,7 @@ impl CartridgeHostRuntime {
     pub fn register_cartridge_dir(
         &mut self,
         entry_point: &Path,
+        interpreter: Option<&Path>,
         version_dir: &Path,
         id: &str,
         channel: crate::bifaci::cartridge_repo::CartridgeChannel,
@@ -1798,6 +1814,7 @@ impl CartridgeHostRuntime {
     ) {
         let cartridge = ManagedCartridge::new_registered_dir(
             entry_point.to_path_buf(),
+            interpreter.map(Path::to_path_buf),
             version_dir.to_path_buf(),
             id.to_string(),
             channel,
@@ -3378,6 +3395,7 @@ impl CartridgeHostRuntime {
             }
             self.register_cartridge_dir(
                 &spec.entry_point,
+                spec.interpreter.as_deref(),
                 &spec.version_dir,
                 &spec.id,
                 spec.channel,
@@ -3453,7 +3471,7 @@ impl CartridgeHostRuntime {
 
         // Through the launcher: a dev cartridge's entry may be a script, and
         // a published one is a binary. See `bifaci::launch`.
-        let mut child = match crate::bifaci::launch::tokio_command(&cartridge.path)
+        let mut child = match crate::bifaci::launch::tokio_command(&cartridge.path, cartridge.interpreter.as_deref())
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped()) // Capture stderr for crash diagnostics
@@ -4898,6 +4916,7 @@ mod tests {
         let mut runtime = policed_host();
         runtime.register_cartridge(
             Path::new("/usr/bin/test-cartridge"),
+            None,
             "test-cartridge",
             "0.0.0",
             crate::bifaci::cartridge_repo::CartridgeChannel::Release,
@@ -4939,6 +4958,7 @@ mod tests {
         let mut runtime2 = policed_host();
         runtime2.register_cartridge(
             Path::new("/nonexistent/path/to/cartridge"),
+            None,
             "test",
             "0.0.0",
             crate::bifaci::cartridge_repo::CartridgeChannel::Release,
@@ -4973,6 +4993,7 @@ mod tests {
         let mut runtime = policed_host();
         runtime.register_cartridge_dir(
             &entry_point,
+            None,
             cartridge_dir.path(),
             "test",
             crate::bifaci::cartridge_repo::CartridgeChannel::Release,
@@ -5059,6 +5080,7 @@ mod tests {
         let mut runtime = policed_host();
         runtime.register_cartridge_dir(
             &entry_point,
+            None,
             cartridge_dir.path(),
             "cart",
             crate::bifaci::cartridge_repo::CartridgeChannel::Release,
@@ -6472,6 +6494,7 @@ mod tests {
         let mut runtime = policed_host();
         runtime.register_cartridge_dir(
             &first.path().join("twin"),
+            None,
             first.path(),
             "twin",
             crate::bifaci::cartridge_repo::CartridgeChannel::Release,
@@ -6482,6 +6505,7 @@ mod tests {
         );
         runtime.register_cartridge_dir(
             &other.path().join("other"),
+            None,
             other.path(),
             "other",
             crate::bifaci::cartridge_repo::CartridgeChannel::Release,
@@ -6496,6 +6520,7 @@ mod tests {
         );
         runtime.register_cartridge_dir(
             &second.path().join("twin"),
+            None,
             second.path(),
             "twin",
             crate::bifaci::cartridge_repo::CartridgeChannel::Release,
@@ -6853,6 +6878,7 @@ mod tests {
         ]);
         runtime.register_cartridge(
             &bin_path,
+            None,
             "thumbnailcartridge",
             "0.0.0",
             crate::bifaci::cartridge_repo::CartridgeChannel::Release,
@@ -6903,6 +6929,7 @@ mod tests {
 
         runtime.register_cartridge(
             &bin_path_1,
+            None,
             "extractcartridge",
             "0.0.0",
             crate::bifaci::cartridge_repo::CartridgeChannel::Release,
@@ -6911,6 +6938,7 @@ mod tests {
         );
         runtime.register_cartridge(
             &bin_path_2,
+            None,
             "ocrcartridge",
             "0.0.0",
             crate::bifaci::cartridge_repo::CartridgeChannel::Release,
@@ -6955,6 +6983,7 @@ mod tests {
         ]);
         runtime.register_cartridge(
             &bin_path,
+            None,
             "brokencartridge",
             "0.0.0",
             crate::bifaci::cartridge_repo::CartridgeChannel::Release,
@@ -7015,6 +7044,7 @@ mod tests {
         ]);
         runtime.register_cartridge(
             &bin_path,
+            None,
             "extractcartridge",
             "0.0.0",
             crate::bifaci::cartridge_repo::CartridgeChannel::Release,
@@ -7081,6 +7111,7 @@ mod tests {
         std::fs::write(&dormant_bin, b"#!/bin/false\n").expect("write binary");
         runtime.register_cartridge(
             &dormant_bin,
+            None,
             "not-running",
             "0.0.0",
             crate::bifaci::cartridge_repo::CartridgeChannel::Release,
@@ -7699,6 +7730,7 @@ mod tests {
             .sync_registered_roster(
                 vec![RegisteredDirSpec {
                     entry_point: entry.clone(),
+                    interpreter: None,
                     version_dir: dir.path().to_path_buf(),
                     id: "heldcart".to_string(),
                     channel: crate::bifaci::cartridge_repo::CartridgeChannel::Release,
@@ -7749,6 +7781,7 @@ mod tests {
         let mut runtime = policed_host();
         runtime.register_cartridge_dir(
             &entry,
+            None,
             dir.path(),
             "stalecart",
             crate::bifaci::cartridge_repo::CartridgeChannel::Release,
@@ -7841,6 +7874,7 @@ mod tests {
         let mut runtime = policed_host();
         runtime.register_cartridge_dir(
             &entry,
+            None,
             dir.path(),
             "dropcart",
             crate::bifaci::cartridge_repo::CartridgeChannel::Release,
@@ -7943,6 +7977,7 @@ mod tests {
         let mut runtime = policed_host();
         runtime.register_cartridge_dir(
             &entry,
+            None,
             dir.path(),
             "retiring",
             crate::bifaci::cartridge_repo::CartridgeChannel::Release,
@@ -8014,6 +8049,7 @@ mod tests {
         let (outbound_tx, _outbound_rx) = mpsc::unbounded_channel();
         let spec = RegisteredDirSpec {
             entry_point: entry,
+            interpreter: None,
             version_dir: dir.path().to_path_buf(),
             id: "retiring".to_string(),
             channel: crate::bifaci::cartridge_repo::CartridgeChannel::Release,
@@ -8139,6 +8175,7 @@ mod tests {
                 .sync_roster(
                     vec![RegisteredDirSpec {
                         entry_point: entry_clone,
+                        interpreter: None,
                         version_dir: dir_path,
                         id: "latejoiner".to_string(),
                         channel: crate::bifaci::cartridge_repo::CartridgeChannel::Release,
@@ -8230,6 +8267,7 @@ mod tests {
         let mut runtime = policed_host();
         let mut cartridge = ManagedCartridge::new_registered_binary(
             PathBuf::from("/nonexistent/test-cartridge"),
+            None,
             "test-cartridge".to_string(),
             "1.0.0".to_string(),
             crate::bifaci::cartridge_repo::CartridgeChannel::Release,
@@ -8308,7 +8346,7 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn test12667_a_killed_process_is_collected_by_asking() {
-        let mut child = crate::bifaci::launch::tokio_command(std::path::Path::new("/bin/sleep"))
+        let mut child = crate::bifaci::launch::tokio_command(std::path::Path::new("/bin/sleep"), None)
             .arg("300")
             .kill_on_drop(true)
             .spawn()
@@ -8348,6 +8386,7 @@ mod tests {
         let mut runtime = policed_host();
         let mut cartridge = ManagedCartridge::new_registered_binary(
             PathBuf::from("/nonexistent/test-cartridge"),
+            None,
             "test-cartridge".to_string(),
             "1.0.0".to_string(),
             crate::bifaci::cartridge_repo::CartridgeChannel::Release,
@@ -8582,6 +8621,7 @@ mod tests {
         let mut runtime = policed_host();
         runtime.register_cartridge(
             &entry,
+            None,
             "brokencartridge",
             "0.0.0",
             crate::bifaci::cartridge_repo::CartridgeChannel::Release,

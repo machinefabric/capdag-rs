@@ -9,15 +9,15 @@ logic, delegate the model.
 Neither of those is available to `cargo test`: a test build has no bundled
 cartridge tree, and a real model cartridge would download weights, want a GPU,
 and make the test non-hermetic. This provides the same CAP with a deterministic
-keyword rule instead of a model, and the e2e supplies it with `--dev-bin` — the
+keyword rule instead of a model. The e2e supplies it with `--dev-bin` — the
 affordance that substitutes a local cartridge binary, so the host is assembled
-the way production assembles it with one participant swapped.
-
-It is NOT a dev cartridge and is never installed with `capdag dev install`; the
-only dev cartridge in that test is the scaffolded one. What it proves is the wiring — that the peer
-call routes, that arguments arrive addressed by media URN, and that progress the
-peer reports is forwarded — none of which depends on the answer coming from
-inference.
+the way production assembles it with one participant swapped. The stub suite,
+which runs a scaffold's printed next steps exactly as printed, installs it with
+`capdag dev install` as the machine's provider of `classify-en`, the one a
+developer has installed before following them. What it proves is the wiring —
+that the peer call routes, that arguments arrive addressed by media URN, and
+that progress the peer reports is forwarded — none of which depends on the
+answer coming from inference.
 """
 
 import json
@@ -30,15 +30,16 @@ from capdag.urn.cap_urn import CapUrn
 from ops import DryContext, Op, OpMetadata, WetContext
 
 
-# The cap the scaffolded cartridge peer-calls, verbatim. If this string and the
-# stub's ever diverge, the peer call stops routing and this fixture is the place
-# that says so.
+# The cap the scaffolded cartridge peer-calls, verbatim: the fabric's
+# `classify-en`, which is what lets it be dev-installed under that alias. If
+# this string and the stub's ever diverge, the peer call stops routing and this
+# fixture is the place that says so.
 CLASSIFY_CAP = (
-    'cap:classify;constrained;in="media:enc=utf8";language=en;'
+    'cap:classify;constrained;in="media:enc=utf8;text=prose";language=en;'
     'out="media:enc=utf8;fmt=json;record;semantic-judgment"'
 )
 
-ITEM_MEDIA = "media:enc=utf8"
+ITEM_MEDIA = "media:enc=utf8;text=prose"
 LABELS_MEDIA = "media:enc=utf8;label-set"
 JUDGMENT_MEDIA = "media:enc=utf8;fmt=json;record;semantic-judgment"
 

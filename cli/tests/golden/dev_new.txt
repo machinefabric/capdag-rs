@@ -6,5 +6,7 @@ exit: 0
 Made the Python cartridge 'made-cartridge' at ./made-cartridge
 Next:
   cd ./made-cartridge
+  python3 -m venv .venv
+  .venv/bin/python -m pip install capdag
   capdag dev install
   echo "I love this" | capdag run '[in -> made-cartridge -> out]' -

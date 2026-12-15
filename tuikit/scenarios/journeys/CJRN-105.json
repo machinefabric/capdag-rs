@@ -1,0 +1,24 @@
+{
+  "title": "Install the project in its own folder, as `capdag dev new` says to",
+  "world": "builder",
+  "cwd": "sentiment",
+  "args": ["dev", "install"],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "stdout": ["dev/sentiment/0.1.0"],
+        "shown": [
+          "Installed the dev cartridge 'sentiment' 0.1.0 at",
+          "Run it: capdag run '[in -> sentiment -> out]' <input>"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 0,
+        "stdout": ["\"type\":\"cartridge\"", "\"id\":\"sentiment\"", "\"state\":\"dev\""]
+      }
+    }
+  }
+}

@@ -686,7 +686,9 @@ impl<'a> World<'a> {
         }
         let mut caps = Vec::new();
         for binary in &self.dev_bins {
-            let manifest = self.ctx.host.dev_entry_manifest(binary).map_err(|e| {
+            // A bare binary given by path: a script among them runs under the
+            // interpreter PATH holds, as it would from a shell.
+            let manifest = self.ctx.host.dev_entry_manifest(binary, None).map_err(|e| {
                 CliError::failed(format!("--dev-bin {}: what it provides could not be read", binary.display()))
                     .context(e.to_string())
             })?;

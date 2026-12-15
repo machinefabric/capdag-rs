@@ -340,8 +340,12 @@ impl Host for EngineHost {
         capdag::dev::project_entry(project).map_err(HostError::engine)
     }
 
-    fn dev_entry_manifest(&self, entry: &Path) -> Result<CapManifest, HostError> {
-        capdag::dev::read_entry_manifest(entry).map_err(HostError::engine)
+    fn dev_project_interpreter(&self, project: &Path, entry: &Path) -> Result<Option<PathBuf>, HostError> {
+        capdag::dev::project_interpreter(project, entry).map_err(HostError::engine)
+    }
+
+    fn dev_entry_manifest(&self, entry: &Path, interpreter: Option<&Path>) -> Result<CapManifest, HostError> {
+        capdag::dev::read_entry_manifest(entry, interpreter).map_err(HostError::engine)
     }
 
     fn install_dev_cartridge(&self, project: &Path, manifest: &CapManifest) -> Result<PathBuf, HostError> {
@@ -349,8 +353,8 @@ impl Host for EngineHost {
             .map_err(HostError::engine)
     }
 
-    async fn probe_cap_groups(&self, entry: &Path) -> Result<Vec<CapGroup>, HostError> {
-        capdag::probe_cartridge_cap_groups(entry).await.map_err(HostError::engine)
+    async fn probe_cap_groups(&self, entry: &Path, interpreter: Option<&Path>) -> Result<Vec<CapGroup>, HostError> {
+        capdag::probe_cartridge_cap_groups(entry, interpreter).await.map_err(HostError::engine)
     }
 
     async fn self_update(&self, current: &str) -> Result<Update, HostError> {

@@ -64,7 +64,8 @@ impl Player {
         }
         // What the command keeps in a temporary directory is kept in the
         // journey's, and goes with it.
-        command.args(&journey.args).current_dir(dir).env("TMPDIR", dir);
+        let cwd = journey.cwd.as_ref().map_or_else(|| dir.to_path_buf(), |cwd| dir.join(cwd));
+        command.args(&journey.args).current_dir(cwd).env("TMPDIR", dir);
         if mode.on_terminal() {
             // A person's terminal: no CI to make the command keep to plain lines.
             command.env_remove("CI").env("TERM", "xterm-256color");
@@ -82,6 +83,14 @@ impl Player {
             .ok_or_else(|| format!("the journey is not played in {} mode", mode.name()))?;
         let world = self.scenarios.world(&journey.world)?;
         world.write_files(dir)?;
+        if let Some(cwd) = &journey.cwd {
+            if !dir.join(cwd).is_dir() {
+                return Err(format!(
+                    "the journey is run in {cwd}, and the world '{}' makes no such folder",
+                    journey.world
+                ));
+            }
+        }
         let command = self.command(journey, mode, dir);
         match mode {
             Mode::Plain | Mode::Json => on_pipes(command, watching.is_some()),
