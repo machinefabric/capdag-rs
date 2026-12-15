@@ -4,6 +4,6 @@ exit: 1
 --- stderr ---
 ✗ in.txt  1 step · <time> · failed
   ask failed
-error: ask needs a cartridge that is not on this machine, and --offline was given
-  no cartridge on this machine provides cap:in="media:enc=utf8";test-dag-nobody;out="media:dag-failed;enc=utf8", and the run is offline, so the registry was not asked for one
+error: ask needs a cartridge that cannot be run offline
+  no cartridge on this machine is known to provide cap:in="media:enc=utf8";test-dag-nobody;out="media:dag-failed;enc=utf8": no manifest of https://cartridges.golden.invalid is kept here, and --offline was given
 hint: drop --offline

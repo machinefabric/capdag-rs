@@ -1372,9 +1372,10 @@ fn test24006_run_failed_model_download() { golden("test24006_run_failed_model_do
 #[test]
 fn test24007_run_failed_cartridge_missing() { golden("test24007_run_failed_cartridge_missing", "run_failed_cartridge_missing") }
 
-// TEST24008: offline, a step that needs a cartridge not on this machine says
-// that the run was offline, and the next step is to drop --offline: the
-// registry, which the engine is bound to, was not asked.
+// TEST24008: offline, a step that needs a cartridge this machine knows of no
+// provider for says it cannot be run offline, and why: no manifest of the
+// registry the engine is bound to is kept here, and the registry was not
+// asked; the next step is to drop --offline.
 #[test]
 fn test24008_run_failed_offline() { golden("test24008_run_failed_offline", "run_failed_offline") }
 

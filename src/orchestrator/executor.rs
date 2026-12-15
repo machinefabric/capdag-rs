@@ -240,6 +240,15 @@ pub enum ExecutionError {
         reason: String,
     },
 
+    /// A cartridge of the registry cannot be run with no network — the
+    /// command is offline, or the registry cannot be reached — on what this
+    /// machine last verified: it is not installed, or no manifest of the
+    /// registry is kept, or the kept manifest does not list the installed
+    /// version. `reason` says which, naming the cartridge; `hint` is the
+    /// command that brings it once connected.
+    #[error("{reason}")]
+    CartridgeOffline { reason: String, hint: String },
+
     /// A cap invocation failed. `code`/`class` carry the failure identity
     /// DECLARED at the emit source (docs/failure-taxonomy.md) — read from the
     /// ERR frame, never re-derived from message text. Engine-detected
@@ -391,6 +400,7 @@ impl ExecutionError {
             | ExecutionError::CartridgeDownloadFailed(_)
             | ExecutionError::CartridgeNotChosen { .. }
             | ExecutionError::CartridgeRefused { .. }
+            | ExecutionError::CartridgeOffline { .. }
             | ExecutionError::CartridgeUnavailable { .. }
             | ExecutionError::FabricRegistryError(_) => AttributionClass::Environment,
             ExecutionError::NoIncomingData { .. }
@@ -408,6 +418,7 @@ impl ExecutionError {
         match self {
             ExecutionError::StepFailed { source, .. } => source.failure_code(),
             ExecutionError::CartridgeExecutionFailed { code, .. } => code.as_deref(),
+            ExecutionError::CartridgeOffline { .. } => Some(crate::EngineCode::CartridgeOffline.as_str()),
             _ => None,
         }
     }
@@ -430,6 +441,7 @@ impl ExecutionError {
         match self {
             ExecutionError::StepFailed { source, .. } => source.failure_hint(),
             ExecutionError::CartridgeExecutionFailed { hint, .. } => hint.as_deref(),
+            ExecutionError::CartridgeOffline { hint, .. } => Some(hint),
             _ => None,
         }
     }
@@ -843,6 +855,12 @@ struct DevCartridge {
     manifest: CapManifest,
 }
 
+/// A registry's host, as a person names it: its URL without the scheme or a
+/// trailing slash.
+fn registry_host(url: &str) -> &str {
+    url.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/')
+}
+
 /// Manages cartridge discovery, download, and caching.
 pub struct CartridgeManager {
     cartridge_repo: CartridgeRepo,
@@ -871,7 +889,30 @@ pub struct CartridgeManager {
     fabric_manifest_version: u32,
     /// The dev cartridges this manager was given, by entry point.
     dev_cartridges: HashMap<PathBuf, DevCartridge>,
+    /// Whether the registry may be asked: [`Reach::Online`] until the
+    /// command says it is offline ([`Self::offline`]) or `init` finds the
+    /// registry unreachable. With no network, the cartridges installed from
+    /// it run as its manifest kept on this machine lists them.
+    reach: Reach,
+    /// Whether the registry's manifest kept on this machine is held: read and
+    /// verified at `init` when the manager has no network.
+    held: bool,
 }
+
+/// Whether a [`CartridgeManager`] asks its registry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Reach {
+    Online,
+    /// The command is offline: nothing is fetched.
+    Offline,
+    /// The registry gave no answer at `init`: what its sync came to.
+    Unreachable(String),
+}
+
+/// The registries this process has said are unreachable: each is said once,
+/// however many managers find it so.
+static SAID_UNREACHABLE: std::sync::Mutex<std::collections::BTreeSet<String>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
 
 impl CartridgeManager {
     pub fn new(
@@ -967,6 +1008,53 @@ impl CartridgeManager {
                     )
                 })
                 .collect(),
+            reach: Reach::Online,
+            held: false,
+        }
+    }
+
+    /// The same manager, offline: it asks its registry nothing, and runs the
+    /// cartridges installed from it as the registry's manifest kept on this
+    /// machine lists them ([`Self::init`]).
+    pub fn offline(mut self) -> Self {
+        self.reach = Reach::Offline;
+        self.cartridge_repo.set_offline(true);
+        self
+    }
+
+    /// What the registry's sync came to when it gave no answer at `init`:
+    /// the manager then runs as if offline.
+    pub fn unreachable(&self) -> Option<&str> {
+        match &self.reach {
+            Reach::Unreachable(why) => Some(why),
+            Reach::Online | Reach::Offline => None,
+        }
+    }
+
+    /// Whether the registry is asked nothing: the command is offline, or the
+    /// registry gave no answer.
+    fn without_network(&self) -> bool {
+        self.reach != Reach::Online
+    }
+
+    /// Why the registry is not asked, said as the end of a sentence.
+    fn why_not_asked(&self) -> String {
+        match &self.reach {
+            Reach::Offline => "--offline was given".to_string(),
+            Reach::Unreachable(_) => format!(
+                "{} cannot be reached",
+                self.registry_url.as_deref().map(registry_host).unwrap_or("the registry")
+            ),
+            Reach::Online => "the registry is asked".to_string(),
+        }
+    }
+
+    /// What brings a cartridge that cannot be run with no network, once
+    /// connected.
+    fn when_connected(&self, then: &str) -> String {
+        match &self.reach {
+            Reach::Offline => format!("drop --offline, or connect and run `{then}`"),
+            Reach::Unreachable(_) | Reach::Online => format!("connect, then run `{then}`"),
         }
     }
 
@@ -999,24 +1087,38 @@ impl CartridgeManager {
             }
         }
 
-        if let Some(registry_url) = self.registry_url.clone() {
-            // Manifest verification happens inside the fetch when trust is
-            // set: the `<url>.sig` sidecar must chain-verify over the exact
-            // fetched bytes before the manifest is cached.
-            self.cartridge_repo.set_trust(self.trust.clone()).await;
-            self.cartridge_repo
-                .sync_repos(&[registry_url.clone()])
-                .await;
-            // This manager's registry is mandatory — a sync failure (network,
-            // parse, or SIGNATURE) surfaces here with its real cause instead
-            // of a later misleading "cartridge not found".
-            // A registry this manager depends on must have VERIFIED. Any other
-            // verdict — unreachable, unsigned, a signature this build cannot
-            // read — means the cartridges it lists have unconfirmed
-            // provenance, and the state says which so the operator is not sent
-            // to the wrong remedy.
+        let Some(registry_url) = self.registry_url.clone() else {
+            return Ok(());
+        };
+        // Manifest verification happens inside the fetch when trust is set:
+        // the `<url>.sig` sidecar must chain-verify over the exact fetched
+        // bytes before the manifest is cached.
+        self.cartridge_repo.set_trust(self.trust.clone()).await;
+        if self.reach == Reach::Online {
+            self.cartridge_repo.sync_repos(&[registry_url.clone()]).await;
+            // This manager's registry is mandatory — a sync failure (parse,
+            // or SIGNATURE) surfaces here with its real cause instead of a
+            // later misleading "cartridge not found". A registry this manager
+            // depends on must have VERIFIED. Any other verdict — unsigned, a
+            // signature this build cannot read — means the cartridges it
+            // lists have unconfirmed provenance, and the state says which so
+            // the operator is not sent to the wrong remedy. A registry that
+            // gave no answer is not one whose answer was refused: what this
+            // machine last verified of it stands (no answer keeps the verdict
+            // held), and the manager goes on without the network, saying so
+            // once.
             let verdict = self.cartridge_repo.registry_verdict(&registry_url).await;
-            if !verdict.permits_attachment() {
+            if verdict.permits_attachment() {
+                if self.trust.is_some() {
+                    self.cartridge_repo.keep(&registry_url, &self.cartridge_dir).await.map_err(|e| {
+                        ExecutionError::HostError(format!(
+                            "the manifest of cartridge registry '{registry_url}' could not be kept on this machine: {e}"
+                        ))
+                    })?;
+                }
+                return Ok(());
+            }
+            if verdict.state != crate::bifaci::registry_verdict::RegistryVerdictState::Unreachable {
                 return Err(ExecutionError::HostError(format!(
                     "cartridge registry '{registry_url}' is {}: {}",
                     verdict.state.wire_name(),
@@ -1027,8 +1129,27 @@ impl CartridgeManager {
                     }
                 )));
             }
+            self.reach = Reach::Unreachable(verdict.detail.clone());
+            self.cartridge_repo.set_offline(true);
+            let first = SAID_UNREACHABLE
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .insert(registry_url.clone());
+            if first {
+                tracing::warn!(
+                    "{} cannot be reached; installed cartridges run as it last verified them",
+                    registry_host(&registry_url)
+                );
+            }
         }
-
+        // With no network, the registry is what this machine last verified
+        // of it: the manifest kept beside its charter. A kept manifest that
+        // does not verify is refused, as a fetched one would be.
+        self.held = self.cartridge_repo.load_kept(&registry_url, &self.cartridge_dir).await.map_err(|e| {
+            ExecutionError::HostError(format!(
+                "the manifest of cartridge registry '{registry_url}' kept on this machine cannot be used: {e}"
+            ))
+        })?;
         Ok(())
     }
 
@@ -1253,6 +1374,7 @@ impl CartridgeManager {
         let Some(registry_url) = self.registry_url.as_deref() else {
             return Err(ExecutionError::CartridgeNotFound { cap_urn: cap_urn.to_string() });
         };
+        self.registry_known(cap_urn)?;
         let serving = self
             .cartridge_repo
             .get_cartridges_serving(registry_url, self.channel, &request)
@@ -1288,6 +1410,28 @@ impl CartridgeManager {
             .await
     }
 
+    /// Whether what the registry lists is known, to look for what provides
+    /// `cap_urn` in: online, the manifest the sync verified; with no network,
+    /// the one kept on this machine. With no network and none kept, nothing
+    /// installed from the registry can be verified, and the refusal says so.
+    fn registry_known(&self, cap_urn: &str) -> Result<(), ExecutionError> {
+        if !self.without_network() || self.held {
+            return Ok(());
+        }
+        let registry = self.registry_url.as_deref().unwrap_or("the registry");
+        Err(ExecutionError::CartridgeOffline {
+            reason: format!(
+                "no cartridge on this machine is known to provide {cap_urn}: no manifest of {registry} is kept here, \
+                 and {}",
+                self.why_not_asked()
+            ),
+            hint: match &self.reach {
+                Reach::Offline => "drop --offline".to_string(),
+                Reach::Unreachable(_) | Reach::Online => "connect, then run it again".to_string(),
+            },
+        })
+    }
+
     /// The cartridges that provide a cap URN: a dev cartridge this manager
     /// was given, else its registry's. Of the registry's, the one that
     /// provides it, installed when it is not; of several, every one that is
@@ -1321,6 +1465,9 @@ impl CartridgeManager {
 
         // Else the registry's: the one cartridge that provides it, installed
         // when it is not; or, of several, every one installed.
+        if self.registry_url.is_some() {
+            self.registry_known(cap_urn)?;
+        }
         let suggestions = self.cartridge_repo.get_suggestions_for_cap(cap_urn).await;
         match suggestions.as_slice() {
             [] => Err(ExecutionError::CartridgeNotFound {
@@ -1376,8 +1523,12 @@ impl CartridgeManager {
     /// The installed version of cartridge `cartridge_id` from this manager's
     /// registry, installed first when none is. An installed version is
     /// verified against the registry's signed manifest before it is
-    /// answered; one that fails is removed and installed again.
+    /// answered; one that fails is removed and installed again. With no
+    /// network, nothing is installed or removed ([`Self::installed_offline`]).
     pub async fn installed_cartridge(&self, cartridge_id: &str) -> Result<InstalledCartridge, ExecutionError> {
+        if self.without_network() {
+            return self.installed_offline(cartridge_id).await;
+        }
         // Look for an existing installed cartridge in the registry-partitioned,
         // version-partitioned, channel-partitioned versioned layout:
         // `{cartridge_dir}/{slug}/v{cartridge_registry_version}/{channel}/{cartridge_id}/{version}/cartridge.json`.
@@ -1438,6 +1589,82 @@ impl CartridgeManager {
         }
 
         self.download_cartridge(cartridge_id).await
+    }
+
+    /// The installed version of cartridge `cartridge_id`, with no network:
+    /// verified against the registry's manifest kept on this machine — the
+    /// entry of the installed version itself, its binary and every library
+    /// its build loads, each by sha256, size and signature under a release
+    /// key that manifest authorizes. Nothing is downloaded or removed.
+    ///
+    /// Refused, saying why and what brings it once connected: when no
+    /// manifest of the registry is kept, when no version is installed, when
+    /// the kept manifest does not list the installed version or lists no
+    /// build of it for this platform. An installed version whose files do not
+    /// verify is [`ExecutionError::CartridgeRefused`]: what replaces it is the
+    /// registry's.
+    async fn installed_offline(&self, cartridge_id: &str) -> Result<InstalledCartridge, ExecutionError> {
+        let registry_url = self.registry_url_required(cartridge_id)?.to_string();
+        let install = format!("capdag cartridge install {cartridge_id}");
+        let refused = |reason: String| ExecutionError::CartridgeOffline { reason, hint: self.when_connected(&install) };
+        if !self.held {
+            return Err(refused(format!(
+                "{cartridge_id} cannot be verified: no manifest of {registry_url} is kept on this machine, and {}",
+                self.why_not_asked()
+            )));
+        }
+        let installed = self.installed_path(cartridge_id).await?.ok_or_else(|| {
+            refused(format!("{cartridge_id} is not installed on this machine, and {}", self.why_not_asked()))
+        })?;
+        let version = installed
+            .version_dir
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| {
+                ExecutionError::HostError(format!(
+                    "the installed {cartridge_id} is in {}, which names no version",
+                    installed.version_dir.display()
+                ))
+            })?
+            .to_string();
+        let info = self.cartridge_repo.get_cartridge(&registry_url, self.channel, cartridge_id).await;
+        let Some(listed) = info.as_ref().and_then(|info| info.versions.get(&version)) else {
+            return Err(refused(format!(
+                "{cartridge_id} {version} is not listed by the manifest {registry_url} last gave"
+            )));
+        };
+        let platform = detect_platform();
+        let build = listed.builds.iter().find(|build| build.platform == platform);
+        let Some(binary) = build.and_then(|build| build.binary.as_ref()) else {
+            return Err(refused(format!(
+                "{cartridge_id} {version} has no signed binary for {platform} in the manifest {registry_url} last gave"
+            )));
+        };
+        let artifacts =
+            Artifact::of_build(cartridge_id, binary, &build.expect("the binary is the build's").libraries);
+        let release_keys = self.release_keys(&registry_url, cartridge_id).await?;
+        for artifact in &artifacts {
+            let path = installed.version_dir.join(&artifact.installed_as);
+            let verified = fs::read(&path)
+                .map_err(|e| format!("its {} at {} could not be read: {e}", artifact.what, path.display()))
+                .and_then(|bytes| {
+                    artifact.verify(&release_keys, &registry_url, &bytes).map_err(|e| {
+                        format!(
+                            "its {} at {} failed verification against the manifest {registry_url} last gave: {e}",
+                            artifact.what,
+                            path.display()
+                        )
+                    })
+                });
+            if let Err(reason) = verified {
+                return Err(ExecutionError::CartridgeRefused {
+                    cartridge_id: cartridge_id.to_string(),
+                    version_dir: installed.version_dir.clone(),
+                    reason,
+                });
+            }
+        }
+        Ok(installed)
     }
 
     /// A cartridge's installed version, or `None` when no version is
@@ -5885,3 +6112,7 @@ mod tests {
         assert!(json.contains("declared by the group 'data' of datacartridge"), "{json}");
     }
 }
+
+#[cfg(test)]
+#[path = "offline_cartridges_tests.rs"]
+mod offline_cartridges_tests;

@@ -77,7 +77,7 @@ fn engine_said(code: EngineCode, class: AttributionClass, step: Option<&str>) ->
             format!("see what {who} needs: {}", info(step)),
         ),
         EngineCode::CartridgeOffline => {
-            said(format!("{who} needs a cartridge that is not on this machine, and --offline was given"), "drop --offline".to_string())
+            said(format!("{who} needs a cartridge that cannot be run offline"), "connect, then run it again".to_string())
         }
         EngineCode::CartridgeNotFound => said(
             format!("{cartridge} is not on this machine"),

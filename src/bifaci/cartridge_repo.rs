@@ -701,6 +701,34 @@ struct CartridgeRepoCache {
     repo_url: String,
 }
 
+/// The file a registry's last verified manifest is kept in, in the
+/// registry's folder of a cartridges root, beside its charter.
+pub const KEPT_MANIFEST_FILE: &str = "manifest.json";
+/// The file the signature of a kept manifest is kept in, beside it.
+pub const KEPT_MANIFEST_SIG_FILE: &str = "manifest.json.sig";
+
+/// A registry's manifest as it was last verified: its bytes and its signature
+/// envelope's, exactly as the registry served them. What a client with no
+/// network verifies its installed cartridges against.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptManifest {
+    pub manifest: Vec<u8>,
+    pub signature: Vec<u8>,
+}
+
+/// Why a registry's manifest could not be kept on this machine, or the one
+/// kept could not be held.
+#[derive(Debug, Error)]
+pub enum KeptManifestError {
+    /// A file of the kept manifest could not be written or read.
+    #[error("{} could not be {doing}: {error}", path.display())]
+    Io { path: std::path::PathBuf, doing: &'static str, error: std::io::Error },
+    /// There is nothing verified to keep, or what is kept is refused, as a
+    /// fetched manifest would be.
+    #[error(transparent)]
+    Refused(#[from] CartridgeRepoError),
+}
+
 /// Service for fetching and caching cartridge repository data
 pub struct CartridgeRepo {
     http_client: Client,
@@ -739,6 +767,37 @@ pub struct CartridgeRepo {
     /// The roots every registry's charter is verified against —
     /// MachineFabric's, which a build bakes.
     charter_trust: mg_srel::CharterTrust,
+    /// The manifest of each registry whose signature chain this repo last
+    /// verified, by URL, with its signature, as served: what
+    /// [`Self::keep`] writes to disk.
+    kept: Arc<RwLock<HashMap<String, KeptManifest>>>,
+}
+
+/// The release keys a manifest's signature envelope authorizes, once its
+/// chain verifies, under `trust`, over the manifest's exact bytes.
+fn verified_release_keys(
+    repo_url: &str,
+    envelope: &[u8],
+    manifest_bytes: &[u8],
+    trust: &mg_srel::Trust,
+) -> Result<Vec<(String, String)>> {
+    let chain = mg_srel::verify_manifest(envelope, manifest_bytes, trust, mg_srel::unix_now()).map_err(|e| {
+        CartridgeRepoError::ManifestChainFailed {
+            reason: e.reason().into(),
+            detail: format!("manifest signature chain verification FAILED for {repo_url}: {e}"),
+        }
+    })?;
+    Ok(chain.release_keys.into_iter().map(|key| (key.key_id, key.text)).collect())
+}
+
+/// Write `bytes` to `path` whole: into a file beside it, renamed over it.
+fn write_whole(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("kept");
+    let part = path.with_file_name(format!(".{name}.{}.part", std::process::id()));
+    std::fs::write(&part, bytes)?;
+    std::fs::rename(&part, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&part);
+    })
 }
 
 impl CartridgeInfo {
@@ -811,6 +870,7 @@ impl CartridgeRepo {
             expected_fabric_url: expected_fabric_url.into(),
             charters: Arc::new(RwLock::new(HashMap::new())),
             charter_trust,
+            kept: Arc::new(RwLock::new(HashMap::new())),
         }
     }
 
@@ -944,8 +1004,8 @@ impl CartridgeRepo {
 
     /// Fetch and chain-verify the manifest signature sidecar at
     /// `<manifest_url>.sig` over the exact `manifest_bytes`, returning the
-    /// trusted release keys. Every failure names its cause; none fall
-    /// through.
+    /// trusted release keys and the sidecar as served. Every failure names
+    /// its cause; none fall through.
     async fn verify_manifest_sidecar(
         &self,
         repo_url: &str,
@@ -953,7 +1013,7 @@ impl CartridgeRepo {
         cache_bust: u64,
         manifest_bytes: &[u8],
         trust: &mg_srel::Trust,
-    ) -> Result<Vec<(String, String)>> {
+    ) -> Result<(Vec<(String, String)>, Vec<u8>)> {
         // Same cache-bust token as the manifest fetch: signature verification
         // only holds over a COHERENT (manifest, sidecar) pair, and two
         // independently CDN-cached objects can come from different publishes.
@@ -981,12 +1041,8 @@ impl CartridgeRepo {
                 "Failed to read manifest signature sidecar {sidecar_url}: {e}"
             ))
         })?;
-        let chain = mg_srel::verify_manifest(&envelope, manifest_bytes, trust, mg_srel::unix_now())
-            .map_err(|e| CartridgeRepoError::ManifestChainFailed {
-                reason: e.reason().into(),
-                detail: format!("manifest signature chain verification FAILED for {repo_url}: {e}"),
-            })?;
-        Ok(chain.release_keys.into_iter().map(|key| (key.key_id, key.text)).collect())
+        let release_keys = verified_release_keys(repo_url, &envelope, manifest_bytes, trust)?;
+        Ok((release_keys, envelope.to_vec()))
     }
 
     /// Fetch a registry's charter from its anchor, then the channel-
@@ -1115,14 +1171,16 @@ impl CartridgeRepo {
         // sidecar's certificate-authorized release keys are retained for
         // binary artifact verification.
         let trust = self.trust.read().await.clone();
+        let mut signature = None;
         if let Some(trust) = trust {
-            let release_keys = self
+            let (release_keys, envelope) = self
                 .verify_manifest_sidecar(repo_url, manifest_url, cache_bust, &body_bytes, &trust)
                 .await?;
             self.verified_release_keys
                 .write()
                 .await
                 .insert(repo_url.to_string(), release_keys);
+            signature = Some(envelope);
         }
         let manifest: CartridgeRegistry = serde_json::from_slice(&body_bytes).map_err(|e| {
             // Truncate body sample for log readability but keep enough
@@ -1167,20 +1225,153 @@ impl CartridgeRepo {
             )));
         }
 
-        // Flatten via the server transformer so `channel` and
-        // `registry_url` are set on every CartridgeInfo and schema
-        // validation runs once at the entry point rather than smeared
-        // across the cache. The server stamps `registry_url` from the
-        // URL we just fetched the manifest from — verbatim string,
-        // identity comparison downstream is byte equality.
-        let server = CartridgeRepoServer::new(manifest, repo_url, &self.expected_fabric_url)
-            .map_err(|e| match e {
-                CartridgeRepoError::ParseError(detail) => CartridgeRepoError::ParseError(format!(
-                    "The manifest of {repo_url} at {manifest_url}: {detail}"
-                )),
-                other => other,
-            })?;
+        let response = self.flatten(repo_url, &format!("at {manifest_url}"), manifest)?;
+        // What was verified is kept, exactly as served: with no network, the
+        // cartridges installed from this registry are verified against it.
+        if let Some(signature) = signature {
+            self.kept
+                .write()
+                .await
+                .insert(repo_url.to_string(), KeptManifest { manifest: body_bytes.to_vec(), signature });
+        }
+        Ok(response)
+    }
+
+    /// A manifest of `repo_url`, read from `whence`, flattened via the server
+    /// transformer so `channel` and `registry_url` are set on every
+    /// CartridgeInfo and schema validation runs once at the entry point
+    /// rather than smeared across the cache. The server stamps
+    /// `registry_url` from the registry's URL — verbatim string, identity
+    /// comparison downstream is byte equality.
+    fn flatten(&self, repo_url: &str, whence: &str, manifest: CartridgeRegistry) -> Result<CartridgeRegistryResponse> {
+        let server = CartridgeRepoServer::new(manifest, repo_url, &self.expected_fabric_url).map_err(|e| match e {
+            CartridgeRepoError::ParseError(detail) => {
+                CartridgeRepoError::ParseError(format!("The manifest of {repo_url} {whence}: {detail}"))
+            }
+            other => other,
+        })?;
         server.get_cartridges()
+    }
+
+    /// The manifest of `repo_url` this repo last verified, with its
+    /// signature, exactly as the registry served them: `None` until a sync
+    /// of it verified, and for a repo with no signing trust set.
+    pub async fn kept_manifest(&self, repo_url: &str) -> Option<KeptManifest> {
+        self.kept.read().await.get(repo_url).cloned()
+    }
+
+    /// Write the manifest of `repo_url` this repo last verified, with its
+    /// signature, into the registry's folder of the cartridges root `root`
+    /// (`{root}/{slug}/`, [`KEPT_MANIFEST_FILE`] and
+    /// [`KEPT_MANIFEST_SIG_FILE`]), and its charter beside them, so the
+    /// folder proves itself. Each file is written whole or not at all: a
+    /// reader finds the pair it replaces or the new one. An error when there
+    /// is nothing verified to keep.
+    pub async fn keep(&self, repo_url: &str, root: &std::path::Path) -> std::result::Result<(), KeptManifestError> {
+        let kept = self.kept_manifest(repo_url).await.ok_or_else(|| {
+            CartridgeRepoError::ManifestUnsigned(format!(
+                "no manifest of {repo_url} has been verified, so none can be kept"
+            ))
+        })?;
+        let charter = self.charter(repo_url).await.ok_or_else(|| {
+            CartridgeRepoError::ParseError(format!("{repo_url} has no verified charter, so its folder is not known"))
+        })?;
+        let folder = root.join(&charter.charter.slug);
+        let written = |path: std::path::PathBuf, result: std::io::Result<()>| {
+            result.map_err(|error| KeptManifestError::Io { path, doing: "written", error })
+        };
+        written(folder.clone(), mg_srel::store(&charter, &folder))?;
+        // The signature first: a reader that finds the new manifest beside
+        // the old signature refuses the pair, and finds it whole on its next
+        // read; never a manifest it cannot verify kept as verified.
+        let signature_path = folder.join(KEPT_MANIFEST_SIG_FILE);
+        written(signature_path.clone(), write_whole(&signature_path, &kept.signature))?;
+        let manifest_path = folder.join(KEPT_MANIFEST_FILE);
+        written(manifest_path.clone(), write_whole(&manifest_path, &kept.manifest))?;
+        Ok(())
+    }
+
+    /// Hold `repo_url`'s manifest as it was last verified on this machine,
+    /// with no network: the one kept in its folder of the cartridges root
+    /// `root` ([`Self::keep`]). The folder is the one whose stored charter
+    /// verifies and names `repo_url`; the charter must name this client's
+    /// fabric, the manifest's signature must chain-verify now under this
+    /// repo's trust, and the manifest must be `repo_url`'s and hold to the
+    /// schema, as a fetched one must. What it lists is then this repo's
+    /// cartridges of the registry, and its release keys the ones their files
+    /// verify under.
+    ///
+    /// `Ok(false)` when nothing is kept: no folder of the registry, no
+    /// manifest in it, or no signing trust set (nothing was verified to
+    /// keep). A kept manifest that does not verify is the error saying why.
+    pub async fn load_kept(&self, repo_url: &str, root: &std::path::Path) -> std::result::Result<bool, KeptManifestError> {
+        let Some(trust) = self.trust.read().await.clone() else {
+            return Ok(false);
+        };
+        let now = mg_srel::unix_now();
+        let Some((folder, charter)) = crate::bifaci::charter::find_registry_folder(
+            root,
+            repo_url,
+            &self.charter_trust,
+            crate::bifaci::trust::RegistryKind::Cartridges,
+            Some(trust.label.as_str()),
+            now,
+        ) else {
+            return Ok(false);
+        };
+        let manifest_path = folder.join(KEPT_MANIFEST_FILE);
+        let read = |path: &std::path::Path| match std::fs::read(path) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(KeptManifestError::Io { path: path.to_path_buf(), doing: "read", error }),
+        };
+        let Some(manifest_bytes) = read(&manifest_path)? else {
+            return Ok(false);
+        };
+        let signature_path = folder.join(KEPT_MANIFEST_SIG_FILE);
+        let signature = read(&signature_path)?.ok_or_else(|| {
+            CartridgeRepoError::ManifestUnsigned(format!(
+                "the manifest of {repo_url} kept at {} has no signature beside it",
+                manifest_path.display()
+            ))
+        })?;
+        let fabric = crate::bifaci::charter::fabric_of(&charter.charter);
+        if fabric != Some(self.expected_fabric_url.as_str()) {
+            return Err(CartridgeRepoError::CharterRefused {
+                reason: ChainFailureReason::CharterFabricMismatch,
+                detail: format!(
+                    "the charter of {repo_url} names the fabric {:?}, and this client resolves caps against {}",
+                    fabric, self.expected_fabric_url
+                ),
+            }
+            .into());
+        }
+        let release_keys = verified_release_keys(repo_url, &signature, &manifest_bytes, &trust)?;
+        let whence = format!("kept at {}", manifest_path.display());
+        let manifest: CartridgeRegistry = serde_json::from_slice(&manifest_bytes).map_err(|e| {
+            CartridgeRepoError::ParseError(format!("The manifest of {repo_url} {whence} did not parse: {e}"))
+        })?;
+        if manifest.registry_url != repo_url {
+            return Err(CartridgeRepoError::ParseError(format!(
+                "The manifest of {repo_url} {whence} declares registry_url='{}' — it must be the registry's \
+                 anchor, byte-for-byte",
+                manifest.registry_url
+            ))
+            .into());
+        }
+        let response = self.flatten(repo_url, &whence, manifest)?;
+        self.admit_charter(repo_url, charter).await?;
+        self.verified_release_keys.write().await.insert(repo_url.to_string(), release_keys);
+        Self::update_cache(&mut *self.caches.write().await, repo_url, response)?;
+        self.kept
+            .write()
+            .await
+            .insert(repo_url.to_string(), KeptManifest { manifest: manifest_bytes, signature });
+        self.registry_verdicts
+            .write()
+            .await
+            .insert(repo_url.to_string(), RegistryVerdict::verified(repo_url, now as i64));
+        Ok(true)
     }
 
     /// Update cache from a registry response.
@@ -1260,6 +1451,12 @@ impl CartridgeRepo {
                             e.verdict(repo_url, now)
                         }
                     }
+                }
+                // No answer, or none asked for: whoever reads the verdict
+                // says what it comes to, once.
+                Err(e @ (CartridgeRepoError::HttpError(_) | CartridgeRepoError::NetworkBlocked(_))) => {
+                    tracing::debug!("cartridge repo {} was not synced: {}", repo_url, e);
+                    e.verdict(repo_url, now)
                 }
                 Err(e) => {
                     tracing::error!("Failed to sync cartridge repo {}: {}", repo_url, e);

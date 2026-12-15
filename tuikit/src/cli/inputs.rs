@@ -126,6 +126,11 @@ pub fn detection_failure(file: &Path, error: capdag::InputResolverError) -> CliE
                 .context(two.to_string())
                 .hint(format!("say what it is: capdag run - --from <type> … < {}, or --input <name>=@<path>", file.display()))
         }
+        capdag::InputResolverError::FileTypesNotCached { reason, .. } => {
+            CliError::failed(format!("the type of '{}' could not be detected", file.display()))
+                .context(reason)
+                .hint("connect, then run `capdag cache refresh`")
+        }
         other => CliError::failed(format!("the type of '{}' could not be detected", file.display()))
             .context(other.to_string()),
     }

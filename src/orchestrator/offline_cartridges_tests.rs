@@ -1,0 +1,340 @@
+//! A cartridge installed from a registry, run with no network: against the
+//! registry's manifest this machine last verified, which a verified sync keeps
+//! beside the registry's charter.
+//!
+//! The registry is real: served over http on the loopback interface (which a
+//! charter may name for a test), its charter, its manifest and the cartridge's
+//! binary signed by a release line the tests make ([`crate::test_signing`]),
+//! and the manager under test fetches, verifies and installs from it as it
+//! does from a published one. "No network" is either the command's own
+//! `--offline` ([`CartridgeManager::offline`]) or a registry that takes every
+//! connection and closes it without a word.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use super::*;
+use crate::bifaci::cartridge_json::CartridgeJson;
+use crate::bifaci::cartridge_repo::{
+    CartridgeBinaryInfo, CartridgeBuild, CartridgeChannel, CartridgeChannelEntries, CartridgeDistributionInfo,
+    CartridgeRegistry, CartridgeRegistryChannels, CartridgeRegistryEntry, CartridgeVersionData, KEPT_MANIFEST_FILE,
+    KEPT_MANIFEST_SIG_FILE,
+};
+use crate::bifaci::charter::RegistryFolder;
+use crate::fabric::stub_registry::{Answer, StubRegistry};
+use crate::test_signing::Line;
+
+const FABRIC: &str = "https://fabric.example";
+const ID: &str = "testcart";
+const VERSION: &str = "1.0.0";
+const SLUG: &str = "cartridges.test";
+
+/// A registry publishing [`ID`] at [`VERSION`] for this platform, signed by
+/// `line`, served until it is taken down.
+struct Published {
+    line: Line,
+    stub: StubRegistry,
+    anchor: String,
+    down: Arc<AtomicBool>,
+    manifest: Vec<u8>,
+    signature: Vec<u8>,
+}
+
+impl Published {
+    async fn start() -> Published {
+        let line = Line::current();
+        let served: Arc<Mutex<HashMap<String, Vec<u8>>>> = Arc::new(Mutex::new(HashMap::new()));
+        let down = Arc::new(AtomicBool::new(false));
+        let stub = {
+            let served = Arc::clone(&served);
+            let down = Arc::clone(&down);
+            StubRegistry::start(move |path| {
+                if down.load(Ordering::SeqCst) {
+                    return Answer::Hangup;
+                }
+                let path = path.split('?').next().unwrap_or(path);
+                match served.lock().unwrap().get(path) {
+                    Some(body) => Answer::Body(body.clone()),
+                    None => Answer::Status(404),
+                }
+            })
+            .await
+        };
+        let anchor = format!("{}/cartridges", stub.anchor);
+        let (charter, charter_signature) = line.charter(serde_json::json!({
+            "format": "machinefabric-registry-charter/1",
+            "anchor": anchor,
+            "kind": "cartridges",
+            "slug": SLUG,
+            "environment": "prod",
+            "locations": { "manifest": format!("{anchor}/v{{registry_version}}/manifest") },
+            "fabric": FABRIC,
+            "issued_at": line.issued_at,
+            "not_after": null,
+        }));
+        let binary = b"#!/bin/sh\necho testcart\n".to_vec();
+        let manifest = manifest(&line, &anchor, &format!("{}/bin", stub.anchor), &binary);
+        let signature = line.sign(&manifest);
+        {
+            let mut table = served.lock().unwrap();
+            let manifest_path = format!("/cartridges/v{}/manifest", crate::CARTRIDGE_REGISTRY_VERSION);
+            table.insert("/cartridges/charter.json".to_string(), charter);
+            table.insert("/cartridges/charter.json.sig".to_string(), charter_signature);
+            table.insert(format!("{manifest_path}.sig"), signature.clone());
+            table.insert(manifest_path, manifest.clone());
+            table.insert("/bin".to_string(), binary.clone());
+        }
+        Published { line, stub, anchor, down, manifest, signature }
+    }
+
+    /// A manager of this registry installing into `dir`, online.
+    fn manager(&self, dir: &Path) -> CartridgeManager {
+        CartridgeManager::new(
+            dir.to_path_buf(),
+            Some(self.anchor.clone()),
+            CartridgeChannel::Release,
+            crate::FABRIC_MANIFEST_VERSION,
+            Vec::new(),
+            Some(self.line.trust()),
+            FABRIC.to_string(),
+            self.line.charter_trust(),
+        )
+    }
+
+    /// The registry takes every connection and closes it without a word.
+    fn take_down(&self) {
+        self.down.store(true, Ordering::SeqCst);
+    }
+
+    /// The registry's folder of the cartridges root `dir`.
+    fn folder(&self, dir: &Path) -> PathBuf {
+        dir.join(SLUG)
+    }
+
+    /// Where [`ID`] is installed at `version` under `dir`.
+    fn version_dir(&self, dir: &Path, version: &str) -> PathBuf {
+        self.folder(dir)
+            .join(format!("v{}", crate::CARTRIDGE_REGISTRY_VERSION))
+            .join("release")
+            .join(ID)
+            .join(version)
+    }
+}
+
+/// The registry's manifest: [`ID`] at [`VERSION`], its binary at `binary_url`.
+fn manifest(line: &Line, anchor: &str, binary_url: &str, binary: &[u8]) -> Vec<u8> {
+    use sha2::{Digest, Sha256};
+    let sha256 = format!("{:x}", Sha256::digest(binary));
+    let build = CartridgeBuild {
+        platform: detect_platform(),
+        packages: Some(vec![CartridgeDistributionInfo {
+            name: format!("{ID}-{VERSION}.tar.gz"),
+            sha256: sha256.clone(),
+            size: binary.len() as u64,
+            url: format!("{binary_url}.tar.gz"),
+            format: Some("targz".to_string()),
+        }]),
+        binary: Some(CartridgeBinaryInfo {
+            name: format!("{ID}-{VERSION}.bin"),
+            sha256,
+            size: binary.len() as u64,
+            url: binary_url.to_string(),
+            signature: line.release.minisign(binary),
+        }),
+        libraries: Vec::new(),
+    };
+    let entry = CartridgeRegistryEntry {
+        name: ID.to_string(),
+        description: "A cartridge of the test registry".to_string(),
+        author: "Tests".to_string(),
+        page_url: String::new(),
+        team_id: "TEAM".to_string(),
+        min_app_version: String::new(),
+        cap_groups: Vec::new(),
+        categories: Vec::new(),
+        tags: Vec::new(),
+        latest_version: VERSION.to_string(),
+        versions: HashMap::from([(
+            VERSION.to_string(),
+            CartridgeVersionData {
+                release_date: "2026-12-01".to_string(),
+                changelog: Vec::new(),
+                min_app_version: String::new(),
+                builds: vec![build],
+                notes_url: None,
+            },
+        )]),
+    };
+    let registry = CartridgeRegistry {
+        schema_version: crate::CARTRIDGE_REGISTRY_SCHEMA_VERSION.to_string(),
+        registry_version: crate::CARTRIDGE_REGISTRY_VERSION,
+        last_updated: "2026-12-01".to_string(),
+        registry_url: anchor.to_string(),
+        fabric_registry_url: FABRIC.to_string(),
+        channels: CartridgeRegistryChannels {
+            release: CartridgeChannelEntries { cartridges: HashMap::from([(ID.to_string(), entry)]) },
+            nightly: CartridgeChannelEntries::default(),
+        },
+    };
+    serde_json::to_vec(&registry).unwrap()
+}
+
+/// [`ID`] installed into `dir` from `published` by a manager online: what a
+/// `capdag cartridge install` does. Answers where it is.
+async fn installed(published: &Published, dir: &Path) -> PathBuf {
+    let mut manager = published.manager(dir);
+    manager.init().await.expect("the signed registry syncs");
+    manager.get_cartridge_path(ID).await.expect("the signed cartridge installs")
+}
+
+/// A manager of `published` for a command given `--offline`, initialised.
+async fn offline(published: &Published, dir: &Path) -> CartridgeManager {
+    let mut manager = published.manager(dir).offline();
+    manager.init().await.expect("an offline manager starts on what this machine holds");
+    manager
+}
+
+fn offline_reason(error: ExecutionError) -> (String, String) {
+    match error {
+        ExecutionError::CartridgeOffline { reason, hint } => (reason, hint),
+        other => panic!("not a cartridge that cannot be run offline: {other:?}"),
+    }
+}
+
+// TEST8531: a verified sync keeps the registry's manifest beside its charter,
+// exactly as served, with its signature; a cartridge installed then runs with
+// --offline, verified against that kept manifest, and nothing is asked of the
+// registry
+#[tokio::test]
+async fn test8531_an_installed_cartridge_runs_offline_on_the_manifest_kept_at_its_install() {
+    let published = Published::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = installed(&published, dir.path()).await;
+    let folder = published.folder(dir.path());
+    assert_eq!(std::fs::read(folder.join(KEPT_MANIFEST_FILE)).unwrap(), published.manifest, "kept as served");
+    assert_eq!(std::fs::read(folder.join(KEPT_MANIFEST_SIG_FILE)).unwrap(), published.signature, "with its signature");
+
+    let asked = published.stub.total_requests();
+    let manager = offline(&published, dir.path()).await;
+    assert_eq!(manager.get_cartridge_path(ID).await.expect("the installed cartridge runs offline"), path);
+    assert_eq!(published.stub.total_requests(), asked, "nothing is asked of the registry offline");
+}
+
+// TEST8533: a registry that cannot be reached puts the manager offline at its
+// start, once: the installed cartridge runs as the kept manifest lists it,
+// and nothing is downloaded or retried
+#[tokio::test]
+async fn test8533_an_unreachable_registry_runs_the_installed_cartridge_as_it_was_last_verified() {
+    let published = Published::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = installed(&published, dir.path()).await;
+    published.take_down();
+
+    let mut manager = published.manager(dir.path());
+    manager.init().await.expect("an unreachable registry is not a refused one");
+    assert!(manager.unreachable().is_some(), "the manager knows the registry gave no answer");
+    let asked = published.stub.total_requests();
+    assert_eq!(manager.get_cartridge_path(ID).await.expect("the installed cartridge runs"), path);
+    assert_eq!(published.stub.total_requests(), asked, "nothing more is asked of a registry found unreachable");
+}
+
+// TEST8534: with no network and no manifest of the registry kept, an
+// installed cartridge is not run: the refusal says why, and what brings the
+// manifest once connected
+#[tokio::test]
+async fn test8534_with_no_manifest_kept_an_installed_cartridge_is_refused_saying_why() {
+    let published = Published::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    installed(&published, dir.path()).await;
+    std::fs::remove_file(published.folder(dir.path()).join(KEPT_MANIFEST_FILE)).unwrap();
+
+    let manager = offline(&published, dir.path()).await;
+    let (reason, hint) = offline_reason(manager.get_cartridge_path(ID).await.unwrap_err());
+    assert_eq!(
+        reason,
+        format!("{ID} cannot be verified: no manifest of {} is kept on this machine, and --offline was given", published.anchor)
+    );
+    assert_eq!(hint, format!("drop --offline, or connect and run `capdag cartridge install {ID}`"));
+}
+
+// TEST8535: offline, an installed version the kept manifest does not list is
+// not run, and nothing is removed or installed in its place
+#[tokio::test]
+async fn test8535_an_installed_version_the_kept_manifest_does_not_list_is_refused() {
+    let published = Published::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    installed(&published, dir.path()).await;
+    let listed = published.version_dir(dir.path(), VERSION);
+    let other = published.version_dir(dir.path(), "0.9.0");
+    std::fs::rename(&listed, &other).unwrap();
+    let folder = RegistryFolder::open(&published.folder(dir.path()), &published.line.charter_trust(), Some("prod"), mg_srel::unix_now())
+        .expect("the stored charter verifies");
+    let mut record = CartridgeJson::read_from_dir(&other, &folder).unwrap();
+    record.version = "0.9.0".to_string();
+    record.write_to_dir(&other).unwrap();
+
+    let manager = offline(&published, dir.path()).await;
+    let (reason, _) = offline_reason(manager.get_cartridge_path(ID).await.unwrap_err());
+    assert_eq!(reason, format!("{ID} 0.9.0 is not listed by the manifest {} last gave", published.anchor));
+    assert!(other.is_dir(), "the installed version is left as it is");
+    assert!(!listed.exists(), "nothing is installed in its place");
+}
+
+// TEST8536: offline, an installed binary that is not the one the kept
+// manifest vouches for is refused as an installed cartridge that cannot be
+// used; it is not removed, and nothing is downloaded
+#[tokio::test]
+async fn test8536_offline_a_changed_installed_binary_is_refused_and_left_in_place() {
+    let published = Published::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = installed(&published, dir.path()).await;
+    let mut bytes = std::fs::read(&path).unwrap();
+    bytes[0] ^= 0x01;
+    std::fs::write(&path, &bytes).unwrap();
+
+    let asked = published.stub.total_requests();
+    let manager = offline(&published, dir.path()).await;
+    let error = manager.get_cartridge_path(ID).await.unwrap_err();
+    let (refused, version_dir) = error.refused_cartridge().expect("an installed cartridge that cannot be used");
+    assert_eq!(refused, ID);
+    assert_eq!(version_dir, published.version_dir(dir.path(), VERSION));
+    assert!(error.to_string().contains("failed verification against the manifest"), "{error}");
+    assert_eq!(std::fs::read(&path).unwrap(), bytes, "the installed bytes are left as they are");
+    assert_eq!(published.stub.total_requests(), asked, "nothing is downloaded offline");
+}
+
+// TEST8537: offline, a cartridge of the registry that is not installed is
+// refused, naming the command that installs it once connected
+#[tokio::test]
+async fn test8537_offline_a_cartridge_not_installed_is_refused_naming_its_install() {
+    let published = Published::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut manager = published.manager(dir.path());
+    manager.init().await.expect("the signed registry syncs");
+    assert!(published.folder(dir.path()).join(KEPT_MANIFEST_FILE).is_file(), "a verified sync keeps the manifest");
+
+    let manager = offline(&published, dir.path()).await;
+    let (reason, hint) = offline_reason(manager.get_cartridge_path(ID).await.unwrap_err());
+    assert_eq!(reason, format!("{ID} is not installed on this machine, and --offline was given"));
+    assert_eq!(hint, format!("drop --offline, or connect and run `capdag cartridge install {ID}`"));
+}
+
+// TEST8538: a kept manifest that is not the one its signature signs is
+// refused when the manager starts offline, as a fetched one would be
+#[tokio::test]
+async fn test8538_a_kept_manifest_its_signature_does_not_sign_is_refused() {
+    let published = Published::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    installed(&published, dir.path()).await;
+    let kept = published.folder(dir.path()).join(KEPT_MANIFEST_FILE);
+    let mut bytes = std::fs::read(&kept).unwrap();
+    let at = bytes.iter().position(|b| *b == b'T').expect("the manifest names its team");
+    bytes[at] = b'X';
+    std::fs::write(&kept, bytes).unwrap();
+
+    let mut manager = published.manager(dir.path()).offline();
+    let error = manager.init().await.unwrap_err();
+    assert!(error.to_string().contains("kept on this machine cannot be used"), "{error}");
+    assert!(error.to_string().contains("signature chain verification FAILED"), "{error}");
+}

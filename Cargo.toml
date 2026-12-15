@@ -89,7 +89,9 @@ capture = ["dep:ffmpeg-bundle", "dep:image"]
 test-fixtures = []
 
 [dev-dependencies]
-# Signing the self-update tests' fixture releases.
+# Signing the tests' fixture releases and registries (test_signing): the
+# minisign signature of an artifact signs its BLAKE2b-512.
+blake2 = "0.10"
 ed25519-dalek = "2"
 serial_test = "3.0"
 tempfile = "3.10"
@@ -111,7 +113,7 @@ description = "Core capability URN and definition system for CapDAG"
 edition = "2021"
 license = "MIT"
 name = "capdag"
-version = "1.1213.53"
+version = "1.1214.62"
 # The command and its terminal interface are crates of their own, beside the
 # library in this repository's workspace.
 exclude = ["tuikit", "cli"]

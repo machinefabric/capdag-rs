@@ -296,7 +296,36 @@ where
     make_request().await
 }
 
-/// A whole response body, with its status, fetched under the retry `policy`.
+/// Whether a host a set of fetches shares has answered: once one fetch
+/// spends its tries with no answer from it (a timeout, a failed connection, a
+/// request that could not be sent), it is unreachable, and every fetch that
+/// shares this stops before its next try. What the failed fetch came to is
+/// kept, once: the first fetch to find the host unreachable marks it.
+#[derive(Debug, Default)]
+pub struct Reachability {
+    unreachable: std::sync::OnceLock<String>,
+}
+
+impl Reachability {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// What the fetch that found the host unreachable came to, once one has.
+    pub fn unreachable(&self) -> Option<&str> {
+        self.unreachable.get().map(String::as_str)
+    }
+
+    /// Mark the host unreachable, with what the fetch that found it so came
+    /// to. True for the fetch that marked it; a host marked already keeps
+    /// the first account.
+    pub fn mark_unreachable(&self, why: String) -> bool {
+        self.unreachable.set(why).is_ok()
+    }
+}
+
+/// A whole response body, with its status, fetched under the retry `policy`,
+/// from a host whose fetches share `reach`.
 ///
 /// [`retry_request`] rides out what goes wrong before a response arrives. A
 /// body that breaks off part-way goes wrong AFTER one: the status was 200, the
@@ -307,12 +336,21 @@ where
 /// failed. So here an attempt is the whole exchange: a fresh request, read to
 /// its end.
 ///
+/// The host's fetches share what they learn of it. When this fetch's tries
+/// run out with no answer (a timeout, a failed connection, a request that
+/// could not be sent), the host is marked unreachable in `reach`, and a fetch
+/// that finds it marked tries no more: it returns its last outcome as it was.
+/// The tries are noted at debug level only: whoever reads `reach` says once
+/// what the host's being unreachable comes to, and a try that succeeded is no
+/// news. The caller checks `reach` before the first try.
+///
 /// The status comes back with the body, as [`retry_request`] returns the
 /// response: success or a permanent status, for the caller to interpret. When
 /// the attempts are spent, the last outcome is returned as it was.
 pub async fn retry_body<F, Fut>(
     policy: &RetryPolicy,
     label: &str,
+    reach: &Reachability,
     mut make_request: F,
 ) -> reqwest::Result<(StatusCode, Vec<u8>)>
 where
@@ -323,39 +361,64 @@ where
     let mut attempt = 0;
     loop {
         let last = attempt + 1 >= attempts;
-        let (reason, retry_after) = match classify(make_request().await) {
+        let (reason, retry_after, outcome) = match classify(make_request().await) {
             Attempt::Done(result) => match read_whole(result?).await {
                 Ok(read) => return Ok(read),
                 Err(error) if last || !broke_off(&error) => return Err(error),
-                Err(error) => (format!("the body broke off: {error}"), None),
+                Err(error) => (format!("the body broke off: {error}"), None, Err(error)),
             },
-            Attempt::Retry {
-                reason,
-                retry_after,
-                result,
-            } => {
-                if last {
-                    // The real last outcome — the genuine 503 and its body, or
-                    // the transport error — exactly as `retry_request` does.
-                    return read_whole(result?).await;
-                }
-                (reason, retry_after)
+            Attempt::Retry { reason, retry_after, result } => {
+                let outcome = match result {
+                    Ok(response) => read_whole(response).await,
+                    Err(error) => Err(error),
+                };
+                (reason, retry_after, outcome)
             }
         };
+        if last {
+            // The real last outcome — the genuine 503 and its body, or the
+            // transport error — exactly as `retry_request` does. A transport
+            // error here is the host giving no answer to any try.
+            if let Err(error) = &outcome {
+                if is_transient_transport(error) {
+                    reach.mark_unreachable(error_chain(error));
+                }
+            }
+            return outcome;
+        }
+        if reach.unreachable().is_some() {
+            return outcome;
+        }
         let base = match retry_after {
             Some(server) => server.min(policy.retry_after_cap),
             None => policy.backoff_for(attempt),
         };
         let wait = jitter(base);
-        tracing::warn!(
+        tracing::debug!(
             "{label}: attempt {}/{} failed ({reason}); retrying in {} ms",
             attempt + 1,
             attempts,
             wait.as_millis()
         );
         tokio::time::sleep(wait).await;
+        if reach.unreachable().is_some() {
+            return outcome;
+        }
         attempt += 1;
     }
+}
+
+/// A reqwest error with what it came from: reqwest's own text names the URL,
+/// and its sources say what happened on the connection.
+fn error_chain(error: &reqwest::Error) -> String {
+    let mut detail = error.to_string();
+    let mut source = std::error::Error::source(error);
+    while let Some(inner) = source {
+        detail.push_str(": ");
+        detail.push_str(&inner.to_string());
+        source = inner.source();
+    }
+    detail
 }
 
 async fn read_whole(response: Response) -> reqwest::Result<(StatusCode, Vec<u8>)> {
@@ -583,7 +646,7 @@ mod tests {
     async fn test12499_a_body_that_breaks_off_is_fetched_again() {
         let (url, hits) = broken_off_server(vec![(200, MANIFEST, 10), (200, MANIFEST, MANIFEST.len())]).await;
         let client = reqwest::Client::new();
-        let (status, body) = retry_body(&fast_policy(), "test", || client.get(&url).send())
+        let (status, body) = retry_body(&fast_policy(), "test", &Reachability::new(), || client.get(&url).send())
             .await
             .expect("the second, whole body comes back");
         assert_eq!(status, StatusCode::OK);
@@ -598,10 +661,64 @@ mod tests {
     async fn test12500_a_body_that_always_breaks_off_is_an_error() {
         let (url, hits) = broken_off_server(vec![(200, MANIFEST, 10); 4]).await;
         let client = reqwest::Client::new();
-        let error = retry_body(&fast_policy(), "test", || client.get(&url).send())
+        let error = retry_body(&fast_policy(), "test", &Reachability::new(), || client.get(&url).send())
             .await
             .expect_err("no whole body ever arrived");
         assert!(broke_off(&error), "the error is the broken-off read: {error}");
         assert_eq!(hits.load(Ordering::SeqCst), 4, "every attempt was made");
+    }
+
+    /// The address of a port nothing listens on: bound, then let go.
+    fn a_closed_port() -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener);
+        format!("http://{addr}/")
+    }
+
+    // TEST8527: a host that never answers is marked unreachable once a fetch's
+    // tries run out, and a later fetch from it that finds no answer either
+    // makes one try and stops: the host's fetches share what they learn of it.
+    #[tokio::test]
+    async fn test8527_a_host_that_never_answers_is_marked_and_not_tried_again() {
+        let url = a_closed_port();
+        let client = reqwest::Client::new();
+        let reach = Reachability::new();
+        let tries = AtomicU32::new(0);
+        let first = retry_body(&fast_policy(), "first", &reach, || {
+            tries.fetch_add(1, Ordering::SeqCst);
+            client.get(&url).send()
+        })
+        .await
+        .expect_err("nothing listens there");
+        assert!(is_transient_transport(&first), "the failure is the connection: {first}");
+        assert_eq!(tries.load(Ordering::SeqCst), 4, "the first fetch spends its tries");
+        let marked = reach.unreachable().expect("the host is marked unreachable").to_string();
+        assert!(marked.contains(&url.trim_end_matches('/').replace("http://", "")), "the mark says where: {marked}");
+
+        let tries = AtomicU32::new(0);
+        retry_body(&fast_policy(), "second", &reach, || {
+            tries.fetch_add(1, Ordering::SeqCst);
+            client.get(&url).send()
+        })
+        .await
+        .expect_err("still nothing listens there");
+        assert_eq!(tries.load(Ordering::SeqCst), 1, "a host marked unreachable is not retried");
+        assert_eq!(reach.unreachable(), Some(marked.as_str()), "the first account is kept");
+    }
+
+    // TEST8528: an answer is not the host lost: a fetch whose tries all end in
+    // a 503 returns it, and the host is not marked unreachable.
+    #[tokio::test]
+    async fn test8528_a_host_that_answers_an_error_is_not_marked_unreachable() {
+        let (url, hits) = broken_off_server(vec![(503, "busy", 4); 4]).await;
+        let client = reqwest::Client::new();
+        let reach = Reachability::new();
+        let (status, _) = retry_body(&fast_policy(), "test", &reach, || client.get(&url).send())
+            .await
+            .expect("the last answer comes back as it was");
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(hits.load(Ordering::SeqCst), 4, "every attempt was made");
+        assert_eq!(reach.unreachable(), None, "a host that answers is reachable");
     }
 }

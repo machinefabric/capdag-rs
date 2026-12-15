@@ -324,6 +324,18 @@ fn lowercase_extension(path: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// Why the fabric could not say what the file at `path` can be: its file
+/// types are not all cached and none can be fetched, or the registry's own
+/// failure.
+fn fabric_unavailable(path: PathBuf, error: crate::fabric::registry::FabricRegistryError) -> InputResolverError {
+    match error {
+        crate::fabric::registry::FabricRegistryError::NotCached(reason) => {
+            InputResolverError::FileTypesNotCached { path, reason }
+        }
+        error => InputResolverError::FabricUnavailable { path, reason: error.to_string() },
+    }
+}
+
 /// The file media types a file with this extension can be, with their
 /// validation rules: the fabric's answer, loaded when first asked.
 async fn candidates_for(
@@ -337,10 +349,7 @@ async fn candidates_for(
     let defs = registry
         .file_media_for_extension(extension)
         .await
-        .map_err(|e| InputResolverError::FabricUnavailable {
-            path: path.to_path_buf(),
-            reason: e.to_string(),
-        })?;
+        .map_err(|e| fabric_unavailable(path.to_path_buf(), e))?;
     if defs.is_empty() {
         return Err(InputResolverError::UnknownExtension {
             path: path.to_path_buf(),
@@ -494,10 +503,10 @@ pub async fn extension_type(extension: &str, registry: &FabricRegistry) -> Resul
     let extension = extension.to_lowercase();
     let kinds = extension_kinds(&extension, registry).await?;
     let join = MediaUrn::least_upper_bound(&kinds);
-    let bookends = registry.file_type_bookends().await.map_err(|e| InputResolverError::FabricUnavailable {
-        path: PathBuf::from(format!("*.{extension}")),
-        reason: e.to_string(),
-    })?;
+    let bookends = registry
+        .file_type_bookends()
+        .await
+        .map_err(|e| fabric_unavailable(PathBuf::from(format!("*.{extension}")), e))?;
     match join.ends_on(&bookends) {
         Some(_) => Ok(join),
         None => Err(InputResolverError::NamesNoSource { extension, kinds, join }),

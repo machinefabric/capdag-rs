@@ -224,7 +224,7 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
                     error = error.context(format!("{} is provided by no cartridge here", unnamed.name(names::cap_urn(&world.registry, &cap.to_string()), &cap.to_string())));
                 }
             }
-            error.context("a cartridge installed from a registry is verified against it before it runs").hint("drop --offline")
+            error.hint("drop --offline: the registry is then asked for the cartridge that provides it")
         }
         f::Refusal::NothingToRun => {
             CliError::usage(says).hint("capdag run <machine> [inputs], or capdag run <inputs> --to <type>")

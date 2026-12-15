@@ -57,6 +57,8 @@ pub mod orchestrator;
 pub mod pages;
 pub mod planner;
 pub mod self_update;
+#[cfg(test)]
+pub(crate) mod test_signing;
 pub mod standard;
 pub mod urn;
 
