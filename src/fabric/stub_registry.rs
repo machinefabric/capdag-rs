@@ -20,6 +20,9 @@ pub(crate) enum Answer {
     Body(Vec<u8>),
     /// Read the request and never answer: the client's timeout decides.
     Silence,
+    /// Read the request and close the connection without a word, as a
+    /// network that cannot reach the host does.
+    Hangup,
     /// Hold the request until the watched value is `true`, then answer it
     /// with the answer inside: a fetch that is under way for as long as a
     /// test needs it to be.
@@ -81,6 +84,7 @@ impl StubRegistry {
                                 let _ = socket.read(&mut buf).await;
                                 return;
                             }
+                            Answer::Hangup => return,
                             Answer::After(mut released, then) => {
                                 if released.wait_for(|released| *released).await.is_err() {
                                     return;

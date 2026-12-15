@@ -1,12 +1,11 @@
 //! `capdag self update`, against a registry the tests serve from memory and a
 //! release line they sign themselves.
 //!
-//! The certificate and signature formats are written out here, not taken from
-//! the verifier: a test that asked the code under test what a certificate
-//! looks like would agree with it whatever it said.
+//! The certificate and signature formats are written out by the tests'
+//! signer ([`crate::test_signing`]), not taken from the verifier.
 
 use super::*;
-use ed25519_dalek::{Signer, SigningKey};
+use crate::test_signing::{Key, Line};
 use serde_json::json;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
@@ -18,138 +17,25 @@ const ISSUED_AT: u64 = 1_700_000_000;
 const NOT_AFTER: u64 = ISSUED_AT + 365 * 86_400;
 const NOW: u64 = ISSUED_AT + 86_400;
 
-/// An ed25519 key with a minisign key id.
-struct Key(SigningKey, [u8; 8]);
-
-impl Key {
-    fn new(seed: u8) -> Key {
-        Key(SigningKey::from_bytes(&[seed; 32]), [seed; 8])
-    }
-
-    fn id(&self) -> String {
-        self.1.iter().map(|b| format!("{b:02x}")).collect()
-    }
-
-    /// The public key in minisign's form: `Ed`, the key id, the ed25519 key.
-    fn public(&self) -> String {
-        let mut bytes = b"Ed".to_vec();
-        bytes.extend_from_slice(&self.1);
-        bytes.extend_from_slice(self.0.verifying_key().as_bytes());
-        base64(&bytes)
-    }
-
-    fn sign(&self, bytes: &[u8]) -> String {
-        base64(&self.0.sign(bytes).to_bytes())
-    }
+/// The line these tests sign with: its certificate good at [`NOW`].
+fn prod_line() -> Line {
+    Line::between(ISSUED_AT, NOT_AFTER)
 }
 
-fn base64(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::new();
-    for chunk in bytes.chunks(3) {
-        let n = (chunk[0] as u32) << 16
-            | (*chunk.get(1).unwrap_or(&0) as u32) << 8
-            | *chunk.get(2).unwrap_or(&0) as u32;
-        for (i, shift) in [18, 12, 6, 0].into_iter().enumerate() {
-            if i <= chunk.len() {
-                out.push(ALPHABET[(n >> shift) as usize & 63] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
-}
-
-/// A release line: three roots and a release key two of them certify.
-struct Line {
-    roots: [Key; 3],
-    release: Key,
-}
-
-impl Line {
-    fn new() -> Line {
-        Line {
-            roots: [Key::new(1), Key::new(2), Key::new(3)],
-            release: Key::new(9),
-        }
-    }
-
-    fn roots(&self) -> Vec<String> {
-        self.roots.iter().map(Key::public).collect()
-    }
-
-    fn trust(&self) -> Trust {
-        let roots = self.roots();
-        let roots: Vec<&str> = roots.iter().map(String::as_str).collect();
-        Trust::new(&roots, "prod", crate::bifaci::trust::content_formats()).expect("three distinct roots")
-    }
-
-    /// The same roots, as the charter trust — MachineFabric's roots sign both
-    /// a prod line's certificates and every charter's.
-    fn charter_trust(&self) -> CharterTrust {
-        let roots = self.roots();
-        let roots: Vec<&str> = roots.iter().map(String::as_str).collect();
-        crate::bifaci::trust::charter_trust_from(&roots).expect("three distinct roots")
-    }
-
-    /// The prod certificate of this line's release key, with two root
-    /// signatures, as `(certificate, root_signatures)`.
-    fn certificate(&self) -> (String, Vec<serde_json::Value>) {
-        let certificate = json!({
-            "format": "machinefabric-release-key-cert/1",
-            "release_pubkey": self.release.public(),
-            "key_id": self.release.id(),
-            "environment": "prod",
-            "issued_at": ISSUED_AT,
-            "not_after": NOT_AFTER,
-        })
-        .to_string();
-        let root_signatures: Vec<_> = self.roots[..2]
-            .iter()
-            .map(|root| json!({ "root_key_id": root.id(), "signature": root.sign(certificate.as_bytes()) }))
-            .collect();
-        (certificate, root_signatures)
-    }
-
-    /// The signature file of `manifest`, as a publish writes it.
-    fn sign(&self, manifest: &[u8]) -> Vec<u8> {
-        let (certificate, root_signatures) = self.certificate();
-        json!({
-            "format": "machinefabric-manifest-sig/1",
-            "certificates": [{ "certificate": certificate, "root_signatures": root_signatures }],
-            "manifest_signature": { "key_id": self.release.id(), "signature": self.release.sign(manifest) },
-        })
-        .to_string()
-        .into_bytes()
-    }
-
-    /// The release registry's charter at [`REGISTRY`], for `environment`, with
-    /// its manifests at `manifest_template`, and its signature file — as a
-    /// charter is issued.
-    fn charter(&self, environment: &str, manifest_template: &str) -> (Vec<u8>, Vec<u8>) {
-        let body = json!({
-            "format": "machinefabric-registry-charter/1",
-            "anchor": REGISTRY,
-            "kind": "releases",
-            "slug": "release.example",
-            "environment": environment,
-            "locations": { "manifest": manifest_template },
-            "issued_at": ISSUED_AT,
-            "not_after": null,
-        })
-        .to_string()
-        .into_bytes();
-        let (certificate, root_signatures) = self.certificate();
-        let signature = json!({
-            "format": "machinefabric-charter-sig/1",
-            "certificates": [{ "certificate": certificate, "root_signatures": root_signatures }],
-            "charter_signature": { "key_id": self.release.id(), "signature": self.release.sign(&body) },
-        })
-        .to_string()
-        .into_bytes();
-        (body, signature)
-    }
+/// The release registry's charter at [`REGISTRY`], for `environment`, with its
+/// manifests at `manifest_template`, and its signature file — as a charter is
+/// issued.
+fn release_charter(line: &Line, environment: &str, manifest_template: &str) -> (Vec<u8>, Vec<u8>) {
+    line.charter(json!({
+        "format": "machinefabric-registry-charter/1",
+        "anchor": REGISTRY,
+        "kind": "releases",
+        "slug": "release.example",
+        "environment": environment,
+        "locations": { "manifest": manifest_template },
+        "issued_at": ISSUED_AT,
+        "not_after": null,
+    }))
 }
 
 /// Where a release registry's charter and its signature are.
@@ -231,7 +117,7 @@ impl Served {
 
     /// A release registry with its prod charter and nothing published.
     fn chartered(line: &Line) -> Served {
-        let (body, signature) = line.charter("prod", &format!("{REGISTRY}/{{app_id}}/manifest"));
+        let (body, signature) = release_charter(line, "prod", &format!("{REGISTRY}/{{app_id}}/manifest"));
         let [charter, charter_sig] = charter_urls();
         let mut served = Served::default();
         served.files.insert(charter, body);
@@ -313,7 +199,7 @@ fn assert_installed(executable: &Path, version: &str) {
 #[tokio::test]
 async fn test12690_a_newer_release_replaces_the_bundle_where_it_is() {
     let scratch = tempfile::tempdir().unwrap();
-    let line = Line::new();
+    let line = prod_line();
     let capdag = installed(scratch.path(), "1.100.0");
     let served = Served::publishing(&line, "1.200.0", &archive(scratch.path(), ARCHIVE_ROOT, "1.200.0", true));
     let updated = served.update(&line, &capdag, "1.100.0").await.unwrap();
@@ -328,7 +214,7 @@ async fn test12690_a_newer_release_replaces_the_bundle_where_it_is() {
 #[tokio::test]
 async fn test12691_the_latest_release_is_left_as_it_is_and_nothing_is_downloaded() {
     let scratch = tempfile::tempdir().unwrap();
-    let line = Line::new();
+    let line = prod_line();
     let bundle = archive(scratch.path(), ARCHIVE_ROOT, "1.200.0", true);
     // The same, a later patch, and — compared as text, the lesser — 1.1000.0.
     for current in ["1.200.0", "1.200.1", "1.1000.0"] {
@@ -350,14 +236,14 @@ async fn test12691_the_latest_release_is_left_as_it_is_and_nothing_is_downloaded
 #[tokio::test]
 async fn test12692_a_manifest_this_capdag_does_not_trust_changes_nothing() {
     let scratch = tempfile::tempdir().unwrap();
-    let line = Line::new();
+    let line = prod_line();
     let capdag = installed(scratch.path(), "1.100.0");
     let mut served = Served::publishing(&line, "1.200.0", &archive(scratch.path(), ARCHIVE_ROOT, "1.200.0", true));
     let manifest_url = format!("{REGISTRY}/capdag-cli/manifest");
     let manifest = served.files[&manifest_url].clone();
 
     // Signed by a line whose roots this capdag was not built with.
-    let other = Line { roots: [Key::new(4), Key::new(5), Key::new(6)], release: Key::new(9) };
+    let other = Line { roots: [Key::new(4), Key::new(5), Key::new(6)], ..prod_line() };
     served.files.insert(format!("{manifest_url}.sig"), other.sign(&manifest));
     let e = served.update(&line, &capdag, "1.100.0").await.unwrap_err();
     assert!(matches!(e, UpdateError::Untrusted(_)), "{e}");
@@ -386,7 +272,7 @@ async fn test12692_a_manifest_this_capdag_does_not_trust_changes_nothing() {
 #[tokio::test]
 async fn test12693_a_bundle_that_is_not_the_one_the_manifest_describes_is_discarded() {
     let scratch = tempfile::tempdir().unwrap();
-    let line = Line::new();
+    let line = prod_line();
     let capdag = installed(scratch.path(), "1.100.0");
     let honest = archive(scratch.path(), ARCHIVE_ROOT, "1.200.0", true);
     let url = Served::archive_url("1.200.0");
@@ -419,7 +305,7 @@ async fn test12693_a_bundle_that_is_not_the_one_the_manifest_describes_is_discar
 #[tokio::test]
 async fn test12694_a_bundle_that_is_not_the_release_it_was_published_as_is_not_installed() {
     let scratch = tempfile::tempdir().unwrap();
-    let line = Line::new();
+    let line = prod_line();
     let capdag = installed(scratch.path(), "1.100.0");
 
     // Signed, intact, and holding another version's executable.
@@ -447,7 +333,7 @@ async fn test12694_a_bundle_that_is_not_the_release_it_was_published_as_is_not_i
 #[tokio::test]
 async fn test12695_a_package_managers_capdag_is_left_to_the_package_manager() {
     let scratch = tempfile::tempdir().unwrap();
-    let line = Line::new();
+    let line = prod_line();
     let capdag = installed(scratch.path(), "1.100.0");
     let served = Served::publishing(&line, "1.200.0", &archive(scratch.path(), ARCHIVE_ROOT, "1.200.0", true));
     let record = capdag.with_file_name(INSTALLED_BY);
@@ -477,7 +363,7 @@ async fn test12695_a_package_managers_capdag_is_left_to_the_package_manager() {
 #[tokio::test]
 async fn test12696_an_update_that_stopped_with_the_cartridges_moved_aside_is_put_back_first() {
     let scratch = tempfile::tempdir().unwrap();
-    let line = Line::new();
+    let line = prod_line();
     let capdag = installed(scratch.path(), "1.200.0");
     let bundle = capdag.parent().unwrap();
     // Where an update leaves a bundle when it is killed between moving the
@@ -505,7 +391,7 @@ async fn test12696_an_update_that_stopped_with_the_cartridges_moved_aside_is_put
 #[tokio::test]
 async fn test12697_an_executable_that_cannot_be_replaced_leaves_the_installed_bundle_whole() {
     let scratch = tempfile::tempdir().unwrap();
-    let line = Line::new();
+    let line = prod_line();
     let capdag = installed(scratch.path(), "1.100.0");
     // In the executable's place, something a file cannot be renamed over: the
     // last step of an install fails after the cartridges were swapped.
@@ -527,7 +413,7 @@ async fn test12697_an_executable_that_cannot_be_replaced_leaves_the_installed_bu
 #[tokio::test]
 async fn test12698_a_bare_executable_is_given_the_cartridges_of_its_release() {
     let scratch = tempfile::tempdir().unwrap();
-    let line = Line::new();
+    let line = prod_line();
     let capdag = installed(scratch.path(), "1.100.0");
     // The executable alone, as someone who copied it out of its bundle has it.
     std::fs::remove_dir_all(capdag.with_file_name(CARTRIDGES)).unwrap();
@@ -550,7 +436,7 @@ fn test12699_versions_are_compared_as_numbers_and_nothing_else_is_a_version() {
 #[tokio::test]
 async fn test12700_a_channel_or_a_registry_that_has_published_nothing_is_said() {
     let scratch = tempfile::tempdir().unwrap();
-    let line = Line::new();
+    let line = prod_line();
     let capdag = installed(scratch.path(), "1.100.0");
     let served = Served::publishing(&line, "1.200.0", &archive(scratch.path(), ARCHIVE_ROOT, "1.200.0", true));
     let trust = line.trust();
@@ -597,7 +483,7 @@ fn test12701_the_release_line_is_read_back_as_it_was_baked() {
 #[tokio::test]
 async fn test12924_an_update_goes_through_the_release_registrys_charter() {
     let scratch = tempfile::tempdir().unwrap();
-    let line = Line::new();
+    let line = prod_line();
     let capdag = installed(scratch.path(), "1.100.0");
     let bundle = archive(scratch.path(), ARCHIVE_ROOT, "1.200.0", true);
     let [charter, charter_sig] = charter_urls();
@@ -611,7 +497,7 @@ async fn test12924_an_update_goes_through_the_release_registrys_charter() {
 
     // A staging registry's charter, for a prod capdag: refused at the charter.
     let mut served = Served::publishing(&line, "1.200.0", &bundle);
-    let (body, signature) = line.charter("staging", &format!("{REGISTRY}/{{app_id}}/manifest"));
+    let (body, signature) = release_charter(&line, "staging", &format!("{REGISTRY}/{{app_id}}/manifest"));
     served.files.insert(charter.clone(), body);
     served.files.insert(charter_sig.clone(), signature);
     let e = served.update(&line, &capdag, "1.100.0").await.unwrap_err();
@@ -620,7 +506,7 @@ async fn test12924_an_update_goes_through_the_release_registrys_charter() {
 
     // A charter that puts the manifests under /apps/: they are read there.
     let mut served = Served::publishing(&line, "1.200.0", &bundle);
-    let (body, signature) = line.charter("prod", &format!("{REGISTRY}/apps/{{app_id}}/manifest"));
+    let (body, signature) = release_charter(&line, "prod", &format!("{REGISTRY}/apps/{{app_id}}/manifest"));
     served.files.insert(charter.clone(), body);
     served.files.insert(charter_sig.clone(), signature);
     for name in ["manifest", "manifest.sig"] {
@@ -636,7 +522,7 @@ async fn test12924_an_update_goes_through_the_release_registrys_charter() {
 /// TEST12702: another products manifest and an archive off https are refused
 #[test]
 fn test12702_another_products_manifest_and_an_archive_off_https_are_refused() {
-    let line = Line::new();
+    let line = prod_line();
     let sha = "b74a72297e9404fc35470af7fc77f157e2899577d2907bcdffe90397f89c14a5";
     let read = |manifest: Vec<u8>| latest(&manifest, &line.sign(&manifest), &line.trust(), "release", PLATFORM, NOW);
 

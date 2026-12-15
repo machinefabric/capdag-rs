@@ -473,6 +473,11 @@ pub async fn from_type(registry: &FabricRegistry, token: &str) -> CliResult<Opti
             Ok(join) => Some(FromType::Extension(join)),
             Err(capdag::InputResolverError::NamesNoSource { kinds, join, .. }) => Some(FromType::NoSource { join, kinds }),
             Err(capdag::InputResolverError::UnknownExtension { .. }) => None,
+            Err(capdag::InputResolverError::FileTypesNotCached { reason, .. }) => {
+                return Err(CliError::failed(format!("what a .{token} file is by its name could not be known"))
+                    .context(reason)
+                    .hint("connect, then run `capdag cache refresh`"))
+            }
             Err(e) => {
                 return Err(CliError::failed(format!("what a .{token} file is by its name could not be known"))
                     .context(e.to_string())
@@ -775,8 +780,9 @@ impl<'a> World<'a> {
             Ok(_) => Ok(true),
             Err(p::PlanError::SourceNotAFileType { .. }) => Ok(false),
             Err(e @ (p::PlanError::FileTypesUnavailable { .. } | p::PlanError::LiveFeedsUnavailable { .. })) => {
-                Err(CliError::failed(e.to_string()).hint(if self.ctx.offline {
-                    "they are not all cached: run the command without --offline once"
+                let nothing_fetched = self.ctx.offline || self.ctx.registry().await?.unreachable().is_some();
+                Err(CliError::failed(e.to_string()).hint(if nothing_fetched {
+                    "they are not all cached: connect, then run `capdag cache refresh`"
                 } else {
                     "check the connection, then run the command again; if it keeps failing, report it"
                 }))
@@ -1003,8 +1009,9 @@ impl<'a> World<'a> {
     /// What running machine `m` needs: each cap of it no bundled cartridge,
     /// `--dev-bin` binary, dev cartridge or installed cartridge provides, and
     /// the registry's cartridges that do. Without the network
-    /// (`--offline`), no registry is asked: a cartridge installed from one is
-    /// verified against it before it runs, so it cannot run offline either.
+    /// (`--offline`), no registry is asked: a cartridge installed from one
+    /// runs as the registry's manifest kept on this machine lists it, which
+    /// the run verifies it against before it runs.
     async fn find_needs(&mut self, m: usize) -> CliResult<Needs> {
         self.resolve_machine(m).await?;
         let Some(resolved) = self.machine(m).and_then(MachineFacts::resolved) else {
@@ -1014,10 +1021,7 @@ impl<'a> World<'a> {
         let mut here: Vec<CapUrn> = super::cartridge::bundled_caps(self.ctx).await?;
         here.extend(self.dev_caps()?);
         for found in super::cartridge::installed(self.ctx).await? {
-            if let capdag::cartridge_discovery::DiscoveredCartridge::Directory { registry_url, cap_groups, .. } = found {
-                if registry_url.is_some() && self.ctx.offline {
-                    continue;
-                }
+            if let capdag::cartridge_discovery::DiscoveredCartridge::Directory { cap_groups, .. } = found {
                 here.extend(cap_groups.iter().flat_map(|g| g.caps.iter().map(|c| c.urn.clone())));
             }
         }

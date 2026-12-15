@@ -96,7 +96,7 @@ pub async fn manager(ctx: &Ctx) -> CliResult<Box<dyn CartridgeStore>> {
     }
     ctx.host.cartridge_store().await.map_err(|e| match e {
         e @ super::host::HostError::Engine(_) => ctx::host_failure("the cartridge registry could not be read", e)
-            .hint("check the connection; bundled cartridges run without one (--offline)"),
+            .hint("check the connection; bundled and installed cartridges run without one (--offline)"),
         e => ctx::host_failure("the cartridge registry could not be read", e),
     })
 }

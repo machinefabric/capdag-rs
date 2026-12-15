@@ -222,6 +222,11 @@ pub enum InputResolverError {
     /// The fabric's file media types could not be loaded
     FabricUnavailable { path: PathBuf, reason: String },
 
+    /// The fabric's file media types are not all cached on this machine, and
+    /// none can be fetched: the command is offline, or the registry's host
+    /// cannot be reached
+    FileTypesNotCached { path: PathBuf, reason: String },
+
     /// Two of the file's standing candidates are kinds no file is at once:
     /// nothing in its bytes proves either, or its bytes prove both
     TwoKinds { path: PathBuf, first: String, second: String, proven: bool },
@@ -273,7 +278,8 @@ impl fmt::Display for InputResolverError {
                 extension,
                 path.display()
             ),
-            InputResolverError::FabricUnavailable { path, reason } => write!(
+            InputResolverError::FabricUnavailable { path, reason }
+            | InputResolverError::FileTypesNotCached { path, reason } => write!(
                 f,
                 "the type of {} cannot be told: {}",
                 path.display(),

@@ -420,7 +420,7 @@ pub struct FabricRegistry {
     /// forgotten only when a test helper changes that manifest's media.
     /// Locked after `manifest` and `manifest_file`.
     published_ends: Mutex<Option<PublishedEnds>>,
-    offline_flag: Arc<AtomicBool>,
+    reach: Arc<NetworkReach>,
     fetch_queue_tx: Option<mpsc::UnboundedSender<FetchKey>>,
     fetch_in_queue: Arc<Mutex<HashSet<FetchKey>>>,
     /// Why the background fetcher ended, once it has: a poisoned lock it
@@ -439,6 +439,68 @@ pub struct FabricRegistry {
 
 /// The last failure of each definition's fetch: see `FabricRegistry::fetch_failures`.
 type FetchFailures = Arc<Mutex<HashMap<FetchKey, FabricRegistryError>>>;
+
+/// Whether a registry's objects may be fetched: the network policy it was
+/// given ([`FabricRegistry::set_offline`]), and what its fetches have learnt
+/// of its host. Once a fetch spends its tries with no answer, the host is
+/// unreachable, and no fetch from it is tried or retried again
+/// ([`crate::net_retry::Reachability`]).
+#[derive(Debug)]
+pub(crate) struct NetworkReach {
+    host: String,
+    offline: AtomicBool,
+    reachability: crate::net_retry::Reachability,
+}
+
+impl NetworkReach {
+    fn new(anchor: &str) -> Self {
+        Self {
+            host: host_of(anchor).to_string(),
+            offline: AtomicBool::new(false),
+            reachability: crate::net_retry::Reachability::new(),
+        }
+    }
+
+    fn set_offline(&self, offline: bool) {
+        self.offline.store(offline, Ordering::Relaxed);
+    }
+
+    fn is_offline(&self) -> bool {
+        self.offline.load(Ordering::Relaxed)
+    }
+
+    /// What the fetch that found the host unreachable came to, once one has.
+    fn unreachable(&self) -> Option<&str> {
+        self.reachability.unreachable()
+    }
+
+    /// The refusal of a fetch of `what` when none may be made: under the
+    /// offline policy (`offline` says it as the caller does), or once the
+    /// host is unreachable. `None` when the fetch may be made.
+    fn refusal(&self, offline: impl FnOnce() -> String, what: &str) -> Option<FabricRegistryError> {
+        if self.is_offline() {
+            return Some(FabricRegistryError::NetworkBlocked(offline()));
+        }
+        self.unreachable().map(|why| {
+            FabricRegistryError::Unreachable(format!("{} cannot be reached, so {what} cannot be fetched: {why}", self.host))
+        })
+    }
+
+    /// Why nothing more can be fetched, said for a person, when nothing can.
+    fn why_not(&self) -> Option<String> {
+        if self.is_offline() {
+            Some("--offline was given".to_string())
+        } else {
+            self.unreachable().map(|_| format!("{} cannot be reached", self.host))
+        }
+    }
+}
+
+/// A registry's host, as a person names it: its anchor without the scheme or
+/// a trailing slash.
+fn host_of(anchor: &str) -> &str {
+    anchor.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/')
+}
 
 /// The `NotFound` a fetch of `key` came to, if it came to one. A published
 /// definition version is immutable and the registry is pinned to one
@@ -706,12 +768,14 @@ impl FabricRegistry {
         // Bootstrap the manifest before loading on-disk caches so the cache
         // loaders hydrate the in-memory map with entries matching the
         // manifest's pinned defvers, never bytes from another snapshot.
+        let reach = Arc::new(NetworkReach::new(&config.anchor));
         let manifest = load_or_fetch_manifest(
             &cache_dir,
             &client,
             &locations,
             manifest_version,
             config.bypass_cache,
+            &reach,
         )
         .await?;
 
@@ -744,7 +808,6 @@ impl FabricRegistry {
         let manifest_arc = Arc::new(Mutex::new(manifest));
         let fetch_in_queue = Arc::new(Mutex::new(HashSet::new()));
         let fetch_failures: FetchFailures = Arc::new(Mutex::new(HashMap::new()));
-        let offline_flag = Arc::new(AtomicBool::new(false));
         let (cache_revision_tx, _) = watch::channel(0u64);
 
         let fetcher_ended: Arc<OnceLock<FabricRegistryError>> = Arc::new(OnceLock::new());
@@ -762,7 +825,7 @@ impl FabricRegistry {
                     manifest_version,
                     fetch_in_queue: Arc::clone(&fetch_in_queue),
                     fetch_failures: Arc::clone(&fetch_failures),
-                    offline_flag: Arc::clone(&offline_flag),
+                    reach: Arc::clone(&reach),
                     locations: locations.clone(),
                     cache_revision_tx: cache_revision_tx.clone(),
                     ended: Arc::clone(&fetcher_ended),
@@ -793,7 +856,7 @@ impl FabricRegistry {
             #[cfg(test)]
             media_index_reads: AtomicUsize::new(0),
             published_ends: Mutex::new(None),
-            offline_flag,
+            reach,
             fetch_queue_tx,
             fetch_in_queue,
             fetcher_ended,
@@ -826,7 +889,20 @@ impl FabricRegistry {
     }
 
     pub fn set_offline(&self, offline: bool) {
-        self.offline_flag.store(offline, Ordering::Relaxed);
+        self.reach.set_offline(offline);
+    }
+
+    /// What the fetch that found this registry's host unreachable came to,
+    /// once one has: no fetch from it is made again by this registry. A
+    /// fetch with no answer marks it once its tries run out.
+    pub fn unreachable(&self) -> Option<String> {
+        self.reach.unreachable().map(str::to_string)
+    }
+
+    /// The host this registry's objects are fetched from, as a person names
+    /// it.
+    pub fn host(&self) -> &str {
+        &self.reach.host
     }
 
     pub fn subscribe_cache_revisions(&self) -> watch::Receiver<u64> {
@@ -902,7 +978,7 @@ impl FabricRegistry {
             &self.cached_media_defs,
             &self.cached_dims,
             &self.manifest,
-            &self.offline_flag,
+            &self.reach,
             &self.locations,
             self.manifest_version,
             &self.cache_revision_tx,
@@ -1012,7 +1088,7 @@ impl FabricRegistry {
             &self.client,
             &self.cache_dir,
             &self.cached_aliases,
-            &self.offline_flag,
+            &self.reach,
             &self.locations,
             &self.cache_revision_tx,
             self.manifest_version,
@@ -1196,7 +1272,7 @@ impl FabricRegistry {
             &self.client,
             &self.cache_dir,
             &self.cached_dims,
-            &self.offline_flag,
+            &self.reach,
             &self.locations,
             &self.cache_revision_tx,
             self.manifest_version,
@@ -1238,7 +1314,7 @@ impl FabricRegistry {
                 &self.client,
                 &self.cache_dir,
                 &self.cached_dims,
-                &self.offline_flag,
+                &self.reach,
                 &self.locations,
                 &self.cache_revision_tx,
                 self.manifest_version,
@@ -1347,6 +1423,215 @@ impl FabricRegistry {
         Ok(caps)
     }
 
+    /// Fetch, and keep in this manifest version's cache, everything a command
+    /// asks of the fabric as a whole that is not cached: every cap the pinned
+    /// manifest names (each with the media definitions and dims it names), its
+    /// file types and live feeds ([`MediaIndex`]), its aliases and its dims.
+    /// Every later question of the whole fabric — what the fabric's caps are,
+    /// what a file's extension names, which live feeds there are, what an
+    /// alias resolves to — is then answered from the cache, in this process
+    /// and in every later one reading it, with no network. The manifest's
+    /// other media definitions, which only a cap names, came with their caps;
+    /// the rest of them are fetched when asked for. Answers how many
+    /// definitions were not cached: none once the cache is whole.
+    ///
+    /// When a fetch finds the registry's host unreachable, the fetches stop
+    /// at once and the error is [`FabricRegistryError::Unreachable`], saying
+    /// what the failed fetch came to; what was fetched before is kept. A
+    /// registry that answered but did not give every definition is
+    /// [`FabricRegistryError::Incomplete`], naming each and why. Under the
+    /// offline policy nothing can be fetched, and that is the error.
+    pub async fn cache_for_offline(&self) -> Result<usize, FabricRegistryError> {
+        if self.reach.is_offline() {
+            return Err(FabricRegistryError::NetworkBlocked(format!(
+                "offline: the definitions of manifest v{} that are not cached cannot be fetched",
+                self.manifest_version
+            )));
+        }
+        let index = self.media_index()?;
+        let (caps, media, aliases, dims) = {
+            let manifest = lock_cache(&self.manifest, "manifest")?;
+            let not_in = |names: Vec<(String, u32)>, held: Vec<String>| -> Vec<(String, u32)> {
+                let held: HashSet<String> = held.into_iter().collect();
+                let mut missing: Vec<(String, u32)> = names.into_iter().filter(|(name, _)| !held.contains(name)).collect();
+                missing.sort();
+                missing
+            };
+            let listed = |names: &HashMap<String, u32>| -> Vec<(String, u32)> {
+                names.iter().map(|(name, defver)| (name.clone(), *defver)).collect()
+            };
+            let caps =
+                not_in(listed(&manifest.caps), lock_cache(&self.cached_caps, "cap cache")?.keys().cloned().collect());
+            let media = not_in(
+                index.file_types.iter().chain(index.live_feeds.iter()).cloned().collect(),
+                lock_cache(&self.cached_media_defs, "media cache")?.keys().cloned().collect(),
+            );
+            let aliases = not_in(
+                listed(&manifest.aliases),
+                lock_cache(&self.cached_aliases, "alias cache")?.keys().cloned().collect(),
+            );
+            let dims =
+                not_in(listed(&manifest.dims), lock_cache(&self.cached_dims, "dim cache")?.keys().cloned().collect());
+            (caps, media, aliases, dims)
+        };
+        let wanted = caps.len() + media.len() + aliases.len() + dims.len();
+        if wanted == 0 {
+            return Ok(0);
+        }
+        tracing::info!(
+            caps = caps.len(),
+            media = media.len(),
+            aliases = aliases.len(),
+            dims = dims.len(),
+            manifest_version = self.manifest_version,
+            "caching what commands read of the whole fabric"
+        );
+        // Caps first: each brings the media definitions and dims it names, so
+        // the lists after it are mostly cached by the time they are reached.
+        let mut failures = self.fetch_manifest_caps().await?;
+        let mut set: tokio::task::JoinSet<(String, Result<(), FabricRegistryError>)> = tokio::task::JoinSet::new();
+        let mut queue: std::collections::VecDeque<FetchKey> = std::collections::VecDeque::new();
+        queue.extend(media.into_iter().map(|(urn, defver)| FetchKey::Media { urn, defver }));
+        queue.extend(aliases.into_iter().map(|(name, defver)| FetchKey::Alias { name, defver }));
+        queue.extend(dims.into_iter().map(|(name, defver)| FetchKey::Dim { name, defver }));
+        for _ in 0..CAP_FETCHES_AT_ONCE {
+            self.spawn_next_definition_fetch(&mut set, &mut queue)?;
+        }
+        while let Some(joined) = set.join_next().await {
+            match joined {
+                Ok((_, Ok(()))) => {}
+                Ok((_, Err(poisoned @ FabricRegistryError::LockPoisoned(_)))) => return Err(poisoned),
+                Ok((name, Err(e))) => failures.push((name, e)),
+                Err(e) => failures.push((
+                    "a definition fetch".to_string(),
+                    FabricRegistryError::CacheError(format!("the fetch did not finish: {e}")),
+                )),
+            }
+            self.spawn_next_definition_fetch(&mut set, &mut queue)?;
+        }
+        if let Some(why) = self.reach.unreachable() {
+            return Err(FabricRegistryError::Unreachable(format!(
+                "{} cannot be reached: {why}",
+                self.reach.host
+            )));
+        }
+        if !failures.is_empty() {
+            let mut named: Vec<String> = failures.iter().map(|(name, error)| format!("{name}: {error}")).collect();
+            named.sort();
+            return Err(FabricRegistryError::Incomplete(format!(
+                "{} of the {wanted} definitions of manifest v{} that were to be cached could not be fetched: {}",
+                named.len(),
+                self.manifest_version,
+                named.join("; ")
+            )));
+        }
+        Ok(wanted)
+    }
+
+    /// Spawn the fetch of the next definition of `queue` that is not cached:
+    /// a cap fetched before it may have brought it. Nothing is spawned when
+    /// every one left is cached.
+    fn spawn_next_definition_fetch(
+        &self,
+        set: &mut tokio::task::JoinSet<(String, Result<(), FabricRegistryError>)>,
+        queue: &mut std::collections::VecDeque<FetchKey>,
+    ) -> Result<(), FabricRegistryError> {
+        while let Some(key) = queue.pop_front() {
+            let cached = match &key {
+                FetchKey::Media { urn, .. } => lock_cache(&self.cached_media_defs, "media cache")?.contains_key(urn),
+                FetchKey::Alias { name, .. } => lock_cache(&self.cached_aliases, "alias cache")?.contains_key(name),
+                FetchKey::Dim { name, .. } => lock_cache(&self.cached_dims, "dim cache")?.contains_key(name),
+                FetchKey::Cap { urn, .. } => lock_cache(&self.cached_caps, "cap cache")?.contains_key(urn),
+            };
+            if !cached {
+                self.spawn_definition_fetch(set, key);
+                return Ok(());
+            }
+        }
+        Ok(())
+    }
+
+    /// Spawn the fetch of one media definition, alias or dim onto `set`,
+    /// through the fetcher a lookup of it uses, which caches it. A cap is
+    /// fetched by [`Self::spawn_cap_warm`].
+    fn spawn_definition_fetch(
+        &self,
+        set: &mut tokio::task::JoinSet<(String, Result<(), FabricRegistryError>)>,
+        key: FetchKey,
+    ) {
+        let fetch_failures = Arc::clone(&self.fetch_failures);
+        let client = self.client.clone();
+        let cache_dir = self.cache_dir.clone();
+        let cached_media_defs = Arc::clone(&self.cached_media_defs);
+        let cached_aliases = Arc::clone(&self.cached_aliases);
+        let cached_dims = Arc::clone(&self.cached_dims);
+        let manifest = Arc::clone(&self.manifest);
+        let manifest_version = self.manifest_version;
+        let reach = Arc::clone(&self.reach);
+        let locations = self.locations.clone();
+        let cache_revision_tx = self.cache_revision_tx.clone();
+        set.spawn(async move {
+            match key {
+                FetchKey::Media { urn, defver } => {
+                    let result = fetch_one_media_def(
+                        &fetch_failures,
+                        &client,
+                        &cache_dir,
+                        &cached_media_defs,
+                        &cached_dims,
+                        &manifest,
+                        manifest_version,
+                        &reach,
+                        &locations,
+                        &cache_revision_tx,
+                        &urn,
+                        defver,
+                    )
+                    .await;
+                    (urn, result.map(|_| ()))
+                }
+                FetchKey::Alias { name, defver } => {
+                    let result = fetch_one_alias(
+                        &fetch_failures,
+                        &client,
+                        &cache_dir,
+                        &cached_aliases,
+                        &reach,
+                        &locations,
+                        &cache_revision_tx,
+                        manifest_version,
+                        &name,
+                        defver,
+                    )
+                    .await;
+                    (name, result.map(|_| ()))
+                }
+                FetchKey::Dim { name, defver } => {
+                    let result = fetch_one_dim(
+                        &fetch_failures,
+                        &client,
+                        &cache_dir,
+                        &cached_dims,
+                        &reach,
+                        &locations,
+                        &cache_revision_tx,
+                        manifest_version,
+                        &name,
+                        defver,
+                    )
+                    .await;
+                    (name, result.map(|_| ()))
+                }
+                FetchKey::Cap { urn, .. } => (
+                    urn,
+                    Err(FabricRegistryError::CacheError(
+                        "a cap is fetched with the media and dims it names, not here".to_string(),
+                    )),
+                ),
+            }
+        });
+    }
+
     /// Warm the in-memory cap cache for every cap in the pinned manifest
     /// that is not already cached, fetching concurrently.
     ///
@@ -1436,6 +1721,15 @@ impl FabricRegistry {
             }
         }
         if !failures.is_empty() {
+            if let Some(why) = self.reach.why_not() {
+                return Err(FabricRegistryError::NotCached(format!(
+                    "the fabric's capabilities are not all cached on this machine ({} of the {} of \
+                     manifest v{} are not), and {why}",
+                    failures.len(),
+                    named.len(),
+                    self.manifest_version
+                )));
+            }
             let mut named_failures: Vec<String> =
                 failures.iter().map(|(urn, error)| format!("{urn}: {error}")).collect();
             named_failures.sort();
@@ -1598,7 +1892,7 @@ impl FabricRegistry {
         let client = self.client.clone();
         let cache_dir = self.cache_dir.clone();
         let cached_aliases = Arc::clone(&self.cached_aliases);
-        let offline_flag = Arc::clone(&self.offline_flag);
+        let reach = Arc::clone(&self.reach);
         let locations = self.locations.clone();
         let cache_revision_tx = self.cache_revision_tx.clone();
         let manifest_version = self.manifest_version;
@@ -1633,7 +1927,7 @@ impl FabricRegistry {
                 &client,
                 &cache_dir,
                 &cached_aliases,
-                &offline_flag,
+                &reach,
                 &locations,
                 &cache_revision_tx,
                 manifest_version,
@@ -1658,7 +1952,7 @@ impl FabricRegistry {
         let cached_media_defs = Arc::clone(&self.cached_media_defs);
         let cached_dims = Arc::clone(&self.cached_dims);
         let manifest = Arc::clone(&self.manifest);
-        let offline_flag = Arc::clone(&self.offline_flag);
+        let reach = Arc::clone(&self.reach);
         let locations = self.locations.clone();
         let manifest_version = self.manifest_version;
         let cache_revision_tx = self.cache_revision_tx.clone();
@@ -1692,7 +1986,7 @@ impl FabricRegistry {
                 &cached_media_defs,
                 &cached_dims,
                 &manifest,
-                &offline_flag,
+                &reach,
                 &locations,
                 manifest_version,
                 &cache_revision_tx,
@@ -1743,7 +2037,7 @@ impl FabricRegistry {
                 &self.cached_media_defs,
                 &self.cached_dims,
                 &self.manifest,
-                &self.offline_flag,
+                &self.reach,
                 &self.locations,
                 self.manifest_version,
                 &self.cache_revision_tx,
@@ -1986,7 +2280,7 @@ impl FabricRegistry {
             &self.cached_dims,
             &self.manifest,
             self.manifest_version,
-            &self.offline_flag,
+            &self.reach,
             &self.locations,
             &self.cache_revision_tx,
             &normalized,
@@ -2102,7 +2396,7 @@ impl FabricRegistry {
                 &self.cached_dims,
                 &self.manifest,
                 self.manifest_version,
-                &self.offline_flag,
+                &self.reach,
                 &self.locations,
                 &self.cache_revision_tx,
                 &normalized,
@@ -2412,7 +2706,7 @@ impl FabricRegistry {
             let cached_dims = Arc::clone(&self.cached_dims);
             let manifest = Arc::clone(&self.manifest);
             let manifest_version = self.manifest_version;
-            let offline_flag = Arc::clone(&self.offline_flag);
+            let reach = Arc::clone(&self.reach);
             let locations = self.locations.clone();
             let cache_revision_tx = self.cache_revision_tx.clone();
             fetches.spawn(async move {
@@ -2425,7 +2719,7 @@ impl FabricRegistry {
                     &cached_dims,
                     &manifest,
                     manifest_version,
-                    &offline_flag,
+                    &reach,
                     &locations,
                     &cache_revision_tx,
                     &urn,
@@ -2444,6 +2738,15 @@ impl FabricRegistry {
             }
         }
         if !failures.is_empty() {
+            if let Some(why) = self.reach.why_not() {
+                return Err(FabricRegistryError::NotCached(format!(
+                    "the fabric's file types are not all cached on this machine ({} of the {} of manifest v{} \
+                     are not), and {why}",
+                    failures.len(),
+                    failures.len() + defs.len(),
+                    self.manifest_version
+                )));
+            }
             failures.sort();
             return Err(FabricRegistryError::FileTypes(format!(
                 "{} of the {} file media types of manifest v{} could not be loaded, so no file's \
@@ -2778,7 +3081,7 @@ impl FabricRegistry {
         let manifest_arc = Arc::new(Mutex::new(manifest));
         let fetch_in_queue = Arc::new(Mutex::new(HashSet::new()));
         let fetch_failures: FetchFailures = Arc::new(Mutex::new(HashMap::new()));
-        let offline_flag = Arc::new(AtomicBool::new(false));
+        let reach = Arc::new(NetworkReach::new(&config.anchor));
         let client = reqwest::Client::new();
         let (cache_revision_tx, _) = watch::channel(0u64);
 
@@ -2797,7 +3100,7 @@ impl FabricRegistry {
                     manifest_version,
                     fetch_in_queue: Arc::clone(&fetch_in_queue),
                     fetch_failures: Arc::clone(&fetch_failures),
-                    offline_flag: Arc::clone(&offline_flag),
+                    reach: Arc::clone(&reach),
                     locations: locations.clone(),
                     cache_revision_tx: cache_revision_tx.clone(),
                     ended: Arc::clone(&fetcher_ended),
@@ -2827,7 +3130,7 @@ impl FabricRegistry {
             #[cfg(test)]
             media_index_reads: AtomicUsize::new(0),
             published_ends: Mutex::new(None),
-            offline_flag,
+            reach,
             fetch_queue_tx,
             fetch_in_queue,
             fetcher_ended,
@@ -3002,8 +3305,9 @@ async fn fetch_body(
     client: &reqwest::Client,
     url: &str,
     label: &str,
+    reach: &NetworkReach,
 ) -> reqwest::Result<(reqwest::StatusCode, Vec<u8>)> {
-    crate::net_retry::retry_body(&crate::net_retry::RetryPolicy::default(), label, || {
+    crate::net_retry::retry_body(&crate::net_retry::RetryPolicy::default(), label, &reach.reachability, || {
         client.get(url).send()
     })
     .await
@@ -3022,8 +3326,9 @@ async fn fetch_object(
     url: &str,
     what: &str,
     manifest_version: u32,
+    reach: &NetworkReach,
 ) -> Result<Vec<u8>, FabricRegistryError> {
-    let (status, body) = fetch_body(client, url, &format!("fetch {what}"))
+    let (status, body) = fetch_body(client, url, &format!("fetch {what}"), reach)
         .await
         .map_err(|e| {
             FabricRegistryError::FetchFailed(FetchFailure::transport(what, url, manifest_version, &e))
@@ -3137,7 +3442,7 @@ async fn fetch_one_alias(
     client: &reqwest::Client,
     cache_dir: &Path,
     cached_aliases: &Arc<Mutex<HashMap<String, StoredAlias>>>,
-    offline_flag: &Arc<AtomicBool>,
+    reach: &Arc<NetworkReach>,
     locations: &FabricLocations,
     cache_revision_tx: &watch::Sender<u64>,
     manifest_version: u32,
@@ -3152,7 +3457,7 @@ async fn fetch_one_alias(
         client,
         cache_dir,
         cached_aliases,
-        offline_flag,
+        reach,
         locations,
         cache_revision_tx,
         manifest_version,
@@ -3169,18 +3474,18 @@ async fn fetch_alias_from_registry(
     client: &reqwest::Client,
     cache_dir: &Path,
     cached_aliases: &Arc<Mutex<HashMap<String, StoredAlias>>>,
-    offline_flag: &Arc<AtomicBool>,
+    reach: &Arc<NetworkReach>,
     locations: &FabricLocations,
     cache_revision_tx: &watch::Sender<u64>,
     manifest_version: u32,
     normalized_name: &str,
     defver: u32,
 ) -> Result<StoredAlias, FabricRegistryError> {
-    if offline_flag.load(Ordering::Relaxed) {
-        return Err(FabricRegistryError::NetworkBlocked(format!(
-            "offline: cannot fetch alias '{}'",
-            normalized_name
-        )));
+    if let Some(refused) = reach.refusal(
+        || format!("offline: cannot fetch alias '{normalized_name}'"),
+        &format!("alias '{normalized_name}'"),
+    ) {
+        return Err(refused);
     }
     if defver < 1 {
         return Err(FabricRegistryError::NotFound(format!(
@@ -3194,6 +3499,7 @@ async fn fetch_alias_from_registry(
         &url,
         &format!("alias '{normalized_name}' (defver {defver})"),
         manifest_version,
+        reach,
     )
     .await?;
     let alias: StoredAlias = serde_json::from_slice(&body).map_err(|e| {
@@ -3277,7 +3583,7 @@ async fn fetch_one_dim(
     client: &reqwest::Client,
     cache_dir: &Path,
     cached_dims: &Arc<Mutex<HashMap<String, StoredDim>>>,
-    offline_flag: &Arc<AtomicBool>,
+    reach: &Arc<NetworkReach>,
     locations: &FabricLocations,
     cache_revision_tx: &watch::Sender<u64>,
     manifest_version: u32,
@@ -3292,7 +3598,7 @@ async fn fetch_one_dim(
         client,
         cache_dir,
         cached_dims,
-        offline_flag,
+        reach,
         locations,
         cache_revision_tx,
         manifest_version,
@@ -3314,18 +3620,15 @@ async fn fetch_dim_from_registry(
     client: &reqwest::Client,
     cache_dir: &Path,
     cached_dims: &Arc<Mutex<HashMap<String, StoredDim>>>,
-    offline_flag: &Arc<AtomicBool>,
+    reach: &Arc<NetworkReach>,
     locations: &FabricLocations,
     cache_revision_tx: &watch::Sender<u64>,
     manifest_version: u32,
     name: &str,
     defver: u32,
 ) -> Result<StoredDim, FabricRegistryError> {
-    if offline_flag.load(Ordering::Relaxed) {
-        return Err(FabricRegistryError::NetworkBlocked(format!(
-            "offline: cannot fetch dim '{}'",
-            name
-        )));
+    if let Some(refused) = reach.refusal(|| format!("offline: cannot fetch dim '{name}'"), &format!("dim '{name}'")) {
+        return Err(refused);
     }
     if defver < 1 {
         return Err(FabricRegistryError::NotFound(format!(
@@ -3339,6 +3642,7 @@ async fn fetch_dim_from_registry(
         &url,
         &format!("dim '{name}' (defver {defver})"),
         manifest_version,
+        reach,
     )
     .await?;
     let dim = checked_dim(&body, name, defver)?;
@@ -3421,7 +3725,7 @@ async fn ensure_dims_cached(
     cached_dims: &Arc<Mutex<HashMap<String, StoredDim>>>,
     manifest: &Arc<Mutex<Manifest>>,
     manifest_version: u32,
-    offline_flag: &Arc<AtomicBool>,
+    reach: &Arc<NetworkReach>,
     locations: &FabricLocations,
     cache_revision_tx: &watch::Sender<u64>,
 ) -> Result<(), FabricRegistryError> {
@@ -3445,7 +3749,7 @@ async fn ensure_dims_cached(
                     client,
                     cache_dir,
                     cached_dims,
-                    offline_flag,
+                    reach,
                     locations,
                     cache_revision_tx,
                     manifest_version,
@@ -3542,7 +3846,7 @@ async fn fetch_one_cap_atomic(
     cached_media_defs: &Arc<Mutex<HashMap<String, StoredMediaDef>>>,
     cached_dims: &Arc<Mutex<HashMap<String, StoredDim>>>,
     manifest: &Arc<Mutex<Manifest>>,
-    offline_flag: &Arc<AtomicBool>,
+    reach: &Arc<NetworkReach>,
     locations: &FabricLocations,
     manifest_version: u32,
     cache_revision_tx: &watch::Sender<u64>,
@@ -3561,7 +3865,7 @@ async fn fetch_one_cap_atomic(
         cached_media_defs,
         cached_dims,
         manifest,
-        offline_flag,
+        reach,
         locations,
         manifest_version,
         cache_revision_tx,
@@ -3582,18 +3886,18 @@ async fn fetch_cap_from_registry(
     cached_media_defs: &Arc<Mutex<HashMap<String, StoredMediaDef>>>,
     cached_dims: &Arc<Mutex<HashMap<String, StoredDim>>>,
     manifest: &Arc<Mutex<Manifest>>,
-    offline_flag: &Arc<AtomicBool>,
+    reach: &Arc<NetworkReach>,
     locations: &FabricLocations,
     manifest_version: u32,
     cache_revision_tx: &watch::Sender<u64>,
     normalized_urn: &str,
     defver: u32,
 ) -> Result<Cap, FabricRegistryError> {
-    if offline_flag.load(Ordering::Relaxed) {
-        return Err(FabricRegistryError::NetworkBlocked(format!(
-            "Network access blocked by policy — cannot fetch cap '{}'",
-            normalized_urn
-        )));
+    if let Some(refused) = reach.refusal(
+        || format!("Network access blocked by policy — cannot fetch cap '{normalized_urn}'"),
+        &format!("cap '{normalized_urn}'"),
+    ) {
+        return Err(refused);
     }
 
     let (url, cache_file) = cap_url_and_cache_path(cache_dir, locations, normalized_urn, defver);
@@ -3603,6 +3907,7 @@ async fn fetch_cap_from_registry(
         &url,
         &format!("cap '{normalized_urn}' (defver {defver})"),
         manifest_version,
+        reach,
     )
     .await?;
     let cap = checked_cap_definition(&body, normalized_urn, defver)?;
@@ -3629,7 +3934,7 @@ async fn fetch_cap_from_registry(
             cached_dims,
             manifest,
             manifest_version,
-            offline_flag,
+            reach,
             locations,
             cache_revision_tx,
             media_urn,
@@ -3660,7 +3965,7 @@ async fn fetch_cap_from_registry(
         cached_dims,
         manifest,
         manifest_version,
-        offline_flag,
+        reach,
         locations,
         cache_revision_tx,
     )
@@ -3692,7 +3997,7 @@ async fn fetch_one_media_def(
     cached_dims: &Arc<Mutex<HashMap<String, StoredDim>>>,
     manifest: &Arc<Mutex<Manifest>>,
     manifest_version: u32,
-    offline_flag: &Arc<AtomicBool>,
+    reach: &Arc<NetworkReach>,
     locations: &FabricLocations,
     cache_revision_tx: &watch::Sender<u64>,
     normalized_urn: &str,
@@ -3709,7 +4014,7 @@ async fn fetch_one_media_def(
         cached_dims,
         manifest,
         manifest_version,
-        offline_flag,
+        reach,
         locations,
         cache_revision_tx,
         normalized_urn,
@@ -3728,17 +4033,17 @@ async fn fetch_media_def_from_registry(
     cached_dims: &Arc<Mutex<HashMap<String, StoredDim>>>,
     manifest: &Arc<Mutex<Manifest>>,
     manifest_version: u32,
-    offline_flag: &Arc<AtomicBool>,
+    reach: &Arc<NetworkReach>,
     locations: &FabricLocations,
     cache_revision_tx: &watch::Sender<u64>,
     normalized_urn: &str,
     defver: u32,
 ) -> Result<StoredMediaDef, FabricRegistryError> {
-    if offline_flag.load(Ordering::Relaxed) {
-        return Err(FabricRegistryError::NetworkBlocked(format!(
-            "Network access blocked by policy — cannot fetch media def '{}'",
-            normalized_urn
-        )));
+    if let Some(refused) = reach.refusal(
+        || format!("Network access blocked by policy — cannot fetch media def '{normalized_urn}'"),
+        &format!("media def '{normalized_urn}'"),
+    ) {
+        return Err(refused);
     }
 
     let (url, cache_file) = media_url_and_cache_path(cache_dir, locations, normalized_urn, defver);
@@ -3748,6 +4053,7 @@ async fn fetch_media_def_from_registry(
         &url,
         &format!("media def '{normalized_urn}' (defver {defver})"),
         manifest_version,
+        reach,
     )
     .await?;
     let spec = checked_media_def(&body, normalized_urn, defver)?;
@@ -3760,7 +4066,7 @@ async fn fetch_media_def_from_registry(
         cached_dims,
         manifest,
         manifest_version,
-        offline_flag,
+        reach,
         locations,
         cache_revision_tx,
     )
@@ -4097,6 +4403,7 @@ async fn load_or_fetch_manifest(
     locations: &FabricLocations,
     version: u32,
     bypass_cache: bool,
+    reach: &NetworkReach,
 ) -> Result<Manifest, FabricRegistryError> {
     let cache_file = cache_dir.join(cache::MANIFEST_FILE);
     // In bypass mode skip the cached manifest entirely and fetch fresh — the
@@ -4116,7 +4423,7 @@ async fn load_or_fetch_manifest(
     }
 
     let url = locations.manifest(version);
-    let body = fetch_object(client, &url, &format!("manifest v{version}"), version).await?;
+    let body = fetch_object(client, &url, &format!("manifest v{version}"), version, reach).await?;
     let manifest: Manifest = serde_json::from_slice(&body).map_err(|e| {
         FabricRegistryError::ParseError(format!("Failed to parse manifest v{}: {}", version, e))
     })?;
@@ -4255,7 +4562,7 @@ struct BackgroundFetcher {
     manifest_version: u32,
     fetch_in_queue: Arc<Mutex<HashSet<FetchKey>>>,
     fetch_failures: FetchFailures,
-    offline_flag: Arc<AtomicBool>,
+    reach: Arc<NetworkReach>,
     locations: FabricLocations,
     cache_revision_tx: watch::Sender<u64>,
     ended: Arc<OnceLock<FabricRegistryError>>,
@@ -4299,7 +4606,7 @@ impl BackgroundFetcher {
                     &self.cached_media_defs,
                     &self.cached_dims,
                     &self.manifest,
-                    &self.offline_flag,
+                    &self.reach,
                     &self.locations,
                     self.manifest_version,
                     &self.cache_revision_tx,
@@ -4321,7 +4628,7 @@ impl BackgroundFetcher {
                     &self.cached_dims,
                     &self.manifest,
                     self.manifest_version,
-                    &self.offline_flag,
+                    &self.reach,
                     &self.locations,
                     &self.cache_revision_tx,
                     urn,
@@ -4339,7 +4646,7 @@ impl BackgroundFetcher {
                     &self.client,
                     &self.cache_dir,
                     &self.cached_aliases,
-                    &self.offline_flag,
+                    &self.reach,
                     &self.locations,
                     &self.cache_revision_tx,
                     self.manifest_version,
@@ -4358,7 +4665,7 @@ impl BackgroundFetcher {
                     &self.client,
                     &self.cache_dir,
                     &self.cached_dims,
-                    &self.offline_flag,
+                    &self.reach,
                     &self.locations,
                     &self.cache_revision_tx,
                     self.manifest_version,
@@ -4375,7 +4682,8 @@ impl BackgroundFetcher {
 /// What a background fetch of the `kind` named `name` at `defver` came to,
 /// for the fetcher: a poisoned lock is its error, which ends it; any other
 /// failure is logged and the definition dropped from the queue (it is not
-/// retried in the background).
+/// retried in the background). A fetch not made because the registry is
+/// offline or its host unreachable is noted at debug level only.
 fn settle_background_fetch<T>(
     kind: &str,
     name: &str,
@@ -4392,6 +4700,17 @@ fn settle_background_fetch<T>(
             Ok(())
         }
         Err(poisoned @ FabricRegistryError::LockPoisoned(_)) => Err(poisoned),
+        // Offline, or with the host found unreachable, no fetch is made: what
+        // that comes to is said once, by whoever reads the registry's reach,
+        // not once for every definition the queue held.
+        Err(e @ (FabricRegistryError::NetworkBlocked(_) | FabricRegistryError::Unreachable(_))) => {
+            tracing::debug!(
+                target: "capdag::fabric::registry::fetch_consumer",
+                kind, name = %name, defver, error = %e,
+                "Background fetch not made; dropped from the queue."
+            );
+            Ok(())
+        }
         Err(e) => {
             tracing::warn!(
                 target: "capdag::fabric::registry::fetch_consumer",
@@ -4453,6 +4772,22 @@ pub enum FabricRegistryError {
 
     #[error("Network access blocked: {0}")]
     NetworkBlocked(String),
+
+    /// The registry's host gave no answer to a fetch, once its tries ran out,
+    /// so no fetch from it is made again: this one was not tried.
+    #[error("{0}")]
+    Unreachable(String),
+
+    /// The definitions the pinned manifest names could not all be fetched,
+    /// though the registry was reached: each that could not, and why.
+    #[error("{0}")]
+    Incomplete(String),
+
+    /// What a question needs is not all cached, and nothing can be fetched:
+    /// the registry is offline, or its host cannot be reached. Says what is
+    /// missing and why it cannot be fetched.
+    #[error("{0}")]
+    NotCached(String),
 
     /// The registry's charter could not be had, or was refused. Nothing the
     /// registry serves is used without one.
@@ -6293,7 +6628,7 @@ mod concurrent_cache_tests {
         let manifest_file = cache_dir.join(cache::MANIFEST_FILE);
         fs::write(&manifest_file, "{\"version\": 11, \"prev").unwrap();
         let locations = layout_locations("http://127.0.0.1:9");
-        let error = load_or_fetch_manifest(&cache_dir, &reqwest::Client::new(), &locations, 11, false)
+        let error = load_or_fetch_manifest(&cache_dir, &reqwest::Client::new(), &locations, 11, false, &NetworkReach::new("https://fabric.example"))
             .await
             .expect_err("a corrupt manifest is an error, not a fetch");
         assert!(error.to_string().contains(&manifest_file.display().to_string()), "{error}");
@@ -6643,7 +6978,7 @@ mod dim_tests {
                     &r.cached_dims,
                     &r.manifest,
                     r.manifest_version,
-                    &r.offline_flag,
+                    &r.reach,
                     &r.locations,
                     &r.cache_revision_tx,
                 )
@@ -6754,7 +7089,7 @@ mod fetch_failure_tests {
         let stub = StubRegistry::start(|_| Answer::Status(403)).await;
         let cache = tempfile::tempdir().unwrap();
         let locations = layout_locations(&stub.anchor);
-        let error = load_or_fetch_manifest(cache.path(), &reqwest::Client::new(), &locations, 10, false)
+        let error = load_or_fetch_manifest(cache.path(), &reqwest::Client::new(), &locations, 10, false, &NetworkReach::new("https://fabric.example"))
             .await
             .unwrap_err();
         let text = error.to_string();
@@ -6783,7 +7118,7 @@ mod fetch_failure_tests {
         let stub = StubRegistry::start(|_| Answer::Status(404)).await;
         let cache = tempfile::tempdir().unwrap();
         let locations = layout_locations(&stub.anchor);
-        let error = load_or_fetch_manifest(cache.path(), &reqwest::Client::new(), &locations, 10, false)
+        let error = load_or_fetch_manifest(cache.path(), &reqwest::Client::new(), &locations, 10, false, &NetworkReach::new("https://fabric.example"))
             .await
             .unwrap_err();
         match &error {
@@ -6855,7 +7190,9 @@ mod fetch_failure_tests {
         assert_eq!(timeout.manifest_version, MANIFEST_VERSION);
         assert!(text.contains("timed out") && text.contains(&timeout.url), "{text}");
 
-        registry.client = reqwest::Client::new();
+        // That registry has found the host unreachable and asks it nothing
+        // more; a lookup that waits on a fetch still under way is a new one's.
+        let registry = registry_at(&stub);
         let deadline = failure(registry.get_cached_cap(CAP).unwrap_err());
         assert_eq!(deadline.what, cap_what());
         assert_eq!(deadline.cause, FetchCause::DeadlineElapsed(SYNC_FETCH_DEADLINE));
@@ -7712,7 +8049,7 @@ mod cache_seeding_tests {
             &registry.cached_dims,
             &registry.manifest,
             registry.manifest_version,
-            &registry.offline_flag,
+            &registry.reach,
             &registry.locations,
             &registry.cache_revision_tx,
         )

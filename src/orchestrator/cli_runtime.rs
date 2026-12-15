@@ -107,19 +107,20 @@ pub enum RegistryReach {
     /// The registry at this address: a cartridge a run needs that is not here
     /// is found and installed from it.
     Registry(String),
-    /// The run is offline: it uses the cartridges on this machine, and asks no
-    /// registry for another.
-    Offline,
+    /// The run is offline: it uses the cartridges on this machine, and asks the
+    /// registry at this address nothing. The cartridges installed from it run
+    /// as its manifest kept on this machine lists them.
+    Offline(String),
     /// This build names no registry: it uses the cartridges on this machine.
     NoRegistry,
 }
 
 impl RegistryReach {
-    /// The registry's address, when one is reached.
+    /// The registry's address, when the build names one, reached or not.
     pub fn url(&self) -> Option<&str> {
         match self {
-            RegistryReach::Registry(url) => Some(url),
-            RegistryReach::Offline | RegistryReach::NoRegistry => None,
+            RegistryReach::Registry(url) | RegistryReach::Offline(url) => Some(url),
+            RegistryReach::NoRegistry => None,
         }
     }
 }
@@ -441,6 +442,9 @@ impl CliHost {
                 sources.fabric_registry.config().anchor.clone(),
                 crate::bifaci::trust::charter_trust(),
             );
+            if let RegistryReach::Offline(_) = sources.registry {
+                manager = manager.offline();
+            }
             manager.init().await?;
             self.manager = Some(manager);
         }
@@ -829,10 +833,20 @@ fn not_provided(registry: &RegistryReach, cap_urn: &str, error: &ExecutionError)
             crate::failure::AttributionClass::Environment,
             format!("no cartridge — bundled, installed or in the registry — provides {cap_urn}"),
         ),
-        (ExecutionError::CartridgeNotFound { .. }, RegistryReach::Offline) => refusal(
-            crate::EngineCode::CartridgeOffline.as_str(),
+        (ExecutionError::CartridgeNotFound { .. }, RegistryReach::Offline(registry)) => refusal(
+            crate::EngineCode::NoHandler.as_str(),
             crate::failure::AttributionClass::Environment,
-            format!("no cartridge on this machine provides {cap_urn}, and the run is offline, so the registry was not asked for one"),
+            format!(
+                "no cartridge — bundled, installed or listed by the manifest {registry} last gave — provides {cap_urn}"
+            ),
+        ),
+        (ExecutionError::CartridgeOffline { reason, hint }, _) => hinted(
+            refusal(
+                crate::EngineCode::CartridgeOffline.as_str(),
+                crate::failure::AttributionClass::Environment,
+                reason.clone(),
+            ),
+            hint.clone(),
         ),
         (ExecutionError::CartridgeNotFound { .. }, RegistryReach::NoRegistry) => refusal(
             crate::EngineCode::NoHandler.as_str(),
@@ -848,6 +862,16 @@ fn not_provided(registry: &RegistryReach, cap_urn: &str, error: &ExecutionError)
 }
 
 fn install_failed(id: &str, cap_urn: &str, error: &ExecutionError) -> PeerRefusal {
+    if let ExecutionError::CartridgeOffline { reason, hint } = error {
+        return hinted(
+            refusal(
+                crate::EngineCode::CartridgeOffline.as_str(),
+                crate::failure::AttributionClass::Environment,
+                format!("{id} provides {cap_urn}, and {reason}"),
+            ),
+            hint.clone(),
+        );
+    }
     if let Some((refused, dir)) = error.refused_cartridge() {
         return hinted(
             refusal(

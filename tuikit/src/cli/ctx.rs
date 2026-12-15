@@ -125,10 +125,22 @@ impl Ctx {
     }
 
     async fn open_registry(&self, afresh: bool) -> CliResult<Arc<FabricRegistry>> {
-        self.host
+        let registry = self
+            .host
             .open_fabric(self.offline, afresh)
             .await
-            .map_err(|e| fabric_unreachable(&self.host.fabric_anchor(), &e, self.offline))
+            .map_err(|e| fabric_unreachable(&self.host.fabric_anchor(), &e, self.offline))?;
+        // A lost network is said once, here: the command goes on with what is
+        // cached, and nothing after this fetches or says it again.
+        if registry.unreachable().is_some() && self.term.verbosity >= 0 {
+            eprintln!(
+                "{} {} cannot be reached; using the cached fabric (manifest {})",
+                self.term.style.warning("warning:"),
+                registry.host(),
+                registry.manifest_version()
+            );
+        }
+        Ok(registry)
     }
 
     /// Every cap of the fabric (`FabricRegistry::manifest_caps`): those not
@@ -139,13 +151,12 @@ impl Ctx {
 
     /// The fabric's caps could not all be read: what went wrong, and what to do.
     pub fn caps_unreadable(&self, error: FabricRegistryError) -> CliError {
-        CliError::failed("the fabric's capabilities could not be read")
-            .context(error.to_string())
-            .hint(if self.offline {
-                "they are not all cached: run the command without --offline once"
-            } else {
-                "check the connection, then run the command again; if it keeps failing, report it"
-            })
+        match error {
+            FabricRegistryError::NotCached(_) => registry_failure(error),
+            error => CliError::failed("the fabric's capabilities could not be read")
+                .context(error.to_string())
+                .hint("check the connection, then run the command again; if it keeps failing, report it"),
+        }
     }
 }
 
@@ -176,6 +187,8 @@ pub fn registry_failure(error: FabricRegistryError) -> CliError {
             }
         },
         FabricRegistryError::NetworkBlocked(_) => "it is not cached: run the command without --offline once",
+        FabricRegistryError::Unreachable(_) => "it is not cached: connect, then run the command again",
+        FabricRegistryError::NotCached(_) => "connect, then run `capdag cache refresh`",
         _ => "run the command again; if it keeps failing, report it",
     };
     CliError::failed(error.to_string()).hint(hint)
@@ -223,6 +236,16 @@ fn fabric_unreachable(anchor: &str, error: &FabricRegistryError, offline: bool) 
                     "check the connection; once the fabric is cached, `capdag --offline` works without one"
                         .to_string()
                 })
+        }
+        // Only a fetch afresh is refused for a host found unreachable: any
+        // other command goes on with what is cached.
+        FabricRegistryError::Unreachable(detail) => CliError::failed(format!("cannot reach {host}"))
+            .context(detail.clone())
+            .hint("check the connection, then run the command again"),
+        FabricRegistryError::Incomplete(detail) => {
+            CliError::failed(format!("the fabric at {host} could not be cached"))
+                .context(detail.clone())
+                .hint("run the command again; if it keeps failing, report it")
         }
         FabricRegistryError::Charter(detail) => {
             CliError::failed(format!("the fabric at {host} could not be trusted"))

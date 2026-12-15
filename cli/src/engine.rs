@@ -198,12 +198,20 @@ impl Host for EngineHost {
         let config = RegistryConfig::default().with_bypass_cache(afresh);
         let registry = FabricRegistry::with_config(config).await?;
         registry.set_offline(offline);
-        // Machine notation resolves aliases synchronously, from memory: warm
-        // them from the pinned manifest. A no-op once they are cached. Caps
-        // are not warmed here: a command that needs every cap of the fabric
-        // asks for them (`manifest_caps`), and the others fetch what they use.
+        // Online, what a command asks of the fabric as a whole (its caps,
+        // file types, live feeds, aliases and dims) is cached at once, so a
+        // later command answers it offline, and machine notation finds every
+        // alias in memory. A no-op once it is cached. A host that cannot be
+        // reached leaves the registry marked unreachable: the command goes on
+        // with what is cached, as `--offline` would, and says so once
+        // (`FabricRegistry::unreachable`). A fetch afresh is to have the
+        // fabric from the registry, and is refused without it.
         if !offline {
-            registry.prefetch_manifest_aliases().await?;
+            match registry.cache_for_offline().await {
+                Ok(_) => {}
+                Err(FabricRegistryError::Unreachable(_)) if !afresh => {}
+                Err(error) => return Err(error),
+            }
         }
         Ok(Arc::new(registry))
     }
@@ -364,7 +372,7 @@ impl Host for EngineHost {
             // Offline matters only to a build that has a registry to reach:
             // one bound to none has nowhere else to look either way.
             match (&self.cartridge_registry, setup.offline) {
-                (Some(_), true) => RegistryReach::Offline,
+                (Some(url), true) => RegistryReach::Offline(url.clone()),
                 (Some(url), false) => RegistryReach::Registry(url.clone()),
                 (None, _) => RegistryReach::NoRegistry,
             },

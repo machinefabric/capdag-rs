@@ -187,21 +187,23 @@ async fn test7179_cached_file_media_types_are_not_fetched() {
 }
 
 // TEST7180: offline with a cold cache, a file's type cannot be told: the
-// question fails, naming every file media type it could not load and why,
-// and never answers from the part of the fabric that is cached
+// question fails saying how many of the fabric's file types are not cached
+// and that the command is offline, and never answers from the part of the
+// fabric that is cached
 #[tokio::test]
-async fn test7180_offline_on_a_cold_cache_fails_naming_what_it_could_not_load() {
+async fn test7180_offline_on_a_cold_cache_fails_saying_what_is_not_cached() {
     let defs = definitions();
     let (anchor, served) = serve(&defs).await;
     let registry = registry(&anchor, &["media:enc=utf8;ext=txt;text=prose", "media:document;ext=pdf"]);
     registry.set_offline(true);
 
     let err = registry.file_media_for_extension("txt").await.unwrap_err();
-    assert!(matches!(err, FabricRegistryError::FileTypes(_)), "{err:?}");
-    let message = err.to_string();
-    assert!(message.starts_with("200 of the 202 file media types of manifest v17 could not be loaded"), "{message}");
-    assert!(message.contains("media:enc=utf8;ext=csv;fmt=csv;list;record: Network access blocked"), "{message}");
-    assert!(!message.contains("media:enc=utf8;ext=txt;text=prose:"), "a cached type is not reported: {message}");
+    assert!(matches!(err, FabricRegistryError::NotCached(_)), "{err:?}");
+    assert_eq!(
+        err.to_string(),
+        "the fabric's file types are not all cached on this machine (200 of the 202 of manifest v17 are not), \
+         and --offline was given"
+    );
     assert_eq!(served.load(Ordering::SeqCst), 0);
 
     registry.set_offline(false);
