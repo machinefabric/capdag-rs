@@ -441,6 +441,28 @@ fn titled_media(registry: &FabricRegistry, urn: &str) -> TitledMedia {
     }
 }
 
+/// A media as a plan's label names it: by the title its definition gives it
+/// ([`get_cached_media_title`](FabricRegistry::get_cached_media_title)). A
+/// media the registry gives no title is named as an excluded strand names
+/// one, by its URN with why: `<urn> (no title: <error>)`.
+fn label_media(registry: &FabricRegistry, media: &MediaUrn) -> String {
+    let titled = titled_media(registry, &media.to_string());
+    match titled.title {
+        MediaTitle::Defined(title) => title,
+        MediaTitle::Unavailable { error } => format!("{} (no title: {error})", titled.urn),
+    }
+}
+
+/// Several media as a plan's label names them, each as [`label_media`] does,
+/// joined by `joiner`.
+fn label_medias(registry: &FabricRegistry, media: &[MediaUrn], joiner: &str) -> String {
+    media
+        .iter()
+        .map(|m| label_media(registry, m))
+        .collect::<Vec<_>>()
+        .join(joiner)
+}
+
 /// Canonical notation of a set of resolved strands (one Machine).
 fn notation_of(strands: Vec<MachineStrand>) -> Result<String, PlanError> {
     Machine::from_resolved_strands(strands)
@@ -652,11 +674,7 @@ impl LiveCapFab {
                 sink.excluded.extend(reduced_sink.excluded.drain(..));
                 if !reduced_sink.is_empty() {
                     dead_end_sources = dead.iter().map(|s| s.media_urn.clone()).collect();
-                    let dead_names = dead_end_sources
-                        .iter()
-                        .map(|m| m.to_string())
-                        .collect::<Vec<_>>()
-                        .join(", ");
+                    let dead_names = label_medias(registry, &dead_end_sources, ", ");
                     for mut candidate in reduced_sink.candidates {
                         candidate.label = format!(
                             "{} · no route for {} ({} left untouched)",
@@ -792,7 +810,11 @@ impl LiveCapFab {
                             cap_steps,
                         ),
                     },
-                    label: format!("{} → {}", source.media_urn, targets[0]),
+                    label: format!(
+                        "{} → {}",
+                        label_media(registry, &source.media_urn),
+                        label_media(registry, &targets[0])
+                    ),
                     rank: 0,
                 });
             }
@@ -873,12 +895,8 @@ impl LiveCapFab {
             },
             label: format!(
                 "{} → {}",
-                source.media_urn,
-                targets
-                    .iter()
-                    .map(|t| t.to_string())
-                    .collect::<Vec<_>>()
-                    .join(" + ")
+                label_media(registry, &source.media_urn),
+                label_medias(registry, targets, " + ")
             ),
             rank: 0,
         });
@@ -1239,6 +1257,17 @@ impl LiveCapFab {
         // N anchors ⇒ the bound data enters as a sequence.
         let entry_seq = request.sources.len() > 1
             || request.sources.iter().any(|s| s.cardinality.is_sequence());
+        // The join is the least type holding just these sources, whose shapes
+        // include combinations no definition publishes: a label names it by
+        // the titles of the sources it joins, each once.
+        let mut joined: Vec<String> = Vec::new();
+        for source in &request.sources {
+            let title = label_media(registry, &source.media_urn);
+            if !joined.contains(&title) {
+                joined.push(title);
+            }
+        }
+        let joined = joined.join(" or ");
         for target in targets {
             let strands: Vec<Strand> = self
                 .paths_to_target(
@@ -1312,9 +1341,9 @@ impl LiveCapFab {
                         intent_score: intent_score(shape, 0, cap_steps),
                     },
                     label: if folded {
-                        format!("Combine as {} → {}", apex.media, target)
+                        format!("Combine as {joined} → {}", label_media(registry, target))
                     } else {
-                        format!("Convert each (as {}) → {}", apex.media, target)
+                        format!("Convert each (as {joined}) → {}", label_media(registry, target))
                     },
                     rank: 0,
                 });
@@ -1432,7 +1461,11 @@ impl LiveCapFab {
                         max_leg_depth: apex.depth,
                         intent_score: intent_score(Shape::Collected, apex.depth, cap_steps),
                     },
-                    label: format!("Combine via {} → {}", apex.media, target),
+                    label: format!(
+                        "Combine via {} → {}",
+                        label_media(registry, &apex.media),
+                        label_media(registry, target)
+                    ),
                     rank: 0,
                 });
             }
@@ -1615,11 +1648,7 @@ impl LiveCapFab {
                 label: format!(
                     "Assemble with {} → {}",
                     cap.title,
-                    targets
-                        .iter()
-                        .map(|t| t.to_string())
-                        .collect::<Vec<_>>()
-                        .join(" + ")
+                    label_medias(registry, targets, " + ")
                 ),
                 rank: 0,
             });
@@ -1687,14 +1716,7 @@ impl LiveCapFab {
                 max_leg_depth: 0,
                 intent_score: intent_score(shape, 0, cap_steps),
             },
-            label: format!(
-                "Convert each → {}",
-                targets
-                    .iter()
-                    .map(|t| t.to_string())
-                    .collect::<Vec<_>>()
-                    .join(" + ")
-            ),
+            label: format!("Convert each → {}", label_medias(registry, targets, " + ")),
             rank: 0,
         });
         Ok(())
@@ -2135,7 +2157,8 @@ fn shared_prefix_len(strands: &[Strand], location: &DivergenceLocation) -> usize
 mod tests {
     use super::*;
     use crate::machine::test_fixtures::{
-        build_cap, cap_step, media, registry_with, seed_dim, seed_media_titles, strand_from_steps,
+        build_cap, cap_step, media, registry_with, seed_dim, seed_media_titles, seed_titled_media,
+        strand_from_steps,
     };
     use crate::planner::plan_space::{SourceSpec, TargetSpec};
 
@@ -3711,5 +3734,121 @@ mod tests {
         );
         assert_eq!(observed.get(), 1, "the observer must not see the duplicate");
         assert_eq!(sink.candidates[0].label, "first", "the first emission wins");
+    }
+
+    /// The titles [`titled_fabric`] gives its media.
+    const TITLES: &[(&str, &str)] = &[
+        ("media:document;ext=pdf", "PDF Document"),
+        ("media:ext=md;text=prose", "Markdown Prose"),
+        ("media:enc=utf8;page", "Text Page"),
+        ("media:enc=utf8;ext=txt;text=prose", "Prose Text File"),
+        ("media:enc=utf8;ext=html", "HTML Page"),
+        ("media:audio", "Audio"),
+        ("media:video", "Video"),
+    ];
+
+    /// [`fabric`] with a page rendered to HTML, a second file type a PDF
+    /// reaches, and a definition of each of its media titled as [`TITLES`]
+    /// says.
+    fn titled_fabric() -> (LiveCapFab, crate::cap::registry::FabricRegistry) {
+        let (mut caps, mut bookends) = fabric_caps();
+        caps.push(build_cap(
+            "cap:in=\"media:enc=utf8;page\";render;out=\"media:enc=utf8;ext=html\"",
+            "page2html",
+            &["media:enc=utf8;page"],
+            "media:enc=utf8;ext=html",
+        ));
+        bookends.insert(media("media:enc=utf8;ext=html"));
+        let registry = registry_with(caps.clone());
+        seed_titled_media(&registry, TITLES);
+        let mut fab = LiveCapFab::new();
+        fab.sync_from_caps(&caps, &bookends);
+        (fab, registry)
+    }
+
+    // TEST8098: a plan's label names each media by the title its definition
+    // gives it, never by its URN: one route, a fan-out to two targets, the
+    // generalized, collected and independent plans of two sources, and the
+    // note of a source no plan reaches.
+    #[test]
+    fn test8098_a_plan_label_names_each_media_by_its_title() {
+        let (fab, registry) = titled_fabric();
+        let labels = |sources: &[&str], targets: &[&str]| -> Vec<String> {
+            let request = PlanRequest::auto(
+                sources.iter().map(|s| SourceSpec::single(media(s))).collect(),
+                TargetSpec::Exact(targets.iter().map(|t| media(t)).collect()),
+            );
+            let labels: Vec<String> = fab
+                .plan(&request, &registry)
+                .unwrap_or_else(|e| panic!("{sources:?} → {targets:?} must plan: {e}"))
+                .candidates
+                .into_iter()
+                .map(|c| c.label)
+                .collect();
+            for label in &labels {
+                assert!(!label.contains("media:"), "a label names no media by its URN: {label}");
+            }
+            labels
+        };
+        const PDF: &str = "media:document;ext=pdf";
+        const MD: &str = "media:ext=md;text=prose";
+        const TXT: &str = "media:enc=utf8;ext=txt;text=prose";
+        const HTML: &str = "media:enc=utf8;ext=html";
+
+        let single = labels(&[PDF], &[TXT]);
+        assert!(!single.is_empty());
+        for label in &single {
+            assert_eq!(label, "PDF Document → Prose Text File");
+        }
+
+        let diverged = labels(&[PDF], &[TXT, HTML]);
+        assert_eq!(diverged, vec!["PDF Document → Prose Text File + HTML Page".to_string()]);
+
+        let converged = labels(&[PDF, MD], &[TXT]);
+        for wanted in [
+            "Combine via Text Page → Prose Text File",
+            "Convert each → Prose Text File",
+        ] {
+            assert!(converged.iter().any(|l| l == wanted), "{wanted} is not among {converged:?}");
+        }
+        assert!(
+            converged
+                .iter()
+                .any(|l| l == "Combine as PDF Document or Markdown Prose → Prose Text File"
+                    || l == "Convert each (as PDF Document or Markdown Prose) → Prose Text File"),
+            "the generalized plan names the join by the titles of the sources it joins: {converged:?}"
+        );
+
+        let dead_end = labels(&[PDF, MD, "media:audio"], &[TXT]);
+        assert!(!dead_end.is_empty());
+        for label in &dead_end {
+            assert!(
+                label.ends_with(" · no route for Audio (1 left untouched)"),
+                "a dead end is named by its title: {label}"
+            );
+        }
+    }
+
+    // TEST8099: a media the registry gives no title is named in a label by its
+    // URN with the registry's account of why, and the plan is still offered.
+    #[test]
+    fn test8099_a_label_names_an_untitled_media_by_its_urn_with_why() {
+        let (fab, registry) = fabric();
+        seed_titled_media(&registry, &[("media:document;ext=pdf", "PDF Document")]);
+        let request = PlanRequest::auto(
+            vec![SourceSpec::single(media("media:document;ext=pdf"))],
+            TargetSpec::Exact(vec![txt()]),
+        );
+        let candidates = fab.plan(&request, &registry).expect("an untitled target is still planned").candidates;
+        assert!(!candidates.is_empty());
+        let why = registry
+            .get_cached_media_title(&txt().to_string())
+            .expect_err("the fixture holds no definition of the target");
+        for candidate in &candidates {
+            assert_eq!(
+                candidate.label,
+                format!("PDF Document → {} (no title: {why})", txt()),
+            );
+        }
     }
 }

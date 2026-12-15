@@ -96,14 +96,24 @@ pub fn registry_with(caps: Vec<Cap>) -> FabricRegistry {
 /// `"Title for <urn>"` — enough to let the render-payload serializer
 /// find a cached entry without depending on the online registry.
 pub fn seed_media_titles(registry: &FabricRegistry, urns: &[&str]) {
+    let titled: Vec<(&str, String)> = urns.iter().map(|urn| (*urn, format!("Title for {urn}"))).collect();
+    seed_titled_media(
+        registry,
+        &titled.iter().map(|(urn, title)| (*urn, title.as_str())).collect::<Vec<_>>(),
+    );
+}
+
+/// Seed the supplied registry with a minimal media definition of each
+/// `(urn, title)`, titled as given.
+pub fn seed_titled_media(registry: &FabricRegistry, titled: &[(&str, &str)]) {
     use crate::StoredMediaDef;
-    for urn in urns {
+    for (urn, title) in titled {
         registry.insert_cached_media_def_for_test(StoredMediaDef {
             dims: Vec::new(),
             version: 0,
             urn: urn.to_string(),
             media_type: "application/octet-stream".to_string(),
-            title: format!("Title for {urn}"),
+            title: title.to_string(),
             profile_uri: None,
             schema: None,
             description: None,

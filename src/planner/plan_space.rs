@@ -398,7 +398,11 @@ pub struct PlanCandidate {
     pub profile: PlanProfile,
     /// The plan's cost.
     pub cost: PlanCost,
-    /// A human label ("Combine via text → PDF", "Convert each to PNG", …).
+    /// A human label ("PDF Document → Prose Text File", "Combine via Text
+    /// Page → PNG Image", …). Each media is named by the title its definition
+    /// gives it, a Generalize apex by the titles of the sources it joins, each
+    /// once, joined by " or "; a media the registry gives no title by its URN
+    /// with why (`<urn> (no title: <error>)`).
     pub label: String,
     /// 0-based rank within the returned list (0 = the magic pick).
     pub rank: usize,
