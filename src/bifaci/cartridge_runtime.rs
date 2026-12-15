@@ -12664,6 +12664,85 @@ mod tests {
         );
     }
 
+    /// Runs `f` on an OS thread of its own whose effective capabilities lack
+    /// CAP_DAC_OVERRIDE and CAP_DAC_READ_SEARCH, so the kernel holds that
+    /// thread to every file's mode whoever the process runs as. Root reads and
+    /// searches past a file's mode only through those two capabilities;
+    /// without them a mode that denies a read denies it to root as it does to
+    /// any other user. An ordinary user holds neither, so for it the drop
+    /// changes nothing and the denial is the same.
+    ///
+    /// capset(2) with pid 0 changes only the calling thread, and the thread
+    /// ends when `f` returns, so nothing else ever runs on it without the
+    /// capabilities.
+    #[cfg(target_os = "linux")]
+    fn with_file_modes_enforced<T: Send>(f: impl FnOnce() -> T + Send) -> T {
+        // The capability ABI of capget(2)/capset(2), version 3: a header
+        // naming the thread, then two 32-bit words of each set.
+        const LINUX_CAPABILITY_VERSION_3: u32 = 0x2008_0522;
+        const CAP_DAC_OVERRIDE: u32 = 1;
+        const CAP_DAC_READ_SEARCH: u32 = 2;
+        #[repr(C)]
+        struct CapUserHeader {
+            version: u32,
+            pid: i32,
+        }
+        #[repr(C)]
+        #[derive(Clone, Copy, Default)]
+        struct CapUserData {
+            effective: u32,
+            permitted: u32,
+            inheritable: u32,
+        }
+
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let mut header = CapUserHeader {
+                        version: LINUX_CAPABILITY_VERSION_3,
+                        pid: 0,
+                    };
+                    let mut data = [CapUserData::default(); 2];
+                    // SAFETY: header and data are the version-3 layouts the
+                    // kernel reads and writes, and outlive both calls.
+                    if unsafe { libc::syscall(libc::SYS_capget, &mut header, data.as_mut_ptr()) } != 0 {
+                        panic!(
+                            "file modes could not be enforced on a thread of this test: capget on this thread: {}",
+                            std::io::Error::last_os_error()
+                        );
+                    }
+                    data[0].effective &= !(1 << CAP_DAC_OVERRIDE | 1 << CAP_DAC_READ_SEARCH);
+                    // SAFETY: as above.
+                    if unsafe { libc::syscall(libc::SYS_capset, &mut header, data.as_ptr()) } != 0 {
+                        panic!(
+                            "file modes could not be enforced on a thread of this test: capset dropping CAP_DAC_OVERRIDE and CAP_DAC_READ_SEARCH: {}",
+                            std::io::Error::last_os_error()
+                        );
+                    }
+                    f()
+                })
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+        })
+    }
+
+    /// Runs `f` where the kernel holds it to every file's mode. An ordinary
+    /// user is always held to them. Root reads a file whatever its mode, and
+    /// only Linux lets one thread of a process give that up (see the Linux
+    /// `with_file_modes_enforced`), so here a test that needs a mode to deny a
+    /// read cannot mean anything as root and is refused rather than passed.
+    #[cfg(all(unix, not(target_os = "linux")))]
+    fn with_file_modes_enforced<T>(f: impl FnOnce() -> T) -> T {
+        // SAFETY: geteuid has no preconditions and cannot fail.
+        if unsafe { libc::geteuid() } == 0 {
+            panic!(
+                "this test cannot mean anything as root on {}: root reads a file whatever its mode; run the suite as an ordinary user",
+                std::env::consts::OS
+            );
+        }
+        f()
+    }
+
     // TEST352: file permission denied error is clear (Unix-specific)
     #[test]
     #[cfg(unix)]
@@ -12733,10 +12812,19 @@ mod tests {
         let mut payload = Vec::new();
         ciborium::into_writer(&args, &mut payload).unwrap();
 
-        let result = extract_effective_payload(&payload, Some("application/cbor"), &cap, true);
+        // Root reads past a file's mode, so the read runs where the mode binds
+        // whoever the suite runs as.
+        let result = with_file_modes_enforced(|| {
+            extract_effective_payload(&payload, Some("application/cbor"), &cap, true)
+        });
 
         assert!(result.is_err(), "Should fail on permission denied");
         let err = result.unwrap_err().to_string();
+        let denial = std::io::Error::from_raw_os_error(libc::EACCES).to_string();
+        assert!(
+            err.contains(&denial),
+            "Error should be the read's permission denial ({denial}): {err}"
+        );
         assert!(
             err.contains("test352_noperm.txt"),
             "Error should mention the file"
