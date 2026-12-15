@@ -81,6 +81,10 @@ pub struct DiscoveryIdentity {
 pub enum DiscoveredCartridge {
     Directory {
         entry_point: PathBuf,
+        /// The interpreter a script entry is started under, as its install
+        /// recorded it ([`crate::CartridgeJson::interpreter`]); `None` for a
+        /// program.
+        interpreter: Option<PathBuf>,
         version_dir: PathBuf,
         id: String,
         channel: CartridgeChannel,
@@ -304,13 +308,19 @@ fn unix_seconds_now() -> i64 {
 /// returns its full `cap_groups` (caps + adapter_urns), then kills the process.
 /// A binary that fails to spawn, fails HELLO, or returns an unparseable manifest
 /// is an error — the caller surfaces it as `HandshakeFailed`.
-pub async fn probe_cartridge_cap_groups(path: &Path) -> anyhow::Result<Vec<CapGroup>> {
+///
+/// A script entry is started under `interpreter`, the one its install
+/// recorded ([`crate::CartridgeJson::interpreter`]).
+pub async fn probe_cartridge_cap_groups(
+    path: &Path,
+    interpreter: Option<&Path>,
+) -> anyhow::Result<Vec<CapGroup>> {
     use crate::{handshake, FrameReader, FrameWriter};
     use tokio::io::{BufReader, BufWriter};
 
     // Through the launcher, because a dev cartridge's entry may be a script
     // and Windows cannot execute one. See `bifaci::launch`.
-    let mut child = crate::bifaci::launch::tokio_command(path)
+    let mut child = crate::bifaci::launch::tokio_command(path, interpreter)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -570,6 +580,7 @@ async fn scan_channel_root(
             Ok(Admission::Bundled(recorded)) => {
                 discovered.push(DiscoveredCartridge::Directory {
                     entry_point: cj.resolve_entry_point(version_dir),
+                    interpreter: cj.interpreter_path(),
                     version_dir: version_dir.clone(),
                     id: cj.name,
                     channel: cj.channel,
@@ -584,10 +595,12 @@ async fn scan_channel_root(
         }
 
         let entry_point = cj.resolve_entry_point(version_dir);
-        match probe_cartridge_cap_groups(&entry_point).await {
+        let interpreter = cj.interpreter_path();
+        match probe_cartridge_cap_groups(&entry_point, interpreter.as_deref()).await {
             Ok(cap_groups) => {
                 discovered.push(DiscoveredCartridge::Directory {
                     entry_point,
+                    interpreter,
                     version_dir: version_dir.clone(),
                     id: cj.name,
                     channel: cj.channel,
@@ -886,6 +899,7 @@ mod tests {
             package_sha256: String::new(),
             package_size: 0,
             fabric_manifest_version: manifest,
+            interpreter: None,
         };
         let registry = Some(ANCHOR);
 

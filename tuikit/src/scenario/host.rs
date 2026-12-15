@@ -103,13 +103,24 @@ impl ScenarioHost {
 
     /// The world's project in the directory `project`, as `capdag dev install`
     /// is given it: `.`, `sentiment`, `./sentiment`.
+    ///
+    /// A directory the world's files made is known by its canonical name, as
+    /// the real host knows a project: `.` in `sentiment/` is `sentiment`.
     fn dev_project(&self, project: &Path) -> Result<&DevProject, HostError> {
-        let parts: Vec<String> = project
-            .components()
-            .filter(|part| !matches!(part, std::path::Component::CurDir))
-            .map(|part| part.as_os_str().to_string_lossy().into_owned())
-            .collect();
-        let key = if parts.is_empty() { ".".to_string() } else { parts.join("/") };
+        let key = match project.canonicalize().ok().filter(|dir| dir.is_dir()) {
+            Some(dir) => dir
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| ".".to_string()),
+            None => {
+                let parts: Vec<String> = project
+                    .components()
+                    .filter(|part| !matches!(part, std::path::Component::CurDir))
+                    .map(|part| part.as_os_str().to_string_lossy().into_owned())
+                    .collect();
+                if parts.is_empty() { ".".to_string() } else { parts.join("/") }
+            }
+        };
         self.world
             .dev_projects
             .get(&key)
@@ -268,6 +279,7 @@ impl Host for ScenarioHost {
                 let version_dir = self.cartridge_dir(if cartridge.dev { "dev" } else { "installed" }, cartridge);
                 DiscoveredCartridge::Directory {
                     entry_point: version_dir.join("cartridge"),
+                    interpreter: None,
                     version_dir,
                     id: cartridge.id.clone(),
                     channel: CartridgeChannel::Release,
@@ -346,7 +358,12 @@ impl Host for ScenarioHost {
         }
     }
 
-    fn dev_entry_manifest(&self, entry: &Path) -> Result<CapManifest, HostError> {
+    /// A world's project is a program: it runs itself.
+    fn dev_project_interpreter(&self, _project: &Path, _entry: &Path) -> Result<Option<PathBuf>, HostError> {
+        Ok(None)
+    }
+
+    fn dev_entry_manifest(&self, entry: &Path, _interpreter: Option<&Path>) -> Result<CapManifest, HostError> {
         let project = entry.parent().unwrap_or(Path::new("."));
         let DevProject::Built { name, version, caps, own_caps } = self.dev_project(project)? else {
             return Err(HostError::Engine(format!("{} is not built", project.display())));
@@ -370,7 +387,7 @@ impl Host for ScenarioHost {
         Ok(self.root.join("dev").join(&manifest.name).join(&manifest.version))
     }
 
-    async fn probe_cap_groups(&self, entry: &Path) -> Result<Vec<CapGroup>, HostError> {
+    async fn probe_cap_groups(&self, entry: &Path, _interpreter: Option<&Path>) -> Result<Vec<CapGroup>, HostError> {
         // A staged cartridge's entry is `…/{name}/{version}/{entry}`.
         let version_dir = entry.parent().unwrap_or(Path::new(""));
         let part = |path: &Path| path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

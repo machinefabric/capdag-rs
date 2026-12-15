@@ -54,7 +54,7 @@ fn python_runtime_available() -> bool {
     // of the runtime. This named `python3`, which a Windows install does not
     // have — it ships `python.exe` — so the check failed there while the
     // launcher, which knows that, would have run the cartridge perfectly well.
-    let (interpreter, _) = capdag::bifaci::launch::launcher(Path::new("cartridge.py"));
+    let (interpreter, _) = capdag::bifaci::launch::launcher(Path::new("cartridge.py"), None);
     Command::new(interpreter)
         .args(["-c", "import capdag, cbor2, tagged_urn; from ops import Op"])
         .env_remove("PYTHONPATH")
@@ -199,6 +199,76 @@ fn test8110_dev_cartridge_create_install_run_update() {
         out, "NEUTRAL",
         "update did not take effect; stderr:\n{err}"
     );
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+// TEST8172: `capdag dev new` says how to install the project it made, and that
+// runs as printed: `cd` into the project, then `capdag dev install`, with no
+// path, in the project's own folder. The install takes the cartridge's name
+// from the folder's canonical path; read from `.` as given, the folder had no
+// name and was "not a cartridge project". The Python steps between them (the
+// project's venv, and capdag installed in it) are run as printed, in a fresh
+// environment, by the stub suite's TEST9408; with no venv here, the install
+// records the interpreter PATH holds, which has the runtime.
+#[test]
+fn test8172_dev_install_runs_as_dev_new_prints_it() {
+    assert!(
+        python_runtime_available(),
+        "this e2e requires the interpreter the runtime launches cartridges with to have \
+         capdag, tagged-urn, cbor2 and ops installed: install the workspace's \
+         requirements.txt with it (`python -m pip install -r requirements.txt`)"
+    );
+    let tmp = std::env::temp_dir().join(format!("capdag-printed-steps-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let home = tmp.join("home");
+    let projects = tmp.join("projects");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&projects).unwrap();
+    let capdag_in = |dir: &Path, args: &[&str]| {
+        let out = Command::new(CAPDAG_BIN)
+            .args(args)
+            .current_dir(dir)
+            .env("HOME", &home)
+            .env_remove("PYTHONPATH")
+            .stdin(Stdio::null())
+            .output()
+            .expect("spawn capdag");
+        (
+            String::from_utf8_lossy(&out.stdout).trim().to_string(),
+            out.status.success(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+
+    let (_, ok, shown) = capdag_in(&projects, &["dev", "new", "printed-tagger", "--lang", "python"]);
+    assert!(ok, "`dev new` failed: {shown}");
+    let steps: Vec<&str> = shown
+        .lines()
+        .skip_while(|line| *line != "Next:")
+        .skip(1)
+        .map(str::trim)
+        .collect();
+    let cd = steps
+        .first()
+        .and_then(|step| step.strip_prefix("cd "))
+        .unwrap_or_else(|| panic!("the first next step is not a `cd`:\n{shown}"));
+    let install = steps
+        .iter()
+        .find(|step| step.starts_with("capdag dev install"))
+        .unwrap_or_else(|| panic!("no `capdag dev install` among the next steps:\n{shown}"));
+    let args: Vec<&str> = install.split_whitespace().skip(1).collect();
+    assert_eq!(args, ["dev", "install"], "it is printed with no path: {install}");
+
+    let project = projects.join(cd);
+    let (installed, ok, err) = capdag_in(&project, &args);
+    assert!(ok, "`{install}` run in {} as printed failed: {err}", project.display());
+    let record: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(Path::new(&installed).join("cartridge.json")).unwrap()).unwrap();
+    assert_eq!(record["name"], "printed-tagger", "{record}");
+    let on_path = capdag::bifaci::launch::path_interpreter(Path::new("cartridge.py"))
+        .expect("the interpreter PATH holds, which python_runtime_available ran");
+    assert_eq!(record["interpreter"], on_path.display().to_string(), "{record}");
 
     let _ = std::fs::remove_dir_all(&tmp);
 }

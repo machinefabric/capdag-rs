@@ -578,7 +578,7 @@ fn install(
     // and on Windows a .zip), and what it unpacks here has just been held to
     // the digest a signed manifest lists.
     // Started the way every process of this crate is: through the launcher.
-    let unpacked = crate::bifaci::launch::command(Path::new("tar"))
+    let unpacked = crate::bifaci::launch::command(Path::new("tar"), None)
         .arg("-xf")
         .arg(&file)
         .arg("-C")
@@ -605,7 +605,7 @@ fn install(
         )));
     }
     // It must run, and be the release it was published as.
-    let said = crate::bifaci::launch::command(&new)
+    let said = crate::bifaci::launch::command(&new, None)
         .arg("--version")
         .output()
         .map_err(|e| {

@@ -1,0 +1,21 @@
+{
+  "title": "Start a cartridge project in Python, its runtime in a venv of its own",
+  "world": "builder",
+  "args": ["dev", "new", "sentiment3", "--lang", "python"],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "stdout": ["./sentiment3"],
+        "shown": [
+          "Made the Python cartridge 'sentiment3' at ./sentiment3",
+          "cd ./sentiment3",
+          "python3 -m venv .venv",
+          ".venv/bin/python -m pip install capdag",
+          "capdag dev install",
+          "echo \"I love this\" | capdag run '[in -> sentiment3 -> out]' -"
+        ]
+      }
+    }
+  }
+}

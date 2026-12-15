@@ -86,6 +86,12 @@ pub enum DevError {
         cap_urn: String,
         error: crate::FabricRegistryError,
     },
+    /// The project has a venv, and the venv has no interpreter where a venv
+    /// keeps it.
+    VenvWithoutInterpreter { venv: PathBuf, interpreter: PathBuf },
+    /// The project's entry is a script, the project has no venv, and no PATH
+    /// directory holds the interpreter its extension names.
+    NoInterpreter { entry: PathBuf, interpreter: &'static str },
 }
 
 impl std::fmt::Display for DevError {
@@ -178,6 +184,22 @@ impl std::fmt::Display for DevError {
                 f,
                 "whether the media cap '{cap_urn}' names are published could not be checked: {error}"
             ),
+            DevError::VenvWithoutInterpreter { venv, interpreter } => write!(
+                f,
+                "the project's venv '{}' has no interpreter at '{}': make it again with \
+                 `{}`",
+                venv.display(),
+                interpreter.display(),
+                venv_creation_command()
+            ),
+            DevError::NoInterpreter { entry, interpreter } => write!(
+                f,
+                "the cartridge entry '{}' is run by {interpreter}, and the project has no venv \
+                 ({PROJECT_VENV}) and no PATH directory holds {interpreter}: make the venv with \
+                 `{}` and install capdag in it",
+                entry.display(),
+                venv_creation_command()
+            ),
         }
     }
 }
@@ -224,6 +246,18 @@ pub fn stub_language(selector: &str) -> Option<&'static stubs_generated::StubLan
     stubs_generated::STUB_LANGUAGES
         .iter()
         .find(|l| l.id == selector)
+}
+
+/// The commands run in a new project before its build, on this platform: what
+/// installs the runtime the project imports where the build does not (a
+/// Python project's venv, and capdag in it). `capdag dev new` prints them
+/// first among its next steps.
+pub fn stub_setup(language: &stubs_generated::StubLanguage) -> &'static [&'static str] {
+    if cfg!(target_os = "windows") {
+        language.setup_windows
+    } else {
+        language.setup_unix
+    }
 }
 
 /// Substitute the project name into a stub's text.
@@ -335,10 +369,13 @@ fn make_executable(_path: &Path) -> Result<(), DevError> {
 /// Run a cartridge entry's `manifest` subcommand and parse the printed
 /// `CapManifest` JSON. Every cartridge (any language) prints the same wire
 /// shape, so a Python cartridge's output deserializes into the Rust type.
-pub fn read_entry_manifest(entry: &Path) -> Result<CapManifest, DevError> {
+///
+/// A script entry is run under `interpreter`, the one that has its runtime
+/// ([`project_interpreter`] for a project, the recorded one for an install).
+pub fn read_entry_manifest(entry: &Path, interpreter: Option<&Path>) -> Result<CapManifest, DevError> {
     // Through the launcher: a scaffolded Python cartridge is a `.py`, and
     // Windows cannot execute one. See `bifaci::launch`.
-    let output = crate::bifaci::launch::command(entry)
+    let output = crate::bifaci::launch::command(entry, interpreter)
         .arg("manifest")
         .output()
         .map_err(|e| DevError::ManifestSpawn {
@@ -370,10 +407,22 @@ pub fn read_entry_manifest(entry: &Path) -> Result<CapManifest, DevError> {
 /// `capdag dev new <path>` creates the directory `<path>`, its last part the name,
 /// and every rendered path is seeded from that name, so the directory IS the
 /// name. Reading it back is how `capdag dev install` knows what a compiled entry is called without being told.
-fn project_name(project_dir: &Path) -> Result<&str, DevError> {
-    project_dir
+///
+/// The name is read from the CANONICAL path. `capdag dev new` tells you to run
+/// `capdag dev install` in the project's folder, where the directory is `.`,
+/// and `.` has no last part: read from the path as given, the project's own
+/// folder was not a project at all.
+fn project_name(project_dir: &Path) -> Result<String, DevError> {
+    let canonical = project_dir.canonicalize().map_err(|e| {
+        io_err(
+            &format!("resolving the project directory '{}'", project_dir.display()),
+            e,
+        )
+    })?;
+    canonical
         .file_name()
         .and_then(|n| n.to_str())
+        .map(str::to_string)
         .ok_or_else(|| DevError::NoEntry(project_dir.to_path_buf()))
 }
 
@@ -385,7 +434,7 @@ fn stub_entry_candidates_description(project_dir: &Path) -> String {
     };
     stub_languages()
         .iter()
-        .map(|l| format!("{} ({})", stub_entry(l, name), l.display))
+        .map(|l| format!("{} ({})", stub_entry(l, &name), l.display))
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -400,7 +449,7 @@ pub fn project_entry(project_dir: &Path) -> Result<PathBuf, DevError> {
     let name = project_name(project_dir)?;
     let found: Vec<PathBuf> = stub_languages()
         .iter()
-        .map(|l| project_dir.join(stub_entry_file(l, name)))
+        .map(|l| project_dir.join(stub_entry_file(l, &name)))
         .filter(|p| p.is_file())
         .collect();
     match found.len() {
@@ -411,6 +460,65 @@ pub fn project_entry(project_dir: &Path) -> Result<PathBuf, DevError> {
             found,
         }),
     }
+}
+
+/// The folder of a project's own venv: where `capdag dev new`'s next steps
+/// make it, and where `capdag dev install` looks for the interpreter that has
+/// the cartridge's runtime.
+pub const PROJECT_VENV: &str = ".venv";
+
+/// Where a venv keeps its interpreter on this platform.
+fn venv_interpreter(venv: &Path) -> PathBuf {
+    if cfg!(target_os = "windows") {
+        venv.join("Scripts").join("python.exe")
+    } else {
+        venv.join("bin").join("python")
+    }
+}
+
+/// The command that makes a project's venv on this platform, as `capdag dev
+/// new` prints it.
+fn venv_creation_command() -> String {
+    let interpreter = if cfg!(target_os = "windows") { "python" } else { "python3" };
+    format!("{interpreter} -m venv {PROJECT_VENV}")
+}
+
+/// The interpreter a project's `entry` runs under, as an absolute path, when
+/// the entry is a script: the one in the project's venv ([`PROJECT_VENV`])
+/// when it has one, else the one PATH holds. `None` for a compiled entry,
+/// which runs itself.
+///
+/// This is the interpreter that has the cartridge's runtime installed, so
+/// `capdag dev install` reads the manifest with it and records it
+/// ([`crate::CartridgeJson::interpreter`]): every host then starts the
+/// cartridge under it, whatever shell or app starts it. A venv is never
+/// activated for this — activated, its own `capdag` script would come before
+/// the reference one on PATH.
+pub fn project_interpreter(project_dir: &Path, entry: &Path) -> Result<Option<PathBuf>, DevError> {
+    let Some(named) = crate::bifaci::launch::script_interpreter(entry) else {
+        return Ok(None);
+    };
+    let venv = std::path::absolute(project_dir.join(PROJECT_VENV)).map_err(|e| {
+        io_err(
+            &format!("resolving the project directory '{}'", project_dir.display()),
+            e,
+        )
+    })?;
+    if venv.exists() {
+        // Not canonicalized: a venv's interpreter is a link to the base
+        // interpreter, and it is the venv's path that makes it the venv's.
+        let interpreter = venv_interpreter(&venv);
+        if !interpreter.is_file() {
+            return Err(DevError::VenvWithoutInterpreter { venv, interpreter });
+        }
+        return Ok(Some(interpreter));
+    }
+    crate::bifaci::launch::path_interpreter(entry)
+        .map(Some)
+        .ok_or_else(|| DevError::NoInterpreter {
+            entry: entry.to_path_buf(),
+            interpreter: named,
+        })
 }
 
 // ---------------------------------------------------------------------------
@@ -477,6 +585,7 @@ pub fn stage_dev_cartridge(
     // (`target/release/<name>`), which the tree copy preserves, so the two are
     // the same relative path.
     let project_entry_path = project_entry(project_dir)?;
+    let interpreter = project_interpreter(project_dir, &project_entry_path)?;
     let relative_entry = project_entry_path
         .strip_prefix(project_dir)
         .expect("project_entry returns a path inside the project")
@@ -520,6 +629,7 @@ pub fn stage_dev_cartridge(
         package_sha256: String::new(),
         package_size: 0,
         fabric_manifest_version,
+        interpreter: interpreter.map(|path| path.display().to_string()),
     };
     cj.write_to_dir(&version_dir)
         .map_err(|e| DevError::Io(format!("writing cartridge.json: {e}")))?;
@@ -608,7 +718,7 @@ pub fn find_dev_cap_by_alias(
         if !entry.is_file() {
             continue;
         }
-        let manifest = read_entry_manifest(&entry)?;
+        let manifest = read_entry_manifest(&entry, cj.interpreter_path().as_deref())?;
         for group in &manifest.cap_groups {
             for cap in &group.caps {
                 if cap.get_aliases().iter().any(|a| a == alias) {
@@ -944,7 +1054,7 @@ mod tests {
 
         let user_dir = root.join("cartridges");
         let entry = project_entry(&project).unwrap();
-        let manifest = read_entry_manifest(&entry).unwrap();
+        let manifest = read_entry_manifest(&entry, None).unwrap();
         assert_eq!(manifest.name, "greeter");
         assert!(manifest.registry_url.is_none());
 
@@ -986,7 +1096,7 @@ mod tests {
         write_stub_entry_with(&project, "greeter", bare);
 
         let entry = project_entry(&project).unwrap();
-        let err = read_entry_manifest(&entry).expect_err("an invalid definition must be refused");
+        let err = read_entry_manifest(&entry, None).expect_err("an invalid definition must be refused");
         match &err {
             DevError::ManifestInvalid { entry: named, reason } => {
                 assert_eq!(named, &entry);
@@ -1054,7 +1164,7 @@ mod tests {
         fs::create_dir_all(&project).unwrap();
         write_stub_entry(&project, "pub", "pub-cap", "cap:effect=none;pub");
         let entry = project_entry(&project).unwrap();
-        let mut manifest = read_entry_manifest(&entry).unwrap();
+        let mut manifest = read_entry_manifest(&entry, None).unwrap();
         let registry = "https://cartridges.example.com/v1/manifest";
         manifest.registry_url = Some(registry.to_string());
         let err = stage_dev_cartridge(&project, &manifest, &root.join("c"), 7)
@@ -1083,6 +1193,110 @@ mod tests {
             assert!(text.contains(&stub_entry(language, "tagger")), "{} is not named: {text}", language.display);
         }
         assert!(text.contains("`capdag dev new`"), "{text}");
+    }
+
+    /// The `cartridge.json` a dev install wrote into `version_dir`.
+    #[cfg(unix)]
+    fn installed_record(version_dir: &Path) -> crate::CartridgeJson {
+        serde_json::from_slice(&fs::read(version_dir.join("cartridge.json")).unwrap()).unwrap()
+    }
+
+    // TEST7450: a project is found, and installs, by a path with no last part.
+    // `capdag dev new` tells you to run `capdag dev install` in the project's
+    // own folder, where the path is `.`; `src/..` is the same folder the same
+    // way. The name is the canonical folder's, so neither is "not a project".
+    #[cfg(unix)]
+    #[test]
+    fn test7450_a_project_is_found_by_a_path_with_no_last_part() {
+        let root = temp_root("nolastpart");
+        let project = root.join("greeter");
+        fs::create_dir_all(project.join("src")).unwrap();
+        let urn = "cap:greet;in=\"media:enc=utf8\";out=\"media:enc=utf8;greeting\"";
+        let written = write_stub_entry(&project, "greeter", "greet", urn);
+
+        let given = project.join("src").join("..");
+        assert!(given.file_name().is_none(), "the path must have no last part to test this");
+        let entry = project_entry(&given).unwrap();
+        assert_eq!(entry.canonicalize().unwrap(), written.canonicalize().unwrap());
+
+        let manifest = read_entry_manifest(&entry, None).unwrap();
+        let version_dir = stage_dev_cartridge(&given, &manifest, &root.join("cartridges"), 7).unwrap();
+        assert!(version_dir.join("cartridge.py").is_file());
+    }
+
+    // TEST7451: `dev install` records the interpreter that has the cartridge's
+    // runtime: the project venv's, by the venv's own path (not the base
+    // interpreter it links to), else the one PATH holds. The venv is not copied
+    // into the install. A venv with no interpreter is refused, and a compiled
+    // entry records none.
+    #[cfg(unix)]
+    #[test]
+    fn test7451_dev_install_records_the_interpreter_that_has_the_runtime() {
+        let root = temp_root("interpreter");
+        let user_dir = root.join("cartridges");
+        let urn = |tag: &str| format!("cap:{tag};in=\"media:enc=utf8\";out=\"media:enc=utf8;greeting\"");
+        let on_path = crate::bifaci::launch::path_interpreter(Path::new("cartridge.py"))
+            .expect("the test needs the interpreter PATH holds for a .py");
+
+        let plain = root.join("plain");
+        fs::create_dir_all(&plain).unwrap();
+        let entry = write_stub_entry(&plain, "plain", "plain-greet", &urn("plain-greet"));
+        let manifest = read_entry_manifest(&entry, None).unwrap();
+        let installed = stage_dev_cartridge(&plain, &manifest, &user_dir, 7).unwrap();
+        assert_eq!(installed_record(&installed).interpreter_path(), Some(on_path.clone()));
+
+        let with_venv = root.join("venvd");
+        let bin = with_venv.join(PROJECT_VENV).join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        std::os::unix::fs::symlink(&on_path, bin.join("python")).unwrap();
+        let entry = write_stub_entry(&with_venv, "venvd", "venvd-greet", &urn("venvd-greet"));
+        let interpreter = project_interpreter(&with_venv, &entry).unwrap();
+        assert_eq!(interpreter, Some(bin.join("python")), "the venv's own path, not the base interpreter");
+        let manifest = read_entry_manifest(&entry, interpreter.as_deref()).unwrap();
+        let installed = stage_dev_cartridge(&with_venv, &manifest, &user_dir, 7).unwrap();
+        assert_eq!(installed_record(&installed).interpreter_path(), Some(bin.join("python")));
+        assert!(!installed.join(PROJECT_VENV).exists(), "the venv is the project's, not the install's");
+
+        let broken = root.join("broken");
+        fs::create_dir_all(broken.join(PROJECT_VENV)).unwrap();
+        let entry = write_stub_entry(&broken, "broken", "broken-greet", &urn("broken-greet"));
+        let err = project_interpreter(&broken, &entry).expect_err("a venv with no interpreter must be refused");
+        assert!(matches!(err, DevError::VenvWithoutInterpreter { .. }), "{err}");
+        assert!(err.to_string().contains("python3 -m venv .venv"), "{err}");
+
+        let compiled = Path::new("target").join("release").join("tagger");
+        assert_eq!(project_interpreter(&plain, &compiled).unwrap(), None);
+    }
+
+    // TEST7453: a script's manifest is read under the interpreter it is given,
+    // and not the one PATH holds: the given one is the one with the runtime.
+    // Here it is a stand-in that answers with a manifest of its own, which the
+    // entry itself would never print.
+    #[cfg(unix)]
+    #[test]
+    fn test7453_a_scripts_manifest_is_read_under_the_interpreter_it_is_given() {
+        let root = temp_root("given-interpreter");
+        let project = root.join("tagger");
+        fs::create_dir_all(&project).unwrap();
+        let urn = "cap:tag;in=\"media:enc=utf8\";out=\"media:enc=utf8;greeting\"";
+        let entry = write_stub_entry(&project, "tagger", "tag", urn);
+
+        let other = root.join("other");
+        fs::create_dir_all(&other).unwrap();
+        let answer = write_stub_entry(&other, "from-the-interpreter", "other-tag", urn);
+        let interpreter = root.join("venv-python");
+        fs::write(
+            &interpreter,
+            format!(
+                "#!/bin/sh\n# Run as `<interpreter> <entry> manifest`: answers for the other entry.\nexec python3 {} \"$2\"\n",
+                answer.display()
+            ),
+        )
+        .unwrap();
+        make_executable(&interpreter).unwrap();
+
+        assert_eq!(read_entry_manifest(&entry, None).unwrap().name, "tagger");
+        assert_eq!(read_entry_manifest(&entry, Some(&interpreter)).unwrap().name, "from-the-interpreter");
     }
 
     // TEST7158: the fabric-conflict guard — a dev cap whose alias the fabric maps

@@ -44,39 +44,64 @@ pub fn executable_suffix() -> &'static str {
 /// The program that runs `entry`, and the arguments that precede the entry's
 /// own.
 ///
-/// A compiled entry runs itself. A script entry runs under the interpreter its
-/// extension names.
-pub fn launcher(entry: &Path) -> (String, Vec<String>) {
-    let extension = entry
-        .extension()
-        .map(|e| e.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
-    let Some((_, interpreter)) = INTERPRETERS.iter().find(|(name, _)| *name == extension) else {
+/// A compiled entry runs itself. A script entry runs under `interpreter` when
+/// one is given: the absolute path its install recorded
+/// ([`crate::CartridgeJson::interpreter`]), which is how a Python cartridge
+/// whose runtime is in its project's venv runs from any shell and under any
+/// host. With none, it runs under the interpreter its extension names, found
+/// on PATH.
+pub fn launcher(entry: &Path, interpreter: Option<&Path>) -> (String, Vec<String>) {
+    let Some(named) = script_interpreter(entry) else {
         return (entry.display().to_string(), Vec::new());
     };
     let entry = entry.display().to_string();
+    if let Some(recorded) = interpreter {
+        return (recorded.display().to_string(), vec![entry]);
+    }
     // `python3` is the name everywhere except a Windows install, which ships
     // `python.exe` and no `python3.exe`. Asked in order, and the entry itself
     // is never the answer here: a machine with no interpreter gets a refusal
     // naming the interpreter rather than one naming the file.
-    if cfg!(target_os = "windows") && *interpreter == "python3" {
+    if cfg!(target_os = "windows") && named == "python3" {
         for candidate in ["python3", "python"] {
-            if on_path(candidate) {
+            if find_on_path(candidate).is_some() {
                 return (candidate.to_string(), vec![entry]);
             }
         }
     }
-    ((*interpreter).to_string(), vec![entry])
+    (named.to_string(), vec![entry])
 }
 
-/// Whether a bare program name resolves on this machine.
+/// The interpreter a SCRIPT entry's extension names (`python3` for a `.py`),
+/// or `None` for an entry that is a program itself.
+pub fn script_interpreter(entry: &Path) -> Option<&'static str> {
+    let extension = entry
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    INTERPRETERS
+        .iter()
+        .find(|(name, _)| *name == extension)
+        .map(|(_, interpreter)| *interpreter)
+}
+
+/// The absolute path of the interpreter a script entry runs under when its
+/// install recorded none, as PATH resolves it. `None` for a compiled entry,
+/// and for a script whose interpreter no PATH directory holds.
+pub fn path_interpreter(entry: &Path) -> Option<std::path::PathBuf> {
+    let (program, leading) = launcher(entry, None);
+    if leading.is_empty() {
+        return None;
+    }
+    find_on_path(&program)
+}
+
+/// Where a bare program name resolves on this machine, as PATH finds it.
 ///
 /// `PATHEXT` is consulted on Windows, because `python` there is `python.exe`
 /// and a search for the bare name finds nothing.
-fn on_path(program: &str) -> bool {
-    let Some(path) = std::env::var_os("PATH") else {
-        return false;
-    };
+fn find_on_path(program: &str) -> Option<std::path::PathBuf> {
+    let path = std::env::var_os("PATH")?;
     let extensions: Vec<String> = if cfg!(target_os = "windows") {
         std::env::var("PATHEXT")
             .unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string())
@@ -87,18 +112,20 @@ fn on_path(program: &str) -> bool {
     } else {
         vec![String::new()]
     };
-    std::env::split_paths(&path).any(|directory| {
+    std::env::split_paths(&path).find_map(|directory| {
         extensions
             .iter()
-            .any(|extension| directory.join(format!("{program}{extension}")).is_file())
+            .map(|extension| directory.join(format!("{program}{extension}")))
+            .find(|candidate| candidate.is_file())
     })
 }
 
-/// A command that runs a cartridge entry, telling it the level this process
-/// listens at: the level it sends its log at
+/// A command that runs a cartridge entry, under the interpreter its install
+/// recorded when it is a script (see [`launcher`]), telling it the level this
+/// process listens at: the level it sends its log at
 /// ([`crate::bifaci::cartridge_log`]).
-pub fn command(entry: &Path) -> std::process::Command {
-    let (program, leading) = launcher(entry);
+pub fn command(entry: &Path, interpreter: Option<&Path>) -> std::process::Command {
+    let (program, leading) = launcher(entry, interpreter);
     let mut command = std::process::Command::new(program);
     command.args(leading).env(
         crate::bifaci::cartridge_log::LOG_LEVEL_ENV,
@@ -108,8 +135,8 @@ pub fn command(entry: &Path) -> std::process::Command {
 }
 
 /// The same, for the async host.
-pub fn tokio_command(entry: &Path) -> tokio::process::Command {
-    let (program, leading) = launcher(entry);
+pub fn tokio_command(entry: &Path, interpreter: Option<&Path>) -> tokio::process::Command {
+    let (program, leading) = launcher(entry, interpreter);
     let mut command = tokio::process::Command::new(program);
     command.args(leading).env(
         crate::bifaci::cartridge_log::LOG_LEVEL_ENV,
@@ -185,7 +212,7 @@ mod tests {
     #[test]
     fn test7162_a_script_entry_is_launched_through_an_interpreter() {
         let entry = PathBuf::from("proj").join("cartridge.py");
-        let (program, leading) = launcher(&entry);
+        let (program, leading) = launcher(&entry, None);
         assert_ne!(
             program,
             entry.display().to_string(),
@@ -194,8 +221,28 @@ mod tests {
         assert_eq!(leading, vec![entry.display().to_string()]);
 
         // Case does not decide it.
-        let (program, _) = launcher(Path::new("CARTRIDGE.PY"));
+        let (program, _) = launcher(Path::new("CARTRIDGE.PY"), None);
         assert_ne!(program, "CARTRIDGE.PY", "extension matching is case-blind");
+    }
+
+    /// TEST7449: a script runs under the interpreter its install recorded.
+    ///
+    /// A Python cartridge's runtime is installed in its project's venv, not in
+    /// any interpreter a PATH lookup finds: run under `python3` it fails on
+    /// `import capdag`. The recorded interpreter is the one that has it, and a
+    /// compiled entry, which needs none, is not started through one.
+    #[test]
+    fn test7449_a_script_runs_under_its_recorded_interpreter() {
+        let entry = PathBuf::from("proj").join("cartridge.py");
+        let venv = PathBuf::from("proj").join(".venv").join("bin").join("python");
+        let (program, leading) = launcher(&entry, Some(&venv));
+        assert_eq!(program, venv.display().to_string());
+        assert_eq!(leading, vec![entry.display().to_string()]);
+
+        let compiled = PathBuf::from("target").join("release").join("tagger");
+        let (program, leading) = launcher(&compiled, Some(&venv));
+        assert_eq!(program, compiled.display().to_string(), "a compiled entry runs itself");
+        assert!(leading.is_empty());
     }
 
     /// TEST7163: a compiled cartridge is started as itself.
@@ -208,7 +255,7 @@ mod tests {
         let entry = PathBuf::from("target")
             .join("release")
             .join(format!("mood-tagger{}", executable_suffix()));
-        let (program, leading) = launcher(&entry);
+        let (program, leading) = launcher(&entry, None);
         assert_eq!(program, entry.display().to_string());
         assert!(leading.is_empty(), "a compiled entry takes no leading arguments");
     }
@@ -238,7 +285,7 @@ mod tests {
     #[test]
     fn test7165_the_entrys_arguments_follow_it() {
         let entry = PathBuf::from("proj").join("cartridge.py");
-        let mut built = command(&entry);
+        let mut built = command(&entry, None);
         built.arg("manifest");
         let argv: Vec<String> = built
             .get_args()
