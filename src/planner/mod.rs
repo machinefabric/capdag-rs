@@ -57,7 +57,7 @@ pub use cardinality::{
 pub use collection_input::{CapInputCollection, CollectionFile};
 pub use live_cap_fab::{
     ArgSourceRef, CapInput, LiveCapFab, LiveMachinePlanEdge, LiveMachinePlanEdgeType,
-    PathFindingEvent, ReachableTargetInfo, StepToken, StepTokenError, Strand, StrandStep,
+    PathFindingEvent, ReachableTargetInfo, ReachableTargets, StepToken, StepTypes, StepTokenError, Strand, StrandStep,
     StrandStepType,
 };
 pub use plan::{
