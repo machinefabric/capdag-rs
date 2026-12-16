@@ -128,6 +128,7 @@ fn manifest(line: &Line, anchor: &str, binary_url: &str, binary: &[u8]) -> Vec<u
     let sha256 = format!("{:x}", Sha256::digest(binary));
     let build = CartridgeBuild {
         platform: detect_platform(),
+        fabric_manifest_version: Some(crate::FABRIC_MANIFEST_VERSION),
         packages: Some(vec![CartridgeDistributionInfo {
             name: format!("{ID}-{VERSION}.tar.gz"),
             sha256: sha256.clone(),
