@@ -3962,8 +3962,9 @@ pub(crate) mod tests {
     }
 
     // TEST23644: a manifest that cannot be read — not JSON, JSON that is not a
-    // registry, or a registry of another schema — is an error naming the
-    // manifest's URL and what was wrong with it.
+    // registry, or a registry of another schema — is an error said plainly,
+    // naming the registry's host, whose detail names the manifest's URL and
+    // what was wrong with it.
     #[tokio::test]
     async fn test23644_an_unreadable_manifest_is_an_error_naming_its_url() {
         use crate::fabric::stub_registry::Answer;
@@ -3987,7 +3988,12 @@ pub(crate) mod tests {
             assert!(matches!(error, CartridgeRepoError::ParseError(_)), "{what}: {error:?}");
             let (verdict, said) = stopped_with(&error, &anchor);
             assert_eq!(verdict.state, RegistryVerdictState::Malformed, "{what}");
-            assert!(said.contains(&manifest_url) && said.contains(cause), "{what}: {said}");
+            assert!(verdict.detail.contains(&manifest_url) && verdict.detail.contains(cause), "{what}: {}", verdict.detail);
+            assert_eq!(
+                said,
+                format!("the list from {} is not one this capdag can read", crate::bifaci::registry_verdict::registry_host(&anchor)),
+                "{what}"
+            );
         }
     }
 

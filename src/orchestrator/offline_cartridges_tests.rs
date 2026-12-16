@@ -365,9 +365,10 @@ async fn test24402_an_http_404_and_a_blocked_connection_give_different_hints() {
         matches!(&error, ExecutionError::RegistryNotVerified { state: RegistryVerdictState::HttpError, .. }),
         "{error:?}"
     );
-    let said = error.to_string();
-    assert!(said.starts_with(&format!("cartridge registry '{}' is http_error: ", answered.anchor)), "{said}");
-    assert!(said.contains("HTTP 404"), "{said}");
+    let manifest_url = format!("{}/v{}/manifest", answered.anchor, crate::CARTRIDGE_REGISTRY_VERSION);
+    assert_eq!(error.to_string(), format!("{manifest_url} answered HTTP 404"));
+    let (url, _, detail) = error.failure_registry().expect("the failure is about the registry");
+    assert_eq!((url, detail), (answered.anchor.as_str(), format!("{manifest_url} answered HTTP 404").as_str()));
     assert_eq!(error.failure_code(), Some(crate::EngineCode::CartridgeRegistryUnavailable.as_str()));
     assert_eq!(error.attribution_class(), crate::failure::AttributionClass::Environment);
     let answered_hint = error.failure_hint().expect("a registry that answered badly has a next step").to_string();
