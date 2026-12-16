@@ -37,6 +37,7 @@ struct Published {
     stub: StubRegistry,
     anchor: String,
     down: Arc<AtomicBool>,
+    served: Arc<Mutex<HashMap<String, Vec<u8>>>>,
     manifest: Vec<u8>,
     signature: Vec<u8>,
 }
@@ -85,7 +86,7 @@ impl Published {
             table.insert(manifest_path, manifest.clone());
             table.insert("/bin".to_string(), binary.clone());
         }
-        Published { line, stub, anchor, down, manifest, signature }
+        Published { line, stub, anchor, down, served, manifest, signature }
     }
 
     /// A manager of this registry installing into `dir`, online.
@@ -105,6 +106,13 @@ impl Published {
     /// The registry takes every connection and closes it without a word.
     fn take_down(&self) {
         self.down.store(true, Ordering::SeqCst);
+    }
+
+    /// The registry answers its manifest's address with HTTP 404, and serves
+    /// its charter as before.
+    fn withdraw_manifest(&self) {
+        let manifest_path = format!("/cartridges/v{}/manifest", crate::CARTRIDGE_REGISTRY_VERSION);
+        self.served.lock().unwrap().remove(&manifest_path);
     }
 
     /// The registry's folder of the cartridges root `dir`.
@@ -338,4 +346,41 @@ async fn test8538_a_kept_manifest_its_signature_does_not_sign_is_refused() {
     let error = manager.init().await.unwrap_err();
     assert!(error.to_string().contains("kept on this machine cannot be used"), "{error}");
     assert!(error.to_string().contains("signature chain verification FAILED"), "{error}");
+}
+
+// TEST24402: a registry that answers its manifest with HTTP 404 and one that
+// cannot be reached are told different things to do. The 404 stops the
+// manager naming the registry, its state and the status, as a registry
+// failure of the environment, and its hint is to try later or run offline,
+// never to connect; the blocked connection does not stop it, and a cartridge
+// it cannot bring is refused with the hint to connect and install it.
+#[tokio::test]
+async fn test24402_an_http_404_and_a_blocked_connection_give_different_hints() {
+    use crate::bifaci::registry_verdict::RegistryVerdictState;
+    let answered = Published::start().await;
+    answered.withdraw_manifest();
+    let dir = tempfile::tempdir().unwrap();
+    let error = answered.manager(dir.path()).init().await.expect_err("a manifest answered with 404 is no registry");
+    assert!(
+        matches!(&error, ExecutionError::RegistryNotVerified { state: RegistryVerdictState::HttpError, .. }),
+        "{error:?}"
+    );
+    let said = error.to_string();
+    assert!(said.starts_with(&format!("cartridge registry '{}' is http_error: ", answered.anchor)), "{said}");
+    assert!(said.contains("HTTP 404"), "{said}");
+    assert_eq!(error.failure_code(), Some(crate::EngineCode::CartridgeRegistryUnavailable.as_str()));
+    assert_eq!(error.attribution_class(), crate::failure::AttributionClass::Environment);
+    let answered_hint = error.failure_hint().expect("a registry that answered badly has a next step").to_string();
+    assert_eq!(answered_hint, "run it again later, or with --offline to use the installed cartridges");
+
+    let blocked = Published::start().await;
+    blocked.take_down();
+    let dir = tempfile::tempdir().unwrap();
+    let mut manager = blocked.manager(dir.path());
+    manager.init().await.expect("a registry that gives no answer is not a refused one");
+    let (_, blocked_hint) = offline_reason(manager.get_cartridge_path(ID).await.unwrap_err());
+    assert_eq!(blocked_hint, format!("connect, then run `capdag cartridge install {ID}`"));
+
+    assert!(!answered_hint.contains("connect"), "a registry that answered is not a connection to check: {answered_hint}");
+    assert_ne!(answered_hint, blocked_hint);
 }

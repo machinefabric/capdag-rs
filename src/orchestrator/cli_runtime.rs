@@ -812,18 +812,23 @@ fn run_over(cap_urn: &str) -> PeerRefusal {
     )
 }
 
+/// The registry could not be read to find what provides a peer call's cap.
+/// The next step is the one the registry's state warrants, as every command
+/// that reads the registry gives it; a failure that is not the registry's
+/// answer is the host's own.
 fn registry_unreadable(cap_urn: &str, error: &ExecutionError) -> PeerRefusal {
-    hinted(
-        refusal(
-            crate::EngineCode::CartridgeRegistryUnavailable.as_str(),
-            crate::failure::AttributionClass::Environment,
-            format!(
-                "no cartridge this run hosts provides {cap_urn}, and the cartridge registry \
-                 could not be read to find one: {error}"
-            ),
+    let said = refusal(
+        crate::EngineCode::CartridgeRegistryUnavailable.as_str(),
+        error.attribution_class(),
+        format!(
+            "no cartridge this run hosts provides {cap_urn}, and the cartridge registry \
+             could not be read to find one: {error}"
         ),
-        "check the connection, then run the command again".to_string(),
-    )
+    );
+    match error.failure_hint() {
+        Some(hint) => hinted(said, hint.to_string()),
+        None => hinted(said, "run it again; if it keeps failing, report it".to_string()),
+    }
 }
 
 fn not_provided(registry: &RegistryReach, cap_urn: &str, error: &ExecutionError) -> PeerRefusal {
@@ -950,6 +955,55 @@ impl Drop for CliHost {
     fn drop(&mut self) {
         if let Some(ctx) = self.ctx.take() {
             let _ = ctx.shutdown();
+        }
+    }
+}
+
+#[cfg(test)]
+mod registry_refusal_tests {
+    use super::*;
+    use crate::bifaci::registry_verdict::RegistryVerdictState;
+
+    const CAP: &str = "cap:in=\"media:pdf\";extract-text;out=\"media:enc=utf8\"";
+
+    fn not_verified(state: RegistryVerdictState, detail: &str) -> ExecutionError {
+        ExecutionError::RegistryNotVerified {
+            registry_url: "https://cartridges.example".to_string(),
+            state,
+            detail: detail.to_string(),
+        }
+    }
+
+    // TEST24403: a peer call whose cartridge registry answered badly is
+    // refused with the next step the registry's state warrants: an HTTP 404
+    // is to be tried later or run offline, an unsigned manifest is run
+    // offline on what was installed before, a signature this build cannot
+    // read is an update of capdag; none of them is to check the connection.
+    #[test]
+    fn test24403_a_peer_calls_registry_refusal_takes_the_states_hint() {
+        for (state, detail, hint) in [
+            (
+                RegistryVerdictState::HttpError,
+                "https://cartridges.example/v6/manifest answered HTTP 404",
+                "run it again later, or with --offline to use the installed cartridges",
+            ),
+            (
+                RegistryVerdictState::Unsigned,
+                "https://cartridges.example/v6/manifest.sig answered HTTP 404",
+                "run it with --offline to use only the cartridges installed before",
+            ),
+            (
+                RegistryVerdictState::Unverifiable,
+                "the envelope's format is one this build does not read",
+                "update capdag, then run it again: capdag self update",
+            ),
+        ] {
+            let refused = registry_unreadable(CAP, &not_verified(state, detail));
+            assert_eq!(refused.code, crate::EngineCode::CartridgeRegistryUnavailable.as_str());
+            assert_eq!(refused.class, crate::failure::AttributionClass::Environment);
+            assert!(refused.message.contains(detail), "{state:?}: {}", refused.message);
+            assert_eq!(refused.hint.as_deref(), Some(hint), "{state:?}");
+            assert!(!hint.contains("connect"), "{state:?}: {hint}");
         }
     }
 }

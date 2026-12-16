@@ -249,6 +249,20 @@ pub enum ExecutionError {
     #[error("{reason}")]
     CartridgeOffline { reason: String, hint: String },
 
+    /// The cartridge registry this host depends on gave an answer it could
+    /// not verify, or none it could read: an HTTP error, a manifest that is
+    /// malformed or unsigned, a charter or signature refused. `state` says
+    /// which, and decides what a person does next
+    /// ([`RegistryRemedy::hint`](crate::bifaci::registry_verdict::RegistryRemedy::hint));
+    /// `detail` is what was wrong with the answer. A registry that gave no
+    /// answer is not this: the host goes on without the network.
+    #[error("cartridge registry '{registry_url}' is {}: {detail}", state.wire_name())]
+    RegistryNotVerified {
+        registry_url: String,
+        state: crate::bifaci::registry_verdict::RegistryVerdictState,
+        detail: String,
+    },
+
     /// A cap invocation failed. `code`/`class` carry the failure identity
     /// DECLARED at the emit source (docs/failure-taxonomy.md) — read from the
     /// ERR frame, never re-derived from message text. Engine-detected
@@ -401,6 +415,7 @@ impl ExecutionError {
             | ExecutionError::CartridgeNotChosen { .. }
             | ExecutionError::CartridgeRefused { .. }
             | ExecutionError::CartridgeOffline { .. }
+            | ExecutionError::RegistryNotVerified { .. }
             | ExecutionError::CartridgeUnavailable { .. }
             | ExecutionError::FabricRegistryError(_) => AttributionClass::Environment,
             ExecutionError::NoIncomingData { .. }
@@ -419,6 +434,9 @@ impl ExecutionError {
             ExecutionError::StepFailed { source, .. } => source.failure_code(),
             ExecutionError::CartridgeExecutionFailed { code, .. } => code.as_deref(),
             ExecutionError::CartridgeOffline { .. } => Some(crate::EngineCode::CartridgeOffline.as_str()),
+            ExecutionError::RegistryNotVerified { .. } => {
+                Some(crate::EngineCode::CartridgeRegistryUnavailable.as_str())
+            }
             _ => None,
         }
     }
@@ -442,6 +460,7 @@ impl ExecutionError {
             ExecutionError::StepFailed { source, .. } => source.failure_hint(),
             ExecutionError::CartridgeExecutionFailed { hint, .. } => hint.as_deref(),
             ExecutionError::CartridgeOffline { hint, .. } => Some(hint),
+            ExecutionError::RegistryNotVerified { state, .. } => state.remedy().hint(),
             _ => None,
         }
     }
@@ -1049,13 +1068,26 @@ impl CartridgeManager {
         }
     }
 
+    /// The registry's state while this manager runs without the network,
+    /// whose remedy is what is said to bring what it could not: the command
+    /// is offline, or the registry gave no answer. Asked only of a manager
+    /// without the network ([`Self::without_network`]).
+    fn without_network_state(&self) -> crate::bifaci::registry_verdict::RegistryVerdictState {
+        use crate::bifaci::registry_verdict::RegistryVerdictState;
+        match &self.reach {
+            Reach::Offline => RegistryVerdictState::Offline,
+            Reach::Unreachable(_) => RegistryVerdictState::Unreachable,
+            Reach::Online => unreachable!("a manager that asks its registry is not without the network"),
+        }
+    }
+
     /// What brings a cartridge that cannot be run with no network, once
     /// connected.
     fn when_connected(&self, then: &str) -> String {
-        match &self.reach {
-            Reach::Offline => format!("drop --offline, or connect and run `{then}`"),
-            Reach::Unreachable(_) | Reach::Online => format!("connect, then run `{then}`"),
-        }
+        self.without_network_state()
+            .remedy()
+            .hint_bringing(then)
+            .expect("a registry not asked has a remedy")
     }
 
     /// The same manager, fetching its registry and the cartridge artifacts it
@@ -1119,15 +1151,15 @@ impl CartridgeManager {
                 return Ok(());
             }
             if verdict.state != crate::bifaci::registry_verdict::RegistryVerdictState::Unreachable {
-                return Err(ExecutionError::HostError(format!(
-                    "cartridge registry '{registry_url}' is {}: {}",
-                    verdict.state.wire_name(),
-                    if verdict.detail.is_empty() {
+                return Err(ExecutionError::RegistryNotVerified {
+                    registry_url: registry_url.clone(),
+                    state: verdict.state,
+                    detail: if verdict.detail.is_empty() {
                         "no verdict has been reached yet".to_string()
                     } else {
                         verdict.detail.clone()
-                    }
-                )));
+                    },
+                });
             }
             self.reach = Reach::Unreachable(verdict.detail.clone());
             self.cartridge_repo.set_offline(true);
@@ -1425,10 +1457,12 @@ impl CartridgeManager {
                  and {}",
                 self.why_not_asked()
             ),
-            hint: match &self.reach {
-                Reach::Offline => "drop --offline".to_string(),
-                Reach::Unreachable(_) | Reach::Online => "connect, then run it again".to_string(),
-            },
+            hint: self
+                .without_network_state()
+                .remedy()
+                .hint()
+                .expect("a registry not asked has a remedy")
+                .to_string(),
         })
     }
 

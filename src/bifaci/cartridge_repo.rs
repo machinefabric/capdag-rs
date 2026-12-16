@@ -3912,7 +3912,12 @@ pub(crate) mod tests {
     /// registry stops with, as `CartridgeManager::init` words it.
     fn stopped_with(error: &CartridgeRepoError, anchor: &str) -> (RegistryVerdict, String) {
         let verdict = error.verdict(anchor, 1_700_000_000);
-        let said = format!("cartridge registry '{anchor}' is {}: {}", verdict.state.wire_name(), verdict.detail);
+        let said = crate::ExecutionError::RegistryNotVerified {
+            registry_url: anchor.to_string(),
+            state: verdict.state,
+            detail: verdict.detail.clone(),
+        }
+        .to_string();
         (verdict, said)
     }
 

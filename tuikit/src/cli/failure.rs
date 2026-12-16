@@ -113,7 +113,11 @@ fn engine_said(code: EngineCode, class: AttributionClass, step: Option<&str>) ->
         ),
         EngineCode::CartridgeRegistryUnavailable => said(
             format!("{who} needs a cartridge, and the cartridge registry could not be read"),
-            "check the connection, and run it again".to_string(),
+            // The registry's state decides the next step, and a failure
+            // raised for it carries that step; this is said only of one that
+            // lost it on the way, whose registry was asked and answered
+            // badly (one that cannot be reached is run without).
+            "run it with --offline to use the installed cartridges".to_string(),
         ),
         EngineCode::PeerProviderFailed => said(format!("{who} needs a cartridge that could not be started"), report(step)),
         EngineCode::PeerHoldOverflow => said(

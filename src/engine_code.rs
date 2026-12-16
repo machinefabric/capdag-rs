@@ -40,8 +40,9 @@ pub enum EngineCode {
     /// The cartridge a peer call needs is not installed, and installing it
     /// failed.
     CartridgeInstallFailed,
-    /// No cartridge the run hosts provides the cap a peer call names, and the
-    /// cartridge registry could not be read to find one.
+    /// A cartridge a run or a peer call needs is found in the cartridge
+    /// registry, and the registry could not be read, or its answer was
+    /// refused.
     CartridgeRegistryUnavailable,
     /// Bringing the cartridge a peer call needs failed for a reason of the
     /// engine's own.

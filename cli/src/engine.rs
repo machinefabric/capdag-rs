@@ -325,7 +325,7 @@ impl Host for EngineHost {
             RegistryConfig::default().anchor,
             capdag::bifaci::trust::charter_trust(),
         );
-        manager.init().await.map_err(HostError::engine)?;
+        manager.init().await.map_err(HostError::Execution)?;
         Ok(Box::new(EngineStore { manager }))
     }
 

@@ -250,6 +250,41 @@ impl RegistryVerdictState {
     }
 }
 
+impl RegistryRemedy {
+    /// The next step a command line gives for a registry with this remedy, as
+    /// one clause: `None` when there is nothing to do. Every capdag command
+    /// that reads a cartridge registry, and every refusal a run gives for one,
+    /// takes its hint from here, so a registry that answered is never met
+    /// with "connect" and one that could not be reached never with "later".
+    pub fn hint(self) -> Option<&'static str> {
+        match self {
+            Self::None => None,
+            Self::Wait => Some("wait a moment, then run it again"),
+            Self::CheckNetwork => Some("connect, then run it again"),
+            Self::ChangeNetworkPolicy => Some("drop --offline"),
+            Self::RetryLater => Some("run it again later, or with --offline to use the installed cartridges"),
+            Self::UpdateClient => Some("update capdag, then run it again: capdag self update"),
+            Self::DoNotProceed => Some("run it with --offline to use only the cartridges installed before"),
+        }
+    }
+
+    /// The next step for a cartridge a command could not bring from the
+    /// registry, `then` being the command that brings it once the registry
+    /// can be asked. Only a registry that was not asked is brought by asking
+    /// it again; one that answered and was refused answers `then` the same
+    /// way, so its hint is [`Self::hint`].
+    pub fn hint_bringing(self, then: &str) -> Option<String> {
+        match self {
+            Self::Wait => Some(format!("wait a moment, then run `{then}`")),
+            Self::CheckNetwork => Some(format!("connect, then run `{then}`")),
+            Self::ChangeNetworkPolicy => Some(format!("drop --offline, or connect and run `{then}`")),
+            Self::None | Self::RetryLater | Self::UpdateClient | Self::DoNotProceed => {
+                self.hint().map(str::to_string)
+            }
+        }
+    }
+}
+
 /// Why a signature chain failed, as a closed vocabulary.
 ///
 /// Every implementation that verifies a manifest — `mg_srel`, which
@@ -931,6 +966,65 @@ mod tests {
         assert_eq!(
             RegistryVerdictState::Offline.remedy(),
             RegistryRemedy::ChangeNetworkPolicy
+        );
+    }
+
+    /// TEST24400: every state a command can stop on has a hint, taken from
+    /// its remedy: only a registry that could not be reached is told to
+    /// connect, and a registry that answered (an HTTP error, a malformed or
+    /// unsigned manifest, a refused signature) is never told to.
+    #[test]
+    fn test24400_each_registry_state_has_a_hint_that_fits_it() {
+        for state in RegistryVerdictState::ALL {
+            let hint = state.remedy().hint();
+            assert_eq!(hint.is_none(), state.permits_attachment(), "{state:?}: {hint:?}");
+            let Some(hint) = hint else { continue };
+            assert_eq!(
+                hint.contains("connect"),
+                state == RegistryVerdictState::Unreachable,
+                "{state:?}: {hint}"
+            );
+            assert!(!hint.contains("check the connection"), "{state:?}: {hint}");
+        }
+        assert_eq!(RegistryVerdictState::Unreachable.remedy().hint(), Some("connect, then run it again"));
+        assert_eq!(
+            RegistryVerdictState::HttpError.remedy().hint(),
+            Some("run it again later, or with --offline to use the installed cartridges")
+        );
+        assert_eq!(RegistryVerdictState::Offline.remedy().hint(), Some("drop --offline"));
+        assert_eq!(
+            RegistryVerdictState::Unverifiable.remedy().hint(),
+            Some("update capdag, then run it again: capdag self update")
+        );
+        assert_eq!(
+            RegistryVerdictState::Unsigned.remedy().hint(),
+            Some("run it with --offline to use only the cartridges installed before")
+        );
+    }
+
+    /// TEST24401: what brings a cartridge once the registry can be asked is
+    /// named only for a registry that was not asked; one that answered and
+    /// was refused would refuse it again, so its hint stays its own.
+    #[test]
+    fn test24401_only_a_registry_not_asked_names_what_brings_the_cartridge() {
+        let then = "capdag cartridge install pdfcartridge";
+        for state in RegistryVerdictState::ALL {
+            let remedy = state.remedy();
+            let bringing = remedy.hint_bringing(then);
+            match remedy {
+                RegistryRemedy::Wait | RegistryRemedy::CheckNetwork | RegistryRemedy::ChangeNetworkPolicy => {
+                    assert!(bringing.as_deref().is_some_and(|hint| hint.contains(then)), "{state:?}: {bringing:?}")
+                }
+                _ => assert_eq!(bringing.as_deref(), remedy.hint(), "{state:?}"),
+            }
+        }
+        assert_eq!(
+            RegistryRemedy::CheckNetwork.hint_bringing(then).as_deref(),
+            Some("connect, then run `capdag cartridge install pdfcartridge`")
+        );
+        assert_eq!(
+            RegistryRemedy::ChangeNetworkPolicy.hint_bringing(then).as_deref(),
+            Some("drop --offline, or connect and run `capdag cartridge install pdfcartridge`")
         );
     }
 
