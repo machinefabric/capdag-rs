@@ -67,7 +67,7 @@ pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), CacheWri
 /// replacing the same entry at that moment; that is a peer writing the same
 /// entry, so the rename is asked again for a short bound, after which the
 /// refusal is reported as it stands.
-fn rename_over(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn rename_over(from: &Path, to: &Path) -> std::io::Result<()> {
     let mut attempts = 0;
     loop {
         match fs::rename(from, to) {

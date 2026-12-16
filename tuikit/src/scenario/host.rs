@@ -212,6 +212,13 @@ impl Host for ScenarioHost {
         Ok(self.root.join("fabric-cache"))
     }
 
+    /// A world the network cannot reach is not refreshed, as it is not
+    /// opened; a world it can reach is its snapshot, renewed as it is.
+    async fn refresh_fabric_cache(&self) -> Result<(PathBuf, u32), FabricRegistryError> {
+        self.open_fabric(false, true).await?;
+        Ok((self.root.join("fabric-cache"), self.registry.manifest_version()))
+    }
+
     fn cartridge_registry(&self) -> Option<String> {
         self.world.cartridge_registry.clone()
     }

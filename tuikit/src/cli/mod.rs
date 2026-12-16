@@ -532,25 +532,32 @@ async fn cache(ctx: &Ctx, command: CacheCommand) -> CliResult<Exit> {
     if let Some(error) = ends(&ctx.decide(decided, false)) {
         return Err(error);
     }
-    // Cleared without opening a registry on it: a cache holding a corrupt
-    // entry is one a registry refuses to open, and clearing is what that
-    // refusal says to do.
-    let dir = ctx
-        .host
-        .clear_fabric_cache()
-        .await
-        .map_err(|e| {
-            CliError::failed(format!("the fabric cache of {} could not be cleared", ctx.host.fabric_anchor()))
-                .context(e.to_string())
-        })?
-        .display()
-        .to_string();
-    let refreshed = match command {
-        CacheCommand::Clear => None,
-        // The manifest and everything it pins, fetched afresh into the now
-        // empty cache, so the renewal is complete rather than lazy.
-        CacheCommand::Refresh => Some(ctx.fresh_registry().await?.manifest_version()),
+    // Neither opens a registry on the cache: a cache holding a corrupt entry
+    // is one a registry refuses to open, and clearing or refreshing it is
+    // what that refusal says to do.
+    let (dir, refreshed) = match command {
+        CacheCommand::Clear => {
+            let dir = ctx.host.clear_fabric_cache().await.map_err(|e| {
+                CliError::failed(format!("the fabric cache of {} could not be cleared", ctx.host.fabric_anchor()))
+                    .context(e.to_string())
+            })?;
+            (dir, None)
+        }
+        // The manifest and everything it pins, fetched afresh, so the renewal
+        // is complete rather than lazy, and put in place of the cache only
+        // once it is: a refresh that fails, the network lost part way among
+        // its causes, keeps the cache, and says why on one line.
+        CacheCommand::Refresh => {
+            let (dir, manifest) = ctx.host.refresh_fabric_cache().await.map_err(|e| {
+                CliError::failed(format!(
+                    "the fabric cache of {} was not refreshed, and is kept as it was: {e}",
+                    ctx.host.fabric_anchor()
+                ))
+            })?;
+            (dir, Some(manifest))
+        }
     };
+    let dir = dir.display().to_string();
     if ctx.term.json {
         term::emit_record(&serde_json::json!({
             "type": "cache",

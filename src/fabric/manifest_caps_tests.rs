@@ -350,3 +350,220 @@ async fn test8530_an_unreachable_host_is_tried_once_and_then_not_at_all() {
     assert!(error.to_string().ends_with(&format!("and {host} cannot be reached")), "{error}");
     assert_eq!(stub.total_requests(), tried, "nothing more is tried");
 }
+
+/// The fixture's manifest as the registry serves it: every fixture
+/// definition, and the identity cap every capability set holds.
+fn manifest_of(fabric: &Fabric) -> Vec<u8> {
+    let pins = |defs: &BTreeMap<String, serde_json::Value>| -> BTreeMap<String, u32> {
+        defs.iter().map(|(key, def)| (key.clone(), defver(def))).collect()
+    };
+    let mut caps = pins(&fabric.caps);
+    caps.insert(identity(), 1);
+    serde_json::to_vec(&serde_json::json!({
+        "version": fabric.version,
+        "previous": fabric.version - 1,
+        "caps": caps,
+        "media": pins(&fabric.media),
+        "aliases": {},
+        "dims": pins(&fabric.dims),
+    }))
+    .unwrap()
+}
+
+/// A stub serving the fixture's manifest and `bodies`, anything else 404.
+/// With `answered`, the requests after the first `answered` are not
+/// answered: the network is lost part way.
+async fn serve_fabric(
+    fabric: &Fabric,
+    bodies: BTreeMap<String, Vec<u8>>,
+    answered: Option<usize>,
+) -> StubRegistry {
+    let manifest_path = layout_locations("http://stub")
+        .manifest(fabric.version)
+        .strip_prefix("http://stub")
+        .unwrap()
+        .to_string();
+    let manifest = manifest_of(fabric);
+    let asked = std::sync::atomic::AtomicUsize::new(0);
+    StubRegistry::start(move |path| {
+        let n = asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if answered.is_some_and(|answered| n >= answered) {
+            return Answer::Hangup;
+        }
+        if path == manifest_path {
+            return Answer::Body(manifest.clone());
+        }
+        match bodies.get(path) {
+            Some(body) => Answer::Body(body.clone()),
+            None => Answer::Status(404),
+        }
+    })
+    .await
+}
+
+/// The charter of the stub's fabric, as a refresh has it once fetched.
+fn charter_of(stub: &StubRegistry) -> VerifiedCharter {
+    VerifiedCharter { charter: publisher_layout_charter(&stub.anchor), body: Vec::new(), envelope: Vec::new() }
+}
+
+/// Fetch `stub`'s fabric whole beside the cache folder `target`, as
+/// `capdag cache refresh` does once it has the registry's charter.
+async fn stage(stub: &StubRegistry, fabric: &Fabric, target: &Path) -> Result<StagedRefresh, FabricRegistryError> {
+    let config = RegistryConfig::new().with_anchor(stub.anchor.clone());
+    StagedRefresh::fetch(config, fabric.version, registry_client()?, charter_of(stub), target).await
+}
+
+/// Refresh the cache folder `target` from `stub`, as `capdag cache refresh`
+/// does once it has the registry's charter.
+async fn refresh(stub: &StubRegistry, fabric: &Fabric, target: &Path) -> Result<PathBuf, FabricRegistryError> {
+    stage(stub, fabric, target).await?.replace()
+}
+
+/// A registry reading the cache folder `target` of `stub`'s fabric with no
+/// network, as every command after a refresh does.
+async fn offline_reader(stub: &StubRegistry, fabric: &Fabric, target: &Path) -> FabricRegistry {
+    let config = RegistryConfig::new().with_anchor(stub.anchor.clone());
+    let reader = FabricRegistry::open_in(
+        config,
+        fabric.version,
+        registry_client().unwrap(),
+        Arc::new(charter_of(stub)),
+        target.to_path_buf(),
+    )
+    .await
+    .expect("the cache opens");
+    reader.set_offline(true);
+    reader
+}
+
+/// Every file under `dir`, by its path in it, with its bytes.
+fn tree(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut files = Vec::new();
+    files_under(dir, Path::new(""), &mut files).unwrap();
+    files.into_iter().map(|file| (file.clone(), fs::read(dir.join(&file)).unwrap())).collect()
+}
+
+// TEST8548: a refresh whose network is lost part way, after the manifest and
+// some definitions have come, fails saying the host cannot be reached, and
+// leaves the cache exactly as it was, every file of it, with no folder of
+// its own left beside it: the cache still answers every question of the
+// fabric with no network
+#[tokio::test]
+async fn test8548_a_refresh_that_loses_the_network_part_way_keeps_the_cache_as_it_was() {
+    let fabric = fabric();
+    let registry_dir = tempfile::tempdir().unwrap();
+    let target = cache::version_dir(registry_dir.path(), fabric.version);
+    let whole = serve_fabric(&fabric, fabric.bodies(), None).await;
+    refresh(&whole, &fabric, &target).await.expect("a refresh with the network whole");
+    let before = tree(registry_dir.path());
+    assert!(before.contains_key(&target.strip_prefix(registry_dir.path()).unwrap().join(cache::MANIFEST_FILE)));
+
+    let cut = serve_fabric(&fabric, fabric.bodies(), Some(3)).await;
+    let error = refresh(&cut, &fabric, &target).await.expect_err("the network is lost part way");
+    assert!(matches!(error, FabricRegistryError::Unreachable(_)), "{error:?}");
+    assert!(cut.total_requests() > 3, "the refresh had fetched the manifest and definitions before the loss");
+    assert_eq!(tree(registry_dir.path()), before, "the cache is as it was, and nothing of the refresh is left");
+
+    let kept = offline_reader(&cut, &fabric, &target).await;
+    assert_eq!(kept.manifest_caps().await.unwrap().len(), fabric.caps.len() + 1, "every cap is still cached");
+    assert!(!kept.file_media_for_extension("pdf").await.unwrap().is_empty(), "the file types are still cached");
+}
+
+// TEST8549: a whole refresh puts what it fetched in place of the cache: a
+// definition the registry now serves otherwise under the same version is the
+// new one, the files of the manifest it replaced (a version it no longer
+// pins, the answers worked out from it) are removed, a temporary file a peer
+// is writing is left, and its own folder is gone
+#[tokio::test]
+async fn test8549_a_whole_refresh_replaces_the_cache() {
+    let fabric = fabric();
+    let registry_dir = tempfile::tempdir().unwrap();
+    let target = cache::version_dir(registry_dir.path(), fabric.version);
+    let first = serve_fabric(&fabric, fabric.bodies(), None).await;
+    refresh(&first, &fabric, &target).await.expect("the first refresh");
+
+    let (urn, def) = fabric.caps.iter().next().unwrap();
+    let stale = cache::entry_path(&target, "caps", urn, defver(def) + 1);
+    fs::write(&stale, "{}").unwrap();
+    fs::write(target.join(cache::ENDS_ON_FILE), "{}").unwrap();
+    let temporary = cache::entry_path(&target, "caps", urn, defver(def)).with_file_name(".1.json.7-0.tmp");
+    fs::write(&temporary, "half").unwrap();
+    let mut renamed = def.clone();
+    renamed["title"] = serde_json::Value::String("Renamed in place".to_string());
+    let mut bodies = fabric.bodies();
+    bodies.insert(fabric.cap_path(urn), serde_json::to_vec(&renamed).unwrap());
+    let second = serve_fabric(&fabric, bodies, None).await;
+
+    assert_eq!(refresh(&second, &fabric, &target).await.expect("the second refresh"), target);
+
+    let kept = cache::read_entry::<CapCacheEntry>(&cache::entry_path(&target, "caps", urn, defver(def)), "cap")
+        .unwrap()
+        .expect("the cap is cached");
+    assert_eq!(kept.definition.title, "Renamed in place", "the definition is the one served now");
+    assert!(!stale.exists(), "a version the manifest does not pin is removed");
+    assert!(!target.join(cache::ENDS_ON_FILE).exists(), "what was worked out from the old manifest is removed");
+    assert!(temporary.is_file(), "a peer's temporary file is left");
+    let left: Vec<String> =
+        fs::read_dir(registry_dir.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(left, [format!("v{}", fabric.version)], "only the cache folder is left");
+}
+
+// TEST8556: clearing a manifest version's cache removes the refresh folders
+// of that version a killed refresh left beside it, and no other version's
+#[test]
+fn test8556_clearing_removes_what_a_killed_refresh_left() {
+    let registry_dir = tempfile::tempdir().unwrap();
+    let v18 = cache::version_dir(registry_dir.path(), 18);
+    let left = registry_dir.path().join(".v18.refresh-4242-0");
+    let other = registry_dir.path().join(".v17.refresh-4242-1");
+    for folder in [&v18, &left, &other] {
+        fs::create_dir_all(folder.join("caps").join("ab")).unwrap();
+        fs::write(folder.join("caps").join("ab").join("1.json"), "{}").unwrap();
+    }
+
+    clear_cache_folder(&v18).expect("clears");
+
+    assert!(!left.exists(), "the killed refresh's folder is removed");
+    assert!(other.join("caps").join("ab").join("1.json").is_file(), "another version's is left");
+}
+
+// TEST8557: a refresh killed while it puts the new fabric in place leaves a
+// cache that reads a whole fabric with no network: killed once every entry is
+// moved and before the manifest, the old manifest with every definition it
+// pins, a cap the new manifest moved to another version read at the old one;
+// killed once the manifest is moved and before what it no longer pins is
+// removed, the new manifest with every definition it pins
+#[tokio::test]
+async fn test8557_a_refresh_killed_while_it_replaces_the_cache_leaves_a_whole_fabric() {
+    let old = fabric();
+    let mut new = fabric();
+    let urn = new.caps.keys().next().unwrap().clone();
+    let renewed = new.caps.get_mut(&urn).unwrap();
+    renewed["version"] = serde_json::json!(defver(renewed) + 1);
+    renewed["title"] = serde_json::json!("Renewed");
+    let old_title = old.caps[&urn]["title"].as_str().unwrap().to_string();
+    let registry_dir = tempfile::tempdir().unwrap();
+    let target = cache::version_dir(registry_dir.path(), old.version);
+    let first = serve_fabric(&old, old.bodies(), None).await;
+    refresh(&first, &old, &target).await.expect("the first refresh");
+    let second = serve_fabric(&new, new.bodies(), None).await;
+
+    // Killed: the process ends where it stands, and nothing of it cleans up.
+    let killed = stage(&second, &new, &target).await.expect("the new fabric is fetched whole");
+    killed.move_entries().expect("the entries are moved");
+    std::mem::forget(killed);
+    let reader = offline_reader(&second, &old, &target).await;
+    assert_eq!(reader.manifest_caps().await.unwrap().len(), old.caps.len() + 1, "every cap of the old manifest");
+    assert_eq!(reader.get_cap(&urn).await.unwrap().title, old_title, "the cap at the version the old manifest pins");
+    assert!(!reader.file_media_for_extension("pdf").await.unwrap().is_empty(), "the file types");
+    drop(reader);
+
+    let killed = stage(&second, &new, &target).await.expect("the new fabric is fetched whole");
+    killed.move_entries().expect("the entries are moved");
+    killed.move_manifest().expect("the manifest is moved");
+    std::mem::forget(killed);
+    let reader = offline_reader(&second, &new, &target).await;
+    assert_eq!(reader.manifest_caps().await.unwrap().len(), new.caps.len() + 1, "every cap of the new manifest");
+    assert_eq!(reader.get_cap(&urn).await.unwrap().title, "Renewed", "the cap at the version the new manifest pins");
+    assert!(!reader.file_media_for_extension("pdf").await.unwrap().is_empty(), "the file types");
+}

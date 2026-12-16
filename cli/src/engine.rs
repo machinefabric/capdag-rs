@@ -233,6 +233,14 @@ impl Host for EngineHost {
         FabricRegistry::clear_cache_of(&RegistryConfig::default(), capdag::FABRIC_MANIFEST_VERSION).await
     }
 
+    async fn refresh_fabric_cache(&self) -> Result<(PathBuf, u32), FabricRegistryError> {
+        // The folder every other command reads, as `clear_fabric_cache`
+        // clears it, renewed whole or not at all.
+        let dir =
+            FabricRegistry::refresh_cache_of(&RegistryConfig::default(), capdag::FABRIC_MANIFEST_VERSION).await?;
+        Ok((dir, capdag::FABRIC_MANIFEST_VERSION))
+    }
+
     fn cartridge_registry(&self) -> Option<String> {
         self.cartridge_registry.clone()
     }

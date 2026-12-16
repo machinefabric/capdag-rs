@@ -4,7 +4,7 @@ description = "The capdag command: find capabilities, run them on files, and pla
 edition = "2021"
 license = "MIT"
 name = "capdag-cli"
-version = "1.1220.177"
+version = "1.1221.190"
 
 [[bin]]
 name = "capdag"

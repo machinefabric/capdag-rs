@@ -1,0 +1,21 @@
+{
+  "title": "A refresh that cannot reach the fabric keeps the cache and says why on one line",
+  "world": "offline",
+  "args": ["cache", "refresh"],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 1,
+        "shown": [
+          "the fabric cache of https://fabric-staging.capdag.com was not refreshed, and is kept as it was: Charter: cannot reach https://fabric-staging.capdag.com/charter.json: connection refused"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 1,
+        "stdout": ["\"problem\":\"the fabric cache of https://fabric-staging.capdag.com was not refreshed, and is kept as it was: Charter: cannot reach https://fabric-staging.capdag.com/charter.json: connection refused\""]
+      }
+    }
+  }
+}

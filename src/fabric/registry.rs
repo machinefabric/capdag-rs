@@ -44,9 +44,7 @@ use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(test)]
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
@@ -609,8 +607,9 @@ fn deleted_by_a_peer(path: &Path, error: &std::io::Error) -> bool {
 /// tolerates a peer having done the same thing first. The end state is the
 /// same — an empty cache — and no peer is ever left with the tree missing
 /// underneath it. The manifest, and any temporary file a killed writer left,
-/// are removed from the version's folder; other versions' folders and the
-/// stored charter are left as they are.
+/// are removed from the version's folder, and so is any refresh folder of
+/// that version a killed refresh left beside it ([`StagedRefresh`]); other
+/// versions' folders and the stored charter are left as they are.
 pub(crate) fn clear_cache_folder(version_dir: &Path) -> Result<(), FabricRegistryError> {
     for kind in cache::KIND_FOLDERS {
         let directory = version_dir.join(kind);
@@ -641,11 +640,26 @@ pub(crate) fn clear_cache_folder(version_dir: &Path) -> Result<(), FabricRegistr
         }
     }
     if let Some(registry_dir) = version_dir.parent() {
-        for legacy in cache::LEGACY_FOLDERS {
-            let path = registry_dir.join(legacy);
-            if path.is_dir() {
-                remove_shared(&path)?;
+        remove_legacy_folders(registry_dir)?;
+        if let Some(version) = version_dir.file_name().and_then(|n| n.to_str()) {
+            let prefix = refresh_prefix(version);
+            for entry in read_cache_folder(registry_dir)? {
+                if entry.file_name().to_string_lossy().starts_with(&prefix) {
+                    remove_shared(&entry.path())?;
+                }
             }
+        }
+    }
+    Ok(())
+}
+
+/// Remove the folders the layout before per-version folders kept in the
+/// registry's folder `registry_dir`.
+fn remove_legacy_folders(registry_dir: &Path) -> Result<(), FabricRegistryError> {
+    for legacy in cache::LEGACY_FOLDERS {
+        let path = registry_dir.join(legacy);
+        if path.is_dir() {
+            remove_shared(&path)?;
         }
     }
     Ok(())
@@ -729,18 +743,8 @@ impl FabricRegistry {
         config: RegistryConfig,
         manifest_version: u32,
     ) -> Result<Self, FabricRegistryError> {
-        if manifest_version == 0 {
-            return Err(FabricRegistryError::ValidationError(
-                "fabric manifest version 0 names no manifest; a registry is pinned at 1 or later"
-                    .to_string(),
-            ));
-        }
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(10))
-            .build()
-            .map_err(|e| {
-                FabricRegistryError::HttpError(format!("Failed to create HTTP client: {}", e))
-            })?;
+        check_pinnable(manifest_version)?;
+        let client = registry_client()?;
         let capdag_cache = Self::capdag_cache_root()?;
         let charter = resolve_charter(
             &client,
@@ -751,9 +755,23 @@ impl FabricRegistry {
             mg_srel::unix_now(),
         )
         .await?;
-        let locations = FabricLocations::from_charter(&charter.charter)?;
         let cache_dir =
             cache::version_dir(&capdag_cache.join(&charter.charter.slug), manifest_version);
+        Self::open_in(config, manifest_version, client, Arc::new(charter), cache_dir).await
+    }
+
+    /// Open the registry `charter` describes, pinned at `manifest_version`,
+    /// keeping its cache in `cache_dir`: the folder of that manifest version,
+    /// or the folder a refresh fetches into before it replaces that one
+    /// ([`StagedRefresh`]).
+    async fn open_in(
+        config: RegistryConfig,
+        manifest_version: u32,
+        client: reqwest::Client,
+        charter: Arc<VerifiedCharter>,
+        cache_dir: PathBuf,
+    ) -> Result<Self, FabricRegistryError> {
+        let locations = FabricLocations::from_charter(&charter.charter)?;
         for kind in cache::KIND_FOLDERS {
             let d = cache_dir.join(kind);
             fs::create_dir_all(&d).map_err(|e| {
@@ -847,7 +865,7 @@ impl FabricRegistry {
             file_media: Arc::new(Mutex::new(None)),
             file_media_loading: Arc::new(tokio::sync::Mutex::new(())),
             config,
-            charter: Arc::new(charter),
+            charter,
             locations,
             manifest_version,
             manifest: manifest_arc,
@@ -2932,11 +2950,6 @@ impl FabricRegistry {
         clear_cache_folder(&self.cache_dir)
     }
 
-    /// Clear the disk cache of manifest `manifest_version` of the registry
-    /// `config` names, without opening a registry on it — so a cache holding a
-    /// corrupt entry, which a registry refuses to open, can still be cleared.
-    /// The registry's charter is the stored one when it still verifies, else
-    /// fetched, as a registry finds it. Answers the folder cleared.
     /// Whether the fabric `config` anchors is cached on this machine at
     /// `manifest_version`: its charter is stored and verifies, and its pinned
     /// manifest is in the cache. Nothing is fetched: this is what a command
@@ -2952,16 +2965,16 @@ impl FabricRegistry {
         Ok(cache_dir.join(cache::MANIFEST_FILE).is_file())
     }
 
+    /// Clear the disk cache of manifest `manifest_version` of the registry
+    /// `config` names, without opening a registry on it — so a cache holding a
+    /// corrupt entry, which a registry refuses to open, can still be cleared.
+    /// The registry's charter is the stored one when it still verifies, else
+    /// fetched, as a registry finds it. Answers the folder cleared.
     pub async fn clear_cache_of(
         config: &RegistryConfig,
         manifest_version: u32,
     ) -> Result<PathBuf, FabricRegistryError> {
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(10))
-            .build()
-            .map_err(|e| {
-                FabricRegistryError::HttpError(format!("Failed to create HTTP client: {}", e))
-            })?;
+        let client = registry_client()?;
         let capdag_cache = Self::capdag_cache_root()?;
         let charter = resolve_charter(
             &client,
@@ -2976,6 +2989,37 @@ impl FabricRegistry {
             cache::version_dir(&capdag_cache.join(&charter.charter.slug), manifest_version);
         clear_cache_folder(&cache_dir)?;
         Ok(cache_dir)
+    }
+
+    /// Renew the disk cache of manifest `manifest_version` of the registry
+    /// `config` names from the registry: its charter, its manifest, and every
+    /// definition of it [`Self::cache_for_offline`] keeps, fetched afresh into
+    /// a folder of the refresh's own beside the cache, and put in place of the
+    /// cache only once all of it has been fetched ([`StagedRefresh`]). A
+    /// refresh that fails — the registry unreachable, the network lost part
+    /// way, a definition refused — is that error, and the cache and the stored
+    /// charter are left as they were. The cache is not read first, so a cache
+    /// holding a corrupt entry is renewed too. Answers the folder renewed.
+    pub async fn refresh_cache_of(
+        config: &RegistryConfig,
+        manifest_version: u32,
+    ) -> Result<PathBuf, FabricRegistryError> {
+        check_pinnable(manifest_version)?;
+        let client = registry_client()?;
+        let capdag_cache = Self::capdag_cache_root()?;
+        let charter = fetch_charter(
+            &client,
+            &config.anchor,
+            &crate::bifaci::trust::charter_trust(),
+            mg_srel::unix_now(),
+        )
+        .await?;
+        let registry_dir = capdag_cache.join(&charter.charter.slug);
+        let cache_dir = cache::version_dir(&registry_dir, manifest_version);
+        let staged =
+            StagedRefresh::fetch(config.clone(), manifest_version, client, charter, &cache_dir).await?;
+        store_charter(staged.charter(), &registry_dir, &config.anchor)?;
+        staged.replace()
     }
 
     // -------------------------------------------------------------------------
@@ -4469,19 +4513,6 @@ pub(crate) fn layout_locations(anchor: &str) -> FabricLocations {
     FabricLocations::from_charter(&publisher_layout_charter(anchor)).expect("a fabric charter")
 }
 
-/// The verified charter of the fabric registry at `anchor`.
-///
-/// A fabric's contents carry no signature, so no content environment is
-/// expected of its charter: any chartered fabric can be resolved against
-/// (`capdag --fabric`), and what keeps one client's registries on one fabric is
-/// each cartridge registry's charter naming it.
-///
-/// The cached one, when a folder under `capdag_cache` holds a charter for this
-/// anchor that still verifies — so an offline client keeps its fabric. Else,
-/// or when the cache is bypassed, the charter is fetched from the anchor and
-/// stored in the folder its slug names. A stored charter that no longer
-/// verifies (its certificate expired at a key rotation, say) is not used; the
-/// registry's current one is fetched in its place.
 /// The charter of the fabric `anchor` names stored in the cache, when one is
 /// and it verifies. Nothing is fetched.
 fn stored_charter(capdag_cache: &Path, anchor: &str, trust: &CharterTrust, now: u64) -> Option<VerifiedCharter> {
@@ -4500,6 +4531,19 @@ fn stored_charter(capdag_cache: &Path, anchor: &str, trust: &CharterTrust, now: 
     None
 }
 
+/// The verified charter of the fabric registry at `anchor`.
+///
+/// A fabric's contents carry no signature, so no content environment is
+/// expected of its charter: any chartered fabric can be resolved against
+/// (`capdag --fabric`), and what keeps one client's registries on one fabric is
+/// each cartridge registry's charter naming it.
+///
+/// The cached one, when a folder under `capdag_cache` holds a charter for this
+/// anchor that still verifies — so an offline client keeps its fabric. Else,
+/// or when the cache is bypassed, the charter is fetched from the anchor and
+/// stored in the folder its slug names. A stored charter that no longer
+/// verifies (its certificate expired at a key rotation, say) is not used; the
+/// registry's current one is fetched in its place.
 async fn resolve_charter(
     client: &reqwest::Client,
     capdag_cache: &Path,
@@ -4513,24 +4557,312 @@ async fn resolve_charter(
             return Ok(verified);
         }
     }
-    let verified = crate::bifaci::charter::fetch(
-        client,
-        anchor,
-        trust,
-        RegistryKind::Fabric,
-        None,
-        now,
-    )
-    .await
-    .map_err(|e| FabricRegistryError::Charter(e.to_string()))?;
-    let folder = capdag_cache.join(&verified.charter.slug);
-    mg_srel::store(&verified, &folder).map_err(|e| {
+    let verified = fetch_charter(client, anchor, trust, now).await?;
+    store_charter(&verified, &capdag_cache.join(&verified.charter.slug), anchor)?;
+    Ok(verified)
+}
+
+/// The charter of the fabric registry at `anchor`, fetched and verified, and
+/// not stored.
+async fn fetch_charter(
+    client: &reqwest::Client,
+    anchor: &str,
+    trust: &CharterTrust,
+    now: u64,
+) -> Result<VerifiedCharter, FabricRegistryError> {
+    crate::bifaci::charter::fetch(client, anchor, trust, RegistryKind::Fabric, None, now)
+        .await
+        .map_err(|e| FabricRegistryError::Charter(e.to_string()))
+}
+
+/// Keep `verified`, the charter of the fabric registry at `anchor`, in its
+/// registry's folder `folder`.
+fn store_charter(verified: &VerifiedCharter, folder: &Path, anchor: &str) -> Result<(), FabricRegistryError> {
+    mg_srel::store(verified, folder).map_err(|e| {
         FabricRegistryError::CacheError(format!(
             "Failed to store the charter of {} in {:?}: {}",
             anchor, folder, e
         ))
+    })
+}
+
+/// A registry is pinned at manifest 1 or later: version 0 names no manifest.
+fn check_pinnable(manifest_version: u32) -> Result<(), FabricRegistryError> {
+    if manifest_version == 0 {
+        return Err(FabricRegistryError::ValidationError(
+            "fabric manifest version 0 names no manifest; a registry is pinned at 1 or later".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// The HTTP client a registry fetches its charter, manifest and definitions
+/// through.
+fn registry_client() -> Result<reqwest::Client, FabricRegistryError> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|e| FabricRegistryError::HttpError(format!("Failed to create HTTP client: {}", e)))
+}
+
+/// A refresh of one manifest version's cache folder, `target`, fetched whole
+/// into a folder of its own beside it, `staging` (`.v<N>.refresh-<pid>-<n>`,
+/// on the same file system, so it is moved in place by renames alone).
+///
+/// [`StagedRefresh::fetch`] opens a registry on the empty staging folder and
+/// fetches into it what [`FabricRegistry::cache_for_offline`] keeps: the
+/// manifest and every cap, file type, live feed, alias and dim, with what each
+/// cap names. Nothing of `target` is touched until that has all come;
+/// [`StagedRefresh::replace`] then moves it over the cache. A refresh that
+/// does not reach `replace` (it failed, or the caller stopped) removes its
+/// staging folder when dropped, and the cache stays as it was. One a killed
+/// process left is never read; `capdag cache clear` removes it.
+pub(crate) struct StagedRefresh {
+    staging: PathBuf,
+    target: PathBuf,
+    charter: Arc<VerifiedCharter>,
+}
+
+/// Tells apart the refreshes one process stages at once.
+static STAGED_REFRESHES: AtomicUsize = AtomicUsize::new(0);
+
+/// The prefix of the staging folders of manifest version folder `version`
+/// (`v<N>`), in its registry's folder.
+fn refresh_prefix(version: &str) -> String {
+    format!(".{version}.refresh-")
+}
+
+impl StagedRefresh {
+    /// Fetch the registry `charter` describes, at `manifest_version`, whole
+    /// into a staging folder beside `target`. The error is the first thing
+    /// that kept the fetch from being whole; the staging folder is removed
+    /// with it.
+    pub(crate) async fn fetch(
+        config: RegistryConfig,
+        manifest_version: u32,
+        client: reqwest::Client,
+        charter: VerifiedCharter,
+        target: &Path,
+    ) -> Result<Self, FabricRegistryError> {
+        let (Some(registry_dir), Some(version)) = (target.parent(), target.file_name().and_then(|n| n.to_str()))
+        else {
+            return Err(FabricRegistryError::CacheError(format!(
+                "the cache folder {} has no registry folder to stage a refresh in",
+                target.display()
+            )));
+        };
+        let staging = registry_dir.join(format!(
+            "{}{}-{}",
+            refresh_prefix(version),
+            std::process::id(),
+            STAGED_REFRESHES.fetch_add(1, Ordering::Relaxed)
+        ));
+        // A folder of this name is one a killed process with the same id
+        // left: nothing is reading it.
+        remove_shared(&staging)?;
+        fs::create_dir_all(&staging).map_err(|e| {
+            FabricRegistryError::CacheError(format!(
+                "Failed to create the refresh folder {}: {e}",
+                staging.display()
+            ))
+        })?;
+        let staged = Self { staging, target: target.to_path_buf(), charter: Arc::new(charter) };
+        let registry = FabricRegistry::open_in(
+            config.with_bypass_cache(true),
+            manifest_version,
+            client,
+            Arc::clone(&staged.charter),
+            staged.staging.clone(),
+        )
+        .await?;
+        registry.cache_for_offline().await?;
+        Ok(staged)
+    }
+
+    /// The charter the refresh was fetched under.
+    pub(crate) fn charter(&self) -> &VerifiedCharter {
+        &self.charter
+    }
+
+    /// Put what was fetched in place of the cache, in three steps, each of
+    /// which leaves a cache that reads a whole fabric if the process is killed
+    /// after it:
+    ///
+    /// 1. [`Self::move_entries`]: every file but the manifest is moved over the
+    ///    one of its name. The manifest in place is still the one the cache
+    ///    had, and every entry it pins is still there: an entry is filed under
+    ///    its definition version, so a pin the new manifest moved to another
+    ///    version is a file beside the old one, and an entry replaced under
+    ///    the same version is that definition as the registry now serves it.
+    ///    The media index carries the hash of the manifest it was worked out
+    ///    from, so beside the old manifest it is worked out again.
+    /// 2. [`Self::move_manifest`]: the new manifest, whose every entry is
+    ///    now in place.
+    /// 3. Every file of the cache the refresh did not bring is removed —
+    ///    except temporary files, which a peer may be writing at that moment —
+    ///    with the hash folders left empty, and the older shared layout's
+    ///    folders; then the refresh's own folder.
+    ///
+    /// A reader meanwhile finds each entry old or new, never missing or part
+    /// of one. Answers the cache folder.
+    pub(crate) fn replace(self) -> Result<PathBuf, FabricRegistryError> {
+        let mut staged: HashSet<PathBuf> = self.move_entries()?.into_iter().collect();
+        self.move_manifest()?;
+        staged.insert(PathBuf::from(cache::MANIFEST_FILE));
+        prune_unstaged(&self.target, &staged)?;
+        if let Some(registry_dir) = self.target.parent() {
+            remove_legacy_folders(registry_dir)?;
+        }
+        fs::remove_dir_all(&self.staging).map_err(|e| {
+            FabricRegistryError::CacheError(format!(
+                "Failed to remove the refresh folder {}: {e}",
+                self.staging.display()
+            ))
+        })?;
+        Ok(self.target.clone())
+    }
+
+    /// Move every file the refresh fetched but its manifest over the one of
+    /// its name in the cache. A refresh folder that holds no manifest is no
+    /// whole fetch, and nothing is moved. Answers the files moved, by their
+    /// paths in the cache folder.
+    pub(crate) fn move_entries(&self) -> Result<Vec<PathBuf>, FabricRegistryError> {
+        let manifest = Path::new(cache::MANIFEST_FILE);
+        let mut staged = Vec::new();
+        files_under(&self.staging, Path::new(""), &mut staged)?;
+        if !staged.iter().any(|file| file == manifest) {
+            return Err(FabricRegistryError::CacheError(format!(
+                "the refresh folder {} holds no manifest",
+                self.staging.display()
+            )));
+        }
+        staged.retain(|file| file != manifest);
+        for file in &staged {
+            self.move_over(file)?;
+        }
+        Ok(staged)
+    }
+
+    /// Move the refresh's manifest over the cache's.
+    pub(crate) fn move_manifest(&self) -> Result<(), FabricRegistryError> {
+        self.move_over(Path::new(cache::MANIFEST_FILE))
+    }
+
+    /// Move the file at `file` in the refresh folder over the file at `file`
+    /// in the cache folder.
+    fn move_over(&self, file: &Path) -> Result<(), FabricRegistryError> {
+        let (from, to) = (self.staging.join(file), self.target.join(file));
+        if let Some(folder) = to.parent() {
+            fs::create_dir_all(folder).map_err(|e| {
+                FabricRegistryError::CacheError(format!("Failed to create cache directory {}: {e}", folder.display()))
+            })?;
+        }
+        crate::cache_file::rename_over(&from, &to).map_err(|e| {
+            FabricRegistryError::CacheError(format!("Failed to move {} over {}: {e}", from.display(), to.display()))
+        })
+    }
+}
+
+impl Drop for StagedRefresh {
+    fn drop(&mut self) {
+        match fs::remove_dir_all(&self.staging) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => tracing::warn!(
+                "the refresh folder {} could not be removed: {error}; `capdag cache clear` removes it",
+                self.staging.display()
+            ),
+        }
+    }
+}
+
+/// Every file in the folder `relative` names under `root`, and in the
+/// folders in it, by its path relative to `root`.
+fn files_under(root: &Path, relative: &Path, files: &mut Vec<PathBuf>) -> Result<(), FabricRegistryError> {
+    let folder = root.join(relative);
+    let entries = fs::read_dir(&folder).map_err(|e| {
+        FabricRegistryError::CacheError(format!("Failed to read cache directory {}: {e}", folder.display()))
     })?;
-    Ok(verified)
+    for entry in entries {
+        let entry = entry.map_err(|e| {
+            FabricRegistryError::CacheError(format!("Failed to read cache directory {}: {e}", folder.display()))
+        })?;
+        let path = relative.join(entry.file_name());
+        if entry.path().is_dir() {
+            files_under(root, &path, files)?;
+        } else {
+            files.push(path);
+        }
+    }
+    Ok(())
+}
+
+/// Whether `name` is a temporary file a writer puts an entry in before it
+/// renames it in place ([`crate::cache_file::write_atomically`]).
+fn is_temporary(name: &str) -> bool {
+    name.starts_with('.') && name.ends_with(".tmp")
+}
+
+/// Remove from the cache folder `version_dir` every file a refresh did not
+/// bring (`staged`, relative to it) — the ones of the manifest it replaced,
+/// and the answers worked out from that manifest — leaving temporary files,
+/// and every hash folder left empty.
+fn prune_unstaged(version_dir: &Path, staged: &HashSet<PathBuf>) -> Result<(), FabricRegistryError> {
+    let unstaged = |relative: &Path| !staged.contains(relative);
+    for entry in read_cache_folder(version_dir)? {
+        let name = entry.file_name();
+        if !entry.path().is_dir() && !is_temporary(&name.to_string_lossy()) && unstaged(Path::new(&name)) {
+            remove_shared(&entry.path())?;
+        }
+    }
+    for kind in cache::KIND_FOLDERS {
+        for hash in read_cache_folder(&version_dir.join(kind))? {
+            if !hash.path().is_dir() {
+                continue;
+            }
+            for file in read_cache_folder(&hash.path())? {
+                let name = file.file_name();
+                let relative = Path::new(kind).join(hash.file_name()).join(&name);
+                if !is_temporary(&name.to_string_lossy()) && unstaged(&relative) {
+                    remove_shared(&file.path())?;
+                }
+            }
+            // Left as it is when a peer has just put an entry in it.
+            match fs::remove_dir(hash.path()) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) if is_busy(&error) => {}
+                Err(error) => {
+                    return Err(FabricRegistryError::CacheError(format!(
+                        "Failed to remove {}: {error}",
+                        hash.path().display()
+                    )))
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The entries of a cache folder; none when it is not there.
+fn read_cache_folder(folder: &Path) -> Result<Vec<fs::DirEntry>, FabricRegistryError> {
+    let entries = match fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => {
+            return Err(FabricRegistryError::CacheError(format!(
+                "Failed to read cache directory {}: {error}",
+                folder.display()
+            )))
+        }
+    };
+    entries
+        .map(|entry| {
+            entry.map_err(|e| {
+                FabricRegistryError::CacheError(format!("Failed to read cache directory {}: {e}", folder.display()))
+            })
+        })
+        .collect()
 }
 
 fn publish_cache_revision(tx: &watch::Sender<u64>) {

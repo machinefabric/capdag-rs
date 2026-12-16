@@ -105,6 +105,12 @@ pub trait Host: Send + Sync {
     /// it: answers the folder it was in.
     async fn clear_fabric_cache(&self) -> Result<PathBuf, FabricRegistryError>;
 
+    /// Renew the local copy of the fabric this process reads from the
+    /// fabric: fetched whole into a place of its own, and put in place of the
+    /// copy only then, so a refresh that fails leaves the copy as it was.
+    /// Answers the folder renewed and the manifest version it holds.
+    async fn refresh_fabric_cache(&self) -> Result<(PathBuf, u32), FabricRegistryError>;
+
     /// The cartridge registry the host installs from; `None` for a build bound
     /// to none, which runs bundled and dev cartridges only.
     fn cartridge_registry(&self) -> Option<String>;
