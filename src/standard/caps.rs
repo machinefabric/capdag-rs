@@ -1131,6 +1131,57 @@ mod tests {
         );
     }
 
+    /// Every standard cap this library builds of the families capdag-go
+    /// writes: the constants, the builders, the language-tagged ones for
+    /// English, every coercion and every format conversion.
+    fn standard_caps_built() -> Vec<CapUrn> {
+        let mut built = vec![
+            identity_urn(),
+            discard_urn(),
+            adapter_selection_urn(),
+            lookup_cap_fabric_urn(),
+            lookup_media_def_fabric_urn(),
+            llm_generate_text_urn(),
+            model_availability_urn(),
+            model_path_urn(),
+        ];
+        let language_tagged: [fn(&str) -> CapUrn; 10] = [
+            same_urn,
+            classify_urn,
+            score_urn,
+            verify_urn,
+            route_urn,
+            normalize_urn,
+            extract_urn,
+            ask_urn,
+            explain_urn,
+            summarize_urn,
+        ];
+        built.extend(language_tagged.iter().map(|build| build("en")));
+        built.extend(all_coercion_paths().into_iter().map(|(from, to)| coercion_urn(from, to)));
+        built.extend(all_format_conversion_paths().iter().map(format_conversion_urn));
+        built
+    }
+
+    // TEST7460: every capdag library reads the standard cap URNs capdag-go
+    // writes: each one its fixture holds parses as a cap URN, and is one of
+    // the standard caps this library builds
+    #[test]
+    fn test7460_every_library_reads_the_standard_cap_urns_go_writes() {
+        let held: std::collections::BTreeMap<String, String> =
+            serde_json::from_slice(include_bytes!("../../tests/fixtures/standard_caps/go.json"))
+                .expect("the fixture is a JSON object of names to cap URNs");
+        let built = standard_caps_built();
+        for (name, written) in &held {
+            let parsed = CapUrn::from_string(written)
+                .unwrap_or_else(|e| panic!("the standard cap {name} parses: {written}: {e}"));
+            assert!(
+                built.iter().any(|standard| standard.is_equivalent(&parsed)),
+                "the standard cap {name} capdag-go writes is one this library builds: {parsed}"
+            );
+        }
+    }
+
     // TEST309: Test model_availability_urn and model_path_urn produce distinct URNs
     #[test]
     fn test309_model_availability_and_path_are_distinct() {
