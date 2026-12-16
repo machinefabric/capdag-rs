@@ -13,6 +13,26 @@ use crate::bifaci::io::{CborError, FrameReader, FrameWriter};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncRead, AsyncWrite};
 
+/// The relay's clock: the runtime's, so a paused runtime pauses it too.
+fn now() -> std::time::Instant {
+    tokio::time::Instant::now().into_std()
+}
+
+/// Resolves when a flow of `reorder` has held a gap past its deadline, with
+/// the protocol error naming the flow and the missing seq; pending while no
+/// flow holds a gap. A relay waits on it beside its next read, so a gap that
+/// never fills ends the relay when its deadline comes, whether or not another
+/// frame arrives.
+async fn overdue_gap(reorder: &ReorderBuffer) -> CborError {
+    let Some(due) = reorder.next_due() else {
+        return std::future::pending().await;
+    };
+    tokio::time::sleep_until(tokio::time::Instant::from_std(due)).await;
+    reorder
+        .expire(now())
+        .expect_err("a flow is overdue once its deadline has come (Flow.overdue_iff_due)")
+}
+
 // =============================================================================
 // RELAY TYPES
 // =============================================================================
@@ -114,9 +134,16 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> RelaySlave<R, W> {
         let rs1 = Arc::clone(&resource_state);
         let on_relay_state = self.on_relay_state.clone();
         tasks.spawn(async move {
-            let mut reorder = ReorderBuffer::new(max_reorder);
+            let mut reorder = ReorderBuffer::new(max_reorder, now());
             loop {
-                match socket_read.read().await {
+                let read = tokio::select! {
+                    read = socket_read.read() => read,
+                    overdue = overdue_gap(&reorder) => {
+                        tracing::debug!("[RelaySlave] t1 reorder error: {}", overdue);
+                        return Err(overdue);
+                    }
+                };
+                match read {
                     Ok(Some(frame)) => {
                         if frame.frame_type == FrameType::RelayState {
                             if let Some(payload) = frame.payload {
@@ -128,7 +155,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> RelaySlave<R, W> {
                         } else if frame.frame_type == FrameType::RelayNotify {
                             // RelayNotify from master — ignore
                         } else {
-                            let ready_frames = match reorder.accept(frame) {
+                            let ready_frames = match reorder.accept(frame, now()) {
                                 Ok(frames) => frames,
                                 Err(e) => {
                                     tracing::debug!("[RelaySlave] t1 reorder error: {}", e);
@@ -159,9 +186,16 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> RelaySlave<R, W> {
 
         // Task 2: local → socket (CartridgeHost sends frames to master)
         tasks.spawn(async move {
-            let mut reorder = ReorderBuffer::new(max_reorder);
+            let mut reorder = ReorderBuffer::new(max_reorder, now());
             loop {
-                match local_reader.read().await {
+                let read = tokio::select! {
+                    read = local_reader.read() => read,
+                    overdue = overdue_gap(&reorder) => {
+                        tracing::debug!("[RelaySlave] t2 reorder error: {}", overdue);
+                        return Err(overdue);
+                    }
+                };
+                match read {
                     Ok(Some(frame)) => {
                         // Forward all frames, including RelayNotify (capability updates)
                         // RelayState is still dropped (deprecated/unused)
@@ -176,7 +210,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> RelaySlave<R, W> {
                                     .to_string(),
                             ));
                         } else {
-                            let ready_frames = match reorder.accept(frame) {
+                            let ready_frames = match reorder.accept(frame, now()) {
                                 Ok(frames) => frames,
                                 Err(e) => {
                                     tracing::debug!("[RelaySlave] t2 reorder error: {}", e);
@@ -275,7 +309,7 @@ impl RelayMaster {
         let manifest = frame.relay_notify_manifest()?.to_vec();
         let limits = frame.relay_notify_limits()?;
 
-        let reorder = ReorderBuffer::new(limits.max_reorder_buffer);
+        let reorder = ReorderBuffer::new(limits.max_reorder_buffer, now());
         Ok(Self {
             manifest,
             limits,
@@ -307,7 +341,9 @@ impl RelayMaster {
     ///
     /// RelayNotify frames are intercepted: manifest and limits are updated.
     /// All other frames pass through the reorder buffer before delivery.
-    /// Returns Ok(None) on EOF.
+    /// Returns Ok(None) on EOF. A gap the slave leaves unfilled past its
+    /// deadline is a protocol error naming the flow and the missing seq, when
+    /// the deadline comes, whether or not another frame arrives.
     pub async fn read_frame<SR: AsyncRead + Unpin>(
         &mut self,
         socket_read: &mut FrameReader<SR>,
@@ -318,7 +354,11 @@ impl RelayMaster {
                 return Ok(Some(frame));
             }
 
-            match socket_read.read().await? {
+            let read = tokio::select! {
+                read = socket_read.read() => read?,
+                overdue = overdue_gap(&self.reorder) => return Err(overdue),
+            };
+            match read {
                 Some(frame) => {
                     if frame.frame_type == FrameType::RelayNotify {
                         // Both are read before either is kept: a RelayNotify
@@ -336,7 +376,7 @@ impl RelayMaster {
                                 .to_string(),
                         ));
                     }
-                    let ready = self.reorder.accept(frame)?;
+                    let ready = self.reorder.accept(frame, now())?;
                     for f in &ready {
                         if f.frame_type.is_terminal() {
                             self.reorder.cleanup_flow(&FlowKey::from_frame(f));
@@ -812,6 +852,53 @@ mod tests {
 
         slave_handle.await.unwrap();
         master_handle.await.unwrap();
+    }
+
+    // TEST23634: A relay master reading a flow whose slave left a gap ends
+    // with a protocol error naming the flow and the missing seq when the gap's
+    // deadline comes, though no further frame arrives and the socket stays
+    // open: no relay waits on a gap forever.
+    #[tokio::test(start_paused = true)]
+    async fn test23634_master_ends_on_a_gap_past_its_deadline() {
+        let (master_socket_read, slave_socket_write) = create_pipe_pair();
+        let rid = MessageId::Uint(41);
+
+        let slave_rid = rid.clone();
+        let (slave_done_tx, slave_done_rx) = tokio::sync::oneshot::channel::<()>();
+        let slave_handle = tokio::spawn(async move {
+            let mut writer = FrameWriter::new(BufWriter::new(slave_socket_write));
+            writer
+                .write(&Frame::relay_notify(b"{\"caps\":[]}", &Limits::default()))
+                .await
+                .unwrap();
+            // Seq 1 of the flow, with seq 0 never sent.
+            let mut log = Frame::new(FrameType::Log, slave_rid);
+            log.seq = 1;
+            writer.write(&log).await.unwrap();
+            // The socket stays open until the master has ended.
+            let _ = slave_done_rx.await;
+        });
+
+        let mut reader = FrameReader::new(BufReader::new(master_socket_read));
+        let mut master = RelayMaster::connect(&mut reader).await.unwrap();
+        let started = tokio::time::Instant::now();
+        let err = master
+            .read_frame(&mut reader)
+            .await
+            .expect_err("a gap held past its deadline ends the relay");
+        let waited = started.elapsed();
+        let message = err.to_string();
+        assert!(matches!(err, CborError::Protocol(_)), "a protocol error: {message}");
+        assert!(message.contains("reorder gap past its deadline"), "{message}");
+        assert!(message.contains("flow rid=41"), "names the flow: {message}");
+        assert!(message.contains("missing seq 0"), "names the missing seq: {message}");
+        let deadline = crate::bifaci::frame::reorder_gap_deadline();
+        assert!(
+            waited >= deadline && waited < deadline + std::time::Duration::from_secs(1),
+            "ends when the deadline comes, not before and not long after: {waited:?}"
+        );
+        slave_done_tx.send(()).unwrap();
+        slave_handle.await.unwrap();
     }
 
     // TEST411: Socket close detection (both directions)
