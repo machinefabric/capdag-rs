@@ -1,12 +1,12 @@
 {
-  "build_key": "5a699d4c83cb0f870905587e3510fc32111568e95b4c980eb1ef2859c986d6eb",
+  "build_key": "9e39790b22e89b5c98d9b812f0a32004f93499b3dccd3796da26d5d1dd2c3548",
   "lean_version": "4.34.1",
   "lean_githash": "5045d0056413266e57c625dcd7c365b10e377c52",
   "bir_version": 3,
   "adapter_version": 4,
   "lungo_version": "1.132.0",
   "runtime_abi": 3,
-  "worker_identity": "a561ef74b285bd1c35aebae9b10d738e750893558d6a1ec0003dedec8dc31010",
+  "worker_identity": "66ba40bd8421a19720e3a75d76e7ad0d981bf580357edb7f7dbafb04148d9ade",
   "input_digests": {
     "<package:lungo>/Lungo.lean": "907fc01dbbb840d774f0f22e2bf9af390d4ac57af2eca14b664034e2d13aba06",
     "<package:lungo>/Lungo/Async.lean": "5b5187ca9099ae0182b68f25078f48b8ae001497000392d662643e236c71642a",
@@ -33,10 +33,10 @@
     "<package:tagged_urn_formal>/TaggedUrn/Urn.lean": "6738702f276c103c5c680f9fae3994a80b4b1b354ba6878a22e5ae06ef8b3236",
     "<package:tagged_urn_formal>/lakefile.toml": "d84612abc4598b3b2ed8436aaa4ffe8f3b5cf85caf44866489a482be4e558501",
     "CapDAG/Bifaci/Credit.lean": "aca7f1c2904127a3b4c626fd5f366c4dd84dddc0348c68864d9871ac212723ad",
-    "CapDAG/Bifaci/Flow.lean": "9252bdf3800a983cc9419bf1d477b73e8295067414b7dbe507c62c771e7ec8bf",
+    "CapDAG/Bifaci/Flow.lean": "5cf33f6ed91b7ac0d0b9c7a12aa5d3f266a44b28057269548632342c61d53fd2",
     "CapDAG/Bifaci/Hold.lean": "0efe63fa45375568e77e0bca4876e6cf9f20ae581f1fe178e61cb44e42694b4f",
     "CapDAG/Bifaci/Laws/Credit.lean": "e8bd24a084bdb3355242148bdfc3d79b1c1e7846689d7902f6638f080ba2dd3b",
-    "CapDAG/Bifaci/Laws/Flow.lean": "894cdeaaf2d4c55cd3d5fd3490b606b51607ae578489400d8bb574e6c8abae99",
+    "CapDAG/Bifaci/Laws/Flow.lean": "c083c48326d2f15cc2f4c1776cd576294ed56477a18c3fe1342e93971d42bc7b",
     "CapDAG/Bifaci/Laws/Hold.lean": "59572b547a4de0ae9c8d8916969a0786f7ad637abf81838c8460831c7bf6da76",
     "CapDAG/Bifaci/Laws/Pools.lean": "dcff57786f8cafa72ef6869a69520dd7ae831843f017e46643b06c818c394828",
     "CapDAG/Bifaci/Laws/Request.lean": "887845dcfce21892f90414b32521b07bb95c85c4bf7117412477a73af3b42cd9",
@@ -61,12 +61,12 @@
   "project": ".",
   "link_directives": [],
   "output_digests": {
-    "assurance.json": "5041b370c22c4e2b3a381fbbb7de8b20d86e1fe5c95dae731bc9ec96595c7bab",
-    "capdagFormal.rs": "c856bfc4e66d2bbd76a749f763cf1d4f9e63a4696a18ad2b87415736ac137521",
+    "assurance.json": "9eba03175560441f47370a75de5b4a48e79a0a2377e48fb23a11ff89016a692c",
+    "capdagFormal.rs": "17a1011efdbbdb047d75bb7300b35156d01891e4bc32aeaf09ff56de841fbbb8",
     "externs.json": "d0143e47f587e4116a4ba2218ecf58019a3b3ff5e6c2418e6aa2e0e08a3de20b",
-    "manifest.json": "874082f0279796664339878b3d23da2c4ca540e995924e2f492420d01a208c5e",
+    "manifest.json": "3aa0a0b239de127048e53619555e2b5b433058112970bb1dca5f50da4c8800a8",
     "modules/CapDAG-Bifaci-Credit.rs": "509dd16935fe684396c3804281cc985dc1e466ed0784c3aa0a30bcdf84a59824",
-    "modules/CapDAG-Bifaci-Flow.rs": "5c20191f8f8f116824d971b856a391fcfacd6128327408cfa2b542a4bef2c7b8",
+    "modules/CapDAG-Bifaci-Flow.rs": "39ed3bdccf5f52f1676ecf248c4ea9bdbdbb7caf1b2f18e6e8dd440b6214423b",
     "modules/CapDAG-Bifaci-Hold.rs": "d3b871c7f1ad0f8364f8dcde065558aac6ff96c6c5902cbef8acacaac16e0e19",
     "modules/CapDAG-Bifaci-Pools.rs": "b30857e93921d4e1c7e252ad01ee5bc19db44e6294859dd00186af6842c75082",
     "modules/CapDAG-Bifaci-Request.rs": "e0b8906920215b6b4137b17e53a10be8206c9f835b9367f786ad99056064e514",
@@ -121,8 +121,8 @@
     "modules/TaggedUrn-Sorted.rs": "6ca71491718179949e4758f917e3cee5ca5d14bf82aee38d75565c040fdb89fc",
     "modules/TaggedUrn-Split.rs": "2e08d4b7c53e814549b13ce98c91c19d91ce281d38ad7adb7ac0cbb351d039b3",
     "modules/TaggedUrn-Urn.rs": "529a558ce9728ad61ead679e3b473e7316699dabe1f35ac88785755938864355",
-    "names.json": "0209cda790e28f4de30af1941c7d37fa8b94d5870b188a6e8b1f1dcceba8b0bf",
-    "sources.json": "37fcf005bac2e978260f72ab01a1d9c7e541ba62179dedeb7f66337f30f885bc"
+    "names.json": "3541e2b43a4df4a3800a80cee0287dd3f6704805e99d548d713feb98c186a568",
+    "sources.json": "49cb81fc81fb97be53c79e06b2c91c3f4bc85f6797720f9d97289b5fe1ee25d1"
   },
   "platform_products": []
 }

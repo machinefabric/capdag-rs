@@ -245,32 +245,54 @@ fn test12379_a_grant_reaches_the_stream_it_is_for() {
 // TEST12380: frames arriving out of order are handed on in the order they were
 // written — each arrival delivers exactly what the model says, holds what it
 // says, and is refused when it says: a number already handed on, one already
-// held, or one more than the buffer may hold.
+// held, one more than the buffer may hold, or any arrival once a gap has been
+// held past its deadline. Looking at the buffer with nothing arriving finds
+// the flow overdue exactly when the model says, and the buffer names the time
+// its next deadline comes exactly as the model does.
 #[test]
 fn test12380_reorder_buffer_follows_the_model() {
+    use std::time::{Duration, Instant};
     let scripts = rows("reorder");
+    let origin = Instant::now();
+    let at = |op: &Value| origin + Duration::from_millis(uint(&op["at"]));
     let mut wrong = Vec::new();
     for script in scripts {
-        let mut buffer = ReorderBuffer::new(uint(&script["limit"]) as usize);
-        let arrivals = script["arrivals"].as_array().unwrap();
+        let mut buffer = ReorderBuffer::new(uint(&script["limit"]) as usize, origin);
+        let ops = script["ops"].as_array().unwrap();
         let steps = script["steps"].as_array().unwrap();
-        for (index, (arrival, step)) in arrivals.iter().zip(steps).enumerate() {
-            let mut frame = Frame::new(FrameType::Log, MessageId::Uint(1));
-            frame.seq = uint(arrival);
-            let outcome = buffer.accept(frame);
+        for (index, (op, step)) in ops.iter().zip(steps).enumerate() {
+            let outcome = match op["op"].as_str().unwrap() {
+                "arrive" => {
+                    let mut frame = Frame::new(FrameType::Log, MessageId::Uint(1));
+                    frame.seq = uint(&op["seq"]);
+                    buffer.accept(frame, at(op))
+                }
+                "look" => buffer.expire(at(op)).map(|()| Vec::new()),
+                other => panic!("unknown reorder operation '{other}'"),
+            };
+            let due_agrees = || match step.get("due") {
+                Some(Value::Null) => buffer.next_due().is_none(),
+                Some(due) => buffer.next_due() == Some(origin + Duration::from_millis(uint(due))),
+                None => panic!("step {index} of {script} names no due"),
+            };
             let agrees = match (&outcome, step.get("deliver"), step.get("hold"), step.get("error")) {
                 (Ok(delivered), Some(seqs), _, _) => {
                     let got: Vec<u64> = delivered.iter().map(|f| f.seq).collect();
                     let want: Vec<u64> = seqs.as_array().unwrap().iter().map(uint).collect();
-                    got == want
+                    got == want && due_agrees()
                 }
-                (Ok(delivered), None, Some(_), _) => delivered.is_empty(),
+                (Ok(delivered), None, Some(_), _) => delivered.is_empty() && due_agrees(),
+                (Ok(delivered), None, None, None) => delivered.is_empty() && due_agrees(),
                 (Err(error), None, None, Some(kind)) => {
                     let message = error.to_string();
                     match kind.as_str().unwrap() {
                         "stale" => message.contains("stale/duplicate seq: expected"),
                         "duplicate" => message.contains("already buffered"),
                         "overflow" => message.contains("reorder buffer overflow"),
+                        "expired" => message.contains(&format!(
+                            "reorder gap past its deadline: flow rid=1 is missing seq {}",
+                            uint(&step["missing"])
+                        )),
                         other => panic!("unknown reorder refusal '{other}'"),
                     }
                 }

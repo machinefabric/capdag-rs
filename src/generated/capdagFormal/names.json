@@ -366,10 +366,28 @@
     "renamed": false
   },
   {
+    "lean_name": "CapDAG.Bifaci.Flow.Reorder.due",
+    "kind": "function",
+    "rust_path": "bifaci::flow::reorder::due",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Flow.Reorder.overdue",
+    "kind": "function",
+    "rust_path": "bifaci::flow::reorder::overdue",
+    "renamed": false
+  },
+  {
     "lean_name": "CapDAG.Bifaci.Flow.Reorder.start",
     "kind": "function",
     "rust_path": "bifaci::flow::reorder::start",
     "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Flow.gapDeadline",
+    "kind": "function",
+    "rust_path": "bifaci::flow::gap_deadline",
+    "renamed": true
   },
   {
     "lean_name": "CapDAG.Bifaci.Hold.Held.initial",
@@ -960,6 +978,18 @@
     "renamed": true
   },
   {
+    "lean_name": "CapDAG.Bifaci.Flow.Accepted.expired",
+    "kind": "constructor",
+    "rust_path": "bifaci::flow::Accepted::Expired",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Flow.Accepted.expired.missing",
+    "kind": "field",
+    "rust_path": "bifaci::flow::Accepted::Expired.missing",
+    "renamed": false
+  },
+  {
     "lean_name": "CapDAG.Bifaci.Flow.FrameType.hello",
     "kind": "constructor",
     "rust_path": "bifaci::flow::FrameType::Hello",
@@ -1066,6 +1096,12 @@
     "kind": "field",
     "rust_path": "bifaci::flow::Reorder.held",
     "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Flow.Reorder.waitingSince",
+    "kind": "field",
+    "rust_path": "bifaci::flow::Reorder.waiting_since",
+    "renamed": true
   },
   {
     "lean_name": "CapDAG.Bifaci.Hold.Arrival.keep",

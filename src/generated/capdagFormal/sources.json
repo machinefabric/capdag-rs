@@ -681,11 +681,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.Accepted.ctorElim",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      113,
+      142,
       1
     ],
     "end": [
-      125,
+      157,
       29
     ]
   },
@@ -699,11 +699,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.Accepted.deliver.elim",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      115,
+      144,
       3
     ],
     "end": [
-      116,
+      145,
       47
     ]
   },
@@ -711,23 +711,35 @@
     "lean_name": "CapDAG.Bifaci.Flow.Accepted.duplicate.elim",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      121,
+      150,
       3
     ],
     "end": [
-      122,
+      151,
       14
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Flow.Accepted.expired.elim",
+    "file": "CapDAG/Bifaci/Flow.lean",
+    "start": [
+      154,
+      3
+    ],
+    "end": [
+      156,
+      28
     ]
   },
   {
     "lean_name": "CapDAG.Bifaci.Flow.Accepted.hold.elim",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      117,
+      146,
       3
     ],
     "end": [
-      118,
+      147,
       26
     ]
   },
@@ -735,11 +747,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.Accepted.overflow.elim",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      123,
+      152,
       3
     ],
     "end": [
-      124,
+      153,
       13
     ]
   },
@@ -747,11 +759,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.Accepted.stale.elim",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      119,
+      148,
       3
     ],
     "end": [
-      120,
+      149,
       10
     ]
   },
@@ -759,11 +771,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.FrameType.cancel.elim",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      32,
+      37,
       3
     ],
     "end": [
-      32,
+      37,
       11
     ]
   },
@@ -771,11 +783,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.FrameType.chunk.elim",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      23,
+      28,
       3
     ],
     "end": [
-      23,
+      28,
       10
     ]
   },
@@ -783,11 +795,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.FrameType.closeStream.elim",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      34,
+      39,
       3
     ],
     "end": [
-      34,
+      39,
       16
     ]
   },
@@ -795,11 +807,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.FrameType.code",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      38,
+      43,
       1
     ],
     "end": [
-      54,
+      59,
       18
     ]
   },
@@ -807,11 +819,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.FrameType.credit.elim",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      33,
+      38,
       3
     ],
     "end": [
-      33,
+      38,
       11
     ]
   },
@@ -819,11 +831,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.FrameType.ctorElim",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      19,
+      24,
       1
     ],
     "end": [
-      36,
+      41,
       29
     ]
   },
@@ -837,11 +849,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.FrameType.err.elim",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      26,
+      31,
       3
     ],
     "end": [
-      26,
+      31,
       8
     ]
   },
@@ -849,11 +861,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.FrameType.fin.elim",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      24,
+      29,
       3
     ],
     "end": [
-      24,
+      29,
       8
     ]
   },
@@ -861,11 +873,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.FrameType.heartbeat.elim",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      27,
+      32,
       3
     ],
     "end": [
-      27,
+      32,
       14
     ]
   },
@@ -873,11 +885,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.FrameType.hello.elim",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      21,
+      26,
       3
     ],
     "end": [
-      21,
+      26,
       10
     ]
   },
@@ -885,11 +897,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.FrameType.isFlow",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      75,
+      80,
       1
     ],
     "end": [
-      79,
+      84,
       14
     ]
   },
@@ -897,11 +909,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.FrameType.isTerminal",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      81,
+      86,
       1
     ],
     "end": [
-      84,
+      89,
       15
     ]
   },
@@ -909,11 +921,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.FrameType.log.elim",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      25,
+      30,
       3
     ],
     "end": [
-      25,
+      30,
       8
     ]
   },
@@ -921,11 +933,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.FrameType.ofCode",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      56,
+      61,
       1
     ],
     "end": [
-      73,
+      78,
       14
     ]
   },
@@ -939,11 +951,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.FrameType.policy.elim",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      35,
+      40,
       3
     ],
     "end": [
-      35,
+      40,
       11
     ]
   },
@@ -951,11 +963,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.FrameType.relayNotify.elim",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      30,
+      35,
       3
     ],
     "end": [
-      30,
+      35,
       16
     ]
   },
@@ -963,11 +975,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.FrameType.relayState.elim",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      31,
+      36,
       3
     ],
     "end": [
-      31,
+      36,
       15
     ]
   },
@@ -975,11 +987,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.FrameType.req.elim",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      22,
+      27,
       3
     ],
     "end": [
-      22,
+      27,
       8
     ]
   },
@@ -987,11 +999,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.FrameType.streamEnd.elim",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      29,
+      34,
       3
     ],
     "end": [
-      29,
+      34,
       14
     ]
   },
@@ -999,11 +1011,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.FrameType.streamStart.elim",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      28,
+      33,
       3
     ],
     "end": [
-      28,
+      33,
       16
     ]
   },
@@ -1011,35 +1023,83 @@
     "lean_name": "CapDAG.Bifaci.Flow.Reorder.accept",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      127,
+      172,
       1
     ],
     "end": [
-      135,
-      59
+      178,
+      35
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Flow.Reorder.arrive",
+    "file": "CapDAG/Bifaci/Flow.lean",
+    "start": [
+      159,
+      1
+    ],
+    "end": [
+      170,
+      86
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Flow.Reorder.due",
+    "file": "CapDAG/Bifaci/Flow.lean",
+    "start": [
+      113,
+      1
+    ],
+    "end": [
+      116,
+      83
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Flow.Reorder.overdue",
+    "file": "CapDAG/Bifaci/Flow.lean",
+    "start": [
+      118,
+      1
+    ],
+    "end": [
+      125,
+      17
     ]
   },
   {
     "lean_name": "CapDAG.Bifaci.Flow.Reorder.start",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      95,
+      110,
       1
     ],
     "end": [
-      96,
-      39
+      111,
+      45
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Flow.gapDeadline",
+    "file": "CapDAG/Bifaci/Flow.lean",
+    "start": [
+      93,
+      1
+    ],
+    "end": [
+      98,
+      31
     ]
   },
   {
     "lean_name": "CapDAG.Bifaci.Flow.insertAscending",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      98,
+      127,
       1
     ],
     "end": [
-      101,
+      130,
       70
     ]
   },
@@ -1047,11 +1107,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.instDecidableEqAccepted",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      125,
+      157,
       18
     ],
     "end": [
-      125,
+      157,
       29
     ]
   },
@@ -1059,11 +1119,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.instDecidableEqAccepted.decEq",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      125,
+      157,
       18
     ],
     "end": [
-      125,
+      157,
       29
     ]
   },
@@ -1071,11 +1131,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.instDecidableEqFrameType",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      36,
+      41,
       18
     ],
     "end": [
-      36,
+      41,
       29
     ]
   },
@@ -1083,11 +1143,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.instDecidableEqReorder",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      93,
+      108,
       18
     ],
     "end": [
-      93,
+      108,
       29
     ]
   },
@@ -1095,11 +1155,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.instDecidableEqReorder.decEq",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      93,
+      108,
       18
     ],
     "end": [
-      93,
+      108,
       29
     ]
   },
@@ -1107,11 +1167,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.instReprAccepted",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      125,
+      157,
       12
     ],
     "end": [
-      125,
+      157,
       16
     ]
   },
@@ -1119,11 +1179,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.instReprAccepted.repr",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      125,
+      157,
       12
     ],
     "end": [
-      125,
+      157,
       16
     ]
   },
@@ -1131,11 +1191,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.instReprFrameType",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      36,
+      41,
       12
     ],
     "end": [
-      36,
+      41,
       16
     ]
   },
@@ -1143,11 +1203,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.instReprFrameType.repr",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      36,
+      41,
       12
     ],
     "end": [
-      36,
+      41,
       16
     ]
   },
@@ -1155,11 +1215,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.instReprReorder",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      93,
+      108,
       12
     ],
     "end": [
-      93,
+      108,
       16
     ]
   },
@@ -1167,11 +1227,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.instReprReorder.repr",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      93,
+      108,
       12
     ],
     "end": [
-      93,
+      108,
       16
     ]
   },
@@ -1179,11 +1239,11 @@
     "lean_name": "CapDAG.Bifaci.Flow.takeRun",
     "file": "CapDAG/Bifaci/Flow.lean",
     "start": [
-      103,
+      132,
       1
     ],
     "end": [
-      111,
+      140,
       24
     ]
   },
