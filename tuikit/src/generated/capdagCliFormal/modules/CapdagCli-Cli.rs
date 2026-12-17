@@ -1115,7 +1115,7 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dCliVerdict_dctorIdx_d__boxed(x_1: O
 }
 
 // Lean: CapdagCli.CliVerdict.exit
-// Source: CapdagCli/Cli.lean:452:1
+// Source: CapdagCli/Cli.lean:455:1
 pub(crate) unsafe extern "C" fn l_CapdagCli_dCliVerdict_dexit(x_1: Obj) -> Obj {
     match rt::lean_obj_tag(x_1) {
         0 => {
@@ -1132,7 +1132,7 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dCliVerdict_dexit(x_1: Obj) -> Obj {
 
 // Lean: CapdagCli.CliVerdict.exit._boxed
 // Compiled from: CapdagCli.CliVerdict.exit
-// Source: CapdagCli/Cli.lean:452:1
+// Source: CapdagCli/Cli.lean:455:1
 pub(crate) unsafe extern "C" fn l_CapdagCli_dCliVerdict_dexit_d__boxed(x_1: Obj) -> Obj {
     let x_2: Obj = l_CapdagCli_dCliVerdict_dexit(x_1);
     rt::lean_dec_ref(x_1);
@@ -1141,7 +1141,7 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dCliVerdict_dexit_d__boxed(x_1: Obj)
 
 // Lean: CapdagCli.CliVerdict.exit._closed_0
 // Compiled from: CapdagCli.CliVerdict.exit
-// Source: CapdagCli/Cli.lean:452:1
+// Source: CapdagCli/Cli.lean:455:1
 static C_l_CapdagCli_dCliVerdict_dexit_d__closed__0: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dCliVerdict_dexit_d__closed__0__init() -> Obj {
     let x_1: Obj = rt::nat::lean_usize_to_nat(2);
@@ -3428,7 +3428,7 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dWordKind_dunknown_delim_d__redArg_d
 }
 
 // Lean: CapdagCli.cli
-// Source: CapdagCli/Cli.lean:433:1
+// Source: CapdagCli/Cli.lean:436:1
 pub(crate) unsafe extern "C" fn l_CapdagCli_dcli(x_1: Obj, x_2: Obj) -> Obj {
     match rt::lean_obj_tag(x_2) {
         1 => {
@@ -3507,7 +3507,7 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dcli(x_1: Obj, x_2: Obj) -> Obj {
 
 // Lean: CapdagCli.cli._boxed
 // Compiled from: CapdagCli.cli
-// Source: CapdagCli/Cli.lean:433:1
+// Source: CapdagCli/Cli.lean:436:1
 pub(crate) unsafe extern "C" fn l_CapdagCli_dcli_d__boxed(x_1: Obj, x_2: Obj) -> Obj {
     let x_3: Obj = l_CapdagCli_dcli(x_1, x_2);
     rt::lean_dec_ref(x_1);
@@ -3516,7 +3516,7 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dcli_d__boxed(x_1: Obj, x_2: Obj) ->
 
 // Lean: CapdagCli.cli._closed_0
 // Compiled from: CapdagCli.cli
-// Source: CapdagCli/Cli.lean:433:1
+// Source: CapdagCli/Cli.lean:436:1
 static C_l_CapdagCli_dcli_d__closed__0: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcli_d__closed__0__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -3531,7 +3531,7 @@ pub(crate) unsafe fn l_CapdagCli_dcli_d__closed__0() -> Obj {
 
 // Lean: CapdagCli.cli._closed_1
 // Compiled from: CapdagCli.cli
-// Source: CapdagCli/Cli.lean:433:1
+// Source: CapdagCli/Cli.lean:436:1
 static C_l_CapdagCli_dcli_d__closed__1: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcli_d__closed__1__init() -> Obj {
     let x_1: Obj = rt::lean_box(12);
@@ -3546,7 +3546,7 @@ pub(crate) unsafe fn l_CapdagCli_dcli_d__closed__1() -> Obj {
 
 // Lean: CapdagCli.cli._closed_10
 // Compiled from: CapdagCli.cli
-// Source: CapdagCli/Cli.lean:433:1
+// Source: CapdagCli/Cli.lean:436:1
 static C_l_CapdagCli_dcli_d__closed__10: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcli_d__closed__10__init() -> Obj {
     let x_1: Obj = rt::lean_box(11);
@@ -3561,7 +3561,7 @@ pub(crate) unsafe fn l_CapdagCli_dcli_d__closed__10() -> Obj {
 
 // Lean: CapdagCli.cli._closed_2
 // Compiled from: CapdagCli.cli
-// Source: CapdagCli/Cli.lean:433:1
+// Source: CapdagCli/Cli.lean:436:1
 static C_l_CapdagCli_dcli_d__closed__2: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcli_d__closed__2__init() -> Obj {
     let x_1: Obj = rt::lean_box(10);
@@ -3576,7 +3576,7 @@ pub(crate) unsafe fn l_CapdagCli_dcli_d__closed__2() -> Obj {
 
 // Lean: CapdagCli.cli._closed_3
 // Compiled from: CapdagCli.cli
-// Source: CapdagCli/Cli.lean:433:1
+// Source: CapdagCli/Cli.lean:436:1
 static C_l_CapdagCli_dcli_d__closed__3: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcli_d__closed__3__init() -> Obj {
     let x_1: Obj = rt::lean_box(20);
@@ -3591,7 +3591,7 @@ pub(crate) unsafe fn l_CapdagCli_dcli_d__closed__3() -> Obj {
 
 // Lean: CapdagCli.cli._closed_4
 // Compiled from: CapdagCli.cli
-// Source: CapdagCli/Cli.lean:433:1
+// Source: CapdagCli/Cli.lean:436:1
 static C_l_CapdagCli_dcli_d__closed__4: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcli_d__closed__4__init() -> Obj {
     let x_1: Obj = rt::lean_box(21);
@@ -3606,7 +3606,7 @@ pub(crate) unsafe fn l_CapdagCli_dcli_d__closed__4() -> Obj {
 
 // Lean: CapdagCli.cli._closed_5
 // Compiled from: CapdagCli.cli
-// Source: CapdagCli/Cli.lean:433:1
+// Source: CapdagCli/Cli.lean:436:1
 static C_l_CapdagCli_dcli_d__closed__5: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcli_d__closed__5__init() -> Obj {
     let x_1: Obj = rt::lean_box(22);
@@ -3621,7 +3621,7 @@ pub(crate) unsafe fn l_CapdagCli_dcli_d__closed__5() -> Obj {
 
 // Lean: CapdagCli.cli._closed_6
 // Compiled from: CapdagCli.cli
-// Source: CapdagCli/Cli.lean:433:1
+// Source: CapdagCli/Cli.lean:436:1
 static C_l_CapdagCli_dcli_d__closed__6: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcli_d__closed__6__init() -> Obj {
     let x_1: Obj = rt::lean_box(23);
@@ -3636,7 +3636,7 @@ pub(crate) unsafe fn l_CapdagCli_dcli_d__closed__6() -> Obj {
 
 // Lean: CapdagCli.cli._closed_7
 // Compiled from: CapdagCli.cli
-// Source: CapdagCli/Cli.lean:433:1
+// Source: CapdagCli/Cli.lean:436:1
 static C_l_CapdagCli_dcli_d__closed__7: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcli_d__closed__7__init() -> Obj {
     let x_1: Obj = rt::lean_box(24);
@@ -3651,7 +3651,7 @@ pub(crate) unsafe fn l_CapdagCli_dcli_d__closed__7() -> Obj {
 
 // Lean: CapdagCli.cli._closed_8
 // Compiled from: CapdagCli.cli
-// Source: CapdagCli/Cli.lean:433:1
+// Source: CapdagCli/Cli.lean:436:1
 static C_l_CapdagCli_dcli_d__closed__8: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcli_d__closed__8__init() -> Obj {
     let x_1: Obj = rt::lean_box(25);
@@ -3666,7 +3666,7 @@ pub(crate) unsafe fn l_CapdagCli_dcli_d__closed__8() -> Obj {
 
 // Lean: CapdagCli.cli._closed_9
 // Compiled from: CapdagCli.cli
-// Source: CapdagCli/Cli.lean:433:1
+// Source: CapdagCli/Cli.lean:436:1
 static C_l_CapdagCli_dcli_d__closed__9: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcli_d__closed__9__init() -> Obj {
     let x_1: Obj = rt::lean_box(26);
@@ -3698,38 +3698,38 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dcommand(x_1: Obj, x_2: Obj, x_3: Ob
                                     rt::lean_inc(x_37);
                                     let x_38: u8 = rt::lean_ctor_get_uint8(x_2, ::core::mem::size_of::<usize>());
                                     rt::lean_dec_ref(x_2);
-                                    let mut x_40: Obj;
-                                    let mut x_41: u8;
+                                    let mut x_40: u8;
+                                    let mut x_41: Obj;
                                     let mut x_42: Obj;
                                     'b39: {
-                                        let mut x_57: u8;
-                                        'b56: {
-                                            let x_162: Obj = rt::nat::lean_usize_to_nat(1);
-                                            let x_163: Obj = l_List_deraseDups_d__at___dCapdagCli_dglobalRefusal_dspec__0(x_37);
-                                            let x_164: Obj = l_List_dlengthTR_d__redArg(x_163);
-                                            rt::lean_dec(x_163);
-                                            let x_165: u8 = l_Nat_ddecLt(x_162, x_164);
-                                            rt::lean_dec(x_164);
-                                            let mut x_167: u8;
-                                            'b166: {
-                                                match x_165 {
+                                        let mut x_68: u8;
+                                        'b67: {
+                                            let x_173: Obj = rt::nat::lean_usize_to_nat(1);
+                                            let x_174: Obj = l_List_deraseDups_d__at___dCapdagCli_dglobalRefusal_dspec__0(x_37);
+                                            let x_175: Obj = l_List_dlengthTR_d__redArg(x_174);
+                                            rt::lean_dec(x_174);
+                                            let x_176: u8 = l_Nat_ddecLt(x_173, x_175);
+                                            rt::lean_dec(x_175);
+                                            let mut x_178: u8;
+                                            'b177: {
+                                                match x_176 {
                                                     0 => {
                                                         match x_38 {
                                                             0 => {
-                                                                x_167 = x_165;
-                                                                break 'b166;
+                                                                x_178 = x_176;
+                                                                break 'b177;
                                                             }
                                                             _ => {
-                                                                let x_170: u8 = l_CapdagCli_dCommand_dfetches(x_3);
-                                                                match x_170 {
+                                                                let x_181: u8 = l_CapdagCli_dCommand_dfetches(x_3);
+                                                                match x_181 {
                                                                     0 => {
-                                                                        x_167 = x_170;
-                                                                        break 'b166;
+                                                                        x_178 = x_181;
+                                                                        break 'b177;
                                                                     }
                                                                     _ => {
                                                                         rt::lean_dec(x_3);
-                                                                        let x_171: Obj = l_CapdagCli_dcommand_d__closed__23();
-                                                                        return x_171;
+                                                                        let x_182: Obj = l_CapdagCli_dcommand_d__closed__23();
+                                                                        return x_182;
                                                                     }
                                                                 }
                                                             }
@@ -3737,35 +3737,35 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dcommand(x_1: Obj, x_2: Obj, x_3: Ob
                                                     }
                                                     _ => {
                                                         rt::lean_dec(x_3);
-                                                        let x_172: Obj = l_CapdagCli_dcommand_d__closed__24();
-                                                        return x_172;
+                                                        let x_183: Obj = l_CapdagCli_dcommand_d__closed__24();
+                                                        return x_183;
                                                     }
                                                 }
                                             }
                                             match x_38 {
                                                 0 => {
-                                                    x_57 = x_165;
-                                                    break 'b56;
+                                                    x_68 = x_176;
+                                                    break 'b67;
                                                 }
                                                 _ => {
-                                                    let x_168: u8 = l_CapdagCli_dCommand_dreadsFabric(x_3);
-                                                    match x_168 {
+                                                    let x_179: u8 = l_CapdagCli_dCommand_dreadsFabric(x_3);
+                                                    match x_179 {
                                                         0 => {
-                                                            x_57 = x_165;
-                                                            break 'b56;
+                                                            x_68 = x_176;
+                                                            break 'b67;
                                                         }
                                                         _ => {
-                                                            let x_169: u8 = rt::lean_ctor_get_uint8(x_1, ::core::mem::size_of::<usize>() + 1);
-                                                            match x_169 {
+                                                            let x_180: u8 = rt::lean_ctor_get_uint8(x_1, ::core::mem::size_of::<usize>() + 1);
+                                                            match x_180 {
                                                                 0 => {
                                                                     rt::lean_dec(x_3);
                                                                     break 'b30;
                                                                 }
                                                                 _ => {
-                                                                    match x_167 {
+                                                                    match x_178 {
                                                                         0 => {
-                                                                            x_57 = x_167;
-                                                                            break 'b56;
+                                                                            x_68 = x_178;
+                                                                            break 'b67;
                                                                         }
                                                                         _ => {
                                                                             rt::lean_dec(x_3);
@@ -3781,101 +3781,101 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dcommand(x_1: Obj, x_2: Obj, x_3: Ob
                                         }
                                         match rt::lean_obj_tag(x_3) {
                                             0 => {
-                                                let x_58: u8 = rt::lean_ctor_get_uint8(x_3, 1);
-                                                match x_58 {
+                                                let x_69: u8 = rt::lean_ctor_get_uint8(x_3, 1);
+                                                match x_69 {
                                                     0 => {
                                                         rt::lean_dec_ref(x_3);
-                                                        let x_59: Obj = l_CapdagCli_dcommand_d__closed__8();
-                                                        return x_59;
+                                                        let x_70: Obj = l_CapdagCli_dcommand_d__closed__8();
+                                                        return x_70;
                                                     }
                                                     _ => {
-                                                        let x_60: u8 = rt::lean_ctor_get_uint8(x_3, 0);
-                                                        match x_60 {
+                                                        let x_71: u8 = rt::lean_ctor_get_uint8(x_3, 0);
+                                                        match x_71 {
                                                             0 => {
-                                                                let x_61: u8 = rt::lean_ctor_get_uint8(x_3, 2);
+                                                                let x_72: u8 = rt::lean_ctor_get_uint8(x_3, 2);
                                                                 rt::lean_dec_ref(x_3);
-                                                                let x_62: Obj = l_CapdagCli_dChoices_dctorIdx(x_61);
-                                                                let x_63: Obj = l_CapdagCli_dcommand_d__closed__9();
-                                                                let x_64: u8 = l_Nat_ddecEq(x_62, x_63);
-                                                                rt::lean_dec(x_62);
-                                                                match x_64 {
+                                                                let x_73: Obj = l_CapdagCli_dChoices_dctorIdx(x_72);
+                                                                let x_74: Obj = l_CapdagCli_dcommand_d__closed__9();
+                                                                let x_75: u8 = l_Nat_ddecEq(x_73, x_74);
+                                                                rt::lean_dec(x_73);
+                                                                match x_75 {
                                                                     0 => {
-                                                                        let x_65: Obj = l_CapdagCli_dcommand_d__closed__1();
-                                                                        return x_65;
+                                                                        let x_76: Obj = l_CapdagCli_dcommand_d__closed__1();
+                                                                        return x_76;
                                                                     }
                                                                     _ => {
-                                                                        let x_66: Obj = l_CapdagCli_dcommand_d__closed__11();
-                                                                        return x_66;
+                                                                        let x_77: Obj = l_CapdagCli_dcommand_d__closed__11();
+                                                                        return x_77;
                                                                     }
                                                                 }
                                                             }
                                                             _ => {
-                                                                let x_67: u8 = rt::lean_ctor_get_uint8(x_3, 2);
+                                                                let x_78: u8 = rt::lean_ctor_get_uint8(x_3, 2);
                                                                 rt::lean_dec_ref(x_3);
-                                                                let x_68: Obj = rt::lean_box(7);
-                                                                let x_69: Obj = l_CapdagCli_dcommand_d__closed__1();
-                                                                let x_70: Obj = l_CapdagCli_ddecide__(x_1, x_68, x_67, x_69);
-                                                                return x_70;
+                                                                let x_79: Obj = rt::lean_box(7);
+                                                                let x_80: Obj = l_CapdagCli_dcommand_d__closed__1();
+                                                                let x_81: Obj = l_CapdagCli_ddecide__(x_1, x_79, x_78, x_80);
+                                                                return x_81;
                                                             }
                                                         }
                                                     }
                                                 }
                                             }
                                             1 => {
-                                                let x_71: u8 = rt::lean_ctor_get_uint8(x_3, 0);
+                                                let x_82: u8 = rt::lean_ctor_get_uint8(x_3, 0);
                                                 rt::lean_dec_ref(x_3);
-                                                match x_71 {
+                                                match x_82 {
                                                     0 => {
-                                                        let x_72: Obj = l_CapdagCli_dcommand_d__closed__12();
-                                                        return x_72;
+                                                        let x_83: Obj = l_CapdagCli_dcommand_d__closed__12();
+                                                        return x_83;
                                                     }
                                                     _ => {
-                                                        let x_73: Obj = l_CapdagCli_dcommand_d__closed__1();
-                                                        return x_73;
+                                                        let x_84: Obj = l_CapdagCli_dcommand_d__closed__1();
+                                                        return x_84;
                                                     }
                                                 }
                                             }
                                             2 => {
-                                                let x_74: u8 = rt::lean_ctor_get_uint8(x_3, 2 * ::core::mem::size_of::<usize>());
-                                                match x_74 {
+                                                let x_85: u8 = rt::lean_ctor_get_uint8(x_3, 2 * ::core::mem::size_of::<usize>());
+                                                match x_85 {
                                                     0 => {
-                                                        let x_75: Obj = rt::lean_ctor_get(x_3, 0);
-                                                        rt::lean_inc_ref(x_75);
-                                                        let x_76: u8 = rt::lean_ctor_get_uint8(x_3, 2 * ::core::mem::size_of::<usize>() + 1);
-                                                        let x_77: Obj = rt::lean_ctor_get(x_3, 1);
-                                                        rt::lean_inc_ref(x_77);
+                                                        let x_86: Obj = rt::lean_ctor_get(x_3, 0);
+                                                        rt::lean_inc_ref(x_86);
+                                                        let x_87: u8 = rt::lean_ctor_get_uint8(x_3, 2 * ::core::mem::size_of::<usize>() + 1);
+                                                        let x_88: Obj = rt::lean_ctor_get(x_3, 1);
+                                                        rt::lean_inc_ref(x_88);
                                                         rt::lean_dec_ref(x_3);
-                                                        x_40 = x_75;
-                                                        x_41 = x_76;
-                                                        x_42 = x_77;
+                                                        x_40 = x_87;
+                                                        x_41 = x_86;
+                                                        x_42 = x_88;
                                                         break 'b39;
                                                     }
                                                     _ => {
-                                                        let x_78: Obj = rt::lean_ctor_get(x_3, 0);
-                                                        rt::lean_inc_ref(x_78);
-                                                        let x_79: Obj = rt::lean_ctor_get(x_78, 0);
-                                                        match rt::lean_obj_tag(x_79) {
+                                                        let x_89: Obj = rt::lean_ctor_get(x_3, 0);
+                                                        rt::lean_inc_ref(x_89);
+                                                        let x_90: Obj = rt::lean_ctor_get(x_89, 0);
+                                                        match rt::lean_obj_tag(x_90) {
                                                             0 => {
-                                                                match x_57 {
+                                                                match x_68 {
                                                                     0 => {
-                                                                        let x_80: u8 = rt::lean_ctor_get_uint8(x_3, 2 * ::core::mem::size_of::<usize>() + 1);
-                                                                        let x_81: Obj = rt::lean_ctor_get(x_3, 1);
-                                                                        rt::lean_inc_ref(x_81);
+                                                                        let x_91: u8 = rt::lean_ctor_get_uint8(x_3, 2 * ::core::mem::size_of::<usize>() + 1);
+                                                                        let x_92: Obj = rt::lean_ctor_get(x_3, 1);
+                                                                        rt::lean_inc_ref(x_92);
                                                                         rt::lean_dec_ref(x_3);
-                                                                        x_40 = x_78;
-                                                                        x_41 = x_80;
-                                                                        x_42 = x_81;
+                                                                        x_40 = x_91;
+                                                                        x_41 = x_89;
+                                                                        x_42 = x_92;
                                                                         break 'b39;
                                                                     }
                                                                     _ => {
-                                                                        rt::lean_dec_ref(x_78);
+                                                                        rt::lean_dec_ref(x_89);
                                                                         rt::lean_dec_ref(x_3);
                                                                         break 'b12;
                                                                     }
                                                                 }
                                                             }
                                                             _ => {
-                                                                rt::lean_dec_ref(x_78);
+                                                                rt::lean_dec_ref(x_89);
                                                                 rt::lean_dec_ref(x_3);
                                                                 break 'b12;
                                                             }
@@ -3884,35 +3884,35 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dcommand(x_1: Obj, x_2: Obj, x_3: Ob
                                                 }
                                             }
                                             3 => {
-                                                let x_82: u8 = rt::lean_ctor_get_uint8(x_3, 2 * ::core::mem::size_of::<usize>() + 1);
-                                                match x_82 {
+                                                let x_93: u8 = rt::lean_ctor_get_uint8(x_3, 2 * ::core::mem::size_of::<usize>() + 1);
+                                                match x_93 {
                                                     0 => {
-                                                        let x_83: Obj = rt::lean_ctor_get(x_3, 0);
-                                                        rt::lean_inc_ref(x_83);
-                                                        let x_84: Obj = rt::lean_ctor_get(x_3, 1);
-                                                        rt::lean_inc_ref(x_84);
+                                                        let x_94: Obj = rt::lean_ctor_get(x_3, 0);
+                                                        rt::lean_inc_ref(x_94);
+                                                        let x_95: Obj = rt::lean_ctor_get(x_3, 1);
+                                                        rt::lean_inc_ref(x_95);
                                                         rt::lean_dec_ref(x_3);
-                                                        x_33 = x_84;
-                                                        x_34 = x_83;
+                                                        x_33 = x_95;
+                                                        x_34 = x_94;
                                                         break 'b32;
                                                     }
                                                     _ => {
-                                                        let x_85: u8 = rt::lean_ctor_get_uint8(x_3, 2 * ::core::mem::size_of::<usize>());
-                                                        match x_85 {
+                                                        let x_96: u8 = rt::lean_ctor_get_uint8(x_3, 2 * ::core::mem::size_of::<usize>());
+                                                        match x_96 {
                                                             0 => {
                                                                 rt::lean_dec_ref(x_3);
                                                                 break 'b4;
                                                             }
                                                             _ => {
-                                                                match x_57 {
+                                                                match x_68 {
                                                                     0 => {
-                                                                        let x_86: Obj = rt::lean_ctor_get(x_3, 0);
-                                                                        rt::lean_inc_ref(x_86);
-                                                                        let x_87: Obj = rt::lean_ctor_get(x_3, 1);
-                                                                        rt::lean_inc_ref(x_87);
+                                                                        let x_97: Obj = rt::lean_ctor_get(x_3, 0);
+                                                                        rt::lean_inc_ref(x_97);
+                                                                        let x_98: Obj = rt::lean_ctor_get(x_3, 1);
+                                                                        rt::lean_inc_ref(x_98);
                                                                         rt::lean_dec_ref(x_3);
-                                                                        x_33 = x_87;
-                                                                        x_34 = x_86;
+                                                                        x_33 = x_98;
+                                                                        x_34 = x_97;
                                                                         break 'b32;
                                                                     }
                                                                     _ => {
@@ -3926,133 +3926,133 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dcommand(x_1: Obj, x_2: Obj, x_3: Ob
                                                 }
                                             }
                                             4 => {
-                                                let x_88: Obj = rt::lean_ctor_get(x_3, 0);
-                                                rt::lean_inc_ref_n(x_88, 2);
-                                                let x_89: Obj = rt::lean_ctor_get(x_3, 1);
-                                                rt::lean_inc_n(x_89, 2);
-                                                let x_90: Obj = rt::lean_ctor_get(x_3, 2);
-                                                rt::lean_inc_ref_n(x_90, 2);
+                                                let x_99: Obj = rt::lean_ctor_get(x_3, 0);
+                                                rt::lean_inc_ref_n(x_99, 2);
+                                                let x_100: Obj = rt::lean_ctor_get(x_3, 1);
+                                                rt::lean_inc_n(x_100, 2);
+                                                let x_101: Obj = rt::lean_ctor_get(x_3, 2);
+                                                rt::lean_inc_ref_n(x_101, 2);
                                                 rt::lean_dec_ref(x_3);
-                                                let x_91: Obj = l_CapdagCli_dviewLine(x_88, x_89);
-                                                let x_92: Obj = l_CapdagCli_dmissingThing(x_90, x_38, x_91);
-                                                match rt::lean_obj_tag(x_92) {
+                                                let x_102: Obj = l_CapdagCli_dviewLine(x_99, x_100);
+                                                let x_103: Obj = l_CapdagCli_dmissingThing(x_101, x_38, x_102);
+                                                match rt::lean_obj_tag(x_103) {
                                                     0 => {
-                                                        let x_93: u8 = l_CapdagCli_dCliWorld_dfullScreen(x_1);
-                                                        match x_93 {
+                                                        let x_104: u8 = l_CapdagCli_dCliWorld_dfullScreen(x_1);
+                                                        match x_104 {
                                                             0 => {
-                                                                let x_94: u8 = l_List_disEmpty_d__redArg(x_89);
-                                                                rt::lean_dec(x_89);
-                                                                match x_94 {
+                                                                let x_105: u8 = l_List_disEmpty_d__redArg(x_100);
+                                                                rt::lean_dec(x_100);
+                                                                match x_105 {
                                                                     0 => {
-                                                                        let x_95: Obj = l_CapdagCli_dCliWorld_dnoScreen(x_1);
-                                                                        let x_96: Obj = rt::lean_box(11);
-                                                                        let x_97: u8 = l_CapdagCli_dinstDecidableEqCliRefusal_ddecEq(x_95, x_96);
-                                                                        rt::lean_dec(x_95);
-                                                                        match x_97 {
+                                                                        let x_106: Obj = l_CapdagCli_dCliWorld_dnoScreen(x_1);
+                                                                        let x_107: Obj = rt::lean_box(11);
+                                                                        let x_108: u8 = l_CapdagCli_dinstDecidableEqCliRefusal_ddecEq(x_106, x_107);
+                                                                        rt::lean_dec(x_106);
+                                                                        match x_108 {
                                                                             0 => {
-                                                                                let x_98: Obj = l_CapdagCli_dcommand_d__closed__13();
-                                                                                let x_99: Obj = l_CapdagCli_dshowing(x_90, x_88, x_98);
-                                                                                return x_99;
+                                                                                let x_109: Obj = l_CapdagCli_dcommand_d__closed__13();
+                                                                                let x_110: Obj = l_CapdagCli_dshowing(x_101, x_99, x_109);
+                                                                                return x_110;
                                                                             }
                                                                             _ => {
-                                                                                let x_100: Obj = l_CapdagCli_dcommand_d__closed__14();
-                                                                                let x_101: Obj = l_CapdagCli_dshowing(x_90, x_88, x_100);
-                                                                                return x_101;
+                                                                                let x_111: Obj = l_CapdagCli_dcommand_d__closed__14();
+                                                                                let x_112: Obj = l_CapdagCli_dshowing(x_101, x_99, x_111);
+                                                                                return x_112;
                                                                             }
                                                                         }
                                                                     }
                                                                     _ => {
-                                                                        let x_102: Obj = l_CapdagCli_dcommand_d__closed__1();
-                                                                        let x_103: Obj = l_CapdagCli_dshowing(x_90, x_88, x_102);
-                                                                        return x_103;
+                                                                        let x_113: Obj = l_CapdagCli_dcommand_d__closed__1();
+                                                                        let x_114: Obj = l_CapdagCli_dshowing(x_101, x_99, x_113);
+                                                                        return x_114;
                                                                     }
                                                                 }
                                                             }
                                                             _ => {
-                                                                rt::lean_dec(x_89);
-                                                                let x_104: Obj = l_CapdagCli_dcommand_d__closed__4();
-                                                                let x_105: Obj = l_CapdagCli_dshowing(x_90, x_88, x_104);
-                                                                return x_105;
+                                                                rt::lean_dec(x_100);
+                                                                let x_115: Obj = l_CapdagCli_dcommand_d__closed__4();
+                                                                let x_116: Obj = l_CapdagCli_dshowing(x_101, x_99, x_115);
+                                                                return x_116;
                                                             }
                                                         }
                                                     }
                                                     _ => {
-                                                        rt::lean_dec(x_89);
-                                                        let x_106: Obj = rt::lean_ctor_get(x_92, 0);
-                                                        let mut x_108: Obj;
-                                                        let mut x_109: u8;
-                                                        'b107: {
-                                                            let x_115: u8 = (!rt::lean_is_exclusive(x_92)) as u8;
-                                                            match x_115 {
+                                                        rt::lean_dec(x_100);
+                                                        let x_117: Obj = rt::lean_ctor_get(x_103, 0);
+                                                        let mut x_119: Obj;
+                                                        let mut x_120: u8;
+                                                        'b118: {
+                                                            let x_126: u8 = (!rt::lean_is_exclusive(x_103)) as u8;
+                                                            match x_126 {
                                                                 0 => {
-                                                                    x_108 = x_92;
-                                                                    x_109 = x_115;
-                                                                    break 'b107;
+                                                                    x_119 = x_103;
+                                                                    x_120 = x_126;
+                                                                    break 'b118;
                                                                 }
                                                                 _ => {
-                                                                    rt::lean_inc(x_106);
-                                                                    rt::lean_dec(x_92);
-                                                                    x_108 = rt::lean_box(0);
-                                                                    x_109 = x_115;
-                                                                    break 'b107;
+                                                                    rt::lean_inc(x_117);
+                                                                    rt::lean_dec(x_103);
+                                                                    x_119 = rt::lean_box(0);
+                                                                    x_120 = x_126;
+                                                                    break 'b118;
                                                                 }
                                                             }
                                                         }
-                                                        let mut x_111: Obj;
-                                                        'b110: {
-                                                            match x_109 {
+                                                        let mut x_122: Obj;
+                                                        'b121: {
+                                                            match x_120 {
                                                                 0 => {
-                                                                    rt::lean_ctor_set_tag(x_108, 27);
-                                                                    x_111 = x_108;
-                                                                    break 'b110;
+                                                                    rt::lean_ctor_set_tag(x_119, 27);
+                                                                    x_122 = x_119;
+                                                                    break 'b121;
                                                                 }
                                                                 _ => {
-                                                                    let x_114: Obj = rt::lean_alloc_ctor(27, 1, 0);
-                                                                    rt::lean_ctor_set(x_114, 0, x_106);
-                                                                    x_111 = x_114;
-                                                                    break 'b110;
+                                                                    let x_125: Obj = rt::lean_alloc_ctor(27, 1, 0);
+                                                                    rt::lean_ctor_set(x_125, 0, x_117);
+                                                                    x_122 = x_125;
+                                                                    break 'b121;
                                                                 }
                                                             }
                                                         }
-                                                        let x_112: Obj = rt::lean_alloc_ctor(0, 1, 0);
-                                                        rt::lean_ctor_set(x_112, 0, x_111);
-                                                        let x_113: Obj = l_CapdagCli_dshowing(x_90, x_88, x_112);
-                                                        rt::lean_dec_ref(x_112);
-                                                        return x_113;
+                                                        let x_123: Obj = rt::lean_alloc_ctor(0, 1, 0);
+                                                        rt::lean_ctor_set(x_123, 0, x_122);
+                                                        let x_124: Obj = l_CapdagCli_dshowing(x_101, x_99, x_123);
+                                                        rt::lean_dec_ref(x_123);
+                                                        return x_124;
                                                     }
                                                 }
                                             }
                                             5 => {
-                                                let x_116: Obj = rt::lean_ctor_get(x_3, 0);
-                                                rt::lean_inc_ref(x_116);
-                                                let x_117: u8 = rt::lean_ctor_get_uint8(x_116, ::core::mem::size_of::<usize>());
-                                                match x_117 {
+                                                let x_127: Obj = rt::lean_ctor_get(x_3, 0);
+                                                rt::lean_inc_ref(x_127);
+                                                let x_128: u8 = rt::lean_ctor_get_uint8(x_127, ::core::mem::size_of::<usize>());
+                                                match x_128 {
                                                     0 => {
-                                                        let x_118: Obj = rt::lean_ctor_get(x_3, 1);
-                                                        rt::lean_inc(x_118);
-                                                        let x_119: Obj = rt::lean_ctor_get(x_3, 2);
-                                                        rt::lean_inc_ref(x_119);
+                                                        let x_129: Obj = rt::lean_ctor_get(x_3, 1);
+                                                        rt::lean_inc(x_129);
+                                                        let x_130: Obj = rt::lean_ctor_get(x_3, 2);
+                                                        rt::lean_inc_ref(x_130);
                                                         rt::lean_dec_ref(x_3);
-                                                        let x_120: Obj = l_CapdagCli_dviewLine(x_116, x_118);
-                                                        let x_121: Obj = l_CapdagCli_dmissingThing(x_119, x_38, x_120);
-                                                        match rt::lean_obj_tag(x_121) {
+                                                        let x_131: Obj = l_CapdagCli_dviewLine(x_127, x_129);
+                                                        let x_132: Obj = l_CapdagCli_dmissingThing(x_130, x_38, x_131);
+                                                        match rt::lean_obj_tag(x_132) {
                                                             0 => {
-                                                                x_20 = x_121;
+                                                                x_20 = x_132;
                                                                 break 'b19;
                                                             }
                                                             _ => {
-                                                                let x_122: Obj = rt::lean_ctor_get(x_121, 0);
-                                                                rt::lean_inc(x_122);
-                                                                let x_123: Obj = rt::lean_box(20);
-                                                                let x_124: u8 = l_CapdagCli_dinstDecidableEqRefusal_ddecEq(x_122, x_123);
-                                                                rt::lean_dec(x_122);
-                                                                match x_124 {
+                                                                let x_133: Obj = rt::lean_ctor_get(x_132, 0);
+                                                                rt::lean_inc(x_133);
+                                                                let x_134: Obj = rt::lean_box(20);
+                                                                let x_135: u8 = l_CapdagCli_dinstDecidableEqRefusal_ddecEq(x_133, x_134);
+                                                                rt::lean_dec(x_133);
+                                                                match x_135 {
                                                                     0 => {
-                                                                        x_20 = x_121;
+                                                                        x_20 = x_132;
                                                                         break 'b19;
                                                                     }
                                                                     _ => {
-                                                                        rt::lean_dec_ref(x_121);
+                                                                        rt::lean_dec_ref(x_132);
                                                                         break 'b14;
                                                                     }
                                                                 }
@@ -4060,139 +4060,87 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dcommand(x_1: Obj, x_2: Obj, x_3: Ob
                                                         }
                                                     }
                                                     _ => {
-                                                        rt::lean_dec_ref(x_116);
+                                                        rt::lean_dec_ref(x_127);
                                                         rt::lean_dec_ref(x_3);
-                                                        let x_125: Obj = l_CapdagCli_dcommand_d__closed__15();
-                                                        return x_125;
+                                                        let x_136: Obj = l_CapdagCli_dcommand_d__closed__15();
+                                                        return x_136;
                                                     }
                                                 }
                                             }
                                             7 => {
-                                                let x_126: Obj = rt::lean_ctor_get(x_3, 0);
-                                                rt::lean_inc(x_126);
+                                                let x_137: Obj = rt::lean_ctor_get(x_3, 0);
+                                                rt::lean_inc(x_137);
                                                 rt::lean_dec_ref(x_3);
-                                                match rt::lean_obj_tag(x_126) {
+                                                match rt::lean_obj_tag(x_137) {
                                                     2 => {
-                                                        let x_127: u8 = rt::lean_ctor_get_uint8(x_126, 0);
-                                                        rt::lean_dec_ref(x_126);
-                                                        let x_128: Obj = rt::lean_box(9);
-                                                        let x_129: Obj = l_CapdagCli_dcommand_d__closed__1();
-                                                        let x_130: Obj = l_CapdagCli_ddecide__(x_1, x_128, x_127, x_129);
-                                                        return x_130;
+                                                        let x_138: u8 = rt::lean_ctor_get_uint8(x_137, 0);
+                                                        rt::lean_dec_ref(x_137);
+                                                        let x_139: Obj = rt::lean_box(9);
+                                                        let x_140: Obj = l_CapdagCli_dcommand_d__closed__1();
+                                                        let x_141: Obj = l_CapdagCli_ddecide__(x_1, x_139, x_138, x_140);
+                                                        return x_141;
                                                     }
                                                     3 => {
-                                                        let x_131: Obj = l_CapdagCli_dcommand_d__closed__12();
-                                                        return x_131;
+                                                        let x_142: Obj = l_CapdagCli_dcommand_d__closed__12();
+                                                        return x_142;
                                                     }
                                                     _ => {
-                                                        rt::lean_dec(x_126);
+                                                        rt::lean_dec(x_137);
                                                         break 'b6;
                                                     }
                                                 }
                                             }
                                             8 => {
-                                                let x_132: u8 = rt::lean_ctor_get_uint8(x_3, 0);
+                                                let x_143: u8 = rt::lean_ctor_get_uint8(x_3, 0);
                                                 rt::lean_dec_ref(x_3);
-                                                match x_132 {
+                                                match x_143 {
                                                     0 => {
-                                                        let x_133: Obj = l_CapdagCli_dcommand_d__closed__16();
-                                                        return x_133;
+                                                        let x_144: Obj = l_CapdagCli_dcommand_d__closed__16();
+                                                        return x_144;
                                                     }
                                                     _ => {
-                                                        let x_134: Obj = l_CapdagCli_dcommand_d__closed__1();
-                                                        return x_134;
-                                                    }
-                                                }
-                                            }
-                                            10 => {
-                                                let x_135: u8 = rt::lean_ctor_get_uint8(x_3, 0);
-                                                match x_135 {
-                                                    0 => {
-                                                        let x_136: u8 = rt::lean_ctor_get_uint8(x_3, 1);
-                                                        rt::lean_dec_ref(x_3);
-                                                        let x_137: Obj = l_CapdagCli_dChoices_dctorIdx(x_136);
-                                                        let x_138: Obj = l_CapdagCli_dcommand_d__closed__9();
-                                                        let x_139: u8 = l_Nat_ddecEq(x_137, x_138);
-                                                        rt::lean_dec(x_137);
-                                                        match x_139 {
-                                                            0 => {
-                                                                let x_140: Obj = l_CapdagCli_dcommand_d__closed__1();
-                                                                return x_140;
-                                                            }
-                                                            _ => {
-                                                                let x_141: Obj = l_CapdagCli_dcommand_d__closed__18();
-                                                                return x_141;
-                                                            }
-                                                        }
-                                                    }
-                                                    _ => {
-                                                        let x_142: u8 = rt::lean_ctor_get_uint8(x_3, 1);
-                                                        rt::lean_dec_ref(x_3);
-                                                        let x_143: Obj = rt::lean_box(8);
-                                                        let x_144: Obj = l_CapdagCli_dcommand_d__closed__1();
-                                                        let x_145: Obj = l_CapdagCli_ddecide__(x_1, x_143, x_142, x_144);
+                                                        let x_145: Obj = l_CapdagCli_dcommand_d__closed__1();
                                                         return x_145;
                                                     }
                                                 }
                                             }
-                                            11 => {
+                                            10 => {
                                                 let x_146: u8 = rt::lean_ctor_get_uint8(x_3, 0);
-                                                rt::lean_dec_ref(x_3);
                                                 match x_146 {
                                                     0 => {
-                                                        let x_147: Obj = l_CapdagCli_dcommand_d__closed__19();
-                                                        return x_147;
-                                                    }
-                                                    _ => {
-                                                        let x_148: Obj = l_CapdagCli_dcommand_d__closed__1();
-                                                        return x_148;
-                                                    }
-                                                }
-                                            }
-                                            12 => {
-                                                let x_149: u8 = rt::lean_ctor_get_uint8(x_3, 0);
-                                                match x_149 {
-                                                    0 => {
+                                                        let x_147: u8 = rt::lean_ctor_get_uint8(x_3, 1);
                                                         rt::lean_dec_ref(x_3);
-                                                        let x_150: Obj = l_CapdagCli_dcommand_d__closed__19();
-                                                        return x_150;
-                                                    }
-                                                    _ => {
-                                                        let x_151: u8 = rt::lean_ctor_get_uint8(x_3, 1);
-                                                        rt::lean_dec_ref(x_3);
-                                                        match x_151 {
+                                                        let x_148: Obj = l_CapdagCli_dChoices_dctorIdx(x_147);
+                                                        let x_149: Obj = l_CapdagCli_dcommand_d__closed__9();
+                                                        let x_150: u8 = l_Nat_ddecEq(x_148, x_149);
+                                                        rt::lean_dec(x_148);
+                                                        match x_150 {
                                                             0 => {
-                                                                let x_152: Obj = l_CapdagCli_dcommand_d__closed__20();
-                                                                return x_152;
+                                                                let x_151: Obj = l_CapdagCli_dcommand_d__closed__1();
+                                                                return x_151;
                                                             }
                                                             _ => {
-                                                                let x_153: Obj = l_CapdagCli_dcommand_d__closed__1();
-                                                                return x_153;
+                                                                let x_152: Obj = l_CapdagCli_dcommand_d__closed__18();
+                                                                return x_152;
                                                             }
                                                         }
                                                     }
-                                                }
-                                            }
-                                            15 => {
-                                                let x_154: u8 = rt::lean_ctor_get_uint8(x_3, 0);
-                                                rt::lean_dec_ref(x_3);
-                                                match x_154 {
-                                                    0 => {
-                                                        let x_155: Obj = l_CapdagCli_dcommand_d__closed__21();
-                                                        return x_155;
-                                                    }
                                                     _ => {
-                                                        let x_156: Obj = l_CapdagCli_dcommand_d__closed__1();
+                                                        let x_153: u8 = rt::lean_ctor_get_uint8(x_3, 1);
+                                                        rt::lean_dec_ref(x_3);
+                                                        let x_154: Obj = rt::lean_box(8);
+                                                        let x_155: Obj = l_CapdagCli_dcommand_d__closed__1();
+                                                        let x_156: Obj = l_CapdagCli_ddecide__(x_1, x_154, x_153, x_155);
                                                         return x_156;
                                                     }
                                                 }
                                             }
-                                            17 => {
+                                            11 => {
                                                 let x_157: u8 = rt::lean_ctor_get_uint8(x_3, 0);
                                                 rt::lean_dec_ref(x_3);
                                                 match x_157 {
                                                     0 => {
-                                                        let x_158: Obj = l_CapdagCli_dcommand_d__closed__22();
+                                                        let x_158: Obj = l_CapdagCli_dcommand_d__closed__19();
                                                         return x_158;
                                                     }
                                                     _ => {
@@ -4201,16 +4149,68 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dcommand(x_1: Obj, x_2: Obj, x_3: Ob
                                                     }
                                                 }
                                             }
-                                            18 => {
+                                            12 => {
                                                 let x_160: u8 = rt::lean_ctor_get_uint8(x_3, 0);
+                                                match x_160 {
+                                                    0 => {
+                                                        rt::lean_dec_ref(x_3);
+                                                        let x_161: Obj = l_CapdagCli_dcommand_d__closed__19();
+                                                        return x_161;
+                                                    }
+                                                    _ => {
+                                                        let x_162: u8 = rt::lean_ctor_get_uint8(x_3, 1);
+                                                        rt::lean_dec_ref(x_3);
+                                                        match x_162 {
+                                                            0 => {
+                                                                let x_163: Obj = l_CapdagCli_dcommand_d__closed__20();
+                                                                return x_163;
+                                                            }
+                                                            _ => {
+                                                                let x_164: Obj = l_CapdagCli_dcommand_d__closed__1();
+                                                                return x_164;
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            15 => {
+                                                let x_165: u8 = rt::lean_ctor_get_uint8(x_3, 0);
                                                 rt::lean_dec_ref(x_3);
-                                                x_9 = x_160;
+                                                match x_165 {
+                                                    0 => {
+                                                        let x_166: Obj = l_CapdagCli_dcommand_d__closed__21();
+                                                        return x_166;
+                                                    }
+                                                    _ => {
+                                                        let x_167: Obj = l_CapdagCli_dcommand_d__closed__1();
+                                                        return x_167;
+                                                    }
+                                                }
+                                            }
+                                            17 => {
+                                                let x_168: u8 = rt::lean_ctor_get_uint8(x_3, 0);
+                                                rt::lean_dec_ref(x_3);
+                                                match x_168 {
+                                                    0 => {
+                                                        let x_169: Obj = l_CapdagCli_dcommand_d__closed__22();
+                                                        return x_169;
+                                                    }
+                                                    _ => {
+                                                        let x_170: Obj = l_CapdagCli_dcommand_d__closed__1();
+                                                        return x_170;
+                                                    }
+                                                }
+                                            }
+                                            18 => {
+                                                let x_171: u8 = rt::lean_ctor_get_uint8(x_3, 0);
+                                                rt::lean_dec_ref(x_3);
+                                                x_9 = x_171;
                                                 break 'b8;
                                             }
                                             19 => {
-                                                let x_161: u8 = rt::lean_ctor_get_uint8(x_3, 0);
+                                                let x_172: u8 = rt::lean_ctor_get_uint8(x_3, 0);
                                                 rt::lean_dec_ref(x_3);
-                                                x_9 = x_161;
+                                                x_9 = x_172;
                                                 break 'b8;
                                             }
                                             _ => {
@@ -4219,44 +4219,90 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dcommand(x_1: Obj, x_2: Obj, x_3: Ob
                                             }
                                         }
                                     }
-                                    match x_41 {
+                                    match x_40 {
                                         0 => {
                                             let x_43: u8 = l_CapdagCli_dCliWorld_dcanAsk(x_1);
-                                            let x_44: Obj = l_CapdagCli_dresolveC(x_43, x_42, x_38, x_40);
+                                            let x_44: Obj = l_CapdagCli_dresolveC(x_43, x_42, x_38, x_41);
                                             let x_45: Obj = l_CapdagCli_dofLine(x_44);
                                             return x_45;
                                         }
                                         1 => {
                                             let x_46: u8 = l_CapdagCli_dCliWorld_dcanAsk(x_1);
-                                            let x_47: Obj = l_CapdagCli_ddryRunC(x_46, x_42, x_38, x_40);
+                                            let x_47: Obj = l_CapdagCli_ddryRunC(x_46, x_42, x_38, x_41);
                                             let x_48: Obj = l_CapdagCli_dofLine(x_47);
                                             return x_48;
                                         }
                                         _ => {
-                                            let x_49: Obj = rt::lean_ctor_get(x_40, 0);
+                                            let x_49: Obj = rt::lean_ctor_get(x_41, 0);
                                             match rt::lean_obj_tag(x_49) {
                                                 0 => {
-                                                    rt::lean_dec_ref(x_42);
-                                                    rt::lean_dec_ref(x_40);
-                                                    let x_50: Obj = l_CapdagCli_dcommand_d__closed__6();
-                                                    return x_50;
-                                                }
-                                                _ => {
-                                                    let x_51: Obj = rt::lean_ctor_get(x_49, 0);
-                                                    rt::lean_inc(x_51);
-                                                    let x_52: u8 = l_CapdagCli_dRunLine_dmachineAlone(x_40);
-                                                    rt::lean_dec_ref(x_40);
-                                                    match x_52 {
+                                                    let x_50: Obj = l_CapdagCli_dbracketless(x_42, x_41);
+                                                    match rt::lean_obj_tag(x_50) {
                                                         0 => {
-                                                            rt::lean_dec(x_51);
-                                                            rt::lean_dec_ref(x_42);
-                                                            let x_53: Obj = l_CapdagCli_dcommand_d__closed__7();
-                                                            return x_53;
+                                                            let x_51: Obj = l_CapdagCli_dcommand_d__closed__6();
+                                                            return x_51;
                                                         }
                                                         _ => {
-                                                            let x_54: Obj = l_CapdagCli_dcommand_d__closed__1();
-                                                            let x_55: Obj = l_CapdagCli_dshowing(x_42, x_51, x_54);
-                                                            return x_55;
+                                                            let x_52: Obj = rt::lean_ctor_get(x_50, 0);
+                                                            let mut x_54: Obj;
+                                                            let mut x_55: u8;
+                                                            'b53: {
+                                                                let x_61: u8 = (!rt::lean_is_exclusive(x_50)) as u8;
+                                                                match x_61 {
+                                                                    0 => {
+                                                                        x_54 = x_50;
+                                                                        x_55 = x_61;
+                                                                        break 'b53;
+                                                                    }
+                                                                    _ => {
+                                                                        rt::lean_inc(x_52);
+                                                                        rt::lean_dec(x_50);
+                                                                        x_54 = rt::lean_box(0);
+                                                                        x_55 = x_61;
+                                                                        break 'b53;
+                                                                    }
+                                                                }
+                                                            }
+                                                            let mut x_57: Obj;
+                                                            'b56: {
+                                                                match x_55 {
+                                                                    0 => {
+                                                                        rt::lean_ctor_set_tag(x_54, 21);
+                                                                        x_57 = x_54;
+                                                                        break 'b56;
+                                                                    }
+                                                                    _ => {
+                                                                        let x_60: Obj = rt::lean_alloc_ctor(21, 1, 0);
+                                                                        rt::lean_ctor_set(x_60, 0, x_52);
+                                                                        x_57 = x_60;
+                                                                        break 'b56;
+                                                                    }
+                                                                }
+                                                            }
+                                                            let x_58: Obj = rt::lean_alloc_ctor(27, 1, 0);
+                                                            rt::lean_ctor_set(x_58, 0, x_57);
+                                                            let x_59: Obj = rt::lean_alloc_ctor(0, 1, 0);
+                                                            rt::lean_ctor_set(x_59, 0, x_58);
+                                                            return x_59;
+                                                        }
+                                                    }
+                                                }
+                                                _ => {
+                                                    let x_62: Obj = rt::lean_ctor_get(x_49, 0);
+                                                    rt::lean_inc(x_62);
+                                                    let x_63: u8 = l_CapdagCli_dRunLine_dmachineAlone(x_41);
+                                                    rt::lean_dec_ref(x_41);
+                                                    match x_63 {
+                                                        0 => {
+                                                            rt::lean_dec(x_62);
+                                                            rt::lean_dec_ref(x_42);
+                                                            let x_64: Obj = l_CapdagCli_dcommand_d__closed__7();
+                                                            return x_64;
+                                                        }
+                                                        _ => {
+                                                            let x_65: Obj = l_CapdagCli_dcommand_d__closed__1();
+                                                            let x_66: Obj = l_CapdagCli_dshowing(x_42, x_62, x_65);
+                                                            return x_66;
                                                         }
                                                     }
                                                 }
@@ -4737,7 +4783,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommand_d__closed__9() -> Obj {
 }
 
 // Lean: CapdagCli.commandAliases
-// Source: CapdagCli/Cli.lean:495:1
+// Source: CapdagCli/Cli.lean:498:1
 static C_l_CapdagCli_dcommandAliases: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandAliases__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandAliases_d__closed__1();
@@ -4750,7 +4796,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandAliases() -> Obj {
 
 // Lean: CapdagCli.commandAliases._closed_0
 // Compiled from: CapdagCli.commandAliases
-// Source: CapdagCli/Cli.lean:495:1
+// Source: CapdagCli/Cli.lean:498:1
 static C_l_CapdagCli_dcommandAliases_d__closed__0: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandAliases_d__closed__0__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__1();
@@ -4767,7 +4813,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandAliases_d__closed__0() -> Obj {
 
 // Lean: CapdagCli.commandAliases._closed_1
 // Compiled from: CapdagCli.commandAliases
-// Source: CapdagCli/Cli.lean:495:1
+// Source: CapdagCli/Cli.lean:498:1
 static C_l_CapdagCli_dcommandAliases_d__closed__1: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandAliases_d__closed__1__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -4783,7 +4829,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandAliases_d__closed__1() -> Obj {
 }
 
 // Lean: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__151();
@@ -4796,7 +4842,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_0
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__0: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__0__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"caps", 4);
@@ -4809,7 +4855,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__0() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_1
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__1: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__1__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -4826,7 +4872,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__1() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_10
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__10: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__10__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -4843,7 +4889,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__10() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_100
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__100: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__100__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__99();
@@ -4860,7 +4906,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__100() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_101
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__101: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__101__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--lang", 6);
@@ -4873,7 +4919,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__101() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_102
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__102: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__102__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -4890,7 +4936,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__102() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_103
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__103: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__103__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__102();
@@ -4907,7 +4953,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__103() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_104
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__104: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__104__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__66();
@@ -4924,7 +4970,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__104() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_105
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__105: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__105__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -4941,7 +4987,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__105() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_106
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__106: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__106__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"hash-dir", 8);
@@ -4954,7 +5000,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__106() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_107
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__107: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__107__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -4971,7 +5017,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__107() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_108
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__108: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__108__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__107();
@@ -4988,7 +5034,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__108() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_109
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__109: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__109__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -5005,7 +5051,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__109() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_11
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__11: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__11__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--no-cache", 10);
@@ -5018,7 +5064,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__11() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_110
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__110: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__110__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"bundle-manifest", 15);
@@ -5031,7 +5077,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__110() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_111
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__111: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__111__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -5048,7 +5094,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__111() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_112
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__112: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__112__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__111();
@@ -5065,7 +5111,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__112() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_113
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__113: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__113__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--root", 6);
@@ -5078,7 +5124,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__113() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_114
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__114: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__114__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--environment", 13);
@@ -5091,7 +5137,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__114() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_115
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__115: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__115__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -5108,7 +5154,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__115() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_116
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__116: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__116__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__115();
@@ -5125,7 +5171,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__116() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_117
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__117: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__117__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__116();
@@ -5142,7 +5188,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__117() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_118
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__118: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__118__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"bundle-rehash", 13);
@@ -5155,7 +5201,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__118() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_119
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__119: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__119__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -5172,7 +5218,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__119() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_12
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__12: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__12__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -5189,7 +5235,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__12() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_120
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__120: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__120__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__119();
@@ -5206,7 +5252,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__120() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_121
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__121: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__121__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__116();
@@ -5223,7 +5269,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__121() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_122
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__122: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__122__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"self", 4);
@@ -5236,7 +5282,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__122() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_123
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__123: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__123__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"update", 6);
@@ -5249,7 +5295,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__123() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_124
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__124: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__124__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -5266,7 +5312,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__124() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_125
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__125: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__125__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__124();
@@ -5283,7 +5329,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__125() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_126
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__126: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__126__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -5300,7 +5346,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__126() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_127
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__127: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__127__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"help", 4);
@@ -5313,7 +5359,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__127() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_128
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__128: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__128__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -5330,7 +5376,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__128() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_129
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__129: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__129__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -5347,7 +5393,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__129() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_13
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__13: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__13__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__12();
@@ -5364,7 +5410,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__13() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_130
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__130: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__130__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -5381,7 +5427,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__130() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_131
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__131: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__131__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__130();
@@ -5398,7 +5444,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__131() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_132
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__132: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__132__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__131();
@@ -5415,7 +5461,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__132() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_133
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__133: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__133__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__132();
@@ -5432,7 +5478,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__133() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_134
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__134: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__134__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__133();
@@ -5449,7 +5495,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__134() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_135
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__135: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__135__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__134();
@@ -5466,7 +5512,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__135() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_136
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__136: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__136__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__135();
@@ -5483,7 +5529,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__136() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_137
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__137: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__137__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__136();
@@ -5500,7 +5546,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__137() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_138
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__138: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__138__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__137();
@@ -5517,7 +5563,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__138() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_139
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__139: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__139__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__138();
@@ -5534,7 +5580,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__139() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_14
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__14: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__14__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"run", 3);
@@ -5547,7 +5593,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__14() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_140
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__140: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__140__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__139();
@@ -5564,7 +5610,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__140() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_141
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__141: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__141__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__140();
@@ -5581,7 +5627,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__141() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_142
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__142: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__142__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__141();
@@ -5598,7 +5644,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__142() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_143
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__143: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__143__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__142();
@@ -5615,7 +5661,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__143() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_144
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__144: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__144__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__143();
@@ -5632,7 +5678,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__144() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_145
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__145: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__145__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__144();
@@ -5649,7 +5695,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__145() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_146
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__146: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__146__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__145();
@@ -5666,7 +5712,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__146() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_147
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__147: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__147__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__146();
@@ -5683,7 +5729,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__147() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_148
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__148: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__148__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__147();
@@ -5700,7 +5746,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__148() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_149
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__149: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__149__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__148();
@@ -5717,7 +5763,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__149() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_15
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__15: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__15__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -5734,7 +5780,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__15() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_150
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__150: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__150__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__149();
@@ -5751,7 +5797,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__150() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_151
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__151: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__151__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__150();
@@ -5768,7 +5814,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__151() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_16
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__16: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__16__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--input", 7);
@@ -5781,7 +5827,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__16() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_17
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__17: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__17__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--live", 6);
@@ -5794,7 +5840,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__17() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_18
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__18: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__18__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--arg", 5);
@@ -5807,7 +5853,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__18() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_19
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__19: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__19__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--to", 4);
@@ -5820,7 +5866,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__19() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_2
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__2: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__2__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--in", 4);
@@ -5833,7 +5879,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__2() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_20
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__20: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__20__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--from", 6);
@@ -5846,7 +5892,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__20() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_21
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__21: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__21__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--selector", 10);
@@ -5859,7 +5905,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__21() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_22
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__22: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__22__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--output", 8);
@@ -5872,7 +5918,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__22() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_23
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__23: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__23__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--force", 7);
@@ -5885,7 +5931,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__23() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_24
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__24: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__24__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--progress", 10);
@@ -5898,7 +5944,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__24() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_25
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__25: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__25__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--trace", 7);
@@ -5911,7 +5957,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__25() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_26
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__26: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__26__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--dev-bin", 9);
@@ -5924,7 +5970,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__26() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_27
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__27: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__27__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--map-policy", 12);
@@ -5937,7 +5983,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__27() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_28
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__28: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__28__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--dry-run", 9);
@@ -5950,7 +5996,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__28() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_29
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__29: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__29__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--explain", 9);
@@ -5963,7 +6009,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__29() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_3
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__3: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__3__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--out", 5);
@@ -5976,7 +6022,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__3() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_30
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__30: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__30__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -5993,7 +6039,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__30() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_31
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__31: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__31__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__30();
@@ -6010,7 +6056,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__31() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_32
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__32: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__32__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__31();
@@ -6027,7 +6073,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__32() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_33
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__33: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__33__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__32();
@@ -6044,7 +6090,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__33() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_34
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__34: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__34__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__33();
@@ -6061,7 +6107,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__34() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_35
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__35: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__35__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__34();
@@ -6078,7 +6124,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__35() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_36
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__36: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__36__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__35();
@@ -6095,7 +6141,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__36() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_37
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__37: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__37__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__36();
@@ -6112,7 +6158,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__37() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_38
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__38: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__38__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__37();
@@ -6129,7 +6175,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__38() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_39
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__39: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__39__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__38();
@@ -6146,7 +6192,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__39() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_4
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__4: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__4__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--pick", 6);
@@ -6159,7 +6205,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__4() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_40
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__40: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__40__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__39();
@@ -6176,7 +6222,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__40() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_41
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__41: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__41__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__40();
@@ -6193,7 +6239,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__41() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_42
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__42: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__42__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__41();
@@ -6210,7 +6256,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__42() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_43
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__43: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__43__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__42();
@@ -6227,7 +6273,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__43() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_44
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__44: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__44__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dplanningFlags();
@@ -6242,7 +6288,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__44() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_45
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__45: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__45__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__44();
@@ -6259,7 +6305,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__45() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_46
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__46: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__46__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"graph", 5);
@@ -6272,7 +6318,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__46() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_47
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__47: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__47__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -6289,7 +6335,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__47() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_48
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__48: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__48__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--format", 8);
@@ -6302,7 +6348,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__48() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_49
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__49: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__49__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--width", 7);
@@ -6315,7 +6361,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__49() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_5
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__5: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__5__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -6332,7 +6378,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__5() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_50
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__50: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__50__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -6349,7 +6395,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__50() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_51
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__51: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__51__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__50();
@@ -6366,7 +6412,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__51() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_52
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__52: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__52__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__51();
@@ -6383,7 +6429,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__52() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_53
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__53: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__53__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"view", 4);
@@ -6396,7 +6442,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__53() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_54
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__54: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__54__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -6413,7 +6459,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__54() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_55
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__55: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__55__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -6430,7 +6476,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__55() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_56
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__56: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__56__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__55();
@@ -6447,7 +6493,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__56() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_57
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__57: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__57__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"edit", 4);
@@ -6460,7 +6506,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__57() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_58
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__58: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__58__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -6477,7 +6523,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__58() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_59
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__59: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__59__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__55();
@@ -6494,7 +6540,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__59() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_6
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__6: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__6__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__5();
@@ -6511,7 +6557,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__6() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_60
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__60: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__60__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"cartridge", 9);
@@ -6524,7 +6570,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__60() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_61
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__61: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__61__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"list", 4);
@@ -6537,7 +6583,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__61() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_62
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__62: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__62__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -6554,7 +6600,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__62() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_63
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__63: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__63__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__62();
@@ -6571,7 +6617,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__63() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_64
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__64: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__64__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -6588,7 +6634,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__64() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_65
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__65: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__65__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"install", 7);
@@ -6601,7 +6647,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__65() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_66
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__66: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__66__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -6618,7 +6664,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__66() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_67
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__67: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__67__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__66();
@@ -6635,7 +6681,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__67() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_68
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__68: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__68__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -6652,7 +6698,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__68() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_69
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__69: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__69__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"remove", 6);
@@ -6665,7 +6711,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__69() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_7
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__7: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__7__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__6();
@@ -6682,7 +6728,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__7() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_70
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__70: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__70__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -6699,7 +6745,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__70() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_71
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__71: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__71__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__70();
@@ -6716,7 +6762,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__71() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_72
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__72: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__72__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -6733,7 +6779,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__72() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_73
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__73: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__73__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"model", 5);
@@ -6746,7 +6792,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__73() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_74
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__74: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__74__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__62();
@@ -6763,7 +6809,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__74() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_75
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__75: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__75__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -6780,7 +6826,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__75() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_76
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__76: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__76__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"search", 6);
@@ -6793,7 +6839,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__76() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_77
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__77: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__77__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -6810,7 +6856,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__77() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_78
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__78: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__78__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__77();
@@ -6827,7 +6873,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__78() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_79
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__79: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__79__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--limit", 7);
@@ -6840,7 +6886,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__79() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_8
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__8: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__8__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__7();
@@ -6857,7 +6903,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__8() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_80
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__80: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__80__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__5();
@@ -6874,7 +6920,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__80() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_81
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__81: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__81__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__80();
@@ -6891,7 +6937,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__81() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_82
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__82: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__82__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"pull", 4);
@@ -6904,7 +6950,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__82() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_83
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__83: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__83__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -6921,7 +6967,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__83() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_84
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__84: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__84__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__83();
@@ -6938,7 +6984,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__84() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_85
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__85: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__85__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -6955,7 +7001,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__85() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_86
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__86: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__86__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__70();
@@ -6972,7 +7018,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__86() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_87
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__87: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__87__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -6989,7 +7035,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__87() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_88
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__88: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__88__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"cache", 5);
@@ -7002,7 +7048,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__88() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_89
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__89: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__89__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"refresh", 7);
@@ -7015,7 +7061,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__89() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_9
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__9: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__9__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"info", 4);
@@ -7028,7 +7074,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__9() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_90
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__90: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__90__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -7045,7 +7091,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__90() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_91
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__91: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__91__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__90();
@@ -7062,7 +7108,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__91() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_92
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__92: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__92__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -7079,7 +7125,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__92() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_93
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__93: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__93__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"clear", 5);
@@ -7092,7 +7138,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__93() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_94
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__94: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__94__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -7109,7 +7155,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__94() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_95
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__95: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__95__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__94();
@@ -7126,7 +7172,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__95() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_96
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__96: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__96__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -7143,7 +7189,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__96() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_97
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__97: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__97__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"dev", 3);
@@ -7156,7 +7202,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__97() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_98
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__98: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__98__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"new", 3);
@@ -7169,7 +7215,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommandTable_d__closed__98() -> Obj {
 
 // Lean: CapdagCli.commandTable._closed_99
 // Compiled from: CapdagCli.commandTable
-// Source: CapdagCli/Cli.lean:462:1
+// Source: CapdagCli/Cli.lean:465:1
 static C_l_CapdagCli_dcommandTable_d__closed__99: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommandTable_d__closed__99__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -7239,7 +7285,7 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_ddecide___d__boxed(x_1: Obj, x_2: Ob
 }
 
 // Lean: CapdagCli.globalFlags
-// Source: CapdagCli/Cli.lean:498:1
+// Source: CapdagCli/Cli.lean:501:1
 static C_l_CapdagCli_dglobalFlags: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dglobalFlags__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dglobalFlags_d__closed__17();
@@ -7252,7 +7298,7 @@ pub(crate) unsafe fn l_CapdagCli_dglobalFlags() -> Obj {
 
 // Lean: CapdagCli.globalFlags._closed_0
 // Compiled from: CapdagCli.globalFlags
-// Source: CapdagCli/Cli.lean:498:1
+// Source: CapdagCli/Cli.lean:501:1
 static C_l_CapdagCli_dglobalFlags_d__closed__0: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dglobalFlags_d__closed__0__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--fabric", 8);
@@ -7265,7 +7311,7 @@ pub(crate) unsafe fn l_CapdagCli_dglobalFlags_d__closed__0() -> Obj {
 
 // Lean: CapdagCli.globalFlags._closed_1
 // Compiled from: CapdagCli.globalFlags
-// Source: CapdagCli/Cli.lean:498:1
+// Source: CapdagCli/Cli.lean:501:1
 static C_l_CapdagCli_dglobalFlags_d__closed__1: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dglobalFlags_d__closed__1__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--offline", 9);
@@ -7278,7 +7324,7 @@ pub(crate) unsafe fn l_CapdagCli_dglobalFlags_d__closed__1() -> Obj {
 
 // Lean: CapdagCli.globalFlags._closed_10
 // Compiled from: CapdagCli.globalFlags
-// Source: CapdagCli/Cli.lean:498:1
+// Source: CapdagCli/Cli.lean:501:1
 static C_l_CapdagCli_dglobalFlags_d__closed__10: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dglobalFlags_d__closed__10__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dglobalFlags_d__closed__9();
@@ -7295,7 +7341,7 @@ pub(crate) unsafe fn l_CapdagCli_dglobalFlags_d__closed__10() -> Obj {
 
 // Lean: CapdagCli.globalFlags._closed_11
 // Compiled from: CapdagCli.globalFlags
-// Source: CapdagCli/Cli.lean:498:1
+// Source: CapdagCli/Cli.lean:501:1
 static C_l_CapdagCli_dglobalFlags_d__closed__11: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dglobalFlags_d__closed__11__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dglobalFlags_d__closed__10();
@@ -7312,7 +7358,7 @@ pub(crate) unsafe fn l_CapdagCli_dglobalFlags_d__closed__11() -> Obj {
 
 // Lean: CapdagCli.globalFlags._closed_12
 // Compiled from: CapdagCli.globalFlags
-// Source: CapdagCli/Cli.lean:498:1
+// Source: CapdagCli/Cli.lean:501:1
 static C_l_CapdagCli_dglobalFlags_d__closed__12: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dglobalFlags_d__closed__12__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dglobalFlags_d__closed__11();
@@ -7329,7 +7375,7 @@ pub(crate) unsafe fn l_CapdagCli_dglobalFlags_d__closed__12() -> Obj {
 
 // Lean: CapdagCli.globalFlags._closed_13
 // Compiled from: CapdagCli.globalFlags
-// Source: CapdagCli/Cli.lean:498:1
+// Source: CapdagCli/Cli.lean:501:1
 static C_l_CapdagCli_dglobalFlags_d__closed__13: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dglobalFlags_d__closed__13__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dglobalFlags_d__closed__12();
@@ -7346,7 +7392,7 @@ pub(crate) unsafe fn l_CapdagCli_dglobalFlags_d__closed__13() -> Obj {
 
 // Lean: CapdagCli.globalFlags._closed_14
 // Compiled from: CapdagCli.globalFlags
-// Source: CapdagCli/Cli.lean:498:1
+// Source: CapdagCli/Cli.lean:501:1
 static C_l_CapdagCli_dglobalFlags_d__closed__14: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dglobalFlags_d__closed__14__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dglobalFlags_d__closed__13();
@@ -7363,7 +7409,7 @@ pub(crate) unsafe fn l_CapdagCli_dglobalFlags_d__closed__14() -> Obj {
 
 // Lean: CapdagCli.globalFlags._closed_15
 // Compiled from: CapdagCli.globalFlags
-// Source: CapdagCli/Cli.lean:498:1
+// Source: CapdagCli/Cli.lean:501:1
 static C_l_CapdagCli_dglobalFlags_d__closed__15: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dglobalFlags_d__closed__15__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dglobalFlags_d__closed__14();
@@ -7380,7 +7426,7 @@ pub(crate) unsafe fn l_CapdagCli_dglobalFlags_d__closed__15() -> Obj {
 
 // Lean: CapdagCli.globalFlags._closed_16
 // Compiled from: CapdagCli.globalFlags
-// Source: CapdagCli/Cli.lean:498:1
+// Source: CapdagCli/Cli.lean:501:1
 static C_l_CapdagCli_dglobalFlags_d__closed__16: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dglobalFlags_d__closed__16__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dglobalFlags_d__closed__15();
@@ -7397,7 +7443,7 @@ pub(crate) unsafe fn l_CapdagCli_dglobalFlags_d__closed__16() -> Obj {
 
 // Lean: CapdagCli.globalFlags._closed_17
 // Compiled from: CapdagCli.globalFlags
-// Source: CapdagCli/Cli.lean:498:1
+// Source: CapdagCli/Cli.lean:501:1
 static C_l_CapdagCli_dglobalFlags_d__closed__17: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dglobalFlags_d__closed__17__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dglobalFlags_d__closed__16();
@@ -7414,7 +7460,7 @@ pub(crate) unsafe fn l_CapdagCli_dglobalFlags_d__closed__17() -> Obj {
 
 // Lean: CapdagCli.globalFlags._closed_2
 // Compiled from: CapdagCli.globalFlags
-// Source: CapdagCli/Cli.lean:498:1
+// Source: CapdagCli/Cli.lean:501:1
 static C_l_CapdagCli_dglobalFlags_d__closed__2: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dglobalFlags_d__closed__2__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--json", 6);
@@ -7427,7 +7473,7 @@ pub(crate) unsafe fn l_CapdagCli_dglobalFlags_d__closed__2() -> Obj {
 
 // Lean: CapdagCli.globalFlags._closed_3
 // Compiled from: CapdagCli.globalFlags
-// Source: CapdagCli/Cli.lean:498:1
+// Source: CapdagCli/Cli.lean:501:1
 static C_l_CapdagCli_dglobalFlags_d__closed__3: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dglobalFlags_d__closed__3__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--no-input", 10);
@@ -7440,7 +7486,7 @@ pub(crate) unsafe fn l_CapdagCli_dglobalFlags_d__closed__3() -> Obj {
 
 // Lean: CapdagCli.globalFlags._closed_4
 // Compiled from: CapdagCli.globalFlags
-// Source: CapdagCli/Cli.lean:498:1
+// Source: CapdagCli/Cli.lean:501:1
 static C_l_CapdagCli_dglobalFlags_d__closed__4: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dglobalFlags_d__closed__4__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--color", 7);
@@ -7453,7 +7499,7 @@ pub(crate) unsafe fn l_CapdagCli_dglobalFlags_d__closed__4() -> Obj {
 
 // Lean: CapdagCli.globalFlags._closed_5
 // Compiled from: CapdagCli.globalFlags
-// Source: CapdagCli/Cli.lean:498:1
+// Source: CapdagCli/Cli.lean:501:1
 static C_l_CapdagCli_dglobalFlags_d__closed__5: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dglobalFlags_d__closed__5__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--verbose", 9);
@@ -7466,7 +7512,7 @@ pub(crate) unsafe fn l_CapdagCli_dglobalFlags_d__closed__5() -> Obj {
 
 // Lean: CapdagCli.globalFlags._closed_6
 // Compiled from: CapdagCli.globalFlags
-// Source: CapdagCli/Cli.lean:498:1
+// Source: CapdagCli/Cli.lean:501:1
 static C_l_CapdagCli_dglobalFlags_d__closed__6: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dglobalFlags_d__closed__6__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--quiet", 7);
@@ -7479,7 +7525,7 @@ pub(crate) unsafe fn l_CapdagCli_dglobalFlags_d__closed__6() -> Obj {
 
 // Lean: CapdagCli.globalFlags._closed_7
 // Compiled from: CapdagCli.globalFlags
-// Source: CapdagCli/Cli.lean:498:1
+// Source: CapdagCli/Cli.lean:501:1
 static C_l_CapdagCli_dglobalFlags_d__closed__7: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dglobalFlags_d__closed__7__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--help", 6);
@@ -7492,7 +7538,7 @@ pub(crate) unsafe fn l_CapdagCli_dglobalFlags_d__closed__7() -> Obj {
 
 // Lean: CapdagCli.globalFlags._closed_8
 // Compiled from: CapdagCli.globalFlags
-// Source: CapdagCli/Cli.lean:498:1
+// Source: CapdagCli/Cli.lean:501:1
 static C_l_CapdagCli_dglobalFlags_d__closed__8: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dglobalFlags_d__closed__8__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--version", 9);
@@ -7505,7 +7551,7 @@ pub(crate) unsafe fn l_CapdagCli_dglobalFlags_d__closed__8() -> Obj {
 
 // Lean: CapdagCli.globalFlags._closed_9
 // Compiled from: CapdagCli.globalFlags
-// Source: CapdagCli/Cli.lean:498:1
+// Source: CapdagCli/Cli.lean:501:1
 static C_l_CapdagCli_dglobalFlags_d__closed__9: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dglobalFlags_d__closed__9__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -7658,7 +7704,7 @@ pub(crate) unsafe fn l_CapdagCli_dglobalRefusal_d__closed__2() -> Obj {
 }
 
 // Lean: CapdagCli.hiddenCommands
-// Source: CapdagCli/Cli.lean:491:1
+// Source: CapdagCli/Cli.lean:494:1
 static C_l_CapdagCli_dhiddenCommands: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dhiddenCommands__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dhiddenCommands_d__closed__2();
@@ -7671,7 +7717,7 @@ pub(crate) unsafe fn l_CapdagCli_dhiddenCommands() -> Obj {
 
 // Lean: CapdagCli.hiddenCommands._closed_0
 // Compiled from: CapdagCli.hiddenCommands
-// Source: CapdagCli/Cli.lean:491:1
+// Source: CapdagCli/Cli.lean:494:1
 static C_l_CapdagCli_dhiddenCommands_d__closed__0: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dhiddenCommands_d__closed__0__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -7688,7 +7734,7 @@ pub(crate) unsafe fn l_CapdagCli_dhiddenCommands_d__closed__0() -> Obj {
 
 // Lean: CapdagCli.hiddenCommands._closed_1
 // Compiled from: CapdagCli.hiddenCommands
-// Source: CapdagCli/Cli.lean:491:1
+// Source: CapdagCli/Cli.lean:494:1
 static C_l_CapdagCli_dhiddenCommands_d__closed__1: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dhiddenCommands_d__closed__1__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dhiddenCommands_d__closed__0();
@@ -7705,7 +7751,7 @@ pub(crate) unsafe fn l_CapdagCli_dhiddenCommands_d__closed__1() -> Obj {
 
 // Lean: CapdagCli.hiddenCommands._closed_2
 // Compiled from: CapdagCli.hiddenCommands
-// Source: CapdagCli/Cli.lean:491:1
+// Source: CapdagCli/Cli.lean:494:1
 static C_l_CapdagCli_dhiddenCommands_d__closed__2: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dhiddenCommands_d__closed__2__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dhiddenCommands_d__closed__1();
@@ -12017,7 +12063,7 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dofLine(x_1: Obj) -> Obj {
 }
 
 // Lean: CapdagCli.planningFlags
-// Source: CapdagCli/Cli.lean:459:1
+// Source: CapdagCli/Cli.lean:462:1
 static C_l_CapdagCli_dplanningFlags: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dplanningFlags__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dplanningFlags_d__closed__11();
@@ -12030,7 +12076,7 @@ pub(crate) unsafe fn l_CapdagCli_dplanningFlags() -> Obj {
 
 // Lean: CapdagCli.planningFlags._closed_0
 // Compiled from: CapdagCli.planningFlags
-// Source: CapdagCli/Cli.lean:459:1
+// Source: CapdagCli/Cli.lean:462:1
 static C_l_CapdagCli_dplanningFlags_d__closed__0: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dplanningFlags_d__closed__0__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--converge", 10);
@@ -12043,7 +12089,7 @@ pub(crate) unsafe fn l_CapdagCli_dplanningFlags_d__closed__0() -> Obj {
 
 // Lean: CapdagCli.planningFlags._closed_1
 // Compiled from: CapdagCli.planningFlags
-// Source: CapdagCli/Cli.lean:459:1
+// Source: CapdagCli/Cli.lean:462:1
 static C_l_CapdagCli_dplanningFlags_d__closed__1: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dplanningFlags_d__closed__1__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--where", 7);
@@ -12056,7 +12102,7 @@ pub(crate) unsafe fn l_CapdagCli_dplanningFlags_d__closed__1() -> Obj {
 
 // Lean: CapdagCli.planningFlags._closed_10
 // Compiled from: CapdagCli.planningFlags
-// Source: CapdagCli/Cli.lean:459:1
+// Source: CapdagCli/Cli.lean:462:1
 static C_l_CapdagCli_dplanningFlags_d__closed__10: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dplanningFlags_d__closed__10__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dplanningFlags_d__closed__9();
@@ -12073,7 +12119,7 @@ pub(crate) unsafe fn l_CapdagCli_dplanningFlags_d__closed__10() -> Obj {
 
 // Lean: CapdagCli.planningFlags._closed_11
 // Compiled from: CapdagCli.planningFlags
-// Source: CapdagCli/Cli.lean:459:1
+// Source: CapdagCli/Cli.lean:462:1
 static C_l_CapdagCli_dplanningFlags_d__closed__11: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dplanningFlags_d__closed__11__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dplanningFlags_d__closed__10();
@@ -12090,7 +12136,7 @@ pub(crate) unsafe fn l_CapdagCli_dplanningFlags_d__closed__11() -> Obj {
 
 // Lean: CapdagCli.planningFlags._closed_2
 // Compiled from: CapdagCli.planningFlags
-// Source: CapdagCli/Cli.lean:459:1
+// Source: CapdagCli/Cli.lean:462:1
 static C_l_CapdagCli_dplanningFlags_d__closed__2: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dplanningFlags_d__closed__2__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--mechanism", 11);
@@ -12103,7 +12149,7 @@ pub(crate) unsafe fn l_CapdagCli_dplanningFlags_d__closed__2() -> Obj {
 
 // Lean: CapdagCli.planningFlags._closed_3
 // Compiled from: CapdagCli.planningFlags
-// Source: CapdagCli/Cli.lean:459:1
+// Source: CapdagCli/Cli.lean:462:1
 static C_l_CapdagCli_dplanningFlags_d__closed__3: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dplanningFlags_d__closed__3__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--rank", 6);
@@ -12116,7 +12162,7 @@ pub(crate) unsafe fn l_CapdagCli_dplanningFlags_d__closed__3() -> Obj {
 
 // Lean: CapdagCli.planningFlags._closed_4
 // Compiled from: CapdagCli.planningFlags
-// Source: CapdagCli/Cli.lean:459:1
+// Source: CapdagCli/Cli.lean:462:1
 static C_l_CapdagCli_dplanningFlags_d__closed__4: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dplanningFlags_d__closed__4__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--depth", 7);
@@ -12129,7 +12175,7 @@ pub(crate) unsafe fn l_CapdagCli_dplanningFlags_d__closed__4() -> Obj {
 
 // Lean: CapdagCli.planningFlags._closed_5
 // Compiled from: CapdagCli.planningFlags
-// Source: CapdagCli/Cli.lean:459:1
+// Source: CapdagCli/Cli.lean:462:1
 static C_l_CapdagCli_dplanningFlags_d__closed__5: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dplanningFlags_d__closed__5__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"--max-paths", 11);
@@ -12142,7 +12188,7 @@ pub(crate) unsafe fn l_CapdagCli_dplanningFlags_d__closed__5() -> Obj {
 
 // Lean: CapdagCli.planningFlags._closed_6
 // Compiled from: CapdagCli.planningFlags
-// Source: CapdagCli/Cli.lean:459:1
+// Source: CapdagCli/Cli.lean:462:1
 static C_l_CapdagCli_dplanningFlags_d__closed__6: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dplanningFlags_d__closed__6__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -12159,7 +12205,7 @@ pub(crate) unsafe fn l_CapdagCli_dplanningFlags_d__closed__6() -> Obj {
 
 // Lean: CapdagCli.planningFlags._closed_7
 // Compiled from: CapdagCli.planningFlags
-// Source: CapdagCli/Cli.lean:459:1
+// Source: CapdagCli/Cli.lean:462:1
 static C_l_CapdagCli_dplanningFlags_d__closed__7: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dplanningFlags_d__closed__7__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dplanningFlags_d__closed__6();
@@ -12176,7 +12222,7 @@ pub(crate) unsafe fn l_CapdagCli_dplanningFlags_d__closed__7() -> Obj {
 
 // Lean: CapdagCli.planningFlags._closed_8
 // Compiled from: CapdagCli.planningFlags
-// Source: CapdagCli/Cli.lean:459:1
+// Source: CapdagCli/Cli.lean:462:1
 static C_l_CapdagCli_dplanningFlags_d__closed__8: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dplanningFlags_d__closed__8__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dplanningFlags_d__closed__7();
@@ -12193,7 +12239,7 @@ pub(crate) unsafe fn l_CapdagCli_dplanningFlags_d__closed__8() -> Obj {
 
 // Lean: CapdagCli.planningFlags._closed_9
 // Compiled from: CapdagCli.planningFlags
-// Source: CapdagCli/Cli.lean:459:1
+// Source: CapdagCli/Cli.lean:462:1
 static C_l_CapdagCli_dplanningFlags_d__closed__9: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dplanningFlags_d__closed__9__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dplanningFlags_d__closed__8();
@@ -12209,7 +12255,7 @@ pub(crate) unsafe fn l_CapdagCli_dplanningFlags_d__closed__9() -> Obj {
 }
 
 // Lean: CapdagCli.shortFlags
-// Source: CapdagCli/Cli.lean:502:1
+// Source: CapdagCli/Cli.lean:505:1
 static C_l_CapdagCli_dshortFlags: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dshortFlags__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dshortFlags_d__closed__14();
@@ -12222,7 +12268,7 @@ pub(crate) unsafe fn l_CapdagCli_dshortFlags() -> Obj {
 
 // Lean: CapdagCli.shortFlags._closed_0
 // Compiled from: CapdagCli.shortFlags
-// Source: CapdagCli/Cli.lean:502:1
+// Source: CapdagCli/Cli.lean:505:1
 static C_l_CapdagCli_dshortFlags_d__closed__0: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dshortFlags_d__closed__0__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"-h", 2);
@@ -12235,7 +12281,7 @@ pub(crate) unsafe fn l_CapdagCli_dshortFlags_d__closed__0() -> Obj {
 
 // Lean: CapdagCli.shortFlags._closed_1
 // Compiled from: CapdagCli.shortFlags
-// Source: CapdagCli/Cli.lean:502:1
+// Source: CapdagCli/Cli.lean:505:1
 static C_l_CapdagCli_dshortFlags_d__closed__1: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dshortFlags_d__closed__1__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dglobalFlags_d__closed__7();
@@ -12252,7 +12298,7 @@ pub(crate) unsafe fn l_CapdagCli_dshortFlags_d__closed__1() -> Obj {
 
 // Lean: CapdagCli.shortFlags._closed_10
 // Compiled from: CapdagCli.shortFlags
-// Source: CapdagCli/Cli.lean:502:1
+// Source: CapdagCli/Cli.lean:505:1
 static C_l_CapdagCli_dshortFlags_d__closed__10: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dshortFlags_d__closed__10__init() -> Obj {
     let x_1: Obj = rt::lean_box(0);
@@ -12269,7 +12315,7 @@ pub(crate) unsafe fn l_CapdagCli_dshortFlags_d__closed__10() -> Obj {
 
 // Lean: CapdagCli.shortFlags._closed_11
 // Compiled from: CapdagCli.shortFlags
-// Source: CapdagCli/Cli.lean:502:1
+// Source: CapdagCli/Cli.lean:505:1
 static C_l_CapdagCli_dshortFlags_d__closed__11: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dshortFlags_d__closed__11__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dshortFlags_d__closed__10();
@@ -12286,7 +12332,7 @@ pub(crate) unsafe fn l_CapdagCli_dshortFlags_d__closed__11() -> Obj {
 
 // Lean: CapdagCli.shortFlags._closed_12
 // Compiled from: CapdagCli.shortFlags
-// Source: CapdagCli/Cli.lean:502:1
+// Source: CapdagCli/Cli.lean:505:1
 static C_l_CapdagCli_dshortFlags_d__closed__12: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dshortFlags_d__closed__12__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dshortFlags_d__closed__11();
@@ -12303,7 +12349,7 @@ pub(crate) unsafe fn l_CapdagCli_dshortFlags_d__closed__12() -> Obj {
 
 // Lean: CapdagCli.shortFlags._closed_13
 // Compiled from: CapdagCli.shortFlags
-// Source: CapdagCli/Cli.lean:502:1
+// Source: CapdagCli/Cli.lean:505:1
 static C_l_CapdagCli_dshortFlags_d__closed__13: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dshortFlags_d__closed__13__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dshortFlags_d__closed__12();
@@ -12320,7 +12366,7 @@ pub(crate) unsafe fn l_CapdagCli_dshortFlags_d__closed__13() -> Obj {
 
 // Lean: CapdagCli.shortFlags._closed_14
 // Compiled from: CapdagCli.shortFlags
-// Source: CapdagCli/Cli.lean:502:1
+// Source: CapdagCli/Cli.lean:505:1
 static C_l_CapdagCli_dshortFlags_d__closed__14: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dshortFlags_d__closed__14__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dshortFlags_d__closed__13();
@@ -12337,7 +12383,7 @@ pub(crate) unsafe fn l_CapdagCli_dshortFlags_d__closed__14() -> Obj {
 
 // Lean: CapdagCli.shortFlags._closed_2
 // Compiled from: CapdagCli.shortFlags
-// Source: CapdagCli/Cli.lean:502:1
+// Source: CapdagCli/Cli.lean:505:1
 static C_l_CapdagCli_dshortFlags_d__closed__2: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dshortFlags_d__closed__2__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"-V", 2);
@@ -12350,7 +12396,7 @@ pub(crate) unsafe fn l_CapdagCli_dshortFlags_d__closed__2() -> Obj {
 
 // Lean: CapdagCli.shortFlags._closed_3
 // Compiled from: CapdagCli.shortFlags
-// Source: CapdagCli/Cli.lean:502:1
+// Source: CapdagCli/Cli.lean:505:1
 static C_l_CapdagCli_dshortFlags_d__closed__3: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dshortFlags_d__closed__3__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dglobalFlags_d__closed__8();
@@ -12367,7 +12413,7 @@ pub(crate) unsafe fn l_CapdagCli_dshortFlags_d__closed__3() -> Obj {
 
 // Lean: CapdagCli.shortFlags._closed_4
 // Compiled from: CapdagCli.shortFlags
-// Source: CapdagCli/Cli.lean:502:1
+// Source: CapdagCli/Cli.lean:505:1
 static C_l_CapdagCli_dshortFlags_d__closed__4: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dshortFlags_d__closed__4__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"-v", 2);
@@ -12380,7 +12426,7 @@ pub(crate) unsafe fn l_CapdagCli_dshortFlags_d__closed__4() -> Obj {
 
 // Lean: CapdagCli.shortFlags._closed_5
 // Compiled from: CapdagCli.shortFlags
-// Source: CapdagCli/Cli.lean:502:1
+// Source: CapdagCli/Cli.lean:505:1
 static C_l_CapdagCli_dshortFlags_d__closed__5: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dshortFlags_d__closed__5__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dglobalFlags_d__closed__5();
@@ -12397,7 +12443,7 @@ pub(crate) unsafe fn l_CapdagCli_dshortFlags_d__closed__5() -> Obj {
 
 // Lean: CapdagCli.shortFlags._closed_6
 // Compiled from: CapdagCli.shortFlags
-// Source: CapdagCli/Cli.lean:502:1
+// Source: CapdagCli/Cli.lean:505:1
 static C_l_CapdagCli_dshortFlags_d__closed__6: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dshortFlags_d__closed__6__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"-q", 2);
@@ -12410,7 +12456,7 @@ pub(crate) unsafe fn l_CapdagCli_dshortFlags_d__closed__6() -> Obj {
 
 // Lean: CapdagCli.shortFlags._closed_7
 // Compiled from: CapdagCli.shortFlags
-// Source: CapdagCli/Cli.lean:502:1
+// Source: CapdagCli/Cli.lean:505:1
 static C_l_CapdagCli_dshortFlags_d__closed__7: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dshortFlags_d__closed__7__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dglobalFlags_d__closed__6();
@@ -12427,7 +12473,7 @@ pub(crate) unsafe fn l_CapdagCli_dshortFlags_d__closed__7() -> Obj {
 
 // Lean: CapdagCli.shortFlags._closed_8
 // Compiled from: CapdagCli.shortFlags
-// Source: CapdagCli/Cli.lean:502:1
+// Source: CapdagCli/Cli.lean:505:1
 static C_l_CapdagCli_dshortFlags_d__closed__8: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dshortFlags_d__closed__8__init() -> Obj {
     let x_1: Obj = rt::lean_mk_string_unchecked(b"-o", 2);
@@ -12440,7 +12486,7 @@ pub(crate) unsafe fn l_CapdagCli_dshortFlags_d__closed__8() -> Obj {
 
 // Lean: CapdagCli.shortFlags._closed_9
 // Compiled from: CapdagCli.shortFlags
-// Source: CapdagCli/Cli.lean:502:1
+// Source: CapdagCli/Cli.lean:505:1
 static C_l_CapdagCli_dshortFlags_d__closed__9: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dshortFlags_d__closed__9__init() -> Obj {
     let x_1: Obj = l_CapdagCli_dcommandTable_d__closed__22();
@@ -12466,7 +12512,7 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dshowing(x_1: Obj, x_2: Obj, x_3: Ob
         let x_7: u8 = l_CapdagCli_dmachineMissing(x_1, x_6);
         match x_7 {
             0 => {
-                let x_8: Obj = rt::lean_ctor_get(x_1, 4);
+                let x_8: Obj = rt::lean_ctor_get(x_1, 6);
                 rt::lean_inc_ref(x_8);
                 rt::lean_dec_ref(x_1);
                 let x_9: Obj = rt::lean_ctor_get(x_2, 0);
@@ -12492,10 +12538,12 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dshowing(x_1: Obj, x_2: Obj, x_3: Ob
                 }
             }
             _ => {
-                rt::lean_dec_ref(x_2);
-                rt::lean_dec_ref(x_1);
-                let x_12: Obj = l_CapdagCli_dshowing_d__closed__2();
-                return x_12;
+                let x_12: Obj = l_CapdagCli_dmissingMachine(x_1, x_2);
+                let x_13: Obj = rt::lean_alloc_ctor(27, 1, 0);
+                rt::lean_ctor_set(x_13, 0, x_12);
+                let x_14: Obj = rt::lean_alloc_ctor(0, 1, 0);
+                rt::lean_ctor_set(x_14, 0, x_13);
+                return x_14;
             }
         }
     }
@@ -12525,36 +12573,6 @@ unsafe fn l_CapdagCli_dshowing_d__closed__0__init() -> Obj {
 #[inline]
 pub(crate) unsafe fn l_CapdagCli_dshowing_d__closed__0() -> Obj {
     C_l_CapdagCli_dshowing_d__closed__0.get(l_CapdagCli_dshowing_d__closed__0__init)
-}
-
-// Lean: CapdagCli.showing._closed_1
-// Compiled from: CapdagCli.showing
-// Source: CapdagCli/Cli.lean:319:1
-static C_l_CapdagCli_dshowing_d__closed__1: rt::LazyObj = rt::LazyObj::new();
-unsafe fn l_CapdagCli_dshowing_d__closed__1__init() -> Obj {
-    let x_1: Obj = rt::lean_box(20);
-    let x_2: Obj = rt::lean_alloc_ctor(27, 1, 0);
-    rt::lean_ctor_set(x_2, 0, x_1);
-    return x_2;
-}
-#[inline]
-pub(crate) unsafe fn l_CapdagCli_dshowing_d__closed__1() -> Obj {
-    C_l_CapdagCli_dshowing_d__closed__1.get(l_CapdagCli_dshowing_d__closed__1__init)
-}
-
-// Lean: CapdagCli.showing._closed_2
-// Compiled from: CapdagCli.showing
-// Source: CapdagCli/Cli.lean:319:1
-static C_l_CapdagCli_dshowing_d__closed__2: rt::LazyObj = rt::LazyObj::new();
-unsafe fn l_CapdagCli_dshowing_d__closed__2__init() -> Obj {
-    let x_1: Obj = l_CapdagCli_dshowing_d__closed__1();
-    let x_2: Obj = rt::lean_alloc_ctor(0, 1, 0);
-    rt::lean_ctor_set(x_2, 0, x_1);
-    return x_2;
-}
-#[inline]
-pub(crate) unsafe fn l_CapdagCli_dshowing_d__closed__2() -> Obj {
-    C_l_CapdagCli_dshowing_d__closed__2.get(l_CapdagCli_dshowing_d__closed__2__init)
 }
 
 // Lean: CapdagCli.viewLine

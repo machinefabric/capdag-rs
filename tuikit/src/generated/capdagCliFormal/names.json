@@ -1350,6 +1350,24 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.Refusal.bracketless",
+    "kind": "constructor",
+    "rust_path": "Refusal::Bracketless",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Refusal.bracketless.p",
+    "kind": "field",
+    "rust_path": "Refusal::Bracketless.p",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Refusal.bracketlessMachine",
+    "kind": "constructor",
+    "rust_path": "Refusal::BracketlessMachine",
+    "renamed": true
+  },
+  {
     "lean_name": "CapdagCli.Refusal.offline",
     "kind": "constructor",
     "rust_path": "Refusal::Offline",
@@ -1824,9 +1842,21 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.World.fileIsNotation",
+    "kind": "field",
+    "rust_path": "World.file_is_notation",
+    "renamed": true
+  },
+  {
     "lean_name": "CapdagCli.World.machineFile",
     "kind": "field",
     "rust_path": "World.machine_file",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.World.machineIsNotation",
+    "kind": "field",
+    "rust_path": "World.machine_is_notation",
     "renamed": true
   },
   {

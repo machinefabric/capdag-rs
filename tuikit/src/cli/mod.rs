@@ -247,7 +247,7 @@ pub async fn run_command_line(argv: Vec<String>, host: std::sync::Arc<dyn Host>)
     }
     let outcome = match ctx::bind_fabric(host.as_ref(), cli.global.fabric.first().map(String::as_str)) {
         Ok(()) => {
-            let ctx = Ctx::new(term, cli.global.offline, host, cli.global.fabric.clone());
+            let ctx = Ctx::new(term, cli.global.offline, host, cli.global.fabric.clone(), argv.clone());
             dispatch(&ctx, cli.command).await
         }
         Err(error) => Err(error),
@@ -299,6 +299,43 @@ fn invocation_of(argv: &[String], kind: clap::error::ErrorKind) -> f::Invocation
 /// a help command, or a line the parser could not read.
 fn exit_without_world(invocation: f::Invocation) -> i32 {
     f::exit_of(&f::cli(ctx_free_world(), invocation)).expect("help, the version and a line not read each end the command")
+}
+
+/// The line as typed, with `token` written as a machine in brackets where a
+/// machine goes: first after the command's name, the rest of the line as it
+/// was. None when `token` is no argument after the command's name.
+pub fn with_brackets(argv: &[String], token: &str) -> Option<String> {
+    let mut words: Vec<String> = argv.iter().skip(1).cloned().collect();
+    let command = command_word_at(&words)?;
+    let at = words.iter().skip(command + 1).position(|word| word == token)? + command + 1;
+    words.remove(at);
+    words.insert(command + 1, format!("[{token}]"));
+    Some(format!("capdag {}", shell_line(&words)))
+}
+
+/// The command's name, as the line gives it.
+pub fn command_name(argv: &[String]) -> Option<String> {
+    let words: Vec<String> = argv.iter().skip(1).cloned().collect();
+    command_word_at(&words).map(|at| words[at].clone())
+}
+
+/// Where the command's name is among a line's words (the program's name left
+/// out): the first word that is no flag, nor the value of a flag every command
+/// takes.
+fn command_word_at(words: &[String]) -> Option<usize> {
+    let mut at = 0;
+    while at < words.len() {
+        let word = &words[at];
+        if word == "--fabric" || word == "--color" {
+            at += 2;
+            continue;
+        }
+        if !word.starts_with('-') {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
 }
 
 /// The words of a line that name its command: every word before the first

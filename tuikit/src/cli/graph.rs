@@ -212,7 +212,9 @@ pub async fn view(ctx: &Ctx, args: ViewArgs) -> CliResult<Exit> {
             let resolved = world.machine(index(&m.base)).and_then(MachineFacts::resolved).expect("a machine shown resolves");
             return draw(ctx, &world.registry, resolved, Format::Text, None).await;
         }
-        f::CliVerdict::Refused { r: f::CliRefusal::Line { r } } if !matches!(r, f::Refusal::NoSuchMachine) => {
+        f::CliVerdict::Refused { r: f::CliRefusal::Line { r } }
+            if !matches!(r, f::Refusal::NoSuchMachine | f::Refusal::BracketlessMachine) =>
+        {
             let state = super::explain::showing_state(&m);
             return Err(super::say::line_verdict_error(ctx, &mut world, &state, &inputs, &verdict).await);
         }

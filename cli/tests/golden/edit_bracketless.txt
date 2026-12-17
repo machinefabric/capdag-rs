@@ -1,0 +1,7 @@
+$ capdag edit 'doc -> shout -> loud'
+exit: 2
+--- stdout ---
+--- stderr ---
+error: doc -> shout -> loud: no machine file has that name, and it reads as a machine written without its brackets
+  a machine on the command line is written in brackets; without them it is a file's name
+hint: view it: capdag view '[doc -> shout -> loud]'; to edit it, write it to a .machine file first

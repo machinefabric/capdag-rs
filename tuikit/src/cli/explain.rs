@@ -53,6 +53,14 @@ pub fn showing_error(world: &World<'_>, m: &f::Written, verdict: &f::CliVerdict)
             .hint(NO_SUCH_MACHINE_HINT),
             verdict,
         ),
+        f::CliVerdict::Refused { r: f::CliRefusal::Line { r: f::Refusal::BracketlessMachine } } => super::say::with_exit(
+            super::say::bracketless(
+                world.ctx,
+                &world.tables.machines[base].shown(),
+                &f::refusal::says(f::Refusal::BracketlessMachine),
+            ),
+            verdict,
+        ),
         other => super::ends(other)
             .unwrap_or_else(|| CliError::failed("a machine was shown, and said to have failed").hint("report it")),
     }
@@ -88,7 +96,8 @@ pub async fn explain(ctx: &Ctx, world: &mut World<'_>, state: &RunState, plannin
             Ok(Exit::Ok)
         }
         (f::CliVerdict::Is { v: f::Verdict::Unresolved }, Some(m))
-        | (f::CliVerdict::Refused { r: f::CliRefusal::Line { r: f::Refusal::NoSuchMachine } }, Some(m)) => {
+        | (f::CliVerdict::Refused { r: f::CliRefusal::Line { r: f::Refusal::NoSuchMachine } }, Some(m))
+        | (f::CliVerdict::Refused { r: f::CliRefusal::Line { r: f::Refusal::BracketlessMachine } }, Some(m)) => {
             Err(showing_error(world, m, &verdict))
         }
         _ => Err(super::say::line_verdict_error(ctx, world, state, &[], &verdict).await),
