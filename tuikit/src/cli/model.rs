@@ -55,8 +55,8 @@ pub fn placeholder(command: &Command) -> f::Command {
     match command {
         Command::List => f::Command::ModelList,
         Command::Search { pick, .. } => f::Command::ModelSearch { pick: *pick, found: f::Choices::None },
-        Command::Pull { .. } => f::Command::ModelPull { spec_valid: true },
-        Command::Remove { .. } => f::Command::ModelRemove { spec_valid: true, on_machine: true },
+        Command::Pull { .. } => f::Command::ModelPull { spec_valid: true, meant: false },
+        Command::Remove { .. } => f::Command::ModelRemove { spec_valid: true, meant: false, on_machine: true },
     }
 }
 
@@ -82,13 +82,42 @@ fn is_spec(spec: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// A spec the model refused as no spec, said with it.
-fn not_a_spec(spec: &str, verdict: &f::CliVerdict) -> CliError {
-    super::say::with_exit(
-        CliError::usage(format!("'{spec}': {}", f::says(&f::CliRefusal::NotAModelSpec)))
-            .hint("find one with: capdag model search <words>"),
-        verdict,
-    )
+/// The spec a name that is none was most likely meant to be: `<owner>/<repo>`
+/// written without `hf:`, or a model's HuggingFace page.
+fn spec_meant(spec: &str) -> Option<String> {
+    let path = spec
+        .strip_prefix("https://huggingface.co/")
+        .or_else(|| spec.strip_prefix("http://huggingface.co/"))
+        .or_else(|| spec.strip_prefix("huggingface.co/"))
+        .unwrap_or(spec);
+    let parts: Vec<&str> = path.trim_end_matches('/').split('/').filter(|p| !p.is_empty()).collect();
+    let meant = match parts.as_slice() {
+        [owner, repo] => format!("hf:{owner}/{repo}"),
+        // A page of a file in it: …/<owner>/<repo>/blob/<branch>/<file>.
+        [owner, repo, "blob" | "resolve", _, file @ ..] if !file.is_empty() => {
+            format!("hf:{owner}/{repo}?include={}", file.join("/"))
+        }
+        _ => return None,
+    };
+    is_spec(&meant).then_some(meant)
+}
+
+/// A spec the model refused as no spec, said with it: with the line naming
+/// the spec it reads as, when the model says it reads as one.
+fn not_a_spec(ctx: &Ctx, spec: &str, verdict: &f::CliVerdict) -> CliError {
+    let refusal = match verdict {
+        f::CliVerdict::Refused { r } => r.clone(),
+        _ => f::CliRefusal::NotAModelSpec { meant: false },
+    };
+    let error = CliError::usage(format!("'{spec}': {}", f::says(&refusal)));
+    let error = match (&refusal, spec_meant(spec)) {
+        (f::CliRefusal::NotAModelSpec { meant: true }, Some(meant)) => error.hint(format!(
+            "the spec it reads as: {}",
+            super::Retyped::of(&ctx.argv).replacing(spec, &meant).line()
+        )),
+        _ => error.hint("find one with: capdag model search <words>"),
+    };
+    super::say::with_exit(error, verdict)
 }
 
 /// The models the model cartridge knows on this machine, as `list-models`
@@ -245,9 +274,9 @@ async fn search(ctx: &Ctx, query: String, limit: u32, pick: bool) -> CliResult<E
 }
 
 async fn pull(ctx: &Ctx, spec: &str) -> CliResult<Exit> {
-    let verdict = ctx.decide(f::Command::ModelPull { spec_valid: is_spec(spec) }, false);
-    if let f::CliVerdict::Refused { r: f::CliRefusal::NotAModelSpec } = verdict {
-        return Err(not_a_spec(spec, &verdict));
+    let verdict = ctx.decide(f::Command::ModelPull { spec_valid: is_spec(spec), meant: spec_meant(spec).is_some() }, false);
+    if let f::CliVerdict::Refused { r: f::CliRefusal::NotAModelSpec { .. } } = verdict {
+        return Err(not_a_spec(ctx, spec, &verdict));
     }
     if let Some(error) = super::ends(&verdict) {
         return Err(error);
@@ -295,9 +324,9 @@ async fn remove(ctx: &Ctx, spec: &str) -> CliResult<Exit> {
             .await?
             .iter()
             .any(|model| model["model_spec"].as_str().is_some_and(|have| names(spec, have)));
-    let verdict = ctx.decide(f::Command::ModelRemove { spec_valid, on_machine }, false);
+    let verdict = ctx.decide(f::Command::ModelRemove { spec_valid, meant: spec_meant(spec).is_some(), on_machine }, false);
     match &verdict {
-        f::CliVerdict::Refused { r: f::CliRefusal::NotAModelSpec } => return Err(not_a_spec(spec, &verdict)),
+        f::CliVerdict::Refused { r: f::CliRefusal::NotAModelSpec { .. } } => return Err(not_a_spec(ctx, spec, &verdict)),
         f::CliVerdict::Refused { r: f::CliRefusal::NotOnMachine } => {
             return Err(super::say::with_exit(
                 CliError::usage(format!("'{spec}': {}", f::says(&f::CliRefusal::NotOnMachine))),

@@ -615,10 +615,30 @@ static CASES: &[Case] = &[
     Case::pipes("run_arrow_misspelled_json", &["--json", "run", "[doc => shout => loud]", "in.txt", DEV, CARTRIDGE]),
     Case::pipes("run_input_file_unnamed", &["run", "upper.machine", "--input", "in.txt", DEV, CARTRIDGE]),
     Case::pipes("run_input_file_unnamed_json", &["--json", "run", "upper.machine", "--input", "in.txt", DEV, CARTRIDGE]),
+    Case::pipes("info_near", &["info", "shuot"]),
+    Case::pipes("info_near_json", &["--json", "info", "shuot"]),
+    Case::pipes("info_file", &["info", "in.txt"]),
+    Case::pipes("info_file_json", &["--json", "info", "in.txt"]),
+    Case::pipes("model_pull_without_hf", &["model", "pull", "owner/repo"]),
+    Case::pipes("model_pull_without_hf_json", &["--json", "model", "pull", "owner/repo"]),
+    Case::pipes("model_pull_page", &["model", "pull", "https://huggingface.co/owner/repo"]),
+    Case::pipes("model_pull_page_json", &["--json", "model", "pull", "https://huggingface.co/owner/repo"]),
+    Case { name: "run_input_unread", mode: Mode::Pipes, bound: None, args: &["run", "upper.machine", DEV, CARTRIDGE], stdin: Some("hello brave world"), steps: &[] },
+    Case { name: "run_input_unread_json", mode: Mode::Pipes, bound: None, args: &["--json", "run", "upper.machine", DEV, CARTRIDGE], stdin: Some("hello brave world"), steps: &[] },
+];
+
+/// The cases whose refusal offers lines that need the network or a model to
+/// succeed: each gets past the refusal it was offered by.
+const OFFERED_PAST: &[&str] = &[
+    "model_pull_without_hf",
+    "model_pull_page",
 ];
 
 /// The cases whose refusal offers lines to type, each of which runs.
 const OFFERED: &[&str] = &[
+    "info_near",
+    "info_file",
+    "run_input_unread",
     "run_from_typo",
     "run_from_dotted",
     "run_from_file_name",
@@ -1600,6 +1620,46 @@ fn test24072_run_input_file_unnamed() { golden("test24072_run_input_file_unnamed
 #[test]
 fn test24073_run_input_file_unnamed_json() { golden("test24073_run_input_file_unnamed_json", "run_input_file_unnamed_json") }
 
+// TEST24075: info of a name a typo away from a capability's is said so, with the line naming it.
+#[test]
+fn test24075_info_near() { golden("test24075_info_near", "info_near") }
+
+// TEST24076: info of a name a typo away from a capability's is said so, with the line naming it (--json).
+#[test]
+fn test24076_info_near_json() { golden("test24076_info_near_json", "info_near_json") }
+
+// TEST24077: info of a file is said to be one, with its dry run.
+#[test]
+fn test24077_info_file() { golden("test24077_info_file", "info_file") }
+
+// TEST24078: info of a file is said to be one, with its dry run (--json).
+#[test]
+fn test24078_info_file_json() { golden("test24078_info_file_json", "info_file_json") }
+
+// TEST24079: a model spec written without hf: is said so, with the line naming the spec.
+#[test]
+fn test24079_model_pull_without_hf() { golden("test24079_model_pull_without_hf", "model_pull_without_hf") }
+
+// TEST24080: a model spec written without hf: is said so, with the line naming the spec (--json).
+#[test]
+fn test24080_model_pull_without_hf_json() { golden("test24080_model_pull_without_hf_json", "model_pull_without_hf_json") }
+
+// TEST24081: a model's page given as a spec is said so, with the line naming the spec it is.
+#[test]
+fn test24081_model_pull_page() { golden("test24081_model_pull_page", "model_pull_page") }
+
+// TEST24082: a model's page given as a spec is said so, with the line naming the spec it is (--json).
+#[test]
+fn test24082_model_pull_page_json() { golden("test24082_model_pull_page_json", "model_pull_page_json") }
+
+// TEST24083: an input given nothing while stdin is piped and unread is answered with the line giving it stdin.
+#[test]
+fn test24083_run_input_unread() { golden("test24083_run_input_unread", "run_input_unread") }
+
+// TEST24084: an input given nothing while stdin is piped and unread is answered with the line giving it stdin (--json).
+#[test]
+fn test24084_run_input_unread_json() { golden("test24084_run_input_unread_json", "run_input_unread_json") }
+
 /// The words of a line as a POSIX shell reads them: bare words, and words in
 /// single quotes, `'\\''` putting a quote inside one, as capdag quotes them.
 fn shell_words(line: &str) -> Vec<String> {
@@ -1693,6 +1753,21 @@ fn test24055_every_line_a_refusal_offers_runs() {
         assert!(matches!(code, Some(1) | Some(2)), "{name} is refused\n{stderr}");
         for line in offered(&stderr) {
             runs_as_printed("test24055_every_line_a_refusal_offers_runs", &scratch, &line, case.stdin);
+        }
+    }
+    for name in OFFERED_PAST {
+        let case = case(name);
+        let scratch = Scratch::new();
+        let argv = scratch.argv(case.args);
+        let (code, _, stderr, _) = run_on_pipes(scratch.command("test24055_every_line_a_refusal_offers_runs", &argv), case.stdin);
+        let stderr = stderr.unwrap_or_default();
+        assert_eq!(code, Some(2), "{name} is refused\n{stderr}");
+        let refused = stderr.lines().next().unwrap_or_default().to_string();
+        for line in offered(&stderr) {
+            let words = shell_words(&line);
+            let (_, _, after, _) = run_on_pipes(scratch.command("test24055_every_line_a_refusal_offers_runs", &words), case.stdin);
+            let after = after.unwrap_or_default();
+            assert!(!after.contains(&refused), "`{line}` gets past `{refused}`\n{after}");
         }
     }
 }

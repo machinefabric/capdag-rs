@@ -1,0 +1,7 @@
+$ capdag --json info shuot
+exit: 2
+--- stdout ---
+{"context":[],"exit":2,"hint":"did you mean shout: capdag --json info shout","problem":"'shuot': nothing of that name: see capdag caps, capdag cartridge list","type":"error"}
+--- stderr ---
+error: 'shuot': nothing of that name: see capdag caps, capdag cartridge list
+hint: did you mean shout: capdag --json info shout

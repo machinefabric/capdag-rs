@@ -1,0 +1,7 @@
+$ capdag info in.txt
+exit: 2
+--- stdout ---
+--- stderr ---
+error: 'in.txt': nothing of that name: see capdag caps, capdag cartridge list
+  in.txt is a file: info names capabilities and media types
+hint: what it can become: capdag run in.txt --dry-run

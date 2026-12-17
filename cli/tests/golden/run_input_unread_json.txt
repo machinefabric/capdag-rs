@@ -1,0 +1,10 @@
+$ capdag --json run upper.machine --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+{"flag":"--input doc=","forms":"@<file>, - for stdin, or text","of":"the input doc (enc=utf8)","type":"choice","value":null}
+{"context":["stdin is piped, and nothing on the line reads it","give it: --input doc=<value>, where the value is @<file>, - for stdin, or text"],"exit":2,"hint":"give it stdin: capdag --json run upper.machine --dev-bin <cartridge> --input doc=-","problem":"the input doc (enc=utf8) is given nothing, and nobody to ask","type":"error"}
+--- stderr ---
+error: the input doc (enc=utf8) is given nothing, and nobody to ask
+  stdin is piped, and nothing on the line reads it
+  give it: --input doc=<value>, where the value is @<file>, - for stdin, or text
+hint: give it stdin: capdag --json run upper.machine --dev-bin <cartridge> --input doc=-

@@ -565,7 +565,20 @@ async fn named(ctx: &Ctx, world: &mut World<'_>, state: &RunState, positionals: 
             Ok(m) => {
                 let resolved = world.machine(m).and_then(MachineFacts::resolved).expect("asked of a machine that resolves");
                 let input = &resolved.inputs[index(j)];
-                ask::named_value(ctx, &ask::ValueQuestion::input(&input.name, &unnamed.name(names::media(&world.registry, &input.media_urn), &input.media_urn.to_string())))
+                let error = ask::named_value(ctx, &ask::ValueQuestion::input(&input.name, &unnamed.name(names::media(&world.registry, &input.media_urn), &input.media_urn.to_string())));
+                // Data piped in that nothing on the line reads is what the
+                // input was most likely meant to be given.
+                let reads_stdin = state.line.inputs.0.contains(&f::Positional::Stdin)
+                    || state.line.named.0.iter().any(|(_, value)| *value == f::Value::Stdin);
+                if world.stdin_piped && !reads_stdin {
+                    let given = error.hint.clone().unwrap_or_default();
+                    error.context("stdin is piped, and nothing on the line reads it").context(given).hint(format!(
+                        "give it stdin: {}",
+                        super::Retyped::of(&world.ctx.argv).adding(&["--input", &format!("{}=-", input.name)]).line()
+                    ))
+                } else {
+                    error
+                }
             }
             Err(error) => error,
         },

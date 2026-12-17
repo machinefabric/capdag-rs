@@ -246,9 +246,9 @@ async fn install(ctx: &Ctx, name: &str) -> CliResult<Exit> {
         (f::CliVerdict::Is { v: f::Verdict::Nothing { .. } }, Target::Capability { alias, .. }) => {
             return Err(super::say::with_exit(CliError::failed(format!("no cartridge in the registry provides {alias}")), &verdict))
         }
-        (f::CliVerdict::Refused { r: f::CliRefusal::NoSuchName }, _) => {
+        (f::CliVerdict::Refused { r: r @ f::CliRefusal::NoSuchName { .. } }, _) => {
             return Err(super::say::with_exit(
-                CliError::usage(format!("'{name}': {}", f::says(&f::CliRefusal::NoSuchName)))
+                CliError::usage(format!("'{name}': {}", f::says(r)))
                     .hint("see the cartridges with: capdag cartridge list; find a capability with: capdag caps"),
                 &verdict,
             ))

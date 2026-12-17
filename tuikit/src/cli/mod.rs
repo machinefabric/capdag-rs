@@ -481,7 +481,7 @@ async fn dispatch(ctx: &Ctx, command: Command) -> CliResult<Exit> {
         Command::Caps(args) => {
             Some(f::Command::Caps { pick: args.pick, types_known: true, type_cues: f::list(Vec::new()), found: f::Choices::None })
         }
-        Command::Info(args) => Some(f::Command::Info { all_known: true, no_cache: args.no_cache }),
+        Command::Info(args) => Some(f::Command::Info { all_known: true, no_cache: args.no_cache, cues: f::list(Vec::new()) }),
         Command::Run(_) => {
             Some(f::Command::Run { l: f::no_run_line(), planning_flags: false, mode: f::RunMode::Run, w: none() })
         }

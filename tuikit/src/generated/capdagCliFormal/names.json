@@ -72,6 +72,12 @@
     "renamed": false
   },
   {
+    "lean_name": "CapdagCli.InfoCue",
+    "kind": "type",
+    "rust_path": "InfoCue",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.InstallTarget",
     "kind": "type",
     "rust_path": "InstallTarget",
@@ -528,6 +534,12 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.CliRefusal.noSuchName.cues",
+    "kind": "field",
+    "rust_path": "CliRefusal::NoSuchName.cues",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.CliRefusal.widthWithoutText",
     "kind": "constructor",
     "rust_path": "CliRefusal::WidthWithoutText",
@@ -574,6 +586,12 @@
     "kind": "constructor",
     "rust_path": "CliRefusal::NotAModelSpec",
     "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.CliRefusal.notAModelSpec.meant",
+    "kind": "field",
+    "rust_path": "CliRefusal::NotAModelSpec.meant",
+    "renamed": false
   },
   {
     "lean_name": "CapdagCli.CliRefusal.notOnMachine",
@@ -750,6 +768,12 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.Command.info.cues",
+    "kind": "field",
+    "rust_path": "Command::Info.cues",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.Command.run",
     "kind": "constructor",
     "rust_path": "Command::Run",
@@ -924,6 +948,12 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.Command.modelPull.meant",
+    "kind": "field",
+    "rust_path": "Command::ModelPull.meant",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.Command.modelRemove",
     "kind": "constructor",
     "rust_path": "Command::ModelRemove",
@@ -934,6 +964,12 @@
     "kind": "field",
     "rust_path": "Command::ModelRemove.spec_valid",
     "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Command.modelRemove.meant",
+    "kind": "field",
+    "rust_path": "Command::ModelRemove.meant",
+    "renamed": false
   },
   {
     "lean_name": "CapdagCli.Command.modelRemove.onMachine",
@@ -1095,6 +1131,18 @@
     "lean_name": "CapdagCli.HelpTopic.command",
     "kind": "constructor",
     "rust_path": "HelpTopic::Command",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.InfoCue.near",
+    "kind": "constructor",
+    "rust_path": "InfoCue::Near",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.InfoCue.file",
+    "kind": "constructor",
+    "rust_path": "InfoCue::File",
     "renamed": true
   },
   {
