@@ -1,0 +1,8 @@
+$ capdag --json run upper.machine --input dc=@in.txt --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+{"context":["its inputs: doc (enc=utf8)"],"exit":2,"hint":"did you mean doc: capdag --json run upper.machine --input doc=@in.txt --dev-bin <cartridge>","problem":"'dc': --input or --live names no input of the machine: see capdag run <machine> --explain","type":"error"}
+--- stderr ---
+error: 'dc': --input or --live names no input of the machine: see capdag run <machine> --explain
+  its inputs: doc (enc=utf8)
+hint: did you mean doc: capdag --json run upper.machine --input doc=@in.txt --dev-bin <cartridge>

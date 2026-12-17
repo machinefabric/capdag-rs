@@ -1,0 +1,8 @@
+$ capdag --json run upper.machine --input in.txt --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+{"context":["in.txt is a file: --input names the input it goes to, and @ reads a file"],"exit":2,"hint":"give it by position, or by name: --input <name>=@in.txt","problem":"--input 'in.txt' is not <name>=<value>","type":"error"}
+--- stderr ---
+error: --input 'in.txt' is not <name>=<value>
+  in.txt is a file: --input names the input it goes to, and @ reads a file
+hint: give it by position, or by name: --input <name>=@in.txt

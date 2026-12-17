@@ -93,6 +93,13 @@ pub fn value(flag: &str, name: &str, given: &str) -> CliResult<Vec<u8>> {
 pub fn pair<'a>(flag: &str, given: &'a str) -> CliResult<(&'a str, &'a str)> {
     match given.split_once('=') {
         Some((name, value)) if !name.is_empty() => Ok((name, value)),
+        // A file given where a name goes: it is given by position, or by name
+        // with `@` before it.
+        _ if !given.contains('=') && Path::new(given).exists() => {
+            Err(CliError::usage(format!("{flag} '{given}' is not <name>=<value>"))
+                .context(format!("{given} is a file: {flag} names the input it goes to, and @ reads a file"))
+                .hint(format!("give it by position, or by name: {flag} <name>=@{given}")))
+        }
         _ => Err(CliError::usage(format!("{flag} '{given}' is not <name>=<value>"))
             .hint(format!("for example: {flag} doc=@report.pdf"))),
     }

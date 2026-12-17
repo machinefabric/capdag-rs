@@ -661,7 +661,7 @@
     "CapdagCli.Line",
     "CapdagCli.Cli"
   ],
-  "declarations": 1892,
+  "declarations": 1981,
   "exports": [
     {
       "lean_name": "CapdagCli.Choices.ofCandidates",
@@ -682,42 +682,42 @@
       "module": "CapdagCli.Cli",
       "rust_path": "cli_refusal::says",
       "lean_type": "CapdagCli.CliRefusal → String",
-      "source": "CapdagCli/Cli.lean:266:1"
+      "source": "CapdagCli/Cli.lean:271:1"
     },
     {
       "lean_name": "CapdagCli.CliVerdict.exit",
       "module": "CapdagCli.Cli",
       "rust_path": "cli_verdict::exit",
       "lean_type": "CapdagCli.CliVerdict → Option Nat",
-      "source": "CapdagCli/Cli.lean:462:1"
+      "source": "CapdagCli/Cli.lean:469:1"
     },
     {
       "lean_name": "CapdagCli.Command.fetches",
       "module": "CapdagCli.Cli",
       "rust_path": "command::fetches",
       "lean_type": "CapdagCli.Command → Bool",
-      "source": "CapdagCli/Cli.lean:334:1"
+      "source": "CapdagCli/Cli.lean:340:1"
     },
     {
       "lean_name": "CapdagCli.Command.readsFabric",
       "module": "CapdagCli.Cli",
       "rust_path": "command::reads_fabric",
       "lean_type": "CapdagCli.Command → Bool",
-      "source": "CapdagCli/Cli.lean:344:1"
+      "source": "CapdagCli/Cli.lean:350:1"
     },
     {
       "lean_name": "CapdagCli.Refusal.says",
       "module": "CapdagCli.Line",
       "rust_path": "refusal::says",
       "lean_type": "CapdagCli.Refusal → String",
-      "source": "CapdagCli/Line.lean:488:1"
+      "source": "CapdagCli/Line.lean:525:1"
     },
     {
       "lean_name": "CapdagCli.RunLine.written",
       "module": "CapdagCli.Line",
       "rust_path": "run_line::written",
       "lean_type": "CapdagCli.World → CapdagCli.RunLine → CapdagCli.RunLine",
-      "source": "CapdagCli/Line.lean:967:1"
+      "source": "CapdagCli/Line.lean:1014:1"
     },
     {
       "lean_name": "CapdagCli.Terminal.canAsk",
@@ -731,98 +731,98 @@
       "module": "CapdagCli.Line",
       "rust_path": "verdict::exit",
       "lean_type": "CapdagCli.Verdict → Option Nat",
-      "source": "CapdagCli/Line.lean:897:1"
+      "source": "CapdagCli/Line.lean:944:1"
     },
     {
       "lean_name": "CapdagCli.cli",
       "module": "CapdagCli.Cli",
       "rust_path": "cli",
       "lean_type": "CapdagCli.CliWorld → CapdagCli.Invocation → CapdagCli.CliVerdict",
-      "source": "CapdagCli/Cli.lean:443:1"
+      "source": "CapdagCli/Cli.lean:449:1"
     },
     {
       "lean_name": "CapdagCli.commandAliases",
       "module": "CapdagCli.Cli",
       "rust_path": "command_aliases",
       "lean_type": "List (String × List String)",
-      "source": "CapdagCli/Cli.lean:505:1"
+      "source": "CapdagCli/Cli.lean:512:1"
     },
     {
       "lean_name": "CapdagCli.commandTable",
       "module": "CapdagCli.Cli",
       "rust_path": "command_table",
       "lean_type": "List (List String × List String)",
-      "source": "CapdagCli/Cli.lean:472:1"
+      "source": "CapdagCli/Cli.lean:479:1"
     },
     {
       "lean_name": "CapdagCli.decide_",
       "module": "CapdagCli.Cli",
       "rust_path": "decide",
       "lean_type": "CapdagCli.CliWorld → CapdagCli.Stage → CapdagCli.Choices → CapdagCli.CliVerdict → CapdagCli.CliVerdict",
-      "source": "CapdagCli/Cli.lean:312:1"
+      "source": "CapdagCli/Cli.lean:318:1"
     },
     {
       "lean_name": "CapdagCli.firstStop",
       "module": "CapdagCli.Line",
       "rust_path": "first_stop",
       "lean_type": "Bool → List CapdagCli.Entry → Option CapdagCli.Verdict",
-      "source": "CapdagCli/Line.lean:785:1"
+      "source": "CapdagCli/Line.lean:832:1"
     },
     {
       "lean_name": "CapdagCli.freeze",
       "module": "CapdagCli.Line",
       "rust_path": "freeze",
       "lean_type": "CapdagCli.World → CapdagCli.RunLine → CapdagCli.RunLine",
-      "source": "CapdagCli/Line.lean:959:1"
+      "source": "CapdagCli/Line.lean:1006:1"
     },
     {
       "lean_name": "CapdagCli.give",
       "module": "CapdagCli.Line",
       "rust_path": "give",
       "lean_type": "CapdagCli.World → CapdagCli.RunLine → CapdagCli.Stage → CapdagCli.Answer → CapdagCli.RunLine",
-      "source": "CapdagCli/Line.lean:989:1"
+      "source": "CapdagCli/Line.lean:1036:1"
     },
     {
       "lean_name": "CapdagCli.globalFlags",
       "module": "CapdagCli.Cli",
       "rust_path": "global_flags",
       "lean_type": "List String",
-      "source": "CapdagCli/Cli.lean:508:1"
+      "source": "CapdagCli/Cli.lean:515:1"
     },
     {
       "lean_name": "CapdagCli.globalRefusal",
       "module": "CapdagCli.Cli",
       "rust_path": "global_refusal",
       "lean_type": "CapdagCli.CliWorld → CapdagCli.Globals → Bool → Bool → Option CapdagCli.CliRefusal",
-      "source": "CapdagCli/Cli.lean:361:1"
+      "source": "CapdagCli/Cli.lean:367:1"
     },
     {
       "lean_name": "CapdagCli.hiddenCommands",
       "module": "CapdagCli.Cli",
       "rust_path": "hidden_commands",
       "lean_type": "List (List String)",
-      "source": "CapdagCli/Cli.lean:501:1"
+      "source": "CapdagCli/Cli.lean:508:1"
     },
     {
       "lean_name": "CapdagCli.ofLine",
       "module": "CapdagCli.Cli",
       "rust_path": "of_line",
       "lean_type": "CapdagCli.Verdict → CapdagCli.CliVerdict",
-      "source": "CapdagCli/Cli.lean:307:1"
+      "source": "CapdagCli/Cli.lean:313:1"
     },
     {
       "lean_name": "CapdagCli.pathCandidates",
       "module": "CapdagCli.Line",
       "rust_path": "path_candidates",
       "lean_type": "CapdagCli.World → CapdagCli.Written → CapdagCli.RunLine → Nat → List Nat",
-      "source": "CapdagCli/Line.lean:685:1"
+      "source": "CapdagCli/Line.lean:732:1"
     },
     {
       "lean_name": "CapdagCli.printsRerun",
       "module": "CapdagCli.Line",
       "rust_path": "prints_rerun",
       "lean_type": "CapdagCli.World → CapdagCli.RunLine → CapdagCli.RunLine → Bool",
-      "source": "CapdagCli/Line.lean:1029:1"
+      "source": "CapdagCli/Line.lean:1076:1"
     },
     {
       "lean_name": "CapdagCli.reachableFor",
@@ -843,28 +843,28 @@
       "module": "CapdagCli.Line",
       "rust_path": "refusal",
       "lean_type": "CapdagCli.RunLine → Option CapdagCli.Refusal",
-      "source": "CapdagCli/Line.lean:586:1"
+      "source": "CapdagCli/Line.lean:624:1"
     },
     {
       "lean_name": "CapdagCli.refusals",
       "module": "CapdagCli.Line",
       "rust_path": "refusals",
       "lean_type": "CapdagCli.RunLine → List CapdagCli.Refusal",
-      "source": "CapdagCli/Line.lean:570:1"
+      "source": "CapdagCli/Line.lean:608:1"
     },
     {
       "lean_name": "CapdagCli.rerun",
       "module": "CapdagCli.Line",
       "rust_path": "rerun",
       "lean_type": "CapdagCli.World → CapdagCli.RunLine → CapdagCli.RunLine",
-      "source": "CapdagCli/Line.lean:1018:1"
+      "source": "CapdagCli/Line.lean:1065:1"
     },
     {
       "lean_name": "CapdagCli.resolve",
       "module": "CapdagCli.Line",
       "rust_path": "resolve",
       "lean_type": "CapdagCli.World → Bool → CapdagCli.RunLine → CapdagCli.Verdict",
-      "source": "CapdagCli/Line.lean:874:1"
+      "source": "CapdagCli/Line.lean:921:1"
     },
     {
       "lean_name": "CapdagCli.settle",
@@ -878,14 +878,14 @@
       "module": "CapdagCli.Cli",
       "rust_path": "short_flags",
       "lean_type": "List (String × String)",
-      "source": "CapdagCli/Cli.lean:512:1"
+      "source": "CapdagCli/Cli.lean:519:1"
     },
     {
       "lean_name": "CapdagCli.stdinCandidates",
       "module": "CapdagCli.Line",
       "rust_path": "stdin_candidates",
       "lean_type": "CapdagCli.World → CapdagCli.Written → CapdagCli.RunLine → List Nat",
-      "source": "CapdagCli/Line.lean:695:1"
+      "source": "CapdagCli/Line.lean:742:1"
     }
   ]
 }

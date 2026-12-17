@@ -1,0 +1,8 @@
+$ capdag --json run - --from in.txt --to 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+{"context":["in.txt is a file's name: --from says what stdin holds, and a file is given to it with <"],"exit":2,"hint":"to read in.txt as txt: capdag --json run - --from txt --to 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge> < in.txt","problem":"'in.txt': --to or --from names no media type: see capdag caps","type":"error"}
+--- stderr ---
+error: 'in.txt': --to or --from names no media type: see capdag caps
+  in.txt is a file's name: --from says what stdin holds, and a file is given to it with <
+hint: to read in.txt as txt: capdag --json run - --from txt --to 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge> < in.txt

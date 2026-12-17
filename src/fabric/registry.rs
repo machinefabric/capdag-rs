@@ -1815,6 +1815,18 @@ impl FabricRegistry {
         Ok(failures)
     }
 
+    /// The name of every alias the pinned manifest lists, and of every alias
+    /// the cache holds: what a name can be checked against for a typo without
+    /// fetching a definition. Sorted, each once.
+    pub fn alias_names(&self) -> Result<Vec<String>, FabricRegistryError> {
+        let manifest = lock_cache(&self.manifest, "manifest")?;
+        let cached = lock_cache(&self.cached_aliases, "alias cache")?;
+        let mut names: Vec<String> = manifest.aliases.keys().chain(cached.keys()).cloned().collect();
+        names.sort();
+        names.dedup();
+        Ok(names)
+    }
+
     /// Warm the alias cache from the pinned manifest so the SYNCHRONOUS
     /// alias resolver (`resolve_alias_cached`, used by the machine-notation
     /// parser) finds every registered alias without a per-lookup network

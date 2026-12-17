@@ -1,0 +1,8 @@
+$ capdag --json run - --from .txt --to 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+{"context":["a type is named without the extension's dot: txt"],"exit":2,"hint":"did you mean txt: capdag --json run - --from txt --to 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge>","problem":"'.txt': --to or --from names no media type: see capdag caps","type":"error"}
+--- stderr ---
+error: '.txt': --to or --from names no media type: see capdag caps
+  a type is named without the extension's dot: txt
+hint: did you mean txt: capdag --json run - --from txt --to 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge>

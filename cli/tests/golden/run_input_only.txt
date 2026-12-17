@@ -1,0 +1,7 @@
+$ capdag run upper.machine --input text=@in.txt --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+--- stderr ---
+error: 'text': --input or --live names no input of the machine: see capdag run <machine> --explain
+  its inputs: doc (enc=utf8)
+hint: its one is doc: capdag run upper.machine --input doc=@in.txt --dev-bin <cartridge>

@@ -1,0 +1,7 @@
+$ capdag run upper.machine --input in.txt --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+--- stderr ---
+error: --input 'in.txt' is not <name>=<value>
+  in.txt is a file: --input names the input it goes to, and @ reads a file
+hint: give it by position, or by name: --input <name>=@in.txt
