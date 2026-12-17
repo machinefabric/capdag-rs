@@ -1,0 +1,7 @@
+$ capdag run in.txt --from txt --to 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+--- stderr ---
+error: --from says what - holds, and a file was given: a file's type is detected
+  in.txt is given by position, and what it is is detected from it
+hint: to say what in.txt is, give it as stdin: capdag run - --from txt --to 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge> < in.txt

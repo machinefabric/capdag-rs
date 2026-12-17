@@ -1,0 +1,6 @@
+$ capdag run upper.machine in.txt -o other.txt --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+--- stderr ---
+error: other.txt: -o names a file: give a directory, or a path where one can be made
+hint: to keep the one result in other.txt: capdag run upper.machine in.txt --dev-bin <cartridge> > other.txt

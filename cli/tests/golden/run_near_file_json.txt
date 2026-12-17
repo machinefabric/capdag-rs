@@ -1,0 +1,8 @@
+$ capdag --json run upper.machine in.tx --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+{"context":["in.txt is there"],"exit":2,"hint":"did you mean in.txt: capdag --json run upper.machine in.txt --dev-bin <cartridge>","problem":"in.tx: no file has that name","type":"error"}
+--- stderr ---
+error: in.tx: no file has that name
+  in.txt is there
+hint: did you mean in.txt: capdag --json run upper.machine in.txt --dev-bin <cartridge>

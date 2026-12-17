@@ -293,6 +293,8 @@ const FILES: &[(&str, &str)] = &[
     ("warns.machine", "[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[(doc, warn=\"the shout is loud\", note=\"shouting now\", delay-ms=500) -> shout -> loud]\n"),
     ("faults.machine", "[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[(doc, fault=\"the shout went wrong\", delay-ms=500) -> shout -> loud]\n"),
     ("slow.machine", "[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[(doc, delay-ms=4000) -> shout -> loud]\n"),
+    // A machine kept in a file not named .machine.
+    ("loud.notes", "[words cap:in=\"media:enc=utf8\";test-dag-words;out=\"media:dag-word;enc=utf8\"]\n[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[doc -> words -> w]\n[w -> shout -> loud]\n"),
     ("broken.machine", "[words cap:in=\"media:enc=utf8\";test-dag-words;out=\"media:dag-word;enc=utf8\"]\n[doc -> words -> w\n"),
     ("unknown.machine", "[doc -> nosuch -> w]\n"),
     // A cap that asks another for its answer, and fails as that one does: a
@@ -360,7 +362,7 @@ static CASES: &[Case] = &[
     Case::pipes("explain_broken", &["run", "broken.machine", "--explain"]),
     Case::pipes("explain_unknown_cap", &["run", "unknown.machine", "--explain"]),
     Case::pipes("explain_missing", &["run", "absent.machine", "--explain"]),
-    Case::pipes("explain_with_inputs", &["run", "loud.machine", "in.txt", "--explain"]),
+    Case::pipes("explain_with_inputs", &["run", "loud.machine", "in.txt", "--explain", DEV, CARTRIDGE]),
     Case::pipes("explain_bracketless", &["run", "doc -> shout -> loud", "--explain"]),
     Case::pipes("graph_bracketless", &["graph", "doc -> shout -> loud", "--format", "dot"]),
     Case::pipes("graph_bracketless_json", &["--json", "graph", "doc -> shout -> loud"]),
@@ -562,54 +564,138 @@ static CASES: &[Case] = &[
     Case::pipes("cache_refresh_offline", &["--offline", "cache", "refresh"]),
     Case::pipes("dev_new", &["dev", "new", "made-cartridge", "--lang", "python"]),
     Case::pipes("self_update_offline", &["--offline", "self", "update"]),
+    // ── a refusal says what the person did, and the line that does what was meant ──
+    Case { name: "run_stdin_unread", mode: Mode::Pipes, bound: None, args: &["run", "--from", "txt", "--to", "media:dag-shout;enc=utf8", "--dry-run", DEV, CARTRIDGE], stdin: Some("hello brave world"), steps: &[] },
+    Case { name: "run_stdin_unread_json", mode: Mode::Pipes, bound: None, args: &["--json", "run", "--from", "txt", "--to", "media:dag-shout;enc=utf8", "--dry-run", DEV, CARTRIDGE], stdin: Some("hello brave world"), steps: &[] },
+    Case::pipes("run_from_for_file", &["run", "in.txt", "--from", "txt", "--to", "media:dag-shout;enc=utf8", "--dry-run", DEV, CARTRIDGE]),
+    Case::pipes("run_from_for_file_json", &["--json", "run", "in.txt", "--from", "txt", "--to", "media:dag-shout;enc=utf8", "--dry-run", DEV, CARTRIDGE]),
+    Case { name: "run_unquoted", mode: Mode::Pipes, bound: None, args: &["run", "doc", "-", "-"], stdin: Some("hello"), steps: &[] },
+    Case { name: "run_unquoted_json", mode: Mode::Pipes, bound: None, args: &["--json", "run", "doc", "-", "-"], stdin: Some("hello"), steps: &[] },
+    Case::pipes("run_machine_in_file", &["run", "loud.notes", "--input", "doc=@in.txt", DEV, CARTRIDGE]),
+    Case::pipes("run_machine_in_file_json", &["--json", "run", "loud.notes", "--input", "doc=@in.txt", DEV, CARTRIDGE]),
+    Case::pipes("explain_machine_in_file", &["run", "loud.notes", "--explain"]),
+    Case::pipes("explain_machine_in_file_json", &["--json", "run", "loud.notes", "--explain"]),
+    Case::pipes("run_near_file", &["run", "upper.machine", "in.tx", DEV, CARTRIDGE]),
+    Case::pipes("run_near_file_json", &["--json", "run", "upper.machine", "in.tx", DEV, CARTRIDGE]),
+    Case::pipes("run_cap_by_position", &["run", "shout", "in.txt", DEV, CARTRIDGE]),
+    Case::pipes("run_cap_by_position_json", &["--json", "run", "shout", "in.txt", DEV, CARTRIDGE]),
+    Case::pipes("run_type_by_position", &["run", "in.txt", "media:dag-shout;enc=utf8", "--dry-run", DEV, CARTRIDGE]),
+    Case::pipes("run_type_by_position_json", &["--json", "run", "in.txt", "media:dag-shout;enc=utf8", "--dry-run", DEV, CARTRIDGE]),
+    Case::pipes("run_home", &["run", "~/notes.txt", "--to", "media:dag-shout;enc=utf8", "--dry-run", DEV, CARTRIDGE]),
+    Case::pipes("run_home_json", &["--json", "run", "~/notes.txt", "--to", "media:dag-shout;enc=utf8", "--dry-run", DEV, CARTRIDGE]),
+    Case::pipes("run_near_machine", &["run", "lod.machine", "in.txt", DEV, CARTRIDGE]),
+    Case::pipes("run_near_machine_json", &["--json", "run", "lod.machine", "in.txt", DEV, CARTRIDGE]),
+    Case::pipes("run_to_with_machine", &["run", "upper.machine", "in.txt", "--to", "txt", DEV, CARTRIDGE]),
+    Case::pipes("run_to_with_machine_json", &["--json", "run", "upper.machine", "in.txt", "--to", "txt", DEV, CARTRIDGE]),
+    Case { name: "run_from_with_machine", mode: Mode::Pipes, bound: None, args: &["run", "[doc -> shout -> loud]", "-", "--from", "txt", DEV, CARTRIDGE], stdin: Some("from a pipe"), steps: &[] },
+    Case { name: "run_from_with_machine_json", mode: Mode::Pipes, bound: None, args: &["--json", "run", "[doc -> shout -> loud]", "-", "--from", "txt", DEV, CARTRIDGE], stdin: Some("from a pipe"), steps: &[] },
+    Case::pipes("run_output_is_file", &["run", "upper.machine", "in.txt", "-o", "other.txt", DEV, CARTRIDGE]),
+    Case::pipes("run_output_is_file_json", &["--json", "run", "upper.machine", "in.txt", "-o", "other.txt", DEV, CARTRIDGE]),
+    Case::pipes("run_planning_with_machine", &["run", "upper.machine", "in.txt", "--depth", "3", DEV, CARTRIDGE]),
+    Case::pipes("run_planning_with_machine_json", &["--json", "run", "upper.machine", "in.txt", "--depth", "3", DEV, CARTRIDGE]),
+    Case::pipes("explain_of_inputs", &["run", "in.txt", "--explain"]),
+    Case::pipes("explain_of_inputs_json", &["--json", "run", "in.txt", "--explain"]),
+    Case::pipes("graph_width_text", &["graph", "loud.machine", "--format", "dot", "--width", "60"]),
+    Case::pipes("graph_width_text_json", &["--json", "graph", "loud.machine", "--format", "dot", "--width", "60"]),
+];
+
+/// The cases whose refusal offers lines to type, each of which runs.
+const OFFERED: &[&str] = &[
+    "run_stdin_unread",
+    "run_from_for_file",
+    "run_machine_in_file",
+    "explain_machine_in_file",
+    "run_near_file",
+    "run_cap_by_position",
+    "run_type_by_position",
+    "run_home",
+    "run_near_machine",
+    "run_to_with_machine",
+    "run_from_with_machine",
+    "run_output_is_file",
+    "run_planning_with_machine",
+    "explain_of_inputs",
+    "graph_width_text",
 ];
 
 // =============================================================================
 // Running a case
 // =============================================================================
 
+/// The files a home directory starts with.
+const HOME_FILES: &[(&str, &str)] = &[("notes.txt", "hello brave world\n")];
+
+/// Where a command runs: a scratch directory of its own, holding the working
+/// directory with every case's files and the home directory.
+struct Scratch {
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+    work: PathBuf,
+    home: PathBuf,
+    cartridge: PathBuf,
+}
+
+impl Scratch {
+    fn new() -> Self {
+        let cartridge = support::testcartridge_bin(TAG);
+        let dir = tempfile::TempDir::new().expect("a scratch directory");
+        // Paths are said as the command sees them: through any link in the
+        // scratch directory's own path.
+        let root = std::fs::canonicalize(dir.path()).expect("the scratch directory's real path");
+        let work = root.join("work");
+        let home = root.join("home");
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        for (name, content) in FILES {
+            std::fs::write(work.join(name), content).unwrap();
+        }
+        for (name, content) in HOME_FILES {
+            std::fs::write(home.join(name), content).unwrap();
+        }
+        Scratch { _dir: dir, root, work, home, cartridge }
+    }
+
+    /// The command line `args` (after `capdag`), `{cartridge}` written as the
+    /// test cartridge's path.
+    fn argv(&self, args: &[&str]) -> Vec<String> {
+        let cartridge_path = self.cartridge.display().to_string();
+        let mut argv = vec!["capdag".to_string()];
+        argv.extend(args.iter().map(|arg| arg.replace(CARTRIDGE, &cartridge_path)));
+        argv
+    }
+
+    /// The process that runs `argv` as the command, in test `test`'s own
+    /// process.
+    fn command(&self, test: &str, argv: &[String]) -> Command {
+        let mut command = Command::new(std::env::current_exe().expect("this test's own executable"));
+        command
+            .args([test, "--exact", "--nocapture", "--test-threads", "1"])
+            .current_dir(&self.work)
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", &self.home)
+            .env("TMPDIR", &self.root)
+            .env("LANG", "C.UTF-8")
+            .env("LC_ALL", "C.UTF-8")
+            // A fabric of its own name, whatever fabric the build is bound to: the
+            // commands resolve against the registry the case gives them, and what
+            // they say of the fabric names this one.
+            .env("CDG_FABRIC_REGISTRY_URL", "https://fabric.golden.invalid")
+            // Nothing is fetched: every request goes to a port nothing listens on.
+            .env("HTTPS_PROXY", "http://127.0.0.1:9")
+            .env("HTTP_PROXY", "http://127.0.0.1:9")
+            .env(CHILD_ARGV, serde_json::to_string(argv).unwrap())
+            .env(CHILD_CARTRIDGE, &self.cartridge);
+        command
+    }
+}
+
 /// What a case did, as its record holds it.
 fn record(case: &Case, test: &str) -> String {
-    let cartridge = support::testcartridge_bin(TAG);
-    let scratch = tempfile::TempDir::new().expect("a scratch directory");
-    // Paths are said as the command sees them: through any link in the
-    // scratch directory's own path.
-    let root = std::fs::canonicalize(scratch.path()).expect("the scratch directory's real path");
-    let work = root.join("work");
-    let home = root.join("home");
-    std::fs::create_dir_all(&work).unwrap();
-    std::fs::create_dir_all(&home).unwrap();
-    for (name, content) in FILES {
-        std::fs::write(work.join(name), content).unwrap();
-    }
-    let cartridge_path = cartridge.display().to_string();
-    let args: Vec<String> = case
-        .args
-        .iter()
-        .map(|arg| arg.replace(CARTRIDGE, &cartridge_path))
-        .collect();
-    let mut argv = vec!["capdag".to_string()];
-    argv.extend(args.iter().cloned());
-
-    let mut command = Command::new(std::env::current_exe().expect("this test's own executable"));
-    command
-        .args([test, "--exact", "--nocapture", "--test-threads", "1"])
-        .current_dir(&work)
-        .env_clear()
-        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-        .env("HOME", &home)
-        .env("TMPDIR", &root)
-        .env("LANG", "C.UTF-8")
-        .env("LC_ALL", "C.UTF-8")
-        // A fabric of its own name, whatever fabric the build is bound to: the
-        // commands resolve against the registry the case gives them, and what
-        // they say of the fabric names this one.
-        .env("CDG_FABRIC_REGISTRY_URL", "https://fabric.golden.invalid")
-        // Nothing is fetched: every request goes to a port nothing listens on.
-        .env("HTTPS_PROXY", "http://127.0.0.1:9")
-        .env("HTTP_PROXY", "http://127.0.0.1:9")
-        .env(CHILD_ARGV, serde_json::to_string(&argv).unwrap())
-        .env(CHILD_CARTRIDGE, &cartridge);
+    let scratch = Scratch::new();
+    let (root, cartridge) = (scratch.root.clone(), scratch.cartridge.clone());
+    let argv = scratch.argv(case.args);
+    let mut command = scratch.command(test, &argv);
     if let Some(url) = case.bound {
         command.env(CHILD_BOUND, url);
     }
@@ -1287,6 +1373,231 @@ fn test24021_graph_bracketless_json() { golden("test24021_graph_bracketless_json
 // made a new file of that name.
 #[test]
 fn test24022_edit_bracketless() { golden("test24022_edit_bracketless", "edit_bracketless") }
+
+// TEST24023: stdin piped and no `-` on the line is said so, with the line that reads it.
+#[test]
+fn test24023_run_stdin_unread() { golden("test24023_run_stdin_unread", "run_stdin_unread") }
+
+// TEST24024: stdin piped and no `-` on the line is said so, with the line that reads it (--json).
+#[test]
+fn test24024_run_stdin_unread_json() { golden("test24024_run_stdin_unread_json", "run_stdin_unread_json") }
+
+// TEST24025: `--from` beside a file is said to be meant for stdin, with the line that gives the file as stdin.
+#[test]
+fn test24025_run_from_for_file() { golden("test24025_run_from_for_file", "run_from_for_file") }
+
+// TEST24026: `--from` beside a file is said to be meant for stdin, with the line that gives the file as stdin (--json).
+#[test]
+fn test24026_run_from_for_file_json() { golden("test24026_run_from_for_file_json", "run_from_for_file_json") }
+
+// TEST24027: `-` twice beside a word that names no file names both: a machine typed without quotes, and stdin given twice.
+#[test]
+fn test24027_run_unquoted() { golden("test24027_run_unquoted", "run_unquoted") }
+
+// TEST24028: `-` twice beside a word that names no file names both: a machine typed without quotes, and stdin given twice (--json).
+#[test]
+fn test24028_run_unquoted_json() { golden("test24028_run_unquoted_json", "run_unquoted_json") }
+
+// TEST24029: a machine kept in a file not named .machine, with --input, is said so, with the line that keeps it as one and runs it.
+#[test]
+fn test24029_run_machine_in_file() { golden("test24029_run_machine_in_file", "run_machine_in_file") }
+
+// TEST24030: a machine kept in a file not named .machine, with --input, is said so, with the line that keeps it as one and runs it (--json).
+#[test]
+fn test24030_run_machine_in_file_json() { golden("test24030_run_machine_in_file_json", "run_machine_in_file_json") }
+
+// TEST24031: `--explain` of a machine kept in a file not named .machine is said so, with the line that keeps it as one.
+#[test]
+fn test24031_explain_machine_in_file() { golden("test24031_explain_machine_in_file", "explain_machine_in_file") }
+
+// TEST24032: `--explain` of a machine kept in a file not named .machine is said so, with the line that keeps it as one (--json).
+#[test]
+fn test24032_explain_machine_in_file_json() { golden("test24032_explain_machine_in_file_json", "explain_machine_in_file_json") }
+
+// TEST24033: a file not there, close to one that is, is said so, with the line naming that one.
+#[test]
+fn test24033_run_near_file() { golden("test24033_run_near_file", "run_near_file") }
+
+// TEST24034: a file not there, close to one that is, is said so, with the line naming that one (--json).
+#[test]
+fn test24034_run_near_file_json() { golden("test24034_run_near_file_json", "run_near_file_json") }
+
+// TEST24035: a capability's name by position is said to be one, with its machine of one step.
+#[test]
+fn test24035_run_cap_by_position() { golden("test24035_run_cap_by_position", "run_cap_by_position") }
+
+// TEST24036: a capability's name by position is said to be one, with its machine of one step (--json).
+#[test]
+fn test24036_run_cap_by_position_json() { golden("test24036_run_cap_by_position_json", "run_cap_by_position_json") }
+
+// TEST24037: a media type by position is said to be what to make, with the line giving it as --to.
+#[test]
+fn test24037_run_type_by_position() { golden("test24037_run_type_by_position", "run_type_by_position") }
+
+// TEST24038: a media type by position is said to be what to make, with the line giving it as --to (--json).
+#[test]
+fn test24038_run_type_by_position_json() { golden("test24038_run_type_by_position_json", "run_type_by_position_json") }
+
+// TEST24039: a path whose ~ the shell did not expand is said so, with the path expanded.
+#[test]
+fn test24039_run_home() { golden("test24039_run_home", "run_home") }
+
+// TEST24040: a path whose ~ the shell did not expand is said so, with the path expanded (--json).
+#[test]
+fn test24040_run_home_json() { golden("test24040_run_home_json", "run_home_json") }
+
+// TEST24041: a machine file not there, close to one that is, is said so, with the line naming that one.
+#[test]
+fn test24041_run_near_machine() { golden("test24041_run_near_machine", "run_near_machine") }
+
+// TEST24042: a machine file not there, close to one that is, is said so, with the line naming that one (--json).
+#[test]
+fn test24042_run_near_machine_json() { golden("test24042_run_near_machine_json", "run_near_machine_json") }
+
+// TEST24043: `--to` beside a machine is answered with the line without it.
+#[test]
+fn test24043_run_to_with_machine() { golden("test24043_run_to_with_machine", "run_to_with_machine") }
+
+// TEST24044: `--to` beside a machine is answered with the line without it (--json).
+#[test]
+fn test24044_run_to_with_machine_json() { golden("test24044_run_to_with_machine_json", "run_to_with_machine_json") }
+
+// TEST24045: `--from` beside a machine is answered with the line without it.
+#[test]
+fn test24045_run_from_with_machine() { golden("test24045_run_from_with_machine", "run_from_with_machine") }
+
+// TEST24046: `--from` beside a machine is answered with the line without it (--json).
+#[test]
+fn test24046_run_from_with_machine_json() { golden("test24046_run_from_with_machine_json", "run_from_with_machine_json") }
+
+// TEST24047: `-o` naming a file is answered with the line that writes the result to it.
+#[test]
+fn test24047_run_output_is_file() { golden("test24047_run_output_is_file", "run_output_is_file") }
+
+// TEST24048: `-o` naming a file is answered with the line that writes the result to it (--json).
+#[test]
+fn test24048_run_output_is_file_json() { golden("test24048_run_output_is_file_json", "run_output_is_file_json") }
+
+// TEST24049: a planning flag beside a machine is answered with the line without it.
+#[test]
+fn test24049_run_planning_with_machine() { golden("test24049_run_planning_with_machine", "run_planning_with_machine") }
+
+// TEST24050: a planning flag beside a machine is answered with the line without it (--json).
+#[test]
+fn test24050_run_planning_with_machine_json() { golden("test24050_run_planning_with_machine_json", "run_planning_with_machine_json") }
+
+// TEST24051: `--explain` of inputs alone is answered with their dry run.
+#[test]
+fn test24051_explain_of_inputs() { golden("test24051_explain_of_inputs", "explain_of_inputs") }
+
+// TEST24052: `--explain` of inputs alone is answered with their dry run (--json).
+#[test]
+fn test24052_explain_of_inputs_json() { golden("test24052_explain_of_inputs_json", "explain_of_inputs_json") }
+
+// TEST24053: `--width` with a picture that is not text is answered with the line without it.
+#[test]
+fn test24053_graph_width_text() { golden("test24053_graph_width_text", "graph_width_text") }
+
+// TEST24054: `--width` with a picture that is not text is answered with the line without it (--json).
+#[test]
+fn test24054_graph_width_text_json() { golden("test24054_graph_width_text_json", "graph_width_text_json") }
+
+/// The words of a line as a POSIX shell reads them: bare words, and words in
+/// single quotes, `'\\''` putting a quote inside one, as capdag quotes them.
+fn shell_words(line: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' => {
+                let word = word.get_or_insert_with(String::new);
+                for q in chars.by_ref() {
+                    if q == '\'' {
+                        break;
+                    }
+                    word.push(q);
+                }
+            }
+            '\\' => word.get_or_insert_with(String::new).extend(chars.next()),
+            c if c.is_whitespace() => words.extend(word.take()),
+            c => word.get_or_insert_with(String::new).push(c),
+        }
+    }
+    words.extend(word);
+    words
+}
+
+/// The lines a refusal's hint offers to type: each after its label,
+/// `<label>: <line>`, several apart by `; or `.
+fn offered(stderr: &str) -> Vec<String> {
+    let hint = stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("hint: "))
+        .unwrap_or_else(|| panic!("the refusal gives a hint\n{stderr}"));
+    hint.split("; or ")
+        .map(|part| {
+            let at = part.find(": ").unwrap_or_else(|| panic!("each line offered is <label>: <line>: {part}"));
+            part[at + 2..].to_string()
+        })
+        .collect()
+}
+
+/// Run `line`, a line a refusal offered, as a person types it next, where the
+/// refused command ran: `cp`, then `capdag`, with `< file` and `> file` as a
+/// shell reads them. It succeeds.
+fn runs_as_printed(test: &str, scratch: &Scratch, line: &str, stdin: Option<&str>) {
+    for part in line.split(" && ") {
+        let mut words = shell_words(part);
+        match words[0].as_str() {
+            "cp" => {
+                std::fs::copy(scratch.work.join(&words[1]), scratch.work.join(&words[2]))
+                    .unwrap_or_else(|e| panic!("`{part}` copies: {e}"));
+            }
+            "capdag" => {
+                let mut input = stdin.map(str::to_string);
+                if let Some(at) = words.iter().position(|w| w == "<") {
+                    input = Some(std::fs::read_to_string(scratch.work.join(&words[at + 1])).unwrap());
+                    words.drain(at..at + 2);
+                }
+                let mut output = None;
+                if let Some(at) = words.iter().position(|w| w == ">") {
+                    output = Some(words[at + 1].clone());
+                    words.drain(at..at + 2);
+                }
+                let (code, stdout, stderr, _) = run_on_pipes(scratch.command(test, &words), input.as_deref());
+                assert_eq!(
+                    code,
+                    Some(0),
+                    "`{line}` runs as printed\n--- stdout ---\n{stdout}\n--- stderr ---\n{}",
+                    stderr.unwrap_or_default()
+                );
+                if let Some(file) = output {
+                    std::fs::write(scratch.work.join(file), stdout).unwrap();
+                }
+            }
+            other => panic!("a line offered runs capdag or cp, and this one runs {other}: {line}"),
+        }
+    }
+}
+
+// TEST24055: every line a refusal offers to type runs as printed where the
+// refused command ran, and succeeds.
+#[test]
+fn test24055_every_line_a_refusal_offers_runs() {
+    run_child_if_asked();
+    for name in OFFERED {
+        let case = case(name);
+        let scratch = Scratch::new();
+        let argv = scratch.argv(case.args);
+        let (code, _, stderr, _) = run_on_pipes(scratch.command("test24055_every_line_a_refusal_offers_runs", &argv), case.stdin);
+        let stderr = stderr.unwrap_or_default();
+        assert_eq!(code, Some(2), "{name} is refused\n{stderr}");
+        for line in offered(&stderr) {
+            runs_as_printed("test24055_every_line_a_refusal_offers_runs", &scratch, &line, case.stdin);
+        }
+    }
+}
 
 // TEST22269: `run <file>` on a terminal asks what to make and which machine, then runs it.
 #[test]

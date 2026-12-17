@@ -82,7 +82,10 @@ pub async fn graph(ctx: &Ctx, args: GraphArgs) -> CliResult<Exit> {
         f::CliVerdict::Is { v: f::Verdict::Answers } => {}
         f::CliVerdict::Refused { r: f::CliRefusal::WidthWithoutText } => {
             return Err(super::say::with_exit(
-                super::say::cli_refusal(&f::CliRefusal::WidthWithoutText).hint("leave out --width, or draw it as text"),
+                super::say::cli_refusal(&f::CliRefusal::WidthWithoutText).hint(format!(
+                    "--width fits the text picture; drawn as asked: {}",
+                    super::Retyped::of(&ctx.argv).without("--width").line()
+                )),
                 &verdict,
             ))
         }
@@ -195,6 +198,7 @@ async fn opened<'a>(ctx: &'a Ctx, machine: &str, inputs: &[String]) -> CliResult
     let (mut world, m) = explain::showing_world(ctx, machine).await?;
     let (_, positionals) = super::line::read_positionals(&mut world.tables, &[], inputs)?;
     world.learn_lives().await?;
+    world.learn_clues().await?;
     Ok((world, m, positionals))
 }
 
@@ -213,7 +217,7 @@ pub async fn view(ctx: &Ctx, args: ViewArgs) -> CliResult<Exit> {
             return draw(ctx, &world.registry, resolved, Format::Text, None).await;
         }
         f::CliVerdict::Refused { r: f::CliRefusal::Line { r } }
-            if !matches!(r, f::Refusal::NoSuchMachine | f::Refusal::BracketlessMachine) =>
+            if !matches!(r, f::Refusal::NoSuchMachine | f::Refusal::BracketlessMachine | f::Refusal::NearMachine) =>
         {
             let state = super::explain::showing_state(&m);
             return Err(super::say::line_verdict_error(ctx, &mut world, &state, &inputs, &verdict).await);

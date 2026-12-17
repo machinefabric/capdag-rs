@@ -1,0 +1,8 @@
+$ capdag --json run in.txt --from txt --to 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+{"context":["in.txt is given by position, and what it is is detected from it"],"exit":2,"hint":"to say what in.txt is, give it as stdin: capdag --json run - --from txt --to 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge> < in.txt","problem":"--from says what - holds, and a file was given: a file's type is detected","type":"error"}
+--- stderr ---
+error: --from says what - holds, and a file was given: a file's type is detected
+  in.txt is given by position, and what it is is detected from it
+hint: to say what in.txt is, give it as stdin: capdag --json run - --from txt --to 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge> < in.txt

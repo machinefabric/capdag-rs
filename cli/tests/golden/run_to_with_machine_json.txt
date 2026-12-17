@@ -1,0 +1,7 @@
+$ capdag --json run upper.machine in.txt --to txt --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+{"context":[],"exit":2,"hint":"the machine says what it makes: capdag --json run upper.machine in.txt --dev-bin <cartridge>","problem":"--to plans a machine, and a machine was given: it says what it makes","type":"error"}
+--- stderr ---
+error: --to plans a machine, and a machine was given: it says what it makes
+hint: the machine says what it makes: capdag --json run upper.machine in.txt --dev-bin <cartridge>

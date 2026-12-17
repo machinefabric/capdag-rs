@@ -48,6 +48,12 @@
     "renamed": false
   },
   {
+    "lean_name": "CapdagCli.FileCue",
+    "kind": "type",
+    "rust_path": "FileCue",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.Globals",
     "kind": "type",
     "rust_path": "Globals",
@@ -477,6 +483,12 @@
     "lean_name": "CapdagCli.CliRefusal.explainWithoutMachine",
     "kind": "constructor",
     "rust_path": "CliRefusal::ExplainWithoutMachine",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.CliRefusal.explainOfInputs",
+    "kind": "constructor",
+    "rust_path": "CliRefusal::ExplainOfInputs",
     "renamed": true
   },
   {
@@ -972,6 +984,30 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.FileCue.capability",
+    "kind": "constructor",
+    "rust_path": "FileCue::Capability",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.FileCue.nearFile",
+    "kind": "constructor",
+    "rust_path": "FileCue::NearFile",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.FileCue.mediaType",
+    "kind": "constructor",
+    "rust_path": "FileCue::MediaType",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.FileCue.home",
+    "kind": "constructor",
+    "rust_path": "FileCue::Home",
+    "renamed": true
+  },
+  {
     "lean_name": "CapdagCli.Globals.mk",
     "kind": "constructor",
     "rust_path": "Globals",
@@ -1332,6 +1368,12 @@
     "renamed": false
   },
   {
+    "lean_name": "CapdagCli.Refusal.noSuchFile.cues",
+    "kind": "field",
+    "rust_path": "Refusal::NoSuchFile.cues",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.Refusal.noSuchLive",
     "kind": "constructor",
     "rust_path": "Refusal::NoSuchLive",
@@ -1348,6 +1390,48 @@
     "kind": "constructor",
     "rust_path": "Refusal::NoSuchMachine",
     "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Refusal.nearMachine",
+    "kind": "constructor",
+    "rust_path": "Refusal::NearMachine",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Refusal.stdinUnread",
+    "kind": "constructor",
+    "rust_path": "Refusal::StdinUnread",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Refusal.fromForFile",
+    "kind": "constructor",
+    "rust_path": "Refusal::FromForFile",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Refusal.unquotedMachine",
+    "kind": "constructor",
+    "rust_path": "Refusal::UnquotedMachine",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Refusal.unquotedMachine.p",
+    "kind": "field",
+    "rust_path": "Refusal::UnquotedMachine.p",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Refusal.machineInFile",
+    "kind": "constructor",
+    "rust_path": "Refusal::MachineInFile",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Refusal.machineInFile.p",
+    "kind": "field",
+    "rust_path": "Refusal::MachineInFile.p",
+    "renamed": false
   },
   {
     "lean_name": "CapdagCli.Refusal.bracketless",
@@ -1848,6 +1932,36 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.World.fileHoldsMachine",
+    "kind": "field",
+    "rust_path": "World.file_holds_machine",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.World.fileIsCapability",
+    "kind": "field",
+    "rust_path": "World.file_is_capability",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.World.fileNear",
+    "kind": "field",
+    "rust_path": "World.file_near",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.World.fileIsType",
+    "kind": "field",
+    "rust_path": "World.file_is_type",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.World.fileAtHome",
+    "kind": "field",
+    "rust_path": "World.file_at_home",
+    "renamed": true
+  },
+  {
     "lean_name": "CapdagCli.World.machineFile",
     "kind": "field",
     "rust_path": "World.machine_file",
@@ -1857,6 +1971,18 @@
     "lean_name": "CapdagCli.World.machineIsNotation",
     "kind": "field",
     "rust_path": "World.machine_is_notation",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.World.machineNear",
+    "kind": "field",
+    "rust_path": "World.machine_near",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.World.stdinPiped",
+    "kind": "field",
+    "rust_path": "World.stdin_piped",
     "renamed": true
   },
   {

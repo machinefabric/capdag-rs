@@ -1,0 +1,6 @@
+$ capdag run upper.machine in.txt --depth 3 --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+--- stderr ---
+error: planning flags shape a planned machine, and a machine was given
+hint: the machine is run as written: capdag run upper.machine in.txt --dev-bin <cartridge>

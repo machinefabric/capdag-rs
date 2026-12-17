@@ -1,0 +1,8 @@
+$ capdag --json run ~/notes.txt --to 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+{"context":["the shell did not expand the ~, and <home>/notes.txt is there"],"exit":2,"hint":"the path: capdag --json run <home>/notes.txt --to 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge>","problem":"~/notes.txt: no file has that name","type":"error"}
+--- stderr ---
+error: ~/notes.txt: no file has that name
+  the shell did not expand the ~, and <home>/notes.txt is there
+hint: the path: capdag --json run <home>/notes.txt --to 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge>

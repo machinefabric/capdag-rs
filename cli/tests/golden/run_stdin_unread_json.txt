@@ -1,0 +1,7 @@
+$ capdag --json run --from txt --to 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+{"context":[],"exit":2,"hint":"read it as -: capdag --json run - --from txt --to 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge>","problem":"stdin is piped, and nothing on the line reads it: - is stdin","type":"error"}
+--- stderr ---
+error: stdin is piped, and nothing on the line reads it: - is stdin
+hint: read it as -: capdag --json run - --from txt --to 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge>

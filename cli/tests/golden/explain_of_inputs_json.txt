@@ -1,0 +1,7 @@
+$ capdag --json run in.txt --explain
+exit: 2
+--- stdout ---
+{"context":[],"exit":2,"hint":"see how it comes out, running nothing: capdag --json run in.txt --dry-run","problem":"--explain shows a machine, and only inputs were given: what they can become is a dry run","type":"error"}
+--- stderr ---
+error: --explain shows a machine, and only inputs were given: what they can become is a dry run
+hint: see how it comes out, running nothing: capdag --json run in.txt --dry-run

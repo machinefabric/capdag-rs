@@ -313,6 +313,86 @@ pub fn with_brackets(argv: &[String], token: &str) -> Option<String> {
     Some(format!("capdag {}", shell_line(&words)))
 }
 
+/// The line as typed, after the program's name, to be written again changed:
+/// what a fix offers is this line with what was wrong in it put right.
+#[derive(Debug, Clone)]
+pub struct Retyped {
+    words: Vec<String>,
+}
+
+impl Retyped {
+    pub fn of(argv: &[String]) -> Self {
+        Retyped { words: argv.iter().skip(1).cloned().collect() }
+    }
+
+    /// Where the command's name is.
+    fn command(&self) -> usize {
+        command_word_at(&self.words).expect("a line a command was run from names the command")
+    }
+
+    /// Without `flag` and its value, each time it is given (`--to x`, `--to=x`).
+    pub fn without(mut self, flag: &str) -> Self {
+        let mut kept = Vec::with_capacity(self.words.len());
+        let mut words = self.words.into_iter();
+        while let Some(word) = words.next() {
+            if word == flag {
+                words.next();
+            } else if !word.starts_with(&format!("{flag}=")) {
+                kept.push(word);
+            }
+        }
+        self.words = kept;
+        self
+    }
+
+    /// Without the flag `flag`, which takes no value.
+    pub fn without_switch(mut self, flag: &str) -> Self {
+        self.words.retain(|word| word != flag);
+        self
+    }
+
+    /// With the first argument after the command's name that is `from`
+    /// written `to` instead.
+    /// A file given by name (`--input <name>=@<file>`) is written again with
+    /// the same name.
+    pub fn replacing(mut self, from: &str, to: &str) -> Self {
+        let at = self.command();
+        let named = format!("=@{from}");
+        if let Some(found) = self.words.iter().skip(at + 1).position(|word| word == from || word.ends_with(&named)) {
+            let word = &mut self.words[at + 1 + found];
+            *word = if *word == from { to.to_string() } else { format!("{}=@{to}", &word[..word.len() - named.len()]) };
+        }
+        self
+    }
+
+    /// Without the first argument after the command's name that is `word`.
+    pub fn removing(mut self, word: &str) -> Self {
+        let at = self.command();
+        if let Some(found) = self.words.iter().skip(at + 1).position(|w| w == word) {
+            self.words.remove(at + 1 + found);
+        }
+        self
+    }
+
+    /// With `word` first after the command's name.
+    pub fn first(mut self, word: &str) -> Self {
+        let at = self.command();
+        self.words.insert(at + 1, word.to_string());
+        self
+    }
+
+    /// With `words` at the end.
+    pub fn adding(mut self, words: &[&str]) -> Self {
+        self.words.extend(words.iter().map(|w| w.to_string()));
+        self
+    }
+
+    /// The line, as a shell reads it back.
+    pub fn line(&self) -> String {
+        format!("capdag {}", shell_line(&self.words))
+    }
+}
+
 /// The command's name, as the line gives it.
 pub fn command_name(argv: &[String]) -> Option<String> {
     let words: Vec<String> = argv.iter().skip(1).cloned().collect();

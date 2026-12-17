@@ -1,0 +1,8 @@
+$ capdag --json run shout in.txt --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+{"context":["shout is a capability; a capability runs as a machine of one step"],"exit":2,"hint":"run it as one: capdag --json run '[in -> shout -> out]' in.txt --dev-bin <cartridge>","problem":"shout: no file has that name","type":"error"}
+--- stderr ---
+error: shout: no file has that name
+  shout is a capability; a capability runs as a machine of one step
+hint: run it as one: capdag --json run '[in -> shout -> out]' in.txt --dev-bin <cartridge>

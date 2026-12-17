@@ -1,0 +1,6 @@
+$ capdag run loud.notes --input doc=@in.txt --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+--- stderr ---
+error: loud.notes: the first argument holds a machine, and only a file named .machine is read as one
+hint: keep it as a machine file, and run that: cp loud.notes loud.notes.machine && capdag run loud.notes.machine --input doc=@in.txt --dev-bin <cartridge>

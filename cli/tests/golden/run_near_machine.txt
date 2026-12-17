@@ -1,0 +1,7 @@
+$ capdag run lod.machine in.txt --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+--- stderr ---
+error: lod.machine: the machine file is not there, and one of a name close to it is
+  loud.machine is there
+hint: did you mean loud.machine: capdag run loud.machine in.txt --dev-bin <cartridge>

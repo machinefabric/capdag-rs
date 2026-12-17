@@ -1,0 +1,8 @@
+$ capdag --json run lod.machine in.txt --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+{"context":["loud.machine is there"],"exit":2,"hint":"did you mean loud.machine: capdag --json run loud.machine in.txt --dev-bin <cartridge>","problem":"lod.machine: the machine file is not there, and one of a name close to it is","type":"error"}
+--- stderr ---
+error: lod.machine: the machine file is not there, and one of a name close to it is
+  loud.machine is there
+hint: did you mean loud.machine: capdag --json run loud.machine in.txt --dev-bin <cartridge>

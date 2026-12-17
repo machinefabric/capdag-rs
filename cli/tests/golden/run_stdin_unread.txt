@@ -1,0 +1,6 @@
+$ capdag run --from txt --to 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+--- stderr ---
+error: stdin is piped, and nothing on the line reads it: - is stdin
+hint: read it as -: capdag run - --from txt --to 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge>

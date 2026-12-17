@@ -1,0 +1,7 @@
+$ capdag run shout in.txt --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+--- stderr ---
+error: shout: no file has that name
+  shout is a capability; a capability runs as a machine of one step
+hint: run it as one: capdag run '[in -> shout -> out]' in.txt --dev-bin <cartridge>
