@@ -582,6 +582,12 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.CliRefusal.notInstalled.near",
+    "kind": "field",
+    "rust_path": "CliRefusal::NotInstalled.near",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.CliRefusal.notAModelSpec",
     "kind": "constructor",
     "rust_path": "CliRefusal::NotAModelSpec",
@@ -912,6 +918,12 @@
     "renamed": false
   },
   {
+    "lean_name": "CapdagCli.Command.cartridgeRemove.near",
+    "kind": "field",
+    "rust_path": "Command::CartridgeRemove.near",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.Command.modelList",
     "kind": "constructor",
     "rust_path": "Command::ModelList",
@@ -1071,6 +1083,12 @@
     "lean_name": "CapdagCli.FileCue.home",
     "kind": "constructor",
     "rust_path": "FileCue::Home",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.FileCue.url",
+    "kind": "constructor",
+    "rust_path": "FileCue::Url",
     "renamed": true
   },
   {
@@ -2115,6 +2133,12 @@
     "lean_name": "CapdagCli.World.fileAtHome",
     "kind": "field",
     "rust_path": "World.file_at_home",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.World.fileIsUrl",
+    "kind": "field",
+    "rust_path": "World.file_is_url",
     "renamed": true
   },
   {

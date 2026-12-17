@@ -169,6 +169,8 @@ pub struct FileClues {
     pub media_type: bool,
     /// It is written `~/…`, and under the home directory that path is there.
     pub home: Option<PathBuf>,
+    /// It is a URL.
+    pub url: bool,
 }
 
 /// The size past which a file is not read to see whether it holds a machine:
@@ -886,6 +888,7 @@ impl<'a> World<'a> {
             } else if let Some(word) = file.path.to_str() {
                 clue.near = near_entries(&file.path, |candidate| candidate.is_file());
                 clue.home = at_home(word);
+                clue.url = word.starts_with("https://") || word.starts_with("http://");
                 if capdag::is_alias_token(word) {
                     clue.capability = match self.registry.get_cap(word).await {
                         Ok(_) => true,
@@ -1493,6 +1496,9 @@ impl<'a> World<'a> {
         let file_at_home =
             lungo::LeanClosure::from_fn(move |p: lungo::Nat| c.clues.get(index(&p)).is_some_and(|clue| clue.home.is_some()));
         let c = s.clone();
+        let file_is_url =
+            lungo::LeanClosure::from_fn(move |p: lungo::Nat| c.clues.get(index(&p)).is_some_and(|clue| clue.url));
+        let c = s.clone();
         let machine_near =
             lungo::LeanClosure::from_fn(move |m: lungo::Nat| c.machine_near.get(index(&m)).copied().unwrap_or(false));
         let c = s.clone();
@@ -1582,6 +1588,7 @@ impl<'a> World<'a> {
             file_near,
             file_is_type,
             file_at_home,
+            file_is_url,
             machine_file,
             machine_is_notation,
             machine_near,

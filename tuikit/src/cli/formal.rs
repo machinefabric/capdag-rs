@@ -62,6 +62,7 @@ pub fn no_world(terminal: Terminal) -> World {
         file_near: lungo::LeanClosure::from_fn(|_: lungo::Nat| false),
         file_is_type: lungo::LeanClosure::from_fn(|_: lungo::Nat| false),
         file_at_home: lungo::LeanClosure::from_fn(|_: lungo::Nat| false),
+        file_is_url: lungo::LeanClosure::from_fn(|_: lungo::Nat| false),
         machine_near: lungo::LeanClosure::from_fn(|_: lungo::Nat| false),
         stdin_piped: false,
         type_cues: list(Vec::new()),

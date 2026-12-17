@@ -80,19 +80,26 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dCliRefusal_dctorElim_d__redArg(x_1:
             let x_6: Obj = rt::lean_apply_1(x_2, x_5);
             return x_6;
         }
-        17 => {
+        16 => {
             let x_7: u8 = rt::lean_ctor_get_uint8(x_1, 0);
             rt::lean_dec_ref(x_1);
             let x_8: Obj = rt::lean_box(x_7 as usize);
             let x_9: Obj = rt::lean_apply_1(x_2, x_8);
             return x_9;
         }
-        29 => {
-            let x_10: Obj = rt::lean_ctor_get(x_1, 0);
-            rt::lean_inc(x_10);
+        17 => {
+            let x_10: u8 = rt::lean_ctor_get_uint8(x_1, 0);
             rt::lean_dec_ref(x_1);
-            let x_11: Obj = rt::lean_apply_1(x_2, x_10);
-            return x_11;
+            let x_11: Obj = rt::lean_box(x_10 as usize);
+            let x_12: Obj = rt::lean_apply_1(x_2, x_11);
+            return x_12;
+        }
+        29 => {
+            let x_13: Obj = rt::lean_ctor_get(x_1, 0);
+            rt::lean_inc(x_13);
+            rt::lean_dec_ref(x_1);
+            let x_14: Obj = rt::lean_apply_1(x_2, x_13);
+            return x_14;
         }
         _ => {
             rt::lean_dec(x_1);
@@ -1547,67 +1554,69 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dCommand_dctorElim_d__redArg(x_1: Ob
         }
         8 => {
             let x_41: u8 = rt::lean_ctor_get_uint8(x_1, 0);
+            let x_42: u8 = rt::lean_ctor_get_uint8(x_1, 1);
             rt::lean_dec_ref(x_1);
-            let x_42: Obj = rt::lean_box(x_41 as usize);
-            let x_43: Obj = rt::lean_apply_1(x_2, x_42);
-            return x_43;
+            let x_43: Obj = rt::lean_box(x_41 as usize);
+            let x_44: Obj = rt::lean_box(x_42 as usize);
+            let x_45: Obj = rt::lean_apply_2(x_2, x_43, x_44);
+            return x_45;
         }
         10 => {
-            let x_44: u8 = rt::lean_ctor_get_uint8(x_1, 0);
-            let x_45: u8 = rt::lean_ctor_get_uint8(x_1, 1);
+            let x_46: u8 = rt::lean_ctor_get_uint8(x_1, 0);
+            let x_47: u8 = rt::lean_ctor_get_uint8(x_1, 1);
             rt::lean_dec_ref(x_1);
-            let x_46: Obj = rt::lean_box(x_44 as usize);
-            let x_47: Obj = rt::lean_box(x_45 as usize);
-            let x_48: Obj = rt::lean_apply_2(x_2, x_46, x_47);
-            return x_48;
+            let x_48: Obj = rt::lean_box(x_46 as usize);
+            let x_49: Obj = rt::lean_box(x_47 as usize);
+            let x_50: Obj = rt::lean_apply_2(x_2, x_48, x_49);
+            return x_50;
         }
         11 => {
-            let x_49: u8 = rt::lean_ctor_get_uint8(x_1, 0);
-            let x_50: u8 = rt::lean_ctor_get_uint8(x_1, 1);
+            let x_51: u8 = rt::lean_ctor_get_uint8(x_1, 0);
+            let x_52: u8 = rt::lean_ctor_get_uint8(x_1, 1);
             rt::lean_dec_ref(x_1);
-            let x_51: Obj = rt::lean_box(x_49 as usize);
-            let x_52: Obj = rt::lean_box(x_50 as usize);
-            let x_53: Obj = rt::lean_apply_2(x_2, x_51, x_52);
-            return x_53;
+            let x_53: Obj = rt::lean_box(x_51 as usize);
+            let x_54: Obj = rt::lean_box(x_52 as usize);
+            let x_55: Obj = rt::lean_apply_2(x_2, x_53, x_54);
+            return x_55;
         }
         12 => {
-            let x_54: u8 = rt::lean_ctor_get_uint8(x_1, 0);
-            let x_55: u8 = rt::lean_ctor_get_uint8(x_1, 1);
-            let x_56: u8 = rt::lean_ctor_get_uint8(x_1, 2);
+            let x_56: u8 = rt::lean_ctor_get_uint8(x_1, 0);
+            let x_57: u8 = rt::lean_ctor_get_uint8(x_1, 1);
+            let x_58: u8 = rt::lean_ctor_get_uint8(x_1, 2);
             rt::lean_dec_ref(x_1);
-            let x_57: Obj = rt::lean_box(x_54 as usize);
-            let x_58: Obj = rt::lean_box(x_55 as usize);
             let x_59: Obj = rt::lean_box(x_56 as usize);
-            let x_60: Obj = rt::lean_apply_3(x_2, x_57, x_58, x_59);
-            return x_60;
+            let x_60: Obj = rt::lean_box(x_57 as usize);
+            let x_61: Obj = rt::lean_box(x_58 as usize);
+            let x_62: Obj = rt::lean_apply_3(x_2, x_59, x_60, x_61);
+            return x_62;
         }
         15 => {
-            let x_61: u8 = rt::lean_ctor_get_uint8(x_1, 0);
+            let x_63: u8 = rt::lean_ctor_get_uint8(x_1, 0);
             rt::lean_dec_ref(x_1);
-            let x_62: Obj = rt::lean_box(x_61 as usize);
-            let x_63: Obj = rt::lean_apply_1(x_2, x_62);
-            return x_63;
+            let x_64: Obj = rt::lean_box(x_63 as usize);
+            let x_65: Obj = rt::lean_apply_1(x_2, x_64);
+            return x_65;
         }
         17 => {
-            let x_64: u8 = rt::lean_ctor_get_uint8(x_1, 0);
+            let x_66: u8 = rt::lean_ctor_get_uint8(x_1, 0);
             rt::lean_dec_ref(x_1);
-            let x_65: Obj = rt::lean_box(x_64 as usize);
-            let x_66: Obj = rt::lean_apply_1(x_2, x_65);
-            return x_66;
+            let x_67: Obj = rt::lean_box(x_66 as usize);
+            let x_68: Obj = rt::lean_apply_1(x_2, x_67);
+            return x_68;
         }
         18 => {
-            let x_67: u8 = rt::lean_ctor_get_uint8(x_1, 0);
+            let x_69: u8 = rt::lean_ctor_get_uint8(x_1, 0);
             rt::lean_dec_ref(x_1);
-            let x_68: Obj = rt::lean_box(x_67 as usize);
-            let x_69: Obj = rt::lean_apply_1(x_2, x_68);
-            return x_69;
+            let x_70: Obj = rt::lean_box(x_69 as usize);
+            let x_71: Obj = rt::lean_apply_1(x_2, x_70);
+            return x_71;
         }
         19 => {
-            let x_70: u8 = rt::lean_ctor_get_uint8(x_1, 0);
+            let x_72: u8 = rt::lean_ctor_get_uint8(x_1, 0);
             rt::lean_dec_ref(x_1);
-            let x_71: Obj = rt::lean_box(x_70 as usize);
-            let x_72: Obj = rt::lean_apply_1(x_2, x_71);
-            return x_72;
+            let x_73: Obj = rt::lean_box(x_72 as usize);
+            let x_74: Obj = rt::lean_apply_1(x_2, x_73);
+            return x_74;
         }
         _ => {
             rt::lean_dec(x_1);
@@ -4026,32 +4035,32 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dcommand(x_1: Obj, x_2: Obj, x_3: Ob
                                     'b39: {
                                         let mut x_82: u8;
                                         'b81: {
-                                            let x_197: Obj = rt::nat::lean_usize_to_nat(1);
-                                            let x_198: Obj = l_List_deraseDups_d__at___dCapdagCli_dglobalRefusal_dspec__0(x_37);
-                                            let x_199: Obj = l_List_dlengthTR_d__redArg(x_198);
-                                            rt::lean_dec(x_198);
-                                            let x_200: u8 = l_Nat_ddecLt(x_197, x_199);
-                                            rt::lean_dec(x_199);
-                                            let mut x_202: u8;
-                                            'b201: {
-                                                match x_200 {
+                                            let x_199: Obj = rt::nat::lean_usize_to_nat(1);
+                                            let x_200: Obj = l_List_deraseDups_d__at___dCapdagCli_dglobalRefusal_dspec__0(x_37);
+                                            let x_201: Obj = l_List_dlengthTR_d__redArg(x_200);
+                                            rt::lean_dec(x_200);
+                                            let x_202: u8 = l_Nat_ddecLt(x_199, x_201);
+                                            rt::lean_dec(x_201);
+                                            let mut x_204: u8;
+                                            'b203: {
+                                                match x_202 {
                                                     0 => {
                                                         match x_38 {
                                                             0 => {
-                                                                x_202 = x_200;
-                                                                break 'b201;
+                                                                x_204 = x_202;
+                                                                break 'b203;
                                                             }
                                                             _ => {
-                                                                let x_205: u8 = l_CapdagCli_dCommand_dfetches(x_3);
-                                                                match x_205 {
+                                                                let x_207: u8 = l_CapdagCli_dCommand_dfetches(x_3);
+                                                                match x_207 {
                                                                     0 => {
-                                                                        x_202 = x_205;
-                                                                        break 'b201;
+                                                                        x_204 = x_207;
+                                                                        break 'b203;
                                                                     }
                                                                     _ => {
                                                                         rt::lean_dec(x_3);
-                                                                        let x_206: Obj = l_CapdagCli_dcommand_d__closed__23();
-                                                                        return x_206;
+                                                                        let x_208: Obj = l_CapdagCli_dcommand_d__closed__22();
+                                                                        return x_208;
                                                                     }
                                                                 }
                                                             }
@@ -4059,34 +4068,34 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dcommand(x_1: Obj, x_2: Obj, x_3: Ob
                                                     }
                                                     _ => {
                                                         rt::lean_dec(x_3);
-                                                        let x_207: Obj = l_CapdagCli_dcommand_d__closed__24();
-                                                        return x_207;
+                                                        let x_209: Obj = l_CapdagCli_dcommand_d__closed__23();
+                                                        return x_209;
                                                     }
                                                 }
                                             }
                                             match x_38 {
                                                 0 => {
-                                                    x_82 = x_200;
+                                                    x_82 = x_202;
                                                     break 'b81;
                                                 }
                                                 _ => {
-                                                    let x_203: u8 = l_CapdagCli_dCommand_dreadsFabric(x_3);
-                                                    match x_203 {
+                                                    let x_205: u8 = l_CapdagCli_dCommand_dreadsFabric(x_3);
+                                                    match x_205 {
                                                         0 => {
-                                                            x_82 = x_200;
+                                                            x_82 = x_202;
                                                             break 'b81;
                                                         }
                                                         _ => {
-                                                            let x_204: u8 = rt::lean_ctor_get_uint8(x_1, ::core::mem::size_of::<usize>() + 1);
-                                                            match x_204 {
+                                                            let x_206: u8 = rt::lean_ctor_get_uint8(x_1, ::core::mem::size_of::<usize>() + 1);
+                                                            match x_206 {
                                                                 0 => {
                                                                     rt::lean_dec(x_3);
                                                                     break 'b30;
                                                                 }
                                                                 _ => {
-                                                                    match x_202 {
+                                                                    match x_204 {
                                                                         0 => {
-                                                                            x_82 = x_202;
+                                                                            x_82 = x_204;
                                                                             break 'b81;
                                                                         }
                                                                         _ => {
@@ -4178,8 +4187,8 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dcommand(x_1: Obj, x_2: Obj, x_3: Ob
                                                         let x_106: Obj = rt::lean_ctor_get(x_3, 1);
                                                         rt::lean_inc_ref(x_106);
                                                         rt::lean_dec_ref(x_3);
-                                                        x_40 = x_106;
-                                                        x_41 = x_104;
+                                                        x_40 = x_104;
+                                                        x_41 = x_106;
                                                         x_42 = x_105;
                                                         break 'b39;
                                                     }
@@ -4195,8 +4204,8 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dcommand(x_1: Obj, x_2: Obj, x_3: Ob
                                                                         let x_110: Obj = rt::lean_ctor_get(x_3, 1);
                                                                         rt::lean_inc_ref(x_110);
                                                                         rt::lean_dec_ref(x_3);
-                                                                        x_40 = x_110;
-                                                                        x_41 = x_107;
+                                                                        x_40 = x_107;
+                                                                        x_41 = x_110;
                                                                         x_42 = x_109;
                                                                         break 'b39;
                                                                     }
@@ -4225,8 +4234,8 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dcommand(x_1: Obj, x_2: Obj, x_3: Ob
                                                         let x_113: Obj = rt::lean_ctor_get(x_3, 1);
                                                         rt::lean_inc_ref(x_113);
                                                         rt::lean_dec_ref(x_3);
-                                                        x_33 = x_112;
-                                                        x_34 = x_113;
+                                                        x_33 = x_113;
+                                                        x_34 = x_112;
                                                         break 'b32;
                                                     }
                                                     _ => {
@@ -4244,8 +4253,8 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dcommand(x_1: Obj, x_2: Obj, x_3: Ob
                                                                         let x_116: Obj = rt::lean_ctor_get(x_3, 1);
                                                                         rt::lean_inc_ref(x_116);
                                                                         rt::lean_dec_ref(x_3);
-                                                                        x_33 = x_115;
-                                                                        x_34 = x_116;
+                                                                        x_33 = x_116;
+                                                                        x_34 = x_115;
                                                                         break 'b32;
                                                                     }
                                                                     _ => {
@@ -4393,8 +4402,8 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dcommand(x_1: Obj, x_2: Obj, x_3: Ob
                                                                         }
                                                                     }
                                                                     _ => {
-                                                                        rt::lean_dec(x_151);
                                                                         rt::lean_dec_ref(x_150);
+                                                                        rt::lean_dec(x_151);
                                                                         break 'b14;
                                                                     }
                                                                 }
@@ -4434,134 +4443,139 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dcommand(x_1: Obj, x_2: Obj, x_3: Ob
                                             }
                                             8 => {
                                                 let x_163: u8 = rt::lean_ctor_get_uint8(x_3, 0);
-                                                rt::lean_dec_ref(x_3);
                                                 match x_163 {
                                                     0 => {
-                                                        let x_164: Obj = l_CapdagCli_dcommand_d__closed__17();
-                                                        return x_164;
+                                                        let x_164: u8 = rt::lean_ctor_get_uint8(x_3, 1);
+                                                        rt::lean_dec_ref(x_3);
+                                                        let x_165: Obj = rt::lean_alloc_ctor(16, 0, 1);
+                                                        rt::lean_ctor_set_uint8(x_165, 0, x_164);
+                                                        let x_166: Obj = rt::lean_alloc_ctor(0, 1, 0);
+                                                        rt::lean_ctor_set(x_166, 0, x_165);
+                                                        return x_166;
                                                     }
                                                     _ => {
-                                                        let x_165: Obj = l_CapdagCli_dcommand_d__closed__1();
-                                                        return x_165;
+                                                        rt::lean_dec_ref(x_3);
+                                                        let x_167: Obj = l_CapdagCli_dcommand_d__closed__1();
+                                                        return x_167;
                                                     }
                                                 }
                                             }
                                             10 => {
-                                                let x_166: u8 = rt::lean_ctor_get_uint8(x_3, 0);
-                                                match x_166 {
+                                                let x_168: u8 = rt::lean_ctor_get_uint8(x_3, 0);
+                                                match x_168 {
                                                     0 => {
-                                                        let x_167: u8 = rt::lean_ctor_get_uint8(x_3, 1);
+                                                        let x_169: u8 = rt::lean_ctor_get_uint8(x_3, 1);
                                                         rt::lean_dec_ref(x_3);
-                                                        let x_168: Obj = l_CapdagCli_dChoices_dctorIdx(x_167);
-                                                        let x_169: Obj = l_CapdagCli_dcommand_d__closed__9();
-                                                        let x_170: u8 = l_Nat_ddecEq(x_168, x_169);
-                                                        rt::lean_dec(x_168);
-                                                        match x_170 {
+                                                        let x_170: Obj = l_CapdagCli_dChoices_dctorIdx(x_169);
+                                                        let x_171: Obj = l_CapdagCli_dcommand_d__closed__9();
+                                                        let x_172: u8 = l_Nat_ddecEq(x_170, x_171);
+                                                        rt::lean_dec(x_170);
+                                                        match x_172 {
                                                             0 => {
-                                                                let x_171: Obj = l_CapdagCli_dcommand_d__closed__1();
-                                                                return x_171;
+                                                                let x_173: Obj = l_CapdagCli_dcommand_d__closed__1();
+                                                                return x_173;
                                                             }
                                                             _ => {
-                                                                let x_172: Obj = l_CapdagCli_dcommand_d__closed__19();
-                                                                return x_172;
+                                                                let x_174: Obj = l_CapdagCli_dcommand_d__closed__18();
+                                                                return x_174;
                                                             }
                                                         }
                                                     }
                                                     _ => {
-                                                        let x_173: u8 = rt::lean_ctor_get_uint8(x_3, 1);
+                                                        let x_175: u8 = rt::lean_ctor_get_uint8(x_3, 1);
                                                         rt::lean_dec_ref(x_3);
-                                                        let x_174: Obj = rt::lean_box(8);
-                                                        let x_175: Obj = l_CapdagCli_dcommand_d__closed__1();
-                                                        let x_176: Obj = l_CapdagCli_ddecide__(x_1, x_174, x_173, x_175);
-                                                        return x_176;
+                                                        let x_176: Obj = rt::lean_box(8);
+                                                        let x_177: Obj = l_CapdagCli_dcommand_d__closed__1();
+                                                        let x_178: Obj = l_CapdagCli_ddecide__(x_1, x_176, x_175, x_177);
+                                                        return x_178;
                                                     }
                                                 }
                                             }
                                             11 => {
-                                                let x_177: u8 = rt::lean_ctor_get_uint8(x_3, 0);
-                                                match x_177 {
+                                                let x_179: u8 = rt::lean_ctor_get_uint8(x_3, 0);
+                                                match x_179 {
                                                     0 => {
-                                                        let x_178: u8 = rt::lean_ctor_get_uint8(x_3, 1);
+                                                        let x_180: u8 = rt::lean_ctor_get_uint8(x_3, 1);
                                                         rt::lean_dec_ref(x_3);
-                                                        let x_179: Obj = rt::lean_alloc_ctor(17, 0, 1);
-                                                        rt::lean_ctor_set_uint8(x_179, 0, x_178);
-                                                        let x_180: Obj = rt::lean_alloc_ctor(0, 1, 0);
-                                                        rt::lean_ctor_set(x_180, 0, x_179);
-                                                        return x_180;
+                                                        let x_181: Obj = rt::lean_alloc_ctor(17, 0, 1);
+                                                        rt::lean_ctor_set_uint8(x_181, 0, x_180);
+                                                        let x_182: Obj = rt::lean_alloc_ctor(0, 1, 0);
+                                                        rt::lean_ctor_set(x_182, 0, x_181);
+                                                        return x_182;
                                                     }
                                                     _ => {
                                                         rt::lean_dec_ref(x_3);
-                                                        let x_181: Obj = l_CapdagCli_dcommand_d__closed__1();
-                                                        return x_181;
+                                                        let x_183: Obj = l_CapdagCli_dcommand_d__closed__1();
+                                                        return x_183;
                                                     }
                                                 }
                                             }
                                             12 => {
-                                                let x_182: u8 = rt::lean_ctor_get_uint8(x_3, 0);
-                                                match x_182 {
+                                                let x_184: u8 = rt::lean_ctor_get_uint8(x_3, 0);
+                                                match x_184 {
                                                     0 => {
-                                                        let x_183: u8 = rt::lean_ctor_get_uint8(x_3, 1);
+                                                        let x_185: u8 = rt::lean_ctor_get_uint8(x_3, 1);
                                                         rt::lean_dec_ref(x_3);
-                                                        let x_184: Obj = rt::lean_alloc_ctor(17, 0, 1);
-                                                        rt::lean_ctor_set_uint8(x_184, 0, x_183);
-                                                        let x_185: Obj = rt::lean_alloc_ctor(0, 1, 0);
-                                                        rt::lean_ctor_set(x_185, 0, x_184);
-                                                        return x_185;
+                                                        let x_186: Obj = rt::lean_alloc_ctor(17, 0, 1);
+                                                        rt::lean_ctor_set_uint8(x_186, 0, x_185);
+                                                        let x_187: Obj = rt::lean_alloc_ctor(0, 1, 0);
+                                                        rt::lean_ctor_set(x_187, 0, x_186);
+                                                        return x_187;
                                                     }
                                                     _ => {
-                                                        let x_186: u8 = rt::lean_ctor_get_uint8(x_3, 2);
+                                                        let x_188: u8 = rt::lean_ctor_get_uint8(x_3, 2);
                                                         rt::lean_dec_ref(x_3);
-                                                        match x_186 {
+                                                        match x_188 {
                                                             0 => {
-                                                                let x_187: Obj = l_CapdagCli_dcommand_d__closed__20();
-                                                                return x_187;
+                                                                let x_189: Obj = l_CapdagCli_dcommand_d__closed__19();
+                                                                return x_189;
                                                             }
                                                             _ => {
-                                                                let x_188: Obj = l_CapdagCli_dcommand_d__closed__1();
-                                                                return x_188;
+                                                                let x_190: Obj = l_CapdagCli_dcommand_d__closed__1();
+                                                                return x_190;
                                                             }
                                                         }
                                                     }
                                                 }
                                             }
                                             15 => {
-                                                let x_189: u8 = rt::lean_ctor_get_uint8(x_3, 0);
+                                                let x_191: u8 = rt::lean_ctor_get_uint8(x_3, 0);
                                                 rt::lean_dec_ref(x_3);
-                                                match x_189 {
+                                                match x_191 {
                                                     0 => {
-                                                        let x_190: Obj = l_CapdagCli_dcommand_d__closed__21();
-                                                        return x_190;
+                                                        let x_192: Obj = l_CapdagCli_dcommand_d__closed__20();
+                                                        return x_192;
                                                     }
                                                     _ => {
-                                                        let x_191: Obj = l_CapdagCli_dcommand_d__closed__1();
-                                                        return x_191;
+                                                        let x_193: Obj = l_CapdagCli_dcommand_d__closed__1();
+                                                        return x_193;
                                                     }
                                                 }
                                             }
                                             17 => {
-                                                let x_192: u8 = rt::lean_ctor_get_uint8(x_3, 0);
+                                                let x_194: u8 = rt::lean_ctor_get_uint8(x_3, 0);
                                                 rt::lean_dec_ref(x_3);
-                                                match x_192 {
+                                                match x_194 {
                                                     0 => {
-                                                        let x_193: Obj = l_CapdagCli_dcommand_d__closed__22();
-                                                        return x_193;
+                                                        let x_195: Obj = l_CapdagCli_dcommand_d__closed__21();
+                                                        return x_195;
                                                     }
                                                     _ => {
-                                                        let x_194: Obj = l_CapdagCli_dcommand_d__closed__1();
-                                                        return x_194;
+                                                        let x_196: Obj = l_CapdagCli_dcommand_d__closed__1();
+                                                        return x_196;
                                                     }
                                                 }
                                             }
                                             18 => {
-                                                let x_195: u8 = rt::lean_ctor_get_uint8(x_3, 0);
+                                                let x_197: u8 = rt::lean_ctor_get_uint8(x_3, 0);
                                                 rt::lean_dec_ref(x_3);
-                                                x_9 = x_195;
+                                                x_9 = x_197;
                                                 break 'b8;
                                             }
                                             19 => {
-                                                let x_196: u8 = rt::lean_ctor_get_uint8(x_3, 0);
+                                                let x_198: u8 = rt::lean_ctor_get_uint8(x_3, 0);
                                                 rt::lean_dec_ref(x_3);
-                                                x_9 = x_196;
+                                                x_9 = x_198;
                                                 break 'b8;
                                             }
                                             _ => {
@@ -4573,29 +4587,29 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dcommand(x_1: Obj, x_2: Obj, x_3: Ob
                                     match x_42 {
                                         0 => {
                                             let x_43: u8 = l_CapdagCli_dCliWorld_dcanAsk(x_1);
-                                            let x_44: Obj = l_CapdagCli_dresolveC(x_43, x_40, x_38, x_41);
+                                            let x_44: Obj = l_CapdagCli_dresolveC(x_43, x_41, x_38, x_40);
                                             let x_45: Obj = l_CapdagCli_dofLine(x_44);
                                             return x_45;
                                         }
                                         1 => {
                                             let x_46: u8 = l_CapdagCli_dCliWorld_dcanAsk(x_1);
-                                            let x_47: Obj = l_CapdagCli_ddryRunC(x_46, x_40, x_38, x_41);
+                                            let x_47: Obj = l_CapdagCli_ddryRunC(x_46, x_41, x_38, x_40);
                                             let x_48: Obj = l_CapdagCli_dofLine(x_47);
                                             return x_48;
                                         }
                                         _ => {
-                                            let x_49: Obj = rt::lean_ctor_get(x_41, 0);
+                                            let x_49: Obj = rt::lean_ctor_get(x_40, 0);
                                             match rt::lean_obj_tag(x_49) {
                                                 0 => {
-                                                    let x_50: Obj = rt::lean_ctor_get(x_41, 1);
+                                                    let x_50: Obj = rt::lean_ctor_get(x_40, 1);
                                                     rt::lean_inc(x_50);
-                                                    rt::lean_inc_ref(x_41);
                                                     rt::lean_inc_ref(x_40);
-                                                    let x_51: Obj = l_CapdagCli_dbracketless(x_40, x_41);
+                                                    rt::lean_inc_ref(x_41);
+                                                    let x_51: Obj = l_CapdagCli_dbracketless(x_41, x_40);
                                                     match rt::lean_obj_tag(x_51) {
                                                         0 => {
-                                                            let x_52: Obj = l_CapdagCli_dmachineInFileOf(x_40, x_41);
-                                                            rt::lean_dec_ref(x_41);
+                                                            let x_52: Obj = l_CapdagCli_dmachineInFileOf(x_41, x_40);
+                                                            rt::lean_dec_ref(x_40);
                                                             match rt::lean_obj_tag(x_52) {
                                                                 0 => {
                                                                     let x_53: u8 = l_List_disEmpty_d__redArg(x_50);
@@ -4708,18 +4722,18 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dcommand(x_1: Obj, x_2: Obj, x_3: Ob
                                                 _ => {
                                                     let x_76: Obj = rt::lean_ctor_get(x_49, 0);
                                                     rt::lean_inc(x_76);
-                                                    let x_77: u8 = l_CapdagCli_dRunLine_dmachineAlone(x_41);
-                                                    rt::lean_dec_ref(x_41);
+                                                    let x_77: u8 = l_CapdagCli_dRunLine_dmachineAlone(x_40);
+                                                    rt::lean_dec_ref(x_40);
                                                     match x_77 {
                                                         0 => {
                                                             rt::lean_dec(x_76);
-                                                            rt::lean_dec_ref(x_40);
+                                                            rt::lean_dec_ref(x_41);
                                                             let x_78: Obj = l_CapdagCli_dcommand_d__closed__8();
                                                             return x_78;
                                                         }
                                                         _ => {
                                                             let x_79: Obj = l_CapdagCli_dcommand_d__closed__1();
-                                                            let x_80: Obj = l_CapdagCli_dshowing(x_40, x_76, x_79);
+                                                            let x_80: Obj = l_CapdagCli_dshowing(x_41, x_76, x_79);
                                                             return x_80;
                                                         }
                                                     }
@@ -4729,7 +4743,7 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dcommand(x_1: Obj, x_2: Obj, x_3: Ob
                                     }
                                 }
                                 let x_35: Obj = l_CapdagCli_dcommand_d__closed__1();
-                                let x_36: Obj = l_CapdagCli_dshowing(x_34, x_33, x_35);
+                                let x_36: Obj = l_CapdagCli_dshowing(x_33, x_34, x_35);
                                 return x_36;
                             }
                             let x_31: Obj = l_CapdagCli_dcommand_d__closed__5();
@@ -4966,8 +4980,8 @@ pub(crate) unsafe fn l_CapdagCli_dcommand_d__closed__16() -> Obj {
 // Source: CapdagCli/Cli.lean:387:1
 static C_l_CapdagCli_dcommand_d__closed__17: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommand_d__closed__17__init() -> Obj {
-    let x_1: Obj = rt::lean_box(16);
-    let x_2: Obj = rt::lean_alloc_ctor(0, 1, 0);
+    let x_1: Obj = rt::lean_box(8);
+    let x_2: Obj = rt::lean_alloc_ctor(7, 1, 0);
     rt::lean_ctor_set(x_2, 0, x_1);
     return x_2;
 }
@@ -4981,8 +4995,8 @@ pub(crate) unsafe fn l_CapdagCli_dcommand_d__closed__17() -> Obj {
 // Source: CapdagCli/Cli.lean:387:1
 static C_l_CapdagCli_dcommand_d__closed__18: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommand_d__closed__18__init() -> Obj {
-    let x_1: Obj = rt::lean_box(8);
-    let x_2: Obj = rt::lean_alloc_ctor(7, 1, 0);
+    let x_1: Obj = l_CapdagCli_dcommand_d__closed__17();
+    let x_2: Obj = rt::lean_alloc_ctor(1, 1, 0);
     rt::lean_ctor_set(x_2, 0, x_1);
     return x_2;
 }
@@ -4996,8 +5010,8 @@ pub(crate) unsafe fn l_CapdagCli_dcommand_d__closed__18() -> Obj {
 // Source: CapdagCli/Cli.lean:387:1
 static C_l_CapdagCli_dcommand_d__closed__19: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommand_d__closed__19__init() -> Obj {
-    let x_1: Obj = l_CapdagCli_dcommand_d__closed__18();
-    let x_2: Obj = rt::lean_alloc_ctor(1, 1, 0);
+    let x_1: Obj = rt::lean_box(18);
+    let x_2: Obj = rt::lean_alloc_ctor(0, 1, 0);
     rt::lean_ctor_set(x_2, 0, x_1);
     return x_2;
 }
@@ -5026,7 +5040,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommand_d__closed__2() -> Obj {
 // Source: CapdagCli/Cli.lean:387:1
 static C_l_CapdagCli_dcommand_d__closed__20: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommand_d__closed__20__init() -> Obj {
-    let x_1: Obj = rt::lean_box(18);
+    let x_1: Obj = rt::lean_box(19);
     let x_2: Obj = rt::lean_alloc_ctor(0, 1, 0);
     rt::lean_ctor_set(x_2, 0, x_1);
     return x_2;
@@ -5041,7 +5055,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommand_d__closed__20() -> Obj {
 // Source: CapdagCli/Cli.lean:387:1
 static C_l_CapdagCli_dcommand_d__closed__21: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommand_d__closed__21__init() -> Obj {
-    let x_1: Obj = rt::lean_box(19);
+    let x_1: Obj = rt::lean_box(15);
     let x_2: Obj = rt::lean_alloc_ctor(0, 1, 0);
     rt::lean_ctor_set(x_2, 0, x_1);
     return x_2;
@@ -5056,7 +5070,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommand_d__closed__21() -> Obj {
 // Source: CapdagCli/Cli.lean:387:1
 static C_l_CapdagCli_dcommand_d__closed__22: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommand_d__closed__22__init() -> Obj {
-    let x_1: Obj = rt::lean_box(15);
+    let x_1: Obj = rt::lean_box(2);
     let x_2: Obj = rt::lean_alloc_ctor(0, 1, 0);
     rt::lean_ctor_set(x_2, 0, x_1);
     return x_2;
@@ -5071,7 +5085,7 @@ pub(crate) unsafe fn l_CapdagCli_dcommand_d__closed__22() -> Obj {
 // Source: CapdagCli/Cli.lean:387:1
 static C_l_CapdagCli_dcommand_d__closed__23: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dcommand_d__closed__23__init() -> Obj {
-    let x_1: Obj = rt::lean_box(2);
+    let x_1: Obj = rt::lean_box(1);
     let x_2: Obj = rt::lean_alloc_ctor(0, 1, 0);
     rt::lean_ctor_set(x_2, 0, x_1);
     return x_2;
@@ -5079,21 +5093,6 @@ unsafe fn l_CapdagCli_dcommand_d__closed__23__init() -> Obj {
 #[inline]
 pub(crate) unsafe fn l_CapdagCli_dcommand_d__closed__23() -> Obj {
     C_l_CapdagCli_dcommand_d__closed__23.get(l_CapdagCli_dcommand_d__closed__23__init)
-}
-
-// Lean: CapdagCli.command._closed_24
-// Compiled from: CapdagCli.command
-// Source: CapdagCli/Cli.lean:387:1
-static C_l_CapdagCli_dcommand_d__closed__24: rt::LazyObj = rt::LazyObj::new();
-unsafe fn l_CapdagCli_dcommand_d__closed__24__init() -> Obj {
-    let x_1: Obj = rt::lean_box(1);
-    let x_2: Obj = rt::lean_alloc_ctor(0, 1, 0);
-    rt::lean_ctor_set(x_2, 0, x_1);
-    return x_2;
-}
-#[inline]
-pub(crate) unsafe fn l_CapdagCli_dcommand_d__closed__24() -> Obj {
-    C_l_CapdagCli_dcommand_d__closed__24.get(l_CapdagCli_dcommand_d__closed__24__init)
 }
 
 // Lean: CapdagCli.command._closed_3
@@ -8238,7 +8237,7 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dinstDecidableEqCliRefusal_ddecEq(x_
                     let x_13: u8 = l_instDecidableEqList_d__redArg(x_12, x_10, x_11);
                     return x_13;
                 }
-                17 => {
+                16 => {
                     let x_14: u8 = rt::lean_ctor_get_uint8(x_2, 0);
                     rt::lean_dec(x_2);
                     match x_14 {
@@ -8261,15 +8260,38 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dinstDecidableEqCliRefusal_ddecEq(x_
                         }
                     }
                 }
-                29 => {
-                    let x_17: Obj = rt::lean_ctor_get(x_1, 0);
-                    rt::lean_inc(x_17);
-                    rt::lean_dec_ref(x_1);
-                    let x_18: Obj = rt::lean_ctor_get(x_2, 0);
-                    rt::lean_inc(x_18);
+                17 => {
+                    let x_17: u8 = rt::lean_ctor_get_uint8(x_2, 0);
                     rt::lean_dec(x_2);
-                    let x_19: u8 = l_CapdagCli_dinstDecidableEqRefusal_ddecEq(x_17, x_18);
-                    return x_19;
+                    match x_17 {
+                        0 => {
+                            let x_18: u8 = rt::lean_ctor_get_uint8(x_1, 0);
+                            rt::lean_dec_ref(x_1);
+                            match x_18 {
+                                0 => {
+                                    return x_5;
+                                }
+                                _ => {
+                                    return x_17;
+                                }
+                            }
+                        }
+                        _ => {
+                            let x_19: u8 = rt::lean_ctor_get_uint8(x_1, 0);
+                            rt::lean_dec_ref(x_1);
+                            return x_19;
+                        }
+                    }
+                }
+                29 => {
+                    let x_20: Obj = rt::lean_ctor_get(x_1, 0);
+                    rt::lean_inc(x_20);
+                    rt::lean_dec_ref(x_1);
+                    let x_21: Obj = rt::lean_ctor_get(x_2, 0);
+                    rt::lean_inc(x_21);
+                    rt::lean_dec(x_2);
+                    let x_22: u8 = l_CapdagCli_dinstDecidableEqRefusal_ddecEq(x_20, x_21);
+                    return x_22;
                 }
                 _ => {
                     rt::lean_dec(x_2);
@@ -8770,586 +8792,592 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dinstReprCliRefusal_drepr(x_1: Obj, 
                                                                                                 'b164: {
                                                                                                     let mut x_172: Obj;
                                                                                                     'b171: {
-                                                                                                        let mut x_179: Obj;
-                                                                                                        'b178: {
-                                                                                                            match rt::lean_obj_tag(x_1) {
-                                                                                                                0 => {
-                                                                                                                    let x_185: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_186: u8 = l_Nat_ddecLe(x_185, x_2);
-                                                                                                                    match x_186 {
-                                                                                                                        0 => {
-                                                                                                                            let x_187: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                            x_81 = x_187;
-                                                                                                                            break 'b80;
-                                                                                                                        }
-                                                                                                                        _ => {
-                                                                                                                            let x_188: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                            x_81 = x_188;
-                                                                                                                            break 'b80;
-                                                                                                                        }
+                                                                                                        match rt::lean_obj_tag(x_1) {
+                                                                                                            0 => {
+                                                                                                                let x_178: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                let x_179: u8 = l_Nat_ddecLe(x_178, x_2);
+                                                                                                                match x_179 {
+                                                                                                                    0 => {
+                                                                                                                        let x_180: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                        x_172 = x_180;
+                                                                                                                        break 'b171;
                                                                                                                     }
-                                                                                                                }
-                                                                                                                1 => {
-                                                                                                                    let x_189: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_190: u8 = l_Nat_ddecLe(x_189, x_2);
-                                                                                                                    match x_190 {
-                                                                                                                        0 => {
-                                                                                                                            let x_191: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                            x_88 = x_191;
-                                                                                                                            break 'b87;
-                                                                                                                        }
-                                                                                                                        _ => {
-                                                                                                                            let x_192: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                            x_88 = x_192;
-                                                                                                                            break 'b87;
-                                                                                                                        }
+                                                                                                                    _ => {
+                                                                                                                        let x_181: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                        x_172 = x_181;
+                                                                                                                        break 'b171;
                                                                                                                     }
-                                                                                                                }
-                                                                                                                2 => {
-                                                                                                                    let x_193: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_194: u8 = l_Nat_ddecLe(x_193, x_2);
-                                                                                                                    match x_194 {
-                                                                                                                        0 => {
-                                                                                                                            let x_195: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                            x_95 = x_195;
-                                                                                                                            break 'b94;
-                                                                                                                        }
-                                                                                                                        _ => {
-                                                                                                                            let x_196: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                            x_95 = x_196;
-                                                                                                                            break 'b94;
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                                3 => {
-                                                                                                                    let x_197: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_198: u8 = l_Nat_ddecLe(x_197, x_2);
-                                                                                                                    match x_198 {
-                                                                                                                        0 => {
-                                                                                                                            let x_199: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                            x_102 = x_199;
-                                                                                                                            break 'b101;
-                                                                                                                        }
-                                                                                                                        _ => {
-                                                                                                                            let x_200: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                            x_102 = x_200;
-                                                                                                                            break 'b101;
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                                4 => {
-                                                                                                                    let x_201: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_202: u8 = l_Nat_ddecLe(x_201, x_2);
-                                                                                                                    match x_202 {
-                                                                                                                        0 => {
-                                                                                                                            let x_203: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                            x_109 = x_203;
-                                                                                                                            break 'b108;
-                                                                                                                        }
-                                                                                                                        _ => {
-                                                                                                                            let x_204: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                            x_109 = x_204;
-                                                                                                                            break 'b108;
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                                5 => {
-                                                                                                                    let x_205: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_206: u8 = l_Nat_ddecLe(x_205, x_2);
-                                                                                                                    match x_206 {
-                                                                                                                        0 => {
-                                                                                                                            let x_207: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                            x_116 = x_207;
-                                                                                                                            break 'b115;
-                                                                                                                        }
-                                                                                                                        _ => {
-                                                                                                                            let x_208: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                            x_116 = x_208;
-                                                                                                                            break 'b115;
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                                6 => {
-                                                                                                                    let x_209: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_210: u8 = l_Nat_ddecLe(x_209, x_2);
-                                                                                                                    match x_210 {
-                                                                                                                        0 => {
-                                                                                                                            let x_211: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                            x_123 = x_211;
-                                                                                                                            break 'b122;
-                                                                                                                        }
-                                                                                                                        _ => {
-                                                                                                                            let x_212: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                            x_123 = x_212;
-                                                                                                                            break 'b122;
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                                7 => {
-                                                                                                                    let x_213: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_214: u8 = l_Nat_ddecLe(x_213, x_2);
-                                                                                                                    match x_214 {
-                                                                                                                        0 => {
-                                                                                                                            let x_215: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                            x_130 = x_215;
-                                                                                                                            break 'b129;
-                                                                                                                        }
-                                                                                                                        _ => {
-                                                                                                                            let x_216: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                            x_130 = x_216;
-                                                                                                                            break 'b129;
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                                8 => {
-                                                                                                                    let x_217: Obj = rt::lean_ctor_get(x_1, 0);
-                                                                                                                    rt::lean_inc(x_217);
-                                                                                                                    rt::lean_dec_ref(x_1);
-                                                                                                                    let mut x_219: Obj;
-                                                                                                                    'b218: {
-                                                                                                                        let x_227: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                        let x_228: u8 = l_Nat_ddecLe(x_227, x_2);
-                                                                                                                        match x_228 {
-                                                                                                                            0 => {
-                                                                                                                                let x_229: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                                x_219 = x_229;
-                                                                                                                                break 'b218;
-                                                                                                                            }
-                                                                                                                            _ => {
-                                                                                                                                let x_230: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                                x_219 = x_230;
-                                                                                                                                break 'b218;
-                                                                                                                            }
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                    let x_220: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__54();
-                                                                                                                    let x_221: Obj = l_List_drepr_d__at___dCapdagCli_dinstReprRefusal_drepr_dspec__1_d__redArg(x_217);
-                                                                                                                    let x_222: Obj = rt::lean_alloc_ctor(5, 2, 0);
-                                                                                                                    rt::lean_ctor_set(x_222, 0, x_220);
-                                                                                                                    rt::lean_ctor_set(x_222, 1, x_221);
-                                                                                                                    rt::lean_inc(x_219);
-                                                                                                                    let x_223: Obj = rt::lean_alloc_ctor(4, 2, 0);
-                                                                                                                    rt::lean_ctor_set(x_223, 0, x_219);
-                                                                                                                    rt::lean_ctor_set(x_223, 1, x_222);
-                                                                                                                    let x_224: u8 = 0u8;
-                                                                                                                    let x_225: Obj = rt::lean_alloc_ctor(6, 1, 1);
-                                                                                                                    rt::lean_ctor_set(x_225, 0, x_223);
-                                                                                                                    rt::lean_ctor_set_uint8(x_225, ::core::mem::size_of::<usize>(), x_224);
-                                                                                                                    let x_226: Obj = l_Repr_daddAppParen(x_225, x_2);
-                                                                                                                    return x_226;
-                                                                                                                }
-                                                                                                                9 => {
-                                                                                                                    let x_231: Obj = rt::lean_ctor_get(x_1, 0);
-                                                                                                                    rt::lean_inc(x_231);
-                                                                                                                    rt::lean_dec_ref(x_1);
-                                                                                                                    let mut x_233: Obj;
-                                                                                                                    'b232: {
-                                                                                                                        let x_241: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                        let x_242: u8 = l_Nat_ddecLe(x_241, x_2);
-                                                                                                                        match x_242 {
-                                                                                                                            0 => {
-                                                                                                                                let x_243: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                                x_233 = x_243;
-                                                                                                                                break 'b232;
-                                                                                                                            }
-                                                                                                                            _ => {
-                                                                                                                                let x_244: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                                x_233 = x_244;
-                                                                                                                                break 'b232;
-                                                                                                                            }
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                    let x_234: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__57();
-                                                                                                                    let x_235: Obj = l_List_drepr_d__at___dCapdagCli_dinstReprCliRefusal_drepr_dspec__0_d__redArg(x_231);
-                                                                                                                    let x_236: Obj = rt::lean_alloc_ctor(5, 2, 0);
-                                                                                                                    rt::lean_ctor_set(x_236, 0, x_234);
-                                                                                                                    rt::lean_ctor_set(x_236, 1, x_235);
-                                                                                                                    rt::lean_inc(x_233);
-                                                                                                                    let x_237: Obj = rt::lean_alloc_ctor(4, 2, 0);
-                                                                                                                    rt::lean_ctor_set(x_237, 0, x_233);
-                                                                                                                    rt::lean_ctor_set(x_237, 1, x_236);
-                                                                                                                    let x_238: u8 = 0u8;
-                                                                                                                    let x_239: Obj = rt::lean_alloc_ctor(6, 1, 1);
-                                                                                                                    rt::lean_ctor_set(x_239, 0, x_237);
-                                                                                                                    rt::lean_ctor_set_uint8(x_239, ::core::mem::size_of::<usize>(), x_238);
-                                                                                                                    let x_240: Obj = l_Repr_daddAppParen(x_239, x_2);
-                                                                                                                    return x_240;
-                                                                                                                }
-                                                                                                                10 => {
-                                                                                                                    let x_245: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_246: u8 = l_Nat_ddecLe(x_245, x_2);
-                                                                                                                    match x_246 {
-                                                                                                                        0 => {
-                                                                                                                            let x_247: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                            x_137 = x_247;
-                                                                                                                            break 'b136;
-                                                                                                                        }
-                                                                                                                        _ => {
-                                                                                                                            let x_248: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                            x_137 = x_248;
-                                                                                                                            break 'b136;
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                                11 => {
-                                                                                                                    let x_249: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_250: u8 = l_Nat_ddecLe(x_249, x_2);
-                                                                                                                    match x_250 {
-                                                                                                                        0 => {
-                                                                                                                            let x_251: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                            x_144 = x_251;
-                                                                                                                            break 'b143;
-                                                                                                                        }
-                                                                                                                        _ => {
-                                                                                                                            let x_252: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                            x_144 = x_252;
-                                                                                                                            break 'b143;
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                                12 => {
-                                                                                                                    let x_253: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_254: u8 = l_Nat_ddecLe(x_253, x_2);
-                                                                                                                    match x_254 {
-                                                                                                                        0 => {
-                                                                                                                            let x_255: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                            x_151 = x_255;
-                                                                                                                            break 'b150;
-                                                                                                                        }
-                                                                                                                        _ => {
-                                                                                                                            let x_256: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                            x_151 = x_256;
-                                                                                                                            break 'b150;
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                                13 => {
-                                                                                                                    let x_257: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_258: u8 = l_Nat_ddecLe(x_257, x_2);
-                                                                                                                    match x_258 {
-                                                                                                                        0 => {
-                                                                                                                            let x_259: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                            x_158 = x_259;
-                                                                                                                            break 'b157;
-                                                                                                                        }
-                                                                                                                        _ => {
-                                                                                                                            let x_260: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                            x_158 = x_260;
-                                                                                                                            break 'b157;
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                                14 => {
-                                                                                                                    let x_261: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_262: u8 = l_Nat_ddecLe(x_261, x_2);
-                                                                                                                    match x_262 {
-                                                                                                                        0 => {
-                                                                                                                            let x_263: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                            x_165 = x_263;
-                                                                                                                            break 'b164;
-                                                                                                                        }
-                                                                                                                        _ => {
-                                                                                                                            let x_264: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                            x_165 = x_264;
-                                                                                                                            break 'b164;
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                                15 => {
-                                                                                                                    let x_265: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_266: u8 = l_Nat_ddecLe(x_265, x_2);
-                                                                                                                    match x_266 {
-                                                                                                                        0 => {
-                                                                                                                            let x_267: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                            x_172 = x_267;
-                                                                                                                            break 'b171;
-                                                                                                                        }
-                                                                                                                        _ => {
-                                                                                                                            let x_268: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                            x_172 = x_268;
-                                                                                                                            break 'b171;
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                                16 => {
-                                                                                                                    let x_269: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_270: u8 = l_Nat_ddecLe(x_269, x_2);
-                                                                                                                    match x_270 {
-                                                                                                                        0 => {
-                                                                                                                            let x_271: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                            x_179 = x_271;
-                                                                                                                            break 'b178;
-                                                                                                                        }
-                                                                                                                        _ => {
-                                                                                                                            let x_272: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                            x_179 = x_272;
-                                                                                                                            break 'b178;
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                                17 => {
-                                                                                                                    let x_273: u8 = rt::lean_ctor_get_uint8(x_1, 0);
-                                                                                                                    rt::lean_dec_ref(x_1);
-                                                                                                                    let mut x_275: Obj;
-                                                                                                                    'b274: {
-                                                                                                                        let x_283: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                        let x_284: u8 = l_Nat_ddecLe(x_283, x_2);
-                                                                                                                        match x_284 {
-                                                                                                                            0 => {
-                                                                                                                                let x_285: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                                x_275 = x_285;
-                                                                                                                                break 'b274;
-                                                                                                                            }
-                                                                                                                            _ => {
-                                                                                                                                let x_286: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                                x_275 = x_286;
-                                                                                                                                break 'b274;
-                                                                                                                            }
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                    let x_276: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__60();
-                                                                                                                    let x_277: Obj = l_Bool_drepr_d__redArg(x_273);
-                                                                                                                    let x_278: Obj = rt::lean_alloc_ctor(5, 2, 0);
-                                                                                                                    rt::lean_ctor_set(x_278, 0, x_276);
-                                                                                                                    rt::lean_ctor_set(x_278, 1, x_277);
-                                                                                                                    rt::lean_inc(x_275);
-                                                                                                                    let x_279: Obj = rt::lean_alloc_ctor(4, 2, 0);
-                                                                                                                    rt::lean_ctor_set(x_279, 0, x_275);
-                                                                                                                    rt::lean_ctor_set(x_279, 1, x_278);
-                                                                                                                    let x_280: u8 = 0u8;
-                                                                                                                    let x_281: Obj = rt::lean_alloc_ctor(6, 1, 1);
-                                                                                                                    rt::lean_ctor_set(x_281, 0, x_279);
-                                                                                                                    rt::lean_ctor_set_uint8(x_281, ::core::mem::size_of::<usize>(), x_280);
-                                                                                                                    let x_282: Obj = l_Repr_daddAppParen(x_281, x_2);
-                                                                                                                    return x_282;
-                                                                                                                }
-                                                                                                                18 => {
-                                                                                                                    let x_287: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_288: u8 = l_Nat_ddecLe(x_287, x_2);
-                                                                                                                    match x_288 {
-                                                                                                                        0 => {
-                                                                                                                            let x_289: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                            x_74 = x_289;
-                                                                                                                            break 'b73;
-                                                                                                                        }
-                                                                                                                        _ => {
-                                                                                                                            let x_290: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                            x_74 = x_290;
-                                                                                                                            break 'b73;
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                                19 => {
-                                                                                                                    let x_291: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_292: u8 = l_Nat_ddecLe(x_291, x_2);
-                                                                                                                    match x_292 {
-                                                                                                                        0 => {
-                                                                                                                            let x_293: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                            x_67 = x_293;
-                                                                                                                            break 'b66;
-                                                                                                                        }
-                                                                                                                        _ => {
-                                                                                                                            let x_294: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                            x_67 = x_294;
-                                                                                                                            break 'b66;
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                                20 => {
-                                                                                                                    let x_295: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_296: u8 = l_Nat_ddecLe(x_295, x_2);
-                                                                                                                    match x_296 {
-                                                                                                                        0 => {
-                                                                                                                            let x_297: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                            x_60 = x_297;
-                                                                                                                            break 'b59;
-                                                                                                                        }
-                                                                                                                        _ => {
-                                                                                                                            let x_298: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                            x_60 = x_298;
-                                                                                                                            break 'b59;
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                                21 => {
-                                                                                                                    let x_299: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_300: u8 = l_Nat_ddecLe(x_299, x_2);
-                                                                                                                    match x_300 {
-                                                                                                                        0 => {
-                                                                                                                            let x_301: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                            x_53 = x_301;
-                                                                                                                            break 'b52;
-                                                                                                                        }
-                                                                                                                        _ => {
-                                                                                                                            let x_302: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                            x_53 = x_302;
-                                                                                                                            break 'b52;
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                                22 => {
-                                                                                                                    let x_303: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_304: u8 = l_Nat_ddecLe(x_303, x_2);
-                                                                                                                    match x_304 {
-                                                                                                                        0 => {
-                                                                                                                            let x_305: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                            x_46 = x_305;
-                                                                                                                            break 'b45;
-                                                                                                                        }
-                                                                                                                        _ => {
-                                                                                                                            let x_306: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                            x_46 = x_306;
-                                                                                                                            break 'b45;
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                                23 => {
-                                                                                                                    let x_307: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_308: u8 = l_Nat_ddecLe(x_307, x_2);
-                                                                                                                    match x_308 {
-                                                                                                                        0 => {
-                                                                                                                            let x_309: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                            x_39 = x_309;
-                                                                                                                            break 'b38;
-                                                                                                                        }
-                                                                                                                        _ => {
-                                                                                                                            let x_310: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                            x_39 = x_310;
-                                                                                                                            break 'b38;
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                                24 => {
-                                                                                                                    let x_311: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_312: u8 = l_Nat_ddecLe(x_311, x_2);
-                                                                                                                    match x_312 {
-                                                                                                                        0 => {
-                                                                                                                            let x_313: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                            x_32 = x_313;
-                                                                                                                            break 'b31;
-                                                                                                                        }
-                                                                                                                        _ => {
-                                                                                                                            let x_314: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                            x_32 = x_314;
-                                                                                                                            break 'b31;
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                                25 => {
-                                                                                                                    let x_315: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_316: u8 = l_Nat_ddecLe(x_315, x_2);
-                                                                                                                    match x_316 {
-                                                                                                                        0 => {
-                                                                                                                            let x_317: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                            x_25 = x_317;
-                                                                                                                            break 'b24;
-                                                                                                                        }
-                                                                                                                        _ => {
-                                                                                                                            let x_318: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                            x_25 = x_318;
-                                                                                                                            break 'b24;
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                                26 => {
-                                                                                                                    let x_319: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_320: u8 = l_Nat_ddecLe(x_319, x_2);
-                                                                                                                    match x_320 {
-                                                                                                                        0 => {
-                                                                                                                            let x_321: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                            x_18 = x_321;
-                                                                                                                            break 'b17;
-                                                                                                                        }
-                                                                                                                        _ => {
-                                                                                                                            let x_322: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                            x_18 = x_322;
-                                                                                                                            break 'b17;
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                                27 => {
-                                                                                                                    let x_323: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_324: u8 = l_Nat_ddecLe(x_323, x_2);
-                                                                                                                    match x_324 {
-                                                                                                                        0 => {
-                                                                                                                            let x_325: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                            x_11 = x_325;
-                                                                                                                            break 'b10;
-                                                                                                                        }
-                                                                                                                        _ => {
-                                                                                                                            let x_326: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                            x_11 = x_326;
-                                                                                                                            break 'b10;
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                                28 => {
-                                                                                                                    let x_327: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_328: u8 = l_Nat_ddecLe(x_327, x_2);
-                                                                                                                    match x_328 {
-                                                                                                                        0 => {
-                                                                                                                            let x_329: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                            x_4 = x_329;
-                                                                                                                            break 'b3;
-                                                                                                                        }
-                                                                                                                        _ => {
-                                                                                                                            let x_330: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                            x_4 = x_330;
-                                                                                                                            break 'b3;
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                }
-                                                                                                                _ => {
-                                                                                                                    let x_331: Obj = rt::lean_ctor_get(x_1, 0);
-                                                                                                                    rt::lean_inc(x_331);
-                                                                                                                    rt::lean_dec_ref(x_1);
-                                                                                                                    let mut x_333: Obj;
-                                                                                                                    'b332: {
-                                                                                                                        let x_342: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                        let x_343: u8 = l_Nat_ddecLe(x_342, x_2);
-                                                                                                                        match x_343 {
-                                                                                                                            0 => {
-                                                                                                                                let x_344: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
-                                                                                                                                x_333 = x_344;
-                                                                                                                                break 'b332;
-                                                                                                                            }
-                                                                                                                            _ => {
-                                                                                                                                let x_345: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
-                                                                                                                                x_333 = x_345;
-                                                                                                                                break 'b332;
-                                                                                                                            }
-                                                                                                                        }
-                                                                                                                    }
-                                                                                                                    let x_334: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__63();
-                                                                                                                    let x_335: Obj = rt::nat::lean_usize_to_nat(1024);
-                                                                                                                    let x_336: Obj = l_CapdagCli_dinstReprRefusal_drepr(x_331, x_335);
-                                                                                                                    let x_337: Obj = rt::lean_alloc_ctor(5, 2, 0);
-                                                                                                                    rt::lean_ctor_set(x_337, 0, x_334);
-                                                                                                                    rt::lean_ctor_set(x_337, 1, x_336);
-                                                                                                                    rt::lean_inc(x_333);
-                                                                                                                    let x_338: Obj = rt::lean_alloc_ctor(4, 2, 0);
-                                                                                                                    rt::lean_ctor_set(x_338, 0, x_333);
-                                                                                                                    rt::lean_ctor_set(x_338, 1, x_337);
-                                                                                                                    let x_339: u8 = 0u8;
-                                                                                                                    let x_340: Obj = rt::lean_alloc_ctor(6, 1, 1);
-                                                                                                                    rt::lean_ctor_set(x_340, 0, x_338);
-                                                                                                                    rt::lean_ctor_set_uint8(x_340, ::core::mem::size_of::<usize>(), x_339);
-                                                                                                                    let x_341: Obj = l_Repr_daddAppParen(x_340, x_2);
-                                                                                                                    return x_341;
                                                                                                                 }
                                                                                                             }
+                                                                                                            1 => {
+                                                                                                                let x_182: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                let x_183: u8 = l_Nat_ddecLe(x_182, x_2);
+                                                                                                                match x_183 {
+                                                                                                                    0 => {
+                                                                                                                        let x_184: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                        x_165 = x_184;
+                                                                                                                        break 'b164;
+                                                                                                                    }
+                                                                                                                    _ => {
+                                                                                                                        let x_185: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                        x_165 = x_185;
+                                                                                                                        break 'b164;
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                            2 => {
+                                                                                                                let x_186: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                let x_187: u8 = l_Nat_ddecLe(x_186, x_2);
+                                                                                                                match x_187 {
+                                                                                                                    0 => {
+                                                                                                                        let x_188: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                        x_158 = x_188;
+                                                                                                                        break 'b157;
+                                                                                                                    }
+                                                                                                                    _ => {
+                                                                                                                        let x_189: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                        x_158 = x_189;
+                                                                                                                        break 'b157;
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                            3 => {
+                                                                                                                let x_190: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                let x_191: u8 = l_Nat_ddecLe(x_190, x_2);
+                                                                                                                match x_191 {
+                                                                                                                    0 => {
+                                                                                                                        let x_192: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                        x_151 = x_192;
+                                                                                                                        break 'b150;
+                                                                                                                    }
+                                                                                                                    _ => {
+                                                                                                                        let x_193: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                        x_151 = x_193;
+                                                                                                                        break 'b150;
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                            4 => {
+                                                                                                                let x_194: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                let x_195: u8 = l_Nat_ddecLe(x_194, x_2);
+                                                                                                                match x_195 {
+                                                                                                                    0 => {
+                                                                                                                        let x_196: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                        x_144 = x_196;
+                                                                                                                        break 'b143;
+                                                                                                                    }
+                                                                                                                    _ => {
+                                                                                                                        let x_197: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                        x_144 = x_197;
+                                                                                                                        break 'b143;
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                            5 => {
+                                                                                                                let x_198: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                let x_199: u8 = l_Nat_ddecLe(x_198, x_2);
+                                                                                                                match x_199 {
+                                                                                                                    0 => {
+                                                                                                                        let x_200: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                        x_137 = x_200;
+                                                                                                                        break 'b136;
+                                                                                                                    }
+                                                                                                                    _ => {
+                                                                                                                        let x_201: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                        x_137 = x_201;
+                                                                                                                        break 'b136;
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                            6 => {
+                                                                                                                let x_202: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                let x_203: u8 = l_Nat_ddecLe(x_202, x_2);
+                                                                                                                match x_203 {
+                                                                                                                    0 => {
+                                                                                                                        let x_204: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                        x_130 = x_204;
+                                                                                                                        break 'b129;
+                                                                                                                    }
+                                                                                                                    _ => {
+                                                                                                                        let x_205: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                        x_130 = x_205;
+                                                                                                                        break 'b129;
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                            7 => {
+                                                                                                                let x_206: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                let x_207: u8 = l_Nat_ddecLe(x_206, x_2);
+                                                                                                                match x_207 {
+                                                                                                                    0 => {
+                                                                                                                        let x_208: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                        x_123 = x_208;
+                                                                                                                        break 'b122;
+                                                                                                                    }
+                                                                                                                    _ => {
+                                                                                                                        let x_209: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                        x_123 = x_209;
+                                                                                                                        break 'b122;
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                            8 => {
+                                                                                                                let x_210: Obj = rt::lean_ctor_get(x_1, 0);
+                                                                                                                rt::lean_inc(x_210);
+                                                                                                                rt::lean_dec_ref(x_1);
+                                                                                                                let mut x_212: Obj;
+                                                                                                                'b211: {
+                                                                                                                    let x_220: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                    let x_221: u8 = l_Nat_ddecLe(x_220, x_2);
+                                                                                                                    match x_221 {
+                                                                                                                        0 => {
+                                                                                                                            let x_222: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                            x_212 = x_222;
+                                                                                                                            break 'b211;
+                                                                                                                        }
+                                                                                                                        _ => {
+                                                                                                                            let x_223: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                            x_212 = x_223;
+                                                                                                                            break 'b211;
+                                                                                                                        }
+                                                                                                                    }
+                                                                                                                }
+                                                                                                                let x_213: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__52();
+                                                                                                                let x_214: Obj = l_List_drepr_d__at___dCapdagCli_dinstReprRefusal_drepr_dspec__1_d__redArg(x_210);
+                                                                                                                let x_215: Obj = rt::lean_alloc_ctor(5, 2, 0);
+                                                                                                                rt::lean_ctor_set(x_215, 0, x_213);
+                                                                                                                rt::lean_ctor_set(x_215, 1, x_214);
+                                                                                                                rt::lean_inc(x_212);
+                                                                                                                let x_216: Obj = rt::lean_alloc_ctor(4, 2, 0);
+                                                                                                                rt::lean_ctor_set(x_216, 0, x_212);
+                                                                                                                rt::lean_ctor_set(x_216, 1, x_215);
+                                                                                                                let x_217: u8 = 0u8;
+                                                                                                                let x_218: Obj = rt::lean_alloc_ctor(6, 1, 1);
+                                                                                                                rt::lean_ctor_set(x_218, 0, x_216);
+                                                                                                                rt::lean_ctor_set_uint8(x_218, ::core::mem::size_of::<usize>(), x_217);
+                                                                                                                let x_219: Obj = l_Repr_daddAppParen(x_218, x_2);
+                                                                                                                return x_219;
+                                                                                                            }
+                                                                                                            9 => {
+                                                                                                                let x_224: Obj = rt::lean_ctor_get(x_1, 0);
+                                                                                                                rt::lean_inc(x_224);
+                                                                                                                rt::lean_dec_ref(x_1);
+                                                                                                                let mut x_226: Obj;
+                                                                                                                'b225: {
+                                                                                                                    let x_234: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                    let x_235: u8 = l_Nat_ddecLe(x_234, x_2);
+                                                                                                                    match x_235 {
+                                                                                                                        0 => {
+                                                                                                                            let x_236: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                            x_226 = x_236;
+                                                                                                                            break 'b225;
+                                                                                                                        }
+                                                                                                                        _ => {
+                                                                                                                            let x_237: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                            x_226 = x_237;
+                                                                                                                            break 'b225;
+                                                                                                                        }
+                                                                                                                    }
+                                                                                                                }
+                                                                                                                let x_227: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__55();
+                                                                                                                let x_228: Obj = l_List_drepr_d__at___dCapdagCli_dinstReprCliRefusal_drepr_dspec__0_d__redArg(x_224);
+                                                                                                                let x_229: Obj = rt::lean_alloc_ctor(5, 2, 0);
+                                                                                                                rt::lean_ctor_set(x_229, 0, x_227);
+                                                                                                                rt::lean_ctor_set(x_229, 1, x_228);
+                                                                                                                rt::lean_inc(x_226);
+                                                                                                                let x_230: Obj = rt::lean_alloc_ctor(4, 2, 0);
+                                                                                                                rt::lean_ctor_set(x_230, 0, x_226);
+                                                                                                                rt::lean_ctor_set(x_230, 1, x_229);
+                                                                                                                let x_231: u8 = 0u8;
+                                                                                                                let x_232: Obj = rt::lean_alloc_ctor(6, 1, 1);
+                                                                                                                rt::lean_ctor_set(x_232, 0, x_230);
+                                                                                                                rt::lean_ctor_set_uint8(x_232, ::core::mem::size_of::<usize>(), x_231);
+                                                                                                                let x_233: Obj = l_Repr_daddAppParen(x_232, x_2);
+                                                                                                                return x_233;
+                                                                                                            }
+                                                                                                            10 => {
+                                                                                                                let x_238: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                let x_239: u8 = l_Nat_ddecLe(x_238, x_2);
+                                                                                                                match x_239 {
+                                                                                                                    0 => {
+                                                                                                                        let x_240: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                        x_116 = x_240;
+                                                                                                                        break 'b115;
+                                                                                                                    }
+                                                                                                                    _ => {
+                                                                                                                        let x_241: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                        x_116 = x_241;
+                                                                                                                        break 'b115;
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                            11 => {
+                                                                                                                let x_242: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                let x_243: u8 = l_Nat_ddecLe(x_242, x_2);
+                                                                                                                match x_243 {
+                                                                                                                    0 => {
+                                                                                                                        let x_244: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                        x_109 = x_244;
+                                                                                                                        break 'b108;
+                                                                                                                    }
+                                                                                                                    _ => {
+                                                                                                                        let x_245: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                        x_109 = x_245;
+                                                                                                                        break 'b108;
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                            12 => {
+                                                                                                                let x_246: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                let x_247: u8 = l_Nat_ddecLe(x_246, x_2);
+                                                                                                                match x_247 {
+                                                                                                                    0 => {
+                                                                                                                        let x_248: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                        x_102 = x_248;
+                                                                                                                        break 'b101;
+                                                                                                                    }
+                                                                                                                    _ => {
+                                                                                                                        let x_249: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                        x_102 = x_249;
+                                                                                                                        break 'b101;
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                            13 => {
+                                                                                                                let x_250: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                let x_251: u8 = l_Nat_ddecLe(x_250, x_2);
+                                                                                                                match x_251 {
+                                                                                                                    0 => {
+                                                                                                                        let x_252: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                        x_95 = x_252;
+                                                                                                                        break 'b94;
+                                                                                                                    }
+                                                                                                                    _ => {
+                                                                                                                        let x_253: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                        x_95 = x_253;
+                                                                                                                        break 'b94;
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                            14 => {
+                                                                                                                let x_254: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                let x_255: u8 = l_Nat_ddecLe(x_254, x_2);
+                                                                                                                match x_255 {
+                                                                                                                    0 => {
+                                                                                                                        let x_256: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                        x_88 = x_256;
+                                                                                                                        break 'b87;
+                                                                                                                    }
+                                                                                                                    _ => {
+                                                                                                                        let x_257: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                        x_88 = x_257;
+                                                                                                                        break 'b87;
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                            15 => {
+                                                                                                                let x_258: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                let x_259: u8 = l_Nat_ddecLe(x_258, x_2);
+                                                                                                                match x_259 {
+                                                                                                                    0 => {
+                                                                                                                        let x_260: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                        x_81 = x_260;
+                                                                                                                        break 'b80;
+                                                                                                                    }
+                                                                                                                    _ => {
+                                                                                                                        let x_261: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                        x_81 = x_261;
+                                                                                                                        break 'b80;
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                            16 => {
+                                                                                                                let x_262: u8 = rt::lean_ctor_get_uint8(x_1, 0);
+                                                                                                                rt::lean_dec_ref(x_1);
+                                                                                                                let mut x_264: Obj;
+                                                                                                                'b263: {
+                                                                                                                    let x_272: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                    let x_273: u8 = l_Nat_ddecLe(x_272, x_2);
+                                                                                                                    match x_273 {
+                                                                                                                        0 => {
+                                                                                                                            let x_274: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                            x_264 = x_274;
+                                                                                                                            break 'b263;
+                                                                                                                        }
+                                                                                                                        _ => {
+                                                                                                                            let x_275: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                            x_264 = x_275;
+                                                                                                                            break 'b263;
+                                                                                                                        }
+                                                                                                                    }
+                                                                                                                }
+                                                                                                                let x_265: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__58();
+                                                                                                                let x_266: Obj = l_Bool_drepr_d__redArg(x_262);
+                                                                                                                let x_267: Obj = rt::lean_alloc_ctor(5, 2, 0);
+                                                                                                                rt::lean_ctor_set(x_267, 0, x_265);
+                                                                                                                rt::lean_ctor_set(x_267, 1, x_266);
+                                                                                                                rt::lean_inc(x_264);
+                                                                                                                let x_268: Obj = rt::lean_alloc_ctor(4, 2, 0);
+                                                                                                                rt::lean_ctor_set(x_268, 0, x_264);
+                                                                                                                rt::lean_ctor_set(x_268, 1, x_267);
+                                                                                                                let x_269: u8 = 0u8;
+                                                                                                                let x_270: Obj = rt::lean_alloc_ctor(6, 1, 1);
+                                                                                                                rt::lean_ctor_set(x_270, 0, x_268);
+                                                                                                                rt::lean_ctor_set_uint8(x_270, ::core::mem::size_of::<usize>(), x_269);
+                                                                                                                let x_271: Obj = l_Repr_daddAppParen(x_270, x_2);
+                                                                                                                return x_271;
+                                                                                                            }
+                                                                                                            17 => {
+                                                                                                                let x_276: u8 = rt::lean_ctor_get_uint8(x_1, 0);
+                                                                                                                rt::lean_dec_ref(x_1);
+                                                                                                                let mut x_278: Obj;
+                                                                                                                'b277: {
+                                                                                                                    let x_286: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                    let x_287: u8 = l_Nat_ddecLe(x_286, x_2);
+                                                                                                                    match x_287 {
+                                                                                                                        0 => {
+                                                                                                                            let x_288: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                            x_278 = x_288;
+                                                                                                                            break 'b277;
+                                                                                                                        }
+                                                                                                                        _ => {
+                                                                                                                            let x_289: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                            x_278 = x_289;
+                                                                                                                            break 'b277;
+                                                                                                                        }
+                                                                                                                    }
+                                                                                                                }
+                                                                                                                let x_279: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__61();
+                                                                                                                let x_280: Obj = l_Bool_drepr_d__redArg(x_276);
+                                                                                                                let x_281: Obj = rt::lean_alloc_ctor(5, 2, 0);
+                                                                                                                rt::lean_ctor_set(x_281, 0, x_279);
+                                                                                                                rt::lean_ctor_set(x_281, 1, x_280);
+                                                                                                                rt::lean_inc(x_278);
+                                                                                                                let x_282: Obj = rt::lean_alloc_ctor(4, 2, 0);
+                                                                                                                rt::lean_ctor_set(x_282, 0, x_278);
+                                                                                                                rt::lean_ctor_set(x_282, 1, x_281);
+                                                                                                                let x_283: u8 = 0u8;
+                                                                                                                let x_284: Obj = rt::lean_alloc_ctor(6, 1, 1);
+                                                                                                                rt::lean_ctor_set(x_284, 0, x_282);
+                                                                                                                rt::lean_ctor_set_uint8(x_284, ::core::mem::size_of::<usize>(), x_283);
+                                                                                                                let x_285: Obj = l_Repr_daddAppParen(x_284, x_2);
+                                                                                                                return x_285;
+                                                                                                            }
+                                                                                                            18 => {
+                                                                                                                let x_290: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                let x_291: u8 = l_Nat_ddecLe(x_290, x_2);
+                                                                                                                match x_291 {
+                                                                                                                    0 => {
+                                                                                                                        let x_292: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                        x_74 = x_292;
+                                                                                                                        break 'b73;
+                                                                                                                    }
+                                                                                                                    _ => {
+                                                                                                                        let x_293: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                        x_74 = x_293;
+                                                                                                                        break 'b73;
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                            19 => {
+                                                                                                                let x_294: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                let x_295: u8 = l_Nat_ddecLe(x_294, x_2);
+                                                                                                                match x_295 {
+                                                                                                                    0 => {
+                                                                                                                        let x_296: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                        x_67 = x_296;
+                                                                                                                        break 'b66;
+                                                                                                                    }
+                                                                                                                    _ => {
+                                                                                                                        let x_297: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                        x_67 = x_297;
+                                                                                                                        break 'b66;
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                            20 => {
+                                                                                                                let x_298: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                let x_299: u8 = l_Nat_ddecLe(x_298, x_2);
+                                                                                                                match x_299 {
+                                                                                                                    0 => {
+                                                                                                                        let x_300: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                        x_60 = x_300;
+                                                                                                                        break 'b59;
+                                                                                                                    }
+                                                                                                                    _ => {
+                                                                                                                        let x_301: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                        x_60 = x_301;
+                                                                                                                        break 'b59;
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                            21 => {
+                                                                                                                let x_302: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                let x_303: u8 = l_Nat_ddecLe(x_302, x_2);
+                                                                                                                match x_303 {
+                                                                                                                    0 => {
+                                                                                                                        let x_304: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                        x_53 = x_304;
+                                                                                                                        break 'b52;
+                                                                                                                    }
+                                                                                                                    _ => {
+                                                                                                                        let x_305: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                        x_53 = x_305;
+                                                                                                                        break 'b52;
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                            22 => {
+                                                                                                                let x_306: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                let x_307: u8 = l_Nat_ddecLe(x_306, x_2);
+                                                                                                                match x_307 {
+                                                                                                                    0 => {
+                                                                                                                        let x_308: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                        x_46 = x_308;
+                                                                                                                        break 'b45;
+                                                                                                                    }
+                                                                                                                    _ => {
+                                                                                                                        let x_309: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                        x_46 = x_309;
+                                                                                                                        break 'b45;
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                            23 => {
+                                                                                                                let x_310: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                let x_311: u8 = l_Nat_ddecLe(x_310, x_2);
+                                                                                                                match x_311 {
+                                                                                                                    0 => {
+                                                                                                                        let x_312: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                        x_39 = x_312;
+                                                                                                                        break 'b38;
+                                                                                                                    }
+                                                                                                                    _ => {
+                                                                                                                        let x_313: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                        x_39 = x_313;
+                                                                                                                        break 'b38;
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                            24 => {
+                                                                                                                let x_314: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                let x_315: u8 = l_Nat_ddecLe(x_314, x_2);
+                                                                                                                match x_315 {
+                                                                                                                    0 => {
+                                                                                                                        let x_316: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                        x_32 = x_316;
+                                                                                                                        break 'b31;
+                                                                                                                    }
+                                                                                                                    _ => {
+                                                                                                                        let x_317: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                        x_32 = x_317;
+                                                                                                                        break 'b31;
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                            25 => {
+                                                                                                                let x_318: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                let x_319: u8 = l_Nat_ddecLe(x_318, x_2);
+                                                                                                                match x_319 {
+                                                                                                                    0 => {
+                                                                                                                        let x_320: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                        x_25 = x_320;
+                                                                                                                        break 'b24;
+                                                                                                                    }
+                                                                                                                    _ => {
+                                                                                                                        let x_321: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                        x_25 = x_321;
+                                                                                                                        break 'b24;
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                            26 => {
+                                                                                                                let x_322: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                let x_323: u8 = l_Nat_ddecLe(x_322, x_2);
+                                                                                                                match x_323 {
+                                                                                                                    0 => {
+                                                                                                                        let x_324: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                        x_18 = x_324;
+                                                                                                                        break 'b17;
+                                                                                                                    }
+                                                                                                                    _ => {
+                                                                                                                        let x_325: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                        x_18 = x_325;
+                                                                                                                        break 'b17;
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                            27 => {
+                                                                                                                let x_326: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                let x_327: u8 = l_Nat_ddecLe(x_326, x_2);
+                                                                                                                match x_327 {
+                                                                                                                    0 => {
+                                                                                                                        let x_328: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                        x_11 = x_328;
+                                                                                                                        break 'b10;
+                                                                                                                    }
+                                                                                                                    _ => {
+                                                                                                                        let x_329: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                        x_11 = x_329;
+                                                                                                                        break 'b10;
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                            28 => {
+                                                                                                                let x_330: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                let x_331: u8 = l_Nat_ddecLe(x_330, x_2);
+                                                                                                                match x_331 {
+                                                                                                                    0 => {
+                                                                                                                        let x_332: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                        x_4 = x_332;
+                                                                                                                        break 'b3;
+                                                                                                                    }
+                                                                                                                    _ => {
+                                                                                                                        let x_333: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                        x_4 = x_333;
+                                                                                                                        break 'b3;
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                            _ => {
+                                                                                                                let x_334: Obj = rt::lean_ctor_get(x_1, 0);
+                                                                                                                rt::lean_inc(x_334);
+                                                                                                                rt::lean_dec_ref(x_1);
+                                                                                                                let mut x_336: Obj;
+                                                                                                                'b335: {
+                                                                                                                    let x_345: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                    let x_346: u8 = l_Nat_ddecLe(x_345, x_2);
+                                                                                                                    match x_346 {
+                                                                                                                        0 => {
+                                                                                                                            let x_347: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__6();
+                                                                                                                            x_336 = x_347;
+                                                                                                                            break 'b335;
+                                                                                                                        }
+                                                                                                                        _ => {
+                                                                                                                            let x_348: Obj = l_CapdagCli_dinstReprInstallTarget_drepr_d__closed__7();
+                                                                                                                            x_336 = x_348;
+                                                                                                                            break 'b335;
+                                                                                                                        }
+                                                                                                                    }
+                                                                                                                }
+                                                                                                                let x_337: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__64();
+                                                                                                                let x_338: Obj = rt::nat::lean_usize_to_nat(1024);
+                                                                                                                let x_339: Obj = l_CapdagCli_dinstReprRefusal_drepr(x_334, x_338);
+                                                                                                                let x_340: Obj = rt::lean_alloc_ctor(5, 2, 0);
+                                                                                                                rt::lean_ctor_set(x_340, 0, x_337);
+                                                                                                                rt::lean_ctor_set(x_340, 1, x_339);
+                                                                                                                rt::lean_inc(x_336);
+                                                                                                                let x_341: Obj = rt::lean_alloc_ctor(4, 2, 0);
+                                                                                                                rt::lean_ctor_set(x_341, 0, x_336);
+                                                                                                                rt::lean_ctor_set(x_341, 1, x_340);
+                                                                                                                let x_342: u8 = 0u8;
+                                                                                                                let x_343: Obj = rt::lean_alloc_ctor(6, 1, 1);
+                                                                                                                rt::lean_ctor_set(x_343, 0, x_341);
+                                                                                                                rt::lean_ctor_set_uint8(x_343, ::core::mem::size_of::<usize>(), x_342);
+                                                                                                                let x_344: Obj = l_Repr_daddAppParen(x_343, x_2);
+                                                                                                                return x_344;
+                                                                                                            }
                                                                                                         }
-                                                                                                        let x_180: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__51();
-                                                                                                        rt::lean_inc(x_179);
-                                                                                                        let x_181: Obj = rt::lean_alloc_ctor(4, 2, 0);
-                                                                                                        rt::lean_ctor_set(x_181, 0, x_179);
-                                                                                                        rt::lean_ctor_set(x_181, 1, x_180);
-                                                                                                        let x_182: u8 = 0u8;
-                                                                                                        let x_183: Obj = rt::lean_alloc_ctor(6, 1, 1);
-                                                                                                        rt::lean_ctor_set(x_183, 0, x_181);
-                                                                                                        rt::lean_ctor_set_uint8(x_183, ::core::mem::size_of::<usize>(), x_182);
-                                                                                                        let x_184: Obj = l_Repr_daddAppParen(x_183, x_2);
-                                                                                                        return x_184;
                                                                                                     }
                                                                                                     let x_173: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__49();
                                                                                                     rt::lean_inc(x_172);
@@ -9875,7 +9903,7 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__21() -> Ob
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__22: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__22__init() -> Obj {
-    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.unreadable", 31);
+    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.noSuchDirectory", 36);
     return x_1;
 }
 #[inline]
@@ -9903,7 +9931,7 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__23() -> Ob
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__24: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__24__init() -> Obj {
-    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.twoFabrics", 31);
+    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.editInline", 31);
     return x_1;
 }
 #[inline]
@@ -9931,7 +9959,7 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__25() -> Ob
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__26: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__26__init() -> Obj {
-    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.offline", 28);
+    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.needsTerminal", 34);
     return x_1;
 }
 #[inline]
@@ -9959,7 +9987,7 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__27() -> Ob
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__28: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__28__init() -> Obj {
-    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.fabricNotCached", 36);
+    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.askingOff", 30);
     return x_1;
 }
 #[inline]
@@ -10002,7 +10030,7 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__3() -> Obj
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__30: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__30__init() -> Obj {
-    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.planningWithMachine", 40);
+    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.viewInputsWithoutTerminal", 46);
     return x_1;
 }
 #[inline]
@@ -10030,7 +10058,7 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__31() -> Ob
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__32: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__32__init() -> Obj {
-    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.explainWithoutMachine", 42);
+    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.widthWithoutText", 37);
     return x_1;
 }
 #[inline]
@@ -10058,7 +10086,7 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__33() -> Ob
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__34: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__34__init() -> Obj {
-    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.explainOfInputs", 36);
+    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.explainWithLine", 36);
     return x_1;
 }
 #[inline]
@@ -10086,7 +10114,7 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__35() -> Ob
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__36: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__36__init() -> Obj {
-    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.explainWithLine", 36);
+    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.explainOfInputs", 36);
     return x_1;
 }
 #[inline]
@@ -10114,7 +10142,7 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__37() -> Ob
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__38: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__38__init() -> Obj {
-    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.widthWithoutText", 37);
+    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.explainWithoutMachine", 42);
     return x_1;
 }
 #[inline]
@@ -10155,7 +10183,7 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__4() -> Obj
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__40: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__40__init() -> Obj {
-    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.viewInputsWithoutTerminal", 46);
+    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.planningWithMachine", 40);
     return x_1;
 }
 #[inline]
@@ -10183,7 +10211,7 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__41() -> Ob
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__42: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__42__init() -> Obj {
-    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.askingOff", 30);
+    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.fabricNotCached", 36);
     return x_1;
 }
 #[inline]
@@ -10211,7 +10239,7 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__43() -> Ob
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__44: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__44__init() -> Obj {
-    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.needsTerminal", 34);
+    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.offline", 28);
     return x_1;
 }
 #[inline]
@@ -10239,7 +10267,7 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__45() -> Ob
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__46: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__46__init() -> Obj {
-    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.editInline", 31);
+    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.twoFabrics", 31);
     return x_1;
 }
 #[inline]
@@ -10267,7 +10295,7 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__47() -> Ob
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__48: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__48__init() -> Obj {
-    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.noSuchDirectory", 36);
+    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.unreadable", 31);
     return x_1;
 }
 #[inline]
@@ -10310,7 +10338,7 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__5() -> Obj
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__50: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__50__init() -> Obj {
-    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.notInstalled", 33);
+    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.noSuchType", 31);
     return x_1;
 }
 #[inline]
@@ -10338,8 +10366,12 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__51() -> Ob
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__52: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__52__init() -> Obj {
-    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.noSuchType", 31);
-    return x_1;
+    let x_1: Obj = rt::lean_box(1);
+    let x_2: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__51();
+    let x_3: Obj = rt::lean_alloc_ctor(5, 2, 0);
+    rt::lean_ctor_set(x_3, 0, x_2);
+    rt::lean_ctor_set(x_3, 1, x_1);
+    return x_3;
 }
 #[inline]
 pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__52() -> Obj {
@@ -10351,10 +10383,8 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__52() -> Ob
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__53: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__53__init() -> Obj {
-    let x_1: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__52();
-    let x_2: Obj = rt::lean_alloc_ctor(3, 1, 0);
-    rt::lean_ctor_set(x_2, 0, x_1);
-    return x_2;
+    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.noSuchName", 31);
+    return x_1;
 }
 #[inline]
 pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__53() -> Obj {
@@ -10366,12 +10396,10 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__53() -> Ob
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__54: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__54__init() -> Obj {
-    let x_1: Obj = rt::lean_box(1);
-    let x_2: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__53();
-    let x_3: Obj = rt::lean_alloc_ctor(5, 2, 0);
-    rt::lean_ctor_set(x_3, 0, x_2);
-    rt::lean_ctor_set(x_3, 1, x_1);
-    return x_3;
+    let x_1: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__53();
+    let x_2: Obj = rt::lean_alloc_ctor(3, 1, 0);
+    rt::lean_ctor_set(x_2, 0, x_1);
+    return x_2;
 }
 #[inline]
 pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__54() -> Obj {
@@ -10383,8 +10411,12 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__54() -> Ob
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__55: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__55__init() -> Obj {
-    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.noSuchName", 31);
-    return x_1;
+    let x_1: Obj = rt::lean_box(1);
+    let x_2: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__54();
+    let x_3: Obj = rt::lean_alloc_ctor(5, 2, 0);
+    rt::lean_ctor_set(x_3, 0, x_2);
+    rt::lean_ctor_set(x_3, 1, x_1);
+    return x_3;
 }
 #[inline]
 pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__55() -> Obj {
@@ -10396,10 +10428,8 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__55() -> Ob
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__56: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__56__init() -> Obj {
-    let x_1: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__55();
-    let x_2: Obj = rt::lean_alloc_ctor(3, 1, 0);
-    rt::lean_ctor_set(x_2, 0, x_1);
-    return x_2;
+    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.notInstalled", 33);
+    return x_1;
 }
 #[inline]
 pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__56() -> Obj {
@@ -10411,12 +10441,10 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__56() -> Ob
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__57: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__57__init() -> Obj {
-    let x_1: Obj = rt::lean_box(1);
-    let x_2: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__56();
-    let x_3: Obj = rt::lean_alloc_ctor(5, 2, 0);
-    rt::lean_ctor_set(x_3, 0, x_2);
-    rt::lean_ctor_set(x_3, 1, x_1);
-    return x_3;
+    let x_1: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__56();
+    let x_2: Obj = rt::lean_alloc_ctor(3, 1, 0);
+    rt::lean_ctor_set(x_2, 0, x_1);
+    return x_2;
 }
 #[inline]
 pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__57() -> Obj {
@@ -10428,8 +10456,12 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__57() -> Ob
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__58: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__58__init() -> Obj {
-    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.notAModelSpec", 34);
-    return x_1;
+    let x_1: Obj = rt::lean_box(1);
+    let x_2: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__57();
+    let x_3: Obj = rt::lean_alloc_ctor(5, 2, 0);
+    rt::lean_ctor_set(x_3, 0, x_2);
+    rt::lean_ctor_set(x_3, 1, x_1);
+    return x_3;
 }
 #[inline]
 pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__58() -> Obj {
@@ -10441,10 +10473,8 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__58() -> Ob
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__59: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__59__init() -> Obj {
-    let x_1: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__58();
-    let x_2: Obj = rt::lean_alloc_ctor(3, 1, 0);
-    rt::lean_ctor_set(x_2, 0, x_1);
-    return x_2;
+    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.notAModelSpec", 34);
+    return x_1;
 }
 #[inline]
 pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__59() -> Obj {
@@ -10469,12 +10499,10 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__6() -> Obj
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__60: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__60__init() -> Obj {
-    let x_1: Obj = rt::lean_box(1);
-    let x_2: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__59();
-    let x_3: Obj = rt::lean_alloc_ctor(5, 2, 0);
-    rt::lean_ctor_set(x_3, 0, x_2);
-    rt::lean_ctor_set(x_3, 1, x_1);
-    return x_3;
+    let x_1: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__59();
+    let x_2: Obj = rt::lean_alloc_ctor(3, 1, 0);
+    rt::lean_ctor_set(x_2, 0, x_1);
+    return x_2;
 }
 #[inline]
 pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__60() -> Obj {
@@ -10486,8 +10514,12 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__60() -> Ob
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__61: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__61__init() -> Obj {
-    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.line", 25);
-    return x_1;
+    let x_1: Obj = rt::lean_box(1);
+    let x_2: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__60();
+    let x_3: Obj = rt::lean_alloc_ctor(5, 2, 0);
+    rt::lean_ctor_set(x_3, 0, x_2);
+    rt::lean_ctor_set(x_3, 1, x_1);
+    return x_3;
 }
 #[inline]
 pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__61() -> Obj {
@@ -10499,10 +10531,8 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__61() -> Ob
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__62: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__62__init() -> Obj {
-    let x_1: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__61();
-    let x_2: Obj = rt::lean_alloc_ctor(3, 1, 0);
-    rt::lean_ctor_set(x_2, 0, x_1);
-    return x_2;
+    let x_1: Obj = rt::lean_mk_string_unchecked(b"CapdagCli.CliRefusal.line", 25);
+    return x_1;
 }
 #[inline]
 pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__62() -> Obj {
@@ -10514,16 +10544,31 @@ pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__62() -> Ob
 // Source: CapdagCli/Cli.lean:280:12
 static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__63: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__63__init() -> Obj {
+    let x_1: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__62();
+    let x_2: Obj = rt::lean_alloc_ctor(3, 1, 0);
+    rt::lean_ctor_set(x_2, 0, x_1);
+    return x_2;
+}
+#[inline]
+pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__63() -> Obj {
+    C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__63.get(l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__63__init)
+}
+
+// Lean: CapdagCli.instReprCliRefusal.repr._closed_64
+// Compiled from: CapdagCli.instReprCliRefusal.repr
+// Source: CapdagCli/Cli.lean:280:12
+static C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__64: rt::LazyObj = rt::LazyObj::new();
+unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__64__init() -> Obj {
     let x_1: Obj = rt::lean_box(1);
-    let x_2: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__62();
+    let x_2: Obj = l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__63();
     let x_3: Obj = rt::lean_alloc_ctor(5, 2, 0);
     rt::lean_ctor_set(x_3, 0, x_2);
     rt::lean_ctor_set(x_3, 1, x_1);
     return x_3;
 }
 #[inline]
-pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__63() -> Obj {
-    C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__63.get(l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__63__init)
+pub(crate) unsafe fn l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__64() -> Obj {
+    C_l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__64.get(l_CapdagCli_dinstReprCliRefusal_drepr_d__closed__64__init)
 }
 
 // Lean: CapdagCli.instReprCliRefusal.repr._closed_7
@@ -13440,7 +13485,7 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dshowing(x_1: Obj, x_2: Obj, x_3: Ob
         let x_7: u8 = l_CapdagCli_dmachineMissing(x_1, x_6);
         match x_7 {
             0 => {
-                let x_8: Obj = rt::lean_ctor_get(x_1, 16);
+                let x_8: Obj = rt::lean_ctor_get(x_1, 17);
                 rt::lean_inc_ref(x_8);
                 rt::lean_dec_ref(x_1);
                 let x_9: Obj = rt::lean_ctor_get(x_2, 0);

@@ -1,0 +1,8 @@
+$ capdag --json run https://example.com/report.txt --to 'media:dag-shout;enc=utf8' --dry-run
+exit: 2
+--- stdout ---
+{"context":["https://example.com/report.txt is a URL: capdag reads files, so a page is downloaded first and the file given"],"exit":2,"hint":"download it, then give the file it was saved as","problem":"https://example.com/report.txt: no file has that name","type":"error"}
+--- stderr ---
+error: https://example.com/report.txt: no file has that name
+  https://example.com/report.txt is a URL: capdag reads files, so a page is downloaded first and the file given
+hint: download it, then give the file it was saved as
