@@ -151,10 +151,25 @@ async fn play_host_role() -> bool {
             }
             println!("ready {cartridge_pid}");
             std::io::stdout().flush().unwrap();
-            // Until the test closes this host's stdin; then the cartridge is
-            // stopped and collected.
+            // Until the test closes this host's stdin. Then the host says, by
+            // its exit status, whether its cartridge was still running: it
+            // alone can tell (a cartridge that died is its zombie until it
+            // collects it).
             let _ = tokio::task::spawn_blocking(|| std::io::stdin().lines().count()).await;
-            let _ = cartridge.kill().await;
+            match cartridge.try_wait() {
+                Ok(None) => {
+                    let _ = cartridge.kill().await;
+                    std::process::exit(0);
+                }
+                Ok(Some(status)) => {
+                    eprintln!("the cartridge ended while its host ran: {status}");
+                    std::process::exit(1);
+                }
+                Err(e) => {
+                    eprintln!("the cartridge's state could not be read: {e}");
+                    std::process::exit(2);
+                }
+            }
         }
         "killed" => {
             // The cartridge's stdin is held open by another process, so its
@@ -196,17 +211,17 @@ async fn test7490_an_interrupt_to_the_hosts_group_does_not_reach_its_cartridge()
     // SAFETY: the group of the host this test started, which leads it.
     assert_eq!(unsafe { libc::killpg(host.id() as libc::pid_t, libc::SIGINT) }, 0, "the interrupt is sent");
     std::thread::sleep(Duration::from_millis(500));
-    let cartridge_ran_on = running(cartridge);
-    let host_ran_on = running(host.id());
+    let host_ran_on = host.try_wait().expect("the host's state reads").is_none();
     drop(host.stdin.take());
-    let _ = host.wait();
+    let status = host.wait().expect("the host is collected");
     if running(cartridge) {
         end(cartridge);
     }
     assert!(host_ran_on, "the host lives through the interrupt");
     assert!(
-        cartridge_ran_on,
-        "the cartridge was sent the interrupt meant for its host's terminal: it is in its host's process group"
+        status.success(),
+        "the cartridge was sent the interrupt meant for its host's terminal, which ended it: it is in its host's \
+         process group ({status})"
     );
 }
 
@@ -249,6 +264,11 @@ async fn start_cartridge() -> (
     let mut reader = FrameReader::new(child.stdout.take().unwrap());
     let mut writer = FrameWriter::new(child.stdin.take().unwrap());
     handshake(&mut reader, &mut writer).await.expect("the cartridge shakes hands");
+    // A runtime serves no routed request before its host's first policy.
+    writer
+        .write(&Frame::policy(&capdag::HostPolicy::new(capdag::NetworkPolicy::Offline)))
+        .await
+        .expect("the policy is sent");
     (child, reader, writer)
 }
 
@@ -259,7 +279,7 @@ async fn request_with_endless_input(
     cap: &str,
     media_urn: &str,
     items: &[ciborium::Value],
-) -> MessageId {
+) {
     let rid = MessageId::new_uuid();
     let mut seq = SeqAssigner::new();
     let mut send = |mut frame: Frame| {
@@ -281,21 +301,6 @@ async fn request_with_endless_input(
             .await
             .unwrap();
     }
-    rid
-}
-
-/// Wait for the runtime to say the request's handler started.
-async fn handler_started(reader: &mut FrameReader<tokio::process::ChildStdout>, rid: &MessageId) {
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            let frame = reader.read().await.expect("the cartridge's frames read").expect("the cartridge runs");
-            if frame.frame_type == FrameType::Log && &frame.id == rid {
-                return;
-            }
-        }
-    })
-    .await
-    .expect("the handler starts within 10 s");
 }
 
 /// Close the cartridge's stdin; how long it took to exit, and how.
@@ -324,10 +329,12 @@ async fn close_stdin_and_wait(
 // with status 0: the handler's input ends and it returns.
 #[tokio::test]
 async fn test7491_a_handler_reading_a_feed_whole_does_not_outlive_stdin() {
-    let (child, mut reader, mut writer) = start_cartridge().await;
+    let (child, reader, mut writer) = start_cartridge().await;
     let items: Vec<ciborium::Value> = (0..3).map(|i| ciborium::Value::Bytes(vec![i; 16])).collect();
-    let rid = request_with_endless_input(&mut writer, SLOW_CONSUME_CAP, "media:enc=utf8;chunk-stream", &items).await;
-    handler_started(&mut reader, &rid).await;
+    request_with_endless_input(&mut writer, SLOW_CONSUME_CAP, "media:enc=utf8;chunk-stream", &items).await;
+    // The runtime takes the request before it sees its stdin end (frames are
+    // taken in order); the pause lets the handler be reading when it does.
+    tokio::time::sleep(Duration::from_millis(500)).await;
     let exited = close_stdin_and_wait(child, reader, writer).await;
     let (took, status) = exited.expect("the cartridge outlived its closed stdin by 3 s");
     assert!(status.success(), "it exits with status 0 after {took:?}: {status}");
@@ -357,7 +364,6 @@ async fn test7493_a_handler_reading_its_own_live_feed_does_not_outlive_stdin() {
     writer.write(&send(Frame::chunk(rid.clone(), "ref".into(), 0, selector, 0, checksum))).await.unwrap();
     writer.write(&send(Frame::stream_end(rid.clone(), "ref".into(), 1))).await.unwrap();
     writer.write(&send(Frame::end(rid.clone(), None))).await.unwrap();
-    handler_started(&mut reader, &rid).await;
     // The feed is open and the numbers come.
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
