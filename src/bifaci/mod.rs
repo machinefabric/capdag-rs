@@ -13,6 +13,7 @@ pub mod cartridge_runtime;
 pub mod charter;
 pub mod credit;
 pub mod frame;
+pub mod host_watch;
 pub mod host_runtime;
 pub mod in_process_host;
 pub mod io;

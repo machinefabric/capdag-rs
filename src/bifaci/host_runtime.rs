@@ -3471,13 +3471,15 @@ impl CartridgeHostRuntime {
 
         // Through the launcher: a dev cartridge's entry may be a script, and
         // a published one is a binary. See `bifaci::launch`.
-        let mut child = match crate::bifaci::launch::tokio_command(&cartridge.path, cartridge.interpreter.as_deref())
+        // In a process group of its own, and ended with this process however
+        // it ends (`launch::spawn`).
+        let mut command = crate::bifaci::launch::tokio_command(&cartridge.path, cartridge.interpreter.as_deref());
+        command
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped()) // Capture stderr for crash diagnostics
-            .kill_on_drop(true) // No orphan processes
-            .spawn()
-        {
+            .kill_on_drop(true); // Stopped when a cleanly ending host drops it
+        let mut child = match crate::bifaci::launch::spawn(command).await {
             Ok(child) => child,
             Err(e) => {
                 let msg = format!(

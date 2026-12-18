@@ -283,6 +283,18 @@ impl CreditRouter {
         }
     }
 
+    /// Remove and close every gate: nothing more will grant credit (the host
+    /// has gone). Every waiter is released.
+    pub fn close_all(&self, reason: &str) {
+        let gates: Vec<_> = {
+            let mut gates = self.gates.lock().unwrap_or_else(|e| e.into_inner());
+            gates.drain().map(|(_, gate)| gate).collect()
+        };
+        for gate in gates {
+            gate.close(reason);
+        }
+    }
+
     /// Deliver a CREDIT frame's grant to the matching gate.
     /// Returns false when no gate matches (request finished or the sender is
     /// not credit-registered) — a correct no-op, since grants only unblock.

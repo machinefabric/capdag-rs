@@ -17,8 +17,27 @@
 //! manifest, probing its caps, hosting it — and each of them wrote its own
 //! `Command::new(entry)`. All three were wrong in the same way at once, which
 //! is what having three of them buys.
+//!
+//! A cartridge is started in a process group of its own (on Windows, with
+//! `CREATE_NEW_PROCESS_GROUP`): a terminal's Ctrl-C, Ctrl-\\ and hangup go to
+//! the terminal's foreground group, which is its host's, and reach only the
+//! host. The host turns a Ctrl-C into the run's stop, which reaches the
+//! cartridges through the protocol. Its stdin, stdout and stderr are pipes to
+//! the host, never the terminal, so a cartridge in a background group is never
+//! stopped for reading or writing it.
+//!
+//! A hosted cartridge never outlives its host ([`spawn`]): the host tells it
+//! its pid ([`HOST_PID_ENV`]), which the cartridge's runtime watches; on Linux
+//! the kernel kills it when its host ends (`PR_SET_PDEATHSIG`); on Windows it
+//! is in a job object that ends with the host's process.
 
 use std::path::Path;
+
+/// The variable a host names its own process id in, for each cartridge it
+/// starts. The cartridge's runtime watches that process and, when it ends,
+/// stops as it does when its stdin closes (docs 13.1). A cartridge run from a
+/// command line, with no host, has no such variable and watches nothing.
+pub const HOST_PID_ENV: &str = "CAPDAG_HOST_PID";
 
 /// How an entry that is a SCRIPT is run, by extension.
 ///
@@ -124,6 +143,9 @@ fn find_on_path(program: &str) -> Option<std::path::PathBuf> {
 /// recorded when it is a script (see [`launcher`]), telling it the level this
 /// process listens at: the level it sends its log at
 /// ([`crate::bifaci::cartridge_log`]).
+///
+/// The process is started in a process group of its own (see the module's
+/// documentation).
 pub fn command(entry: &Path, interpreter: Option<&Path>) -> std::process::Command {
     let (program, leading) = launcher(entry, interpreter);
     let mut command = std::process::Command::new(program);
@@ -131,10 +153,18 @@ pub fn command(entry: &Path, interpreter: Option<&Path>) -> std::process::Comman
         crate::bifaci::cartridge_log::LOG_LEVEL_ENV,
         crate::bifaci::cartridge_log::LogLevel::of_this_process().as_str(),
     );
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(
+        &mut command,
+        windows_sys::Win32::System::Threading::CREATE_NEW_PROCESS_GROUP,
+    );
     command
 }
 
-/// The same, for the async host.
+/// The same, for the async host. A cartridge the host keeps running is
+/// started with [`spawn`].
 pub fn tokio_command(entry: &Path, interpreter: Option<&Path>) -> tokio::process::Command {
     let (program, leading) = launcher(entry, interpreter);
     let mut command = tokio::process::Command::new(program);
@@ -142,7 +172,150 @@ pub fn tokio_command(entry: &Path, interpreter: Option<&Path>) -> tokio::process
         crate::bifaci::cartridge_log::LOG_LEVEL_ENV,
         crate::bifaci::cartridge_log::LogLevel::of_this_process().as_str(),
     );
+    #[cfg(unix)]
+    command.process_group(0);
+    #[cfg(windows)]
+    command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NEW_PROCESS_GROUP);
     command
+}
+
+/// Start a cartridge from `command` (one [`tokio_command`] made, with its
+/// pipes set) so that it does not outlive this process:
+///
+/// - it is told this process's id in [`HOST_PID_ENV`], which its runtime
+///   watches;
+/// - on Linux, the kernel sends it SIGKILL when the thread that started it
+///   ends (`PR_SET_PDEATHSIG`). That is the thread's death, not the process's,
+///   so every cartridge is started from one thread that lives as long as this
+///   process (never a tokio worker or blocking-pool thread, which can end
+///   while the host runs). A host that ended before the setting took hold is
+///   seen in the child, which then does not run;
+/// - on Windows, it is assigned to one job object this process holds, made to
+///   end every process in it when its last handle closes: when this process
+///   ends, however it ends, Windows closes the handle and ends the cartridges.
+///
+/// Must be called within a tokio runtime, whose reactor the child is
+/// registered with.
+pub async fn spawn(mut command: tokio::process::Command) -> std::io::Result<tokio::process::Child> {
+    command.env(HOST_PID_ENV, std::process::id().to_string());
+    #[cfg(target_os = "linux")]
+    {
+        let host = std::process::id() as libc::pid_t;
+        // SAFETY: between fork and exec only async-signal-safe calls are
+        // made (prctl, getppid), and the error is built without allocating.
+        unsafe {
+            command.pre_exec(move || {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong, 0, 0, 0) == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                // The host ended between fork and prctl: its death signal was
+                // never set, and the cartridge would run with no host.
+                if libc::getppid() != host {
+                    return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
+                }
+                Ok(())
+            });
+        }
+    }
+    let runtime = tokio::runtime::Handle::current();
+    let (answer, answered) = tokio::sync::oneshot::channel();
+    spawner()
+        .lock()
+        .expect("the cartridge spawner's sender is never poisoned")
+        .send(Box::new(move || {
+            let _entered = runtime.enter();
+            let _ = answer.send(command.spawn());
+        }))
+        .expect("the cartridge spawner thread lives as long as the process");
+    let child = answered
+        .await
+        .expect("the cartridge spawner thread answers every request")?;
+    #[cfg(windows)]
+    assign_to_host_job(&child)?;
+    Ok(child)
+}
+
+type SpawnJob = Box<dyn FnOnce() + Send>;
+
+/// The one thread every hosted cartridge is started from. It is never
+/// joined and never ends: its sender is held for the process's life.
+fn spawner() -> &'static std::sync::Mutex<std::sync::mpsc::Sender<SpawnJob>> {
+    static SPAWNER: std::sync::OnceLock<std::sync::Mutex<std::sync::mpsc::Sender<SpawnJob>>> =
+        std::sync::OnceLock::new();
+    SPAWNER.get_or_init(|| {
+        let (jobs, received) = std::sync::mpsc::channel::<SpawnJob>();
+        std::thread::Builder::new()
+            .name("capdag-cartridge-spawner".into())
+            .spawn(move || {
+                while let Ok(job) = received.recv() {
+                    job();
+                }
+            })
+            .expect("the cartridge spawner thread starts");
+        std::sync::Mutex::new(jobs)
+    })
+}
+
+/// Put `child` in the job object every cartridge of this process is in,
+/// made on first use and held open until the process ends.
+#[cfg(windows)]
+fn assign_to_host_job(child: &tokio::process::Child) -> std::io::Result<()> {
+    use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
+    let Some(process) = child.raw_handle() else {
+        // The child has already been collected: there is nothing to end.
+        return Ok(());
+    };
+    let job = host_job()?;
+    // SAFETY: both handles are open: the job's for the process's life, the
+    // child's while `child` is.
+    if unsafe { AssignProcessToJobObject(job as _, process as _) } == 0 {
+        return Err(std::io::Error::other(format!(
+            "the cartridge could not be put in the host's job object, which ends it with the host: {}",
+            std::io::Error::last_os_error()
+        )));
+    }
+    Ok(())
+}
+
+/// The job object, as a handle's address: made with
+/// `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, and never closed by this process.
+#[cfg(windows)]
+fn host_job() -> std::io::Result<usize> {
+    use windows_sys::Win32::System::JobObjects::{
+        CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+    static JOB: std::sync::OnceLock<Result<usize, String>> = std::sync::OnceLock::new();
+    let made = JOB.get_or_init(|| {
+        // SAFETY: no security attributes and no name: an anonymous job.
+        let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        if job.is_null() {
+            return Err(format!(
+                "the host's job object, which ends its cartridges with it, could not be made: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        // SAFETY: a zeroed limit structure is valid; only the flag is set.
+        let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        // SAFETY: `job` is open and `limits` is the structure the class names.
+        let set = unsafe {
+            SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                &limits as *const _ as *const core::ffi::c_void,
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )
+        };
+        if set == 0 {
+            return Err(format!(
+                "the host's job object could not be made to end its cartridges with it: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        Ok(job as usize)
+    });
+    made.clone().map_err(std::io::Error::other)
 }
 
 /// How much of what a probed cartridge writes on stderr is kept: the end of
