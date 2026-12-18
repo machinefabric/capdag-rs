@@ -1,20 +1,27 @@
-//! Host resolution of a cartridge's own live family (13.2 §Reference Media).
+//! Live feeds the host opens (13.2 §Live feeds).
 //!
-//! A live source feeding a map directly is opened by the HOST: the host
-//! iterates the items, so it holds the feed. A device family the host opens
-//! itself (`crate::capture`). A family a cartridge resolves, the host cannot:
-//! it asks the cartridge. The family's fabric definition names the cap that
-//! opens it (`metadata.opened_by`); the host runs that cap as a one-step
-//! segment fed the live reference, and takes each item of its output as an
-//! item of the feed while the map runs.
+//! **Device feeds.** Every device feed of a run (`crate::capture`'s
+//! families) is opened by the host that runs the plan, when the run starts,
+//! never by a cartridge ([`HostFeed`]). The host streams the feed's items to
+//! the cap that consumes them as that cap's ordinary input stream
+//! ([`FeedInput`]), labelled with what the items are: live, item by item, to
+//! a main input that streams; whole, as one bounded sequence once the feed
+//! ends, to one that does not. The host holds the tap: a stop closes it, the
+//! feed ends, and the host ends the stream.
 //!
-//! The request is an ordinary one, fed a live reference, so the executor
-//! records it as feed-bearing through the runtime's flow observer: a stop is
-//! a CloseStream to it, the cartridge's feed ends, the cap's output ends, and
-//! the host's feed drains — exactly the stop of a cartridge-resolved feed
-//! anywhere else in a machine. The host side is bridged like a device
-//! ([`bridge_feed`]), so the selector's ring, overrun policy and stop
-//! conditions hold on this side too.
+//! **A cartridge's own family feeding a map.** A live source feeding a map
+//! directly is opened by the HOST: the host iterates the items, so it holds
+//! the feed. A family a cartridge resolves, the host cannot open: it asks the
+//! cartridge. The family's fabric definition names the cap that opens it
+//! (`metadata.opened_by`); the host runs that cap as a one-step segment fed
+//! the live reference, and takes each item of its output as an item of the
+//! feed while the map runs. The request is an ordinary one, fed a live
+//! reference, so the executor records it as feed-bearing through the
+//! runtime's flow observer: a stop is a CloseStream to it, the cartridge's
+//! feed ends, the cap's output ends, and the host's feed drains — exactly the
+//! stop of a cartridge-resolved feed anywhere else in a machine. The host
+//! side is bridged like a device ([`bridge_feed`]), so the selector's ring,
+//! overrun policy and stop conditions hold on this side too.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -235,4 +242,295 @@ impl IncrementalWriter for FeedWriter {
     fn abort(self: Box<Self>) {
         self.sink.fail(format!("cap '{}' opening a live feed did not end in success", self.cap_urn));
     }
+}
+
+// ---------------------------------------------------------------------------
+// Device feeds the host opens for a run (13.2 §Live feeds)
+// ---------------------------------------------------------------------------
+
+/// What a run's live input reports when its feed ends: the feed's tally.
+pub(crate) type FeedEndFn = Box<dyn FnOnce(crate::bifaci::live_feed::LiveFeedTally) + Send>;
+
+/// Says how a host-opened feed ended, once: when its reader lets it go — the
+/// feed ended, or its reader stopped reading it — or, when it was never read,
+/// when the run lets it go.
+#[derive(Clone)]
+pub(crate) struct FeedEnd {
+    handle: crate::bifaci::live_feed::LiveFeedHandle,
+    report: Arc<Mutex<Option<FeedEndFn>>>,
+    /// Stopped before any reader took it: nothing it captured reached one.
+    unread: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl FeedEnd {
+    fn end(&self) {
+        let report = self.report.lock().expect("a feed's end report").take();
+        if let Some(report) = report {
+            let mut tally = self
+                .handle
+                .tally()
+                .expect("a host-opened feed's handle is bound to its source when it is opened");
+            if self.unread.load(std::sync::atomic::Ordering::SeqCst) {
+                tally.items = 0;
+                tally.bytes = 0;
+            }
+            report(tally);
+        }
+    }
+}
+
+/// A device feed the host opened for an input of a run (13.2 §Live feeds):
+/// opened once, when the run starts, and read by one reader — a step's
+/// request it is streamed to, or a map that iterates it. Cloning it shares
+/// the one feed.
+#[derive(Clone)]
+pub struct HostFeed {
+    inner: Arc<HostFeedInner>,
+}
+
+struct HostFeedInner {
+    reference_urn: String,
+    content_urn: crate::MediaUrn,
+    feed: Mutex<Option<OpenedFeed>>,
+    end: FeedEnd,
+}
+
+impl Drop for HostFeedInner {
+    /// The run let the feed go: its device is released, and a feed no reader
+    /// took says how it ended.
+    fn drop(&mut self) {
+        self.end.handle.close();
+        self.end.end();
+    }
+}
+
+impl std::fmt::Debug for HostFeed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HostFeed")
+            .field("reference_urn", &self.inner.reference_urn)
+            .field("content_urn", &self.inner.content_urn.to_string())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Says how a taken feed ended, when its reader lets it go: the feed ended,
+/// or the reader stopped reading it — which also releases the device.
+pub struct FeedEndGuard(FeedEnd);
+
+impl Drop for FeedEndGuard {
+    fn drop(&mut self) {
+        self.0.handle.close();
+        self.0.end();
+    }
+}
+
+/// A host-opened feed, taken by its one reader: the feed, and the guard that
+/// says how it ended when the reader lets it go. Dropping the reader drops
+/// both, the feed first.
+pub struct HostFeedReader {
+    pub feed: OpenedFeed,
+    pub end: FeedEndGuard,
+}
+
+impl HostFeedReader {
+    /// The feed's items, in order; `None` once the feed has ended.
+    pub async fn recv(
+        &mut self,
+    ) -> Option<Result<(ciborium::Value, Option<StreamMeta>), crate::bifaci::cartridge_runtime::StreamError>> {
+        self.feed.rx.recv().await
+    }
+}
+
+impl HostFeed {
+    /// Open the device feed `reference_urn` names, with `selector_bytes`. The
+    /// feed's handle is bound to its source (the reference and the device its
+    /// stream meta names), and `ended` is told the feed's tally once, when the
+    /// feed ends. Opening fails hard, naming the reference and the device.
+    pub(crate) fn open(
+        reference_urn: &str,
+        selector_bytes: &[u8],
+        ended: FeedEndFn,
+    ) -> Result<Self, ExecutionError> {
+        let reference = crate::MediaUrn::from_string(reference_urn).map_err(|e| {
+            ExecutionError::HostError(format!("live source '{reference_urn}' is no media URN: {e}"))
+        })?;
+        let content = crate::capture::content_urn_for(&reference).ok_or_else(|| {
+            ExecutionError::HostError(format!("live source '{reference_urn}' is no device family"))
+        })?;
+        let content_urn = crate::MediaUrn::from_string(content)
+            .expect("BUG: a device family's content constant is an invalid media URN");
+        let selector = LiveFeedSelector::parse(selector_bytes).map_err(|e| {
+            ExecutionError::HostError(format!("live source '{reference_urn}': {e}"))
+        })?;
+        let device = selector.device.clone();
+        let mut opened = crate::capture::open(reference_urn, selector, Arc::new(std::sync::atomic::AtomicU64::new(0)))
+            .map_err(|e| {
+                ExecutionError::HostError(format!(
+                    "the host could not open live source '{reference_urn}'{}: {e}",
+                    match &device {
+                        Some(device) => format!(" on device '{device}'"),
+                        None => " on its default device".to_string(),
+                    }
+                ))
+            })?;
+        opened.handle = opened.handle.clone().of_source(reference_urn, opened.stream_meta.as_ref());
+        let end = FeedEnd {
+            handle: opened.handle.clone(),
+            report: Arc::new(Mutex::new(Some(ended))),
+            unread: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        };
+        Ok(Self {
+            inner: Arc::new(HostFeedInner {
+                reference_urn: reference_urn.to_string(),
+                content_urn,
+                feed: Mutex::new(Some(opened)),
+                end,
+            }),
+        })
+    }
+
+    /// The reference the feed was opened for.
+    pub fn reference_urn(&self) -> &str {
+        &self.inner.reference_urn
+    }
+
+    /// What the feed's items are: its device family's content.
+    pub fn content_urn(&self) -> &crate::MediaUrn {
+        &self.inner.content_urn
+    }
+
+    /// The feed's tap: closing it ends the feed at once.
+    pub fn handle(&self) -> &crate::bifaci::live_feed::LiveFeedHandle {
+        &self.inner.end.handle
+    }
+
+    /// Stop the feed before any reader takes it — a stop that came while the
+    /// run was starting: its tap closes, and what it captured meanwhile is
+    /// let go, so its reader is given an ended feed with no item. A feed a
+    /// reader already took is stopped by closing its tap, as any stop does.
+    pub(crate) fn stop_unread(&self) {
+        self.inner.end.handle.close();
+        let mut slot = self.inner.feed.lock().expect("a host feed's slot");
+        if let Some(feed) = slot.as_mut() {
+            let (_, ended) = tokio::sync::mpsc::channel(1);
+            feed.rx = ended;
+            self.inner.end.unread.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    /// Take the feed for its one reader, `reader` naming it. A feed already
+    /// taken is an error naming both: its items were given to the other.
+    pub fn take(&self, reader: &str) -> Result<HostFeedReader, ExecutionError> {
+        let feed = self.inner.feed.lock().expect("a host feed's slot").take().ok_or_else(|| {
+            ExecutionError::HostError(format!(
+                "live source '{}' is read by {reader}, and its feed was already read: a device \
+                 feed is opened once, and its items are given once",
+                self.inner.reference_urn
+            ))
+        })?;
+        Ok(HostFeedReader { feed, end: FeedEndGuard(self.inner.end.clone()) })
+    }
+}
+
+/// How a cap is given a host-opened feed (13.2 §Live feeds): the stream it is
+/// sent, labelled with what its items are, and whether it reads them as they
+/// come.
+#[derive(Debug, Clone)]
+pub struct FeedInput {
+    pub feed: HostFeed,
+    /// The label of the stream: the stdin content of the cap's arg declaring
+    /// the reference, else the feed's content, which the cap's main input
+    /// takes.
+    pub stream_urn: String,
+    /// The arg declares `streaming`: it is fed the items live, as one
+    /// unbounded stream. Otherwise it is given them whole, as one bounded
+    /// sequence, once the feed ends.
+    pub live: bool,
+    /// Where the items are kept as they are sent, for the run's other readers
+    /// of the same feed.
+    pub keep: Option<std::path::PathBuf>,
+}
+
+impl FeedInput {
+    /// How `cap` takes the feed `feed`, by the rules a cartridge resolved a
+    /// live reference by: an arg whose URN is equivalent to the reference,
+    /// piped from stdin, is given the feed labelled with that stdin content;
+    /// else the cap's main input, which the feed's content must satisfy. The
+    /// arg is a sequence (a feed is a sequence of items). Each refusal names
+    /// the cap, the reference and the rule.
+    pub fn for_cap(cap: &Cap, feed: &HostFeed) -> Result<Self, ExecutionError> {
+        let reference_urn = feed.reference_urn();
+        let reference = crate::MediaUrn::from_string(reference_urn).map_err(|e| {
+            ExecutionError::HostError(format!("live source '{reference_urn}' is no media URN: {e}"))
+        })?;
+        let (stream_urn, arg) = feed_arg(cap, &reference, feed.content_urn())?;
+        Ok(Self { feed: feed.clone(), stream_urn, live: arg.streaming, keep: None })
+    }
+}
+
+/// The arg of `cap` a feed of `reference` delivering `content` is given at,
+/// and the label of what it is given (see [`FeedInput::for_cap`]).
+pub(crate) fn feed_arg<'a>(
+    cap: &'a Cap,
+    reference: &crate::MediaUrn,
+    content: &crate::MediaUrn,
+) -> Result<(String, &'a crate::cap::definition::CapArg), ExecutionError> {
+    use crate::cap::definition::ArgSource;
+    let refused = |rule: String| ExecutionError::HostError(format!("cap '{}': {rule}", cap.urn));
+    let explicit = cap.args.iter().find(|arg| {
+        crate::MediaUrn::from_string(&arg.media_urn)
+            .map(|urn| urn.is_equivalent(reference))
+            .unwrap_or(false)
+    });
+    let (stream_urn, arg) = match explicit {
+        Some(arg) => {
+            let stdin = arg
+                .sources
+                .iter()
+                .find_map(|source| match source {
+                    ArgSource::Stdin { stdin } => Some(stdin.clone()),
+                    _ => None,
+                })
+                .ok_or_else(|| {
+                    refused(format!(
+                        "its live-feed arg '{}' declares no stdin source — a live reference must \
+                         resolve to piped content (13.2 §Reference Media)",
+                        arg.media_urn
+                    ))
+                })?;
+            (stdin, arg)
+        }
+        None => {
+            let in_spec = cap.urn.in_media_urn().map_err(|e| {
+                refused(format!("its in= is not a media URN: {e}"))
+            })?;
+            let main = cap.args.iter().find(|arg| arg.is_main_input(&in_spec)).ok_or_else(|| {
+                refused(format!(
+                    "it declares no arg matching live source '{reference}' and no stdin-sourced main \
+                     input to give it to"
+                ))
+            })?;
+            let main_urn = crate::MediaUrn::from_string(&main.media_urn).map_err(|e| {
+                refused(format!("its main input '{}' is not a media URN: {e}", main.media_urn))
+            })?;
+            // What a feed delivers is what its items are: a complete thing,
+            // read with `satisfies`.
+            if !content.satisfies(&main_urn) {
+                return Err(refused(format!(
+                    "live source '{reference}' delivers '{content}', which does not fit its main \
+                     input '{}' — this machine cannot consume that device",
+                    main.media_urn
+                )));
+            }
+            (content.to_string(), main)
+        }
+    };
+    if !arg.is_sequence {
+        return Err(refused(format!(
+            "its live-feed arg '{}' must declare is_sequence=true — a live feed is an unbounded \
+             SEQUENCE of items",
+            arg.media_urn
+        )));
+    }
+    Ok((stream_urn, arg))
 }

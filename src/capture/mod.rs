@@ -1,26 +1,24 @@
 //! capture — DEVICE-reference transport resolution (13.2 §Reference Media,
-//! live family).
+//! live family; 13.2 §Live feeds).
 //!
 //! The device analog of file-path reading: a cap declares an arg whose urn
 //! is the live REFERENCE and whose `stdin` source is the CONTENT the feed
-//! delivers; the RESOLVING RUNTIME — the cartridge runtime when the
-//! consumer is an op, the HOST when the cartridge cannot reach the device
-//! or when the host itself consumes the items (engine-side per-item
-//! dispatch) — recognizes the reference, opens the device, and delivers
-//! the content stream. The op (or the engine's region driver) is
-//! transport-blind.
+//! delivers, or takes the content at its main input. The HOST that runs the
+//! plan — the engine, the CLI — opens every device feed of a run when the run
+//! starts and streams the content to the cap that consumes it as that cap's
+//! ordinary input stream; a cartridge never opens a device. The op (or the
+//! engine's region driver) is transport-blind.
 //!
 //! The set of DEVICE backends is closed and known at compile time,
 //! dispatched by reference-URN family in plain code below — exactly as file
 //! paths are read by plain code. A live family that is not a device is a
 //! cartridge's own: it registers the family and its opener with its
-//! runtime (`bifaci::live_feed::LiveFamilies`), which consults the
-//! cartridge's families before this dispatch. The hardware backends (microphone, webcam) sit
-//! behind the `capture` cargo feature (they carry the vendored ffmpeg
-//! device stack); the deterministic synthetic feed is always built. A
-//! reference whose family has no backend — or a hardware family in a build
-//! without the feature — is a HARD, named error, never a silent empty
-//! feed.
+//! runtime (`bifaci::live_feed::LiveFamilies`), which opens it. The hardware
+//! backends (microphone, webcam) sit behind the `capture` cargo feature (they
+//! carry the vendored ffmpeg device stack), which only hosts are built with;
+//! the deterministic synthetic feed is always built. A reference whose family
+//! has no backend — or a hardware family in a build without the feature — is
+//! a HARD, named error, never a silent empty feed.
 
 pub mod devices;
 pub mod synthetic;
@@ -101,9 +99,8 @@ pub fn content_urn_for(reference: &MediaUrn) -> Option<&'static str> {
 
 /// Open the device a live reference names: dispatch to the family's
 /// backend and bridge capture → bounded delivery (ring, overrun policy,
-/// stop conditions — see [`bridge_feed`]). `overruns_total` is the calling
-/// runtime's aggregate overrun counter (rides heartbeat meta cartridge-side;
-/// the host accounts per plan).
+/// stop conditions — see [`bridge_feed`]). `overruns_total` is the opening
+/// host's overrun counter for the feed; the feed's own count is in its tally.
 pub fn open(
     reference_urn: &str,
     selector: LiveFeedSelector,
@@ -131,8 +128,8 @@ pub fn open(
         #[cfg(not(feature = "capture"))]
         Backend::Microphone | Backend::Webcam => Err(RuntimeError::Handler(format!(
             "this build has no device capture (capdag built without the 'capture' \
-             feature) — live reference '{}' cannot be resolved here; run it through \
-             a capture-capable host or cartridge",
+             feature) — live reference '{}' cannot be opened here; run it through \
+             a capture-capable host",
             reference_urn
         ))),
     }

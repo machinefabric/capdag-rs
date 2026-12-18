@@ -2,12 +2,13 @@
 //!
 //! A live feed is an input that arrives BY REFERENCE: the wire value is a
 //! small selector record, and the resolving runtime — never the op —
-//! opens the feed: through a live family the cartridge registered
-//! ([`LiveFamilies`]), else through the built-in device dispatch
-//! (`crate::capture::open`, the device analog of file-path reading), and
-//! delivers an UNBOUNDED SEQUENCE stream of items labeled with the arg's
-//! stdin content URN. The op is transport-blind: it consumes frames exactly
-//! as it would consume a file's bytes, and cannot tell the difference.
+//! opens the feed: the host that runs the plan opens a device feed through
+//! the built-in device dispatch (`crate::capture::open`, the device analog
+//! of file-path reading), and a cartridge's runtime opens a live family the
+//! cartridge registered ([`LiveFamilies`]). Either delivers an UNBOUNDED
+//! SEQUENCE stream of items labeled with the arg's stdin content URN. The op
+//! is transport-blind: it consumes frames exactly as it would consume a
+//! file's bytes, and cannot tell the difference.
 //!
 //! Backpressure is end-to-end and every stage has a defined full-state
 //! behavior (12.5 §Overrun): wire credit stalls the op's output → the op
@@ -23,15 +24,15 @@
 //! backends push into, the stop/drain handle, and the live families a
 //! cartridge registers ([`LiveFamilies`]). The device families — which
 //! devices exist and how each opens — live in `crate::capture` as plain
-//! compile-time dispatch. A family that is not a device (a source a
+//! compile-time dispatch, and only the HOST that runs the plan opens them
+//! (13.2 §Live feeds): it streams a device feed's items to the cap that
+//! consumes them as that cap's ordinary input stream, and a cartridge given a
+//! device reference refuses it. A family that is not a device (a source a
 //! cartridge reaches, such as a market's quote stream) is the cartridge's
-//! own: it registers the family with an opener, and its feeds are bridged
-//! and stopped exactly as a device's. Which runtime resolves is a
-//! deployment detail (13.2 §Reference Media): the cartridge runtime when
-//! the consumer is an op; the HOST when the cartridge cannot reach the
-//! device, or when the host itself consumes the items (engine-side
-//! per-item dispatch over a live source) — a cartridge's family the host
-//! asks that cartridge to open.
+//! own: it registers the family with an opener, its runtime resolves the
+//! family's references, and its feeds are bridged and stopped exactly as a
+//! device's. A host that iterates such a feed itself (a live source feeding
+//! a map) asks the cartridge to open it.
 
 use crate::bifaci::cartridge_runtime::{RuntimeError, StreamMeta};
 use crate::urn::media_urn::MediaUrn;
@@ -597,21 +598,27 @@ impl LiveFeedTally {
         }))
     }
 
-    /// The LOG that reports it on request `id`: level `info`, a message a
-    /// person reads, and the tally in its meta.
-    pub fn log_frame(&self, id: crate::bifaci::frame::MessageId) -> crate::bifaci::frame::Frame {
+    /// What a person reads of it: the feed, the device, and what it
+    /// delivered and lost.
+    pub fn message(&self) -> String {
         let from = match &self.device {
             Some(device) => format!(" from '{device}'"),
             None => String::new(),
         };
+        format!(
+            "live feed {} ended{from}: {} item(s), {} byte(s), {} lost to overrun",
+            self.reference_urn, self.items, self.bytes, self.overruns
+        )
+    }
+
+    /// The LOG that reports it on request `id`: level `info`, its
+    /// [`message`](Self::message), and the tally in its meta.
+    pub fn log_frame(&self, id: crate::bifaci::frame::MessageId) -> crate::bifaci::frame::Frame {
         let mut frame = crate::bifaci::frame::Frame::log(
             id,
             "info",
             crate::failure::AttributionClass::Internal,
-            &format!(
-                "live feed {} ended{from}: {} item(s), {} byte(s), {} lost to overrun",
-                self.reference_urn, self.items, self.bytes, self.overruns
-            ),
+            &self.message(),
             None,
         );
         frame
@@ -683,10 +690,11 @@ struct LiveOutputFamily {
     opener: LiveOutputOpener,
 }
 
-/// The live families a runtime resolves (13.2 §Reference Media): the families a
-/// cartridge registered, then the built-in device families of `crate::capture`;
-/// and the live outputs a cartridge opens (13.2 §Live outputs). A reference
-/// none covers is a hard, named error.
+/// The live families a cartridge's runtime resolves (13.2 §Reference Media):
+/// the families the cartridge registered, and the live outputs it opens (13.2
+/// §Live outputs). A device reference is the host's to open, never a
+/// cartridge's, and is refused naming that rule; any other reference no family
+/// covers is a hard, named error.
 #[derive(Clone, Default)]
 pub struct LiveFamilies {
     families: Vec<LiveFamily>,
@@ -806,19 +814,17 @@ impl LiveFamilies {
             .map(|output| (Arc::clone(&output.opener), output.content_urn.clone()))
     }
 
-    /// The content a reference's feed delivers: a registered family's, else a
-    /// built-in device family's. None when no family covers the reference.
+    /// The content a reference's feed delivers: the registered family's that
+    /// covers it. None when no registered family covers the reference — a
+    /// device reference among them, which only the host opens.
     pub fn content_urn_for(&self, reference: &MediaUrn) -> Option<String> {
-        match self.find(reference) {
-            Some(family) => Some(family.content_urn.clone()),
-            None => crate::capture::content_urn_for(reference).map(str::to_string),
-        }
+        self.find(reference).map(|family| family.content_urn.clone())
     }
 
-    /// Open the feed a reference names: through the registered family that
-    /// covers it, else through the built-in capture dispatch, which names a
-    /// reference no family covers. A live output is never opened as a source,
-    /// and never given to a device backend.
+    /// Open the feed a reference names, through the registered family that
+    /// covers it. A device reference is refused ([`device_feed_refused`]): the
+    /// host that runs the plan opens it. A live output is never opened as a
+    /// source, and a reference no family covers is refused, naming it.
     pub fn open(
         &self,
         reference_urn: &str,
@@ -830,6 +836,9 @@ impl LiveFamilies {
                 "live-feed reference URN '{reference_urn}' is not a valid media URN: {e}"
             ))
         })?;
+        if crate::capture::content_urn_for(&reference).is_some() {
+            return Err(RuntimeError::Handler(device_feed_refused(reference_urn)));
+        }
         if self.is_output(&reference) {
             return Err(RuntimeError::Handler(format!(
                 "live reference '{reference_urn}' is a live output: a run writes to it, and it is \
@@ -841,9 +850,20 @@ impl LiveFamilies {
                 let opener = Arc::clone(&family.opener);
                 bridge_feed(selector, overruns_total, move |selector, sink| opener(selector, sink))
             }
-            None => crate::capture::open(reference_urn, selector, overruns_total),
+            None => Err(RuntimeError::Handler(format!(
+                "live reference '{reference_urn}' is in no live family this cartridge registered"
+            ))),
         }
     }
+}
+
+/// Why a cartridge refuses a device reference: the rule that only the host
+/// that runs the plan opens a device feed (13.2 §Live feeds).
+pub fn device_feed_refused(reference_urn: &str) -> String {
+    format!(
+        "a device feed ('{reference_urn}') is opened by the host that runs the plan, never by a \
+         cartridge (13.2 §Live feeds)"
+    )
 }
 
 
@@ -859,20 +879,41 @@ pub const STOP_INPUT_DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::f
 /// asked, in place of "a frame was written".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct StopInputsOutcome {
-    /// Host-opened taps (device feeds the host itself bridged) closed.
+    /// Host-opened taps (device feeds the host opened, and a cartridge's
+    /// family the host asked its cartridge to open for a map) closed.
     pub host_taps_closed: u64,
-    /// Feed-bearing requests sent a CloseStream frame (cartridge-resolved
-    /// feeds).
+    /// Requests whose live input the stop ended: the cartridge-resolved
+    /// feeds' requests, each sent a CloseStream frame, and the requests a
+    /// host-opened feed streams to, whose stream the host ends.
     pub feed_requests_stopped: u64,
     /// Of those, how many have drained and ENDED — observed at the switch —
     /// within the drain timeout. Equal to `feed_requests_stopped` on success.
     pub feeds_ended: u64,
 }
 
+/// The requests a run's live inputs reach, as a stop finds them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LiveInputRequests {
+    /// FEED-BEARING requests: sent a live reference the cartridge resolved
+    /// into a tap of its own. A stop sends each a CloseStream.
+    pub feed_bearing: Vec<crate::bifaci::frame::MessageId>,
+    /// HOST-FED requests: streamed a feed the host opened. The host holds the
+    /// tap: closing it ends the feed and the host ends the request's stream.
+    /// A stop sends them nothing and awaits their terminal.
+    pub host_fed: Vec<crate::bifaci::frame::MessageId>,
+}
+
+impl LiveInputRequests {
+    /// Whether no request is reached by a live input.
+    pub fn is_empty(&self) -> bool {
+        self.feed_bearing.is_empty() && self.host_fed.is_empty()
+    }
+}
+
 /// Why a stop-input did not stop the input.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum StopInputsError {
-    /// No host tap and no feed-bearing request is open — there is nothing to
+    /// No host tap and no live-input request is open — there is nothing to
     /// stop. A precondition failure for the caller, never a success.
     #[error("no live input is open on this run")]
     NothingToStop,
@@ -894,20 +935,25 @@ pub enum StopInputsError {
     NotRunning,
 }
 
-/// Stop the given feed-bearing requests and await the evidence that each has
-/// ended. Host taps are the caller's (already counted in `host_taps_closed`).
+/// Stop the requests a run's live inputs reach, and await the evidence that
+/// each has ended. Host taps are the caller's to close, before this is called
+/// (counted in `host_taps_closed`): closing one ends its feed, and the host
+/// ends the stream of each request it fed.
 ///
-/// Every request is sent its CloseStream first, THEN each is awaited — a
-/// stop is not serialised behind another request's drain. A request the
-/// switch no longer knows (already ended before the stop) counts as stopped
-/// and ended: its input is not open.
+/// Every feed-bearing request is sent its CloseStream first, THEN each
+/// request is awaited — a stop is not serialised behind another request's
+/// drain. A host-fed request is sent nothing: no tap of its input is the
+/// cartridge's. A request the switch no longer knows (already ended before
+/// the stop) counts as stopped and ended when it ended with END: its input
+/// is not open.
 pub async fn stop_feed_requests(
     switch: &crate::bifaci::relay_switch::RelaySwitch,
-    rids: &[crate::bifaci::frame::MessageId],
+    requests: &LiveInputRequests,
     host_taps_closed: u64,
     timeout: std::time::Duration,
 ) -> Result<StopInputsOutcome, StopInputsError> {
-    if rids.is_empty() && host_taps_closed == 0 {
+    use crate::bifaci::request_state::TerminalKind;
+    if requests.is_empty() && host_taps_closed == 0 {
         return Err(StopInputsError::NothingToStop);
     }
     let mut outcome = StopInputsOutcome {
@@ -915,20 +961,37 @@ pub async fn stop_feed_requests(
         feed_requests_stopped: 0,
         feeds_ended: 0,
     };
-    let mut awaiting = Vec::with_capacity(rids.len());
-    for rid in rids {
+    // A request that already ended: only a clean END is a stopped input.
+    let ended_before = |rid: &crate::bifaci::frame::MessageId,
+                        summary: crate::bifaci::request_state::TerminatedSummary|
+     -> Result<(), StopInputsError> {
+        if summary.kind != TerminalKind::End {
+            return Err(StopInputsError::FeedFailed {
+                rid: rid.to_string(),
+                kind: summary.kind.as_str().to_string(),
+            });
+        }
+        Ok(())
+    };
+    let mut awaiting = Vec::with_capacity(requests.feed_bearing.len() + requests.host_fed.len());
+    for rid in &requests.feed_bearing {
         if switch.stop_request_feeds(rid).await {
             outcome.feed_requests_stopped += 1;
             awaiting.push(rid.clone());
         } else if let Some(summary) = switch.recent_terminal_of_rid(rid).await {
-            // Ended on its own before the stop reached it: its input is not
-            // open — but only a clean END is a stopped input.
-            if summary.kind != crate::bifaci::request_state::TerminalKind::End {
-                return Err(StopInputsError::FeedFailed {
-                    rid: rid.to_string(),
-                    kind: summary.kind.as_str().to_string(),
-                });
-            }
+            ended_before(rid, summary)?;
+            outcome.feed_requests_stopped += 1;
+            outcome.feeds_ended += 1;
+        } else {
+            return Err(StopInputsError::NoHost);
+        }
+    }
+    for rid in &requests.host_fed {
+        if switch.is_request_live(rid).await {
+            outcome.feed_requests_stopped += 1;
+            awaiting.push(rid.clone());
+        } else if let Some(summary) = switch.recent_terminal_of_rid(rid).await {
+            ended_before(rid, summary)?;
             outcome.feed_requests_stopped += 1;
             outcome.feeds_ended += 1;
         } else {
@@ -937,7 +1000,7 @@ pub async fn stop_feed_requests(
     }
     for rid in awaiting {
         match switch.await_request_terminal(&rid, timeout).await {
-            Ok(summary) if summary.kind == crate::bifaci::request_state::TerminalKind::End => {
+            Ok(summary) if summary.kind == TerminalKind::End => {
                 outcome.feeds_ended += 1;
             }
             Ok(summary) => {
@@ -1002,6 +1065,31 @@ mod tests {
             .open("media:live;socket", LiveFeedSelector::default(), Arc::new(AtomicU64::new(0)))
             .expect_err("an output is never opened as a source");
         assert!(refused.to_string().contains("is a live output"), "{refused}");
+    }
+
+    // TEST7470: a cartridge's live families never open a device: a device
+    // reference is refused, naming the rule that the host opens it, and a
+    // reference no registered family covers is refused, naming it; neither
+    // has a content the families deliver.
+    #[test]
+    fn test7470_live_families_refuse_a_device_reference() {
+        let mut families = LiveFamilies::default();
+        families.register("media:live;ticks", "media:tick", Arc::new(|_, _| Ok(None))).expect("a family of its own registers");
+        for device in crate::capture::DEVICE_FAMILIES {
+            let refused = families
+                .open(device, LiveFeedSelector::default(), Arc::new(AtomicU64::new(0)))
+                .expect_err("a device is the host's to open");
+            assert_eq!(refused.to_string(), format!("Handler error: {}", device_feed_refused(device)));
+            assert_eq!(families.content_urn_for(&MediaUrn::from_string(device).unwrap()), None, "{device}");
+        }
+        let refused = families
+            .open("media:live;quotes", LiveFeedSelector::default(), Arc::new(AtomicU64::new(0)))
+            .expect_err("no family covers it");
+        assert!(refused.to_string().contains("'media:live;quotes' is in no live family"), "{refused}");
+        assert_eq!(
+            families.content_urn_for(&MediaUrn::from_string("media:live;ticks").unwrap()).as_deref(),
+            Some("media:tick")
+        );
     }
 
     // TEST7432: closing a feed ends its stream at once: the items the feeder
