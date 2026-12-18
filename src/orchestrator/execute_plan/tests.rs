@@ -3051,6 +3051,24 @@ impl crate::bifaci::in_process_host::FrameHandler for Counting {
     }
 }
 
+/// Fails its request at once, reading nothing of its input.
+#[derive(Debug)]
+struct Refusing;
+
+#[async_trait]
+impl crate::bifaci::in_process_host::FrameHandler for Refusing {
+    async fn handle_request(
+        &self,
+        _cap_urn: &str,
+        _input: tokio::sync::mpsc::UnboundedReceiver<crate::Frame>,
+        output: crate::bifaci::in_process_host::ResponseWriter,
+        _peer: Arc<dyn crate::PeerInvoker>,
+        _network: crate::bifaci::policy::NetworkAccess,
+    ) {
+        output.emit_error("REFUSED", "this cap takes nothing today");
+    }
+}
+
 /// A runtime whose one switch hosts `listen` and `record` in process, keeping
 /// the taps the host opens and the requests live inputs reach.
 struct Fed {
@@ -3063,6 +3081,14 @@ struct Fed {
 
 impl Fed {
     async fn new(heard: Arc<Mutex<Heard>>) -> Arc<Self> {
+        Self::with_record(heard.clone(), Arc::new(Counting(heard))).await
+    }
+
+    /// One whose `record` is `record`.
+    async fn with_record(
+        heard: Arc<Mutex<Heard>>,
+        record: Arc<dyn crate::bifaci::in_process_host::FrameHandler>,
+    ) -> Arc<Self> {
         use crate::bifaci::io::{FrameReader, FrameWriter};
         use crate::bifaci::local_socket::UnixStream;
         use tokio::io::{BufReader, BufWriter};
@@ -3074,7 +3100,7 @@ impl Fed {
             crate::bifaci::in_process_host::InProcessHostIdentity::for_test("feeds"),
             vec![
                 ("listen".to_string(), vec![caps[0].clone()], Arc::new(Counting(heard.clone())) as _),
-                ("record".to_string(), vec![caps[1].clone()], Arc::new(Counting(heard)) as _),
+                ("record".to_string(), vec![caps[1].clone()], record),
             ],
         );
         let (host_sock, slave_local_sock) = UnixStream::pair().unwrap();
@@ -3260,4 +3286,25 @@ async fn test7472_stop_input_ends_a_host_fed_request_with_end() {
     assert!(heard.stream_ended && heard.ended, "the host ended the stream and the request");
     let terminal = result.terminal(&out).and_then(|t| t.produced()).expect("the output is produced");
     assert_eq!(terminal.items[0].data, format!("{} items", heard.chunks.len()).into_bytes(), "complete output");
+}
+
+// TEST7455: a step that fails while the host streams it a device feed ends
+// the run with its failure: the chain closes the feed it was streamed, so the
+// host's sender ends even when it reads the feed whole and the device would
+// go on — the run never waits on a feed nobody reads.
+#[tokio::test]
+async fn test7455_a_failed_step_closes_the_device_feed_it_was_streamed() {
+    let heard = Arc::new(Mutex::new(Heard::default()));
+    let runtime = Fed::with_record(heard, Arc::new(Refusing)).await;
+    let (result, _) = tokio::time::timeout(
+        Duration::from_secs(20),
+        run_fed(runtime.clone(), "record", r#"{"params":{"items":1000000,"interval_ms":5,"item_bytes":8}}"#),
+    )
+    .await
+    .expect("the run ends with its failure, not when the device stops");
+    let failed = result.expect_err("the step failed");
+    assert!(failed.to_string().contains("this cap takes nothing today"), "{failed}");
+    let taps = runtime.taps.lock().unwrap().clone();
+    assert_eq!(taps.len(), 1);
+    assert!(taps[0].is_closed(), "the device feed was closed with the chain");
 }

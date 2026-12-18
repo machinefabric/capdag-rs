@@ -3555,6 +3555,15 @@ async fn run_step_chain(
     let (chain_fault_tx, mut chain_fault_rx) =
         mpsc::unbounded_channel::<(usize, ExecutionError)>();
 
+    // The taps of the device feeds the host streams to the head: a failed
+    // chain closes them, so the sender ends with the chain however the feed
+    // is read, and the device is released.
+    let head_feed_taps: Vec<crate::bifaci::live_feed::LiveFeedHandle> = chain[0]
+        .source_nodes()
+        .filter_map(|node| ctx.node_feed().get(node))
+        .map(|input| input.feed.handle().clone())
+        .collect();
+
     // ── Step 3: Feed the first step's input CONCURRENTLY (L15) ──
     let send_task = {
         let switch = switch.clone();
@@ -3922,6 +3931,9 @@ async fn run_step_chain(
     };
     if let Err(e) = &collect_result {
         teardown(e).await;
+        for tap in &head_feed_taps {
+            tap.close();
+        }
     }
 
     for ((rid, _, _), router) in invocations.iter().zip(credit_routers.iter()) {
