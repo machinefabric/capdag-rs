@@ -59,6 +59,11 @@ use std::thread;
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::task::JoinHandle;
 
+/// How long a cartridge whose host has gone (its stdin closed, or the host's
+/// process ended) waits for its cancelled handlers to return before it exits
+/// (docs 13.1, "When the host goes").
+pub const HOST_GONE_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// Errors that can occur in the cartridge runtime
 #[derive(Debug, thiserror::Error)]
 pub enum RuntimeError {
@@ -112,6 +117,12 @@ pub enum RuntimeError {
     /// cartridge stops before its handshake.
     #[error("{0}")]
     Logging(String),
+
+    /// The host's process id ([`crate::bifaci::host_watch::HOST_PID_ENV`])
+    /// names no process id, or the watch of it could not start. The
+    /// cartridge stops before its handshake.
+    #[error("{0}")]
+    HostWatch(String),
 
     #[error("Deserialization error: {0}")]
     Deserialize(String),
@@ -6406,7 +6417,9 @@ impl CartridgeRuntime {
     ///    - HEARTBEAT frames: respond immediately
     ///    - RES/CHUNK/END frames: route to pending peer requests
     ///    - Other frames: ignore
-    /// 4. Exit when stdin closes, wait for active handlers to complete
+    /// 4. When stdin closes, or the host's process ends: close every live
+    ///    feed, cancel every running handler, wait at most
+    ///    [`HOST_GONE_GRACE`] for them, and exit the process with status 0
     ///
     /// **Multiplexing** (CBOR mode): The main loop never blocks on handler execution.
     /// Handlers run in separate threads, allowing concurrent processing
@@ -7118,6 +7131,28 @@ impl CartridgeRuntime {
     /// are buffered in the crossbeam channel (created on REQ) until the
     /// handler's demux drains them.
     async fn run_cbor_mode(&self) -> Result<(), RuntimeError> {
+        // The host this cartridge was started by, when one says so: its end
+        // is this cartridge's end, as its closing stdin is (docs 13.1). Until
+        // the main loop serves (during the handshake) no handler runs, and
+        // the process exits at once.
+        let host_gone = Arc::new(tokio::sync::Notify::new());
+        let serving = Arc::new(AtomicBool::new(false));
+        if let Some(host) =
+            crate::bifaci::host_watch::host_pid_from_env().map_err(RuntimeError::HostWatch)?
+        {
+            let told = Arc::clone(&host_gone);
+            let serving = Arc::clone(&serving);
+            crate::bifaci::host_watch::watch(host, move || {
+                if serving.load(Ordering::SeqCst) {
+                    told.notify_one();
+                } else {
+                    std::process::exit(0);
+                }
+            })
+            .map_err(|e| {
+                RuntimeError::HostWatch(format!("the watch of the host (pid {host}) could not start: {e}"))
+            })?;
+        }
         let stdin = tokio::io::stdin();
         let CborStdout {
             handshake_stdout,
@@ -7302,6 +7337,8 @@ impl CartridgeRuntime {
         )
         .map_err(RuntimeError::Io)?;
 
+        serving.store(true, Ordering::SeqCst);
+
         // Main loop: select between incoming frames and handler completion signals.
         // When a handler finishes it sends its RID on handler_done_tx, waking the
         // loop so it can check cancelled state, send deferred ERR if needed, and
@@ -7415,6 +7452,8 @@ impl CartridgeRuntime {
                 // A handler changed what one of its pools can serve: look at
                 // the line again (the top of the loop admits whoever can go).
                 _ = self.pools_changed.notified() => continue,
+                // The host's process has ended: as stdin's end.
+                _ = host_gone.notified() => break,
                 // Frame from reader task.
                 result = frame_rx.recv() => {
                     match result {
@@ -7865,23 +7904,49 @@ impl CartridgeRuntime {
             }
         }
 
-        // Graceful shutdown
+        // The host has closed stdin, or its process has ended (docs 13.1,
+        // "When the host goes"): nothing more will ask this cartridge for
+        // anything, and nothing it writes will be read. Every live feed is
+        // closed, as a CloseStream with no stream id closes them, and every
+        // running handler is cancelled as a Cancel does, writing no frame:
+        // its input ends, a writer waiting for credit is released, and its
+        // peer calls go unanswered. A handler that reads a feed whole ends
+        // with the feed; one that does not end within the grace is not waited
+        // for, and the process exits.
+        let grace = tokio::time::Instant::now() + HOST_GONE_GRACE;
+        for handles in live_feed_handles_by_rid.values() {
+            for handle in handles.lock().unwrap().iter() {
+                handle.close();
+            }
+        }
+        credit_router.close_all(crate::EngineCode::Cancelled.as_str());
+        active_requests.clear();
+        pending_peer_requests.lock().unwrap().clear();
         // The reader's thread ends by itself: at EOF, or on its next frame
-        // once this loop's receiver is gone. It is blocked in a read of stdin
-        // and is not waited for.
+        // once this loop's receiver is gone. It may be blocked in a read of
+        // stdin and is not waited for.
         drop(frame_rx);
         drop(output_tx);
 
-        let _ = tokio::task::spawn_blocking(move || {
-            let _ = writer_handle.join();
+        let _ = tokio::time::timeout_at(grace, async {
+            for (_, handle) in active_handlers {
+                let _ = handle.await;
+            }
         })
         .await;
+        // What the handlers wrote before they ended goes out, when the host
+        // still reads it.
+        let _ = tokio::time::timeout_at(
+            grace,
+            tokio::task::spawn_blocking(move || {
+                let _ = writer_handle.join();
+            }),
+        )
+        .await;
 
-        for (_, handle) in active_handlers {
-            let _ = handle.await;
-        }
-
-        Ok(())
+        // Exits here rather than returning: a handler still running past the
+        // grace would keep the process alive in the runtime's shutdown.
+        std::process::exit(0)
     }
 
     /// The host's live network policy (12.2 §Policy), for what a cartridge

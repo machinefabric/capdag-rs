@@ -320,11 +320,13 @@ pub async fn probe_cartridge_cap_groups(
 
     // Through the launcher, because a dev cartridge's entry may be a script
     // and Windows cannot execute one. See `bifaci::launch`.
-    let mut child = crate::bifaci::launch::tokio_command(path, interpreter)
+    let mut command = crate::bifaci::launch::tokio_command(path, interpreter);
+    command
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
+        .stderr(std::process::Stdio::piped());
+    let mut child = crate::bifaci::launch::spawn(command)
+        .await
         .map_err(|e| anyhow::anyhow!("Failed to spawn cartridge {:?}: {}", path, e))?;
     let stderr = crate::bifaci::launch::drain_stderr_tail(
         child
