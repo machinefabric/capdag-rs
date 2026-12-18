@@ -259,6 +259,15 @@ impl Watch {
                 });
                 Ok(Changed { row: index, log: Some(run.logs.len() - 1), note: None })
             }
+            // How a device feed the host opened ended: said as a cartridge's
+            // report of a feed it opened is, one info line of the machine.
+            RunSignal::Note(RunNote::LiveFeedEnded { tally, .. }) => {
+                if verbosity < 1 {
+                    return Ok(Changed::NOTHING);
+                }
+                run.logs.push(LogLine { step: None, level: "info".to_string(), message: tally.message() });
+                Ok(Changed { row: None, log: Some(run.logs.len() - 1), note: None })
+            }
             RunSignal::Note(note) => {
                 // Not failures: -q says none of them.
                 if verbosity < 0 {
@@ -284,6 +293,7 @@ impl Watch {
                         cap_urn: cap_urn.clone(),
                         token: step_token_id.as_str().to_string(),
                     },
+                    RunNote::LiveFeedEnded { .. } => unreachable!("folded as a log line above"),
                 };
                 run.notes.push(line);
                 Ok(Changed { row: None, log: None, note: Some(run.notes.len() - 1) })
@@ -479,6 +489,44 @@ mod tests {
         let mut quiet = Watch::new(-1);
         quiet.add_run(key, "in.txt".into(), &strand, &registry).unwrap();
         assert_eq!(quiet.apply(&log("not shown")).unwrap(), Changed::NOTHING);
+    }
+
+    // TEST8174: how a device feed the host opened ended is said as a
+    // cartridge's report of its own feed is: one info line of the machine,
+    // in the same words, said at -v and not below.
+    #[test]
+    fn test8174_a_host_feeds_end_is_said_as_a_cartridges_is() {
+        let registry = FabricRegistry::new_for_test();
+        let key = RunKey { run: 0, strand: 0 };
+        let strand = StrandPlan { strand: 0, plan: MachinePlan::new("m"), node_names: HashMap::new() };
+        let tally = capdag::bifaci::live_feed::LiveFeedTally {
+            reference_urn: "media:audio;live;microphone".into(),
+            device: Some("MacBook Pro Microphone".into()),
+            items: 1522,
+            bytes: 3_117_056,
+            overruns: 0,
+        };
+        let ended = RunEvent {
+            key,
+            signal: RunSignal::Note(RunNote::LiveFeedEnded { input: "input_slot_mic".into(), tally: tally.clone() }),
+        };
+        let mut watch = Watch::new(1);
+        watch.add_run(key, "machine".into(), &strand, &registry).unwrap();
+        assert_eq!(watch.apply(&ended).unwrap(), Changed { row: None, log: Some(0), note: None });
+        let run = &watch.runs[&key];
+        assert_eq!(
+            run.logs,
+            vec![LogLine { step: None, level: "info".into(), message: tally.message() }],
+            "the words a cartridge's LOG carries"
+        );
+        assert_eq!(
+            tally.message(),
+            "live feed media:audio;live;microphone ended from 'MacBook Pro Microphone': 1522 item(s), 3117056 byte(s), 0 lost to overrun"
+        );
+        assert!(run.notes.is_empty());
+        let mut plain = Watch::new(0);
+        plain.add_run(key, "machine".into(), &strand, &registry).unwrap();
+        assert_eq!(plain.apply(&ended).unwrap(), Changed::NOTHING, "an info line is said at -v");
     }
 
     // TEST8089: what the run itself observes is said once in its own form and

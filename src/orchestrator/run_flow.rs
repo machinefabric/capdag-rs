@@ -137,12 +137,12 @@ pub struct RunFlowRegistry {
     /// (which runs after the pipeline — and therefore the guard — returns)
     /// can still read the finished run's summary.
     retired: RwLock<VecDeque<(String, BTreeMap<String, StepFlowTotals>)>>,
-    /// FEED-BEARING request ids (their input carries a live reference the
-    /// cartridge resolved into an open device tap). The stop-input control
-    /// (15.2 §Runs Stop) drains: it takes this set and sends each rid a
-    /// non-force Cancel — the runtime closes the taps and the requests end
-    /// naturally with the machine's outputs intact.
-    feed_bearing: RwLock<Vec<crate::MessageId>>,
+    /// The requests the run's live inputs reach (15.2 §Runs Stop): the
+    /// FEED-BEARING ones, whose input carries a live reference the cartridge
+    /// resolved into a tap of its own, and the HOST-FED ones, streamed a feed
+    /// the host opened. The stop-input control takes them: it sends each
+    /// feed-bearing request a CloseStream, and awaits every one's terminal.
+    live_inputs: RwLock<crate::bifaci::live_feed::LiveInputRequests>,
 }
 
 impl RunFlowRegistry {
@@ -150,24 +150,30 @@ impl RunFlowRegistry {
         Self::default()
     }
 
-    /// Record a FEED-BEARING rid (see `feed_bearing`). Called by the shared
+    /// Record a FEED-BEARING rid (see `live_inputs`). Called by the shared
     /// executor through the `FlowObserver` seam at invocation setup.
     pub fn record_feed_bearing(&self, rid: &crate::MessageId) {
-        self.feed_bearing
+        self.live_inputs
             .write()
             .expect("run-flow registry poisoned")
+            .feed_bearing
             .push(rid.clone());
     }
 
-    /// Take (and clear) every recorded feed-bearing rid — the stop-input
+    /// Record a HOST-FED rid (see `live_inputs`). Called by the shared
+    /// executor through the `FlowObserver` seam at invocation setup.
+    pub fn record_host_fed(&self, rid: &crate::MessageId) {
+        self.live_inputs
+            .write()
+            .expect("run-flow registry poisoned")
+            .host_fed
+            .push(rid.clone());
+    }
+
+    /// Take (and clear) every recorded live-input request — the stop-input
     /// control consumes the set exactly once per stop.
-    pub fn take_feed_bearing(&self) -> Vec<crate::MessageId> {
-        std::mem::take(
-            &mut *self
-                .feed_bearing
-                .write()
-                .expect("run-flow registry poisoned"),
-        )
+    pub fn take_live_inputs(&self) -> crate::bifaci::live_feed::LiveInputRequests {
+        std::mem::take(&mut *self.live_inputs.write().expect("run-flow registry poisoned"))
     }
 
     /// Record one invocation: `rid` executes strand step `token_id` within
@@ -346,6 +352,10 @@ impl crate::FlowObserver for FlowRecorder {
 
     fn record_feed_bearing(&self, rid: &crate::MessageId) {
         self.registry.record_feed_bearing(rid);
+    }
+
+    fn record_host_fed(&self, rid: &crate::MessageId) {
+        self.registry.record_host_fed(rid);
     }
 }
 
@@ -891,27 +901,31 @@ mod tests {
         assert!(a.cancel_reason.is_some());
     }
 
-    // TEST13005: the FEED-BEARING rid registry behind the stop-input control
-    // (15.2 §Runs Stop) — recording accumulates, `take` consumes exactly
-    // once (a stop must not re-cancel rids a later stop never recorded),
-    // and the recorder seam feeds it through `FlowObserver`.
+    // TEST13005: the live-input rid registry behind the stop-input control
+    // (15.2 §Runs Stop) — feed-bearing and host-fed requests are recorded
+    // apart, recording accumulates, `take` consumes exactly once (a stop must
+    // not re-stop rids a later stop never recorded), and the recorder seam
+    // feeds both through `FlowObserver`.
     #[test]
     fn test13005_feed_bearing_rids_record_and_take_once() {
         let registry = Arc::new(RunFlowRegistry::new());
         let rid_a = crate::MessageId::new_uuid();
         let rid_b = crate::MessageId::new_uuid();
+        let rid_c = crate::MessageId::new_uuid();
 
         // Through the observer seam, exactly as the shared executor reports.
         let recorder = FlowRecorder::new("scope-a".to_string(), registry.clone());
         crate::FlowObserver::record_feed_bearing(&recorder, &rid_a);
         registry.record_feed_bearing(&rid_b);
+        crate::FlowObserver::record_host_fed(&recorder, &rid_c);
 
-        let taken = registry.take_feed_bearing();
-        assert_eq!(taken.len(), 2, "both feed-bearing rids are taken");
-        assert!(taken.contains(&rid_a) && taken.contains(&rid_b));
+        let taken = registry.take_live_inputs();
+        assert_eq!(taken.feed_bearing.len(), 2, "both feed-bearing rids are taken");
+        assert!(taken.feed_bearing.contains(&rid_a) && taken.feed_bearing.contains(&rid_b));
+        assert_eq!(taken.host_fed, vec![rid_c], "the host-fed rid is taken apart from them");
         assert!(
-            registry.take_feed_bearing().is_empty(),
-            "take consumes — a second stop has nothing to re-cancel"
+            registry.take_live_inputs().is_empty(),
+            "take consumes — a second stop has nothing to re-stop"
         );
     }
 }

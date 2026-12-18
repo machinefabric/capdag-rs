@@ -775,6 +775,15 @@ pub enum RunNote {
         cap_urn: String,
         body_index: Option<usize>,
     },
+    /// A device feed the host opened for `input`, the node the run was given
+    /// it at, ended: what it delivered, as the record a cartridge sends of a
+    /// feed it opened (13.2 §Reference Media). Said once, when the feed ends
+    /// — stopped, its stop condition reached, its device ended, or the run
+    /// let it go.
+    LiveFeedEnded {
+        input: String,
+        tally: crate::bifaci::live_feed::LiveFeedTally,
+    },
 }
 
 pub type RunNoteFn = Arc<dyn Fn(RunNote) + Send + Sync>;
@@ -1258,6 +1267,250 @@ pub async fn send_file_stream(
     Ok(())
 }
 
+/// Stream a host-opened live feed to a request as one input stream (13.2
+/// §Live feeds), labelled `stream_urn`: each item a sequence item carrying its
+/// per-item meta (`seq`, `pts_us`, `capture_ts_us`, `gap`) on its first
+/// fragment, the device's stream meta (format actuals, `device`) on
+/// STREAM_START.
+///
+/// `live`: the stream is UNBOUNDED, each item sent as it is captured, and it
+/// ends when the feed does. Otherwise the items are spooled to a file as they
+/// come, never held in memory (L16), and sent as one bounded sequence once the
+/// feed ends. `keep`: every item is also written there, as the CBOR sequence
+/// of its bytes, for the run's other readers of the feed. Credit stalls the
+/// sender, and with it the feed: the feeder stops draining the ring, and the
+/// ring's overrun policy applies at the capture edge.
+///
+/// A feed that fails (a device error, an overrun under `on_overrun=fail`) is
+/// this stream's failure, naming the feed's reference.
+#[allow(clippy::too_many_arguments)]
+pub async fn send_feed_stream(
+    switch: &Arc<RelaySwitch>,
+    rid: &MessageId,
+    stream_urn: &str,
+    mut feed: crate::orchestrator::host_feed::HostFeedReader,
+    reference_urn: &str,
+    live: bool,
+    keep: Option<&std::path::Path>,
+    max_chunk: usize,
+    credit: Option<(&crate::bifaci::credit::CreditRouter, u64)>,
+) -> Result<(), StreamIoError> {
+    use tokio::io::AsyncWriteExt;
+    let max_chunk = nonzero_max_chunk(max_chunk)?;
+    let stream_id = uuid::Uuid::new_v4().to_string();
+    let credit = credit.map(|(router, initial_credit)| {
+        let gate = std::sync::Arc::new(crate::bifaci::credit::CreditGate::new(initial_credit));
+        router.register(rid.clone(), Some(stream_id.clone()), std::sync::Arc::clone(&gate));
+        gate
+    });
+    let credit = credit.as_deref();
+    let failed = |what: String| StreamIoError::Protocol(format!("live source '{reference_urn}': {what}"));
+    let encode = |value: &ciborium::Value| -> Result<Vec<u8>, StreamIoError> {
+        let mut bytes = Vec::new();
+        ciborium::into_writer(value, &mut bytes).map_err(|e| StreamIoError::CborEncode(e.to_string()))?;
+        Ok(bytes)
+    };
+    let mut kept = match keep {
+        None => None,
+        Some(path) => Some(tokio::fs::File::create(path).await.map_err(|e| {
+            failed(format!("the spool '{}' kept for its other readers cannot be created: {e}", path.display()))
+        })?),
+    };
+    let stream_meta = feed.feed.stream_meta.clone();
+
+    // Whole: the items wait in a spool of their own until the feed ends.
+    let whole = if live {
+        None
+    } else {
+        let path = std::env::temp_dir().join(format!("capdag-feed-whole-{}", uuid::Uuid::new_v4()));
+        let file = tokio::fs::File::create(&path)
+            .await
+            .map_err(|e| failed(format!("the spool '{}' it is read whole from cannot be created: {e}", path.display())))?;
+        Some((path, tokio::io::BufWriter::new(file)))
+    };
+    /// Removes the whole-read spool however the send ends.
+    struct Removed(Option<std::path::PathBuf>);
+    impl Drop for Removed {
+        fn drop(&mut self) {
+            if let Some(path) = self.0.take() {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+    let _removed = Removed(whole.as_ref().map(|(path, _)| path.clone()));
+    let mut whole = whole;
+
+    if live {
+        let mut ss = Frame::stream_start_unbounded(rid.clone(), stream_id.clone(), stream_urn.to_string(), Some(true));
+        ss.meta = stream_meta.clone();
+        switch
+            .send_to_master(ss, None)
+            .await
+            .map_err(|e| StreamIoError::Transport(format!("STREAM_START: {}", e)))?;
+    }
+
+    let mut chunk_index = 0u64;
+    // One item on the wire: its CBOR bytes cut at `max_chunk`, its meta on
+    // the first fragment.
+    async fn send_item(
+        switch: &Arc<RelaySwitch>,
+        rid: &MessageId,
+        stream_id: &str,
+        item: &[u8],
+        meta: Option<StreamMeta>,
+        chunk_index: &mut u64,
+        max_chunk: usize,
+        credit: Option<&crate::bifaci::credit::CreditGate>,
+    ) -> Result<(), StreamIoError> {
+        let mut meta = meta;
+        for fragment in item_fragments(item, max_chunk)? {
+            if let Some(gate) = credit {
+                gate.acquire(1).await.map_err(|e| StreamIoError::Transport(e.to_string()))?;
+            }
+            let checksum = Frame::compute_checksum(fragment);
+            let mut chunk = Frame::chunk(
+                rid.clone(),
+                stream_id.to_string(),
+                *chunk_index,
+                fragment.to_vec(),
+                *chunk_index,
+                checksum,
+            );
+            chunk.meta = meta.take();
+            switch
+                .send_to_master(chunk, None)
+                .await
+                .map_err(|e| StreamIoError::Transport(format!("CHUNK: {}", e)))?;
+            *chunk_index += 1;
+        }
+        Ok(())
+    }
+
+    while let Some(delivered) = feed.recv().await {
+        let (value, meta) = delivered.map_err(|e| failed(format!("its feed failed: {e}")))?;
+        if !matches!(value, ciborium::Value::Bytes(_)) {
+            return Err(failed(format!(
+                "its feed delivered a non-bytes item ({value:?}) — a feed's items are raw bytes"
+            )));
+        }
+        let item = encode(&value)?;
+        if let Some(file) = kept.as_mut() {
+            file.write_all(&item)
+                .await
+                .map_err(|e| failed(format!("the spool kept for its other readers cannot be written: {e}")))?;
+        }
+        match whole.as_mut() {
+            None => send_item(switch, rid, &stream_id, &item, meta, &mut chunk_index, max_chunk, credit).await?,
+            Some((path, file)) => {
+                let meta = match meta {
+                    None => ciborium::Value::Null,
+                    Some(meta) => ciborium::Value::Map(
+                        meta.into_iter().map(|(key, value)| (ciborium::Value::Text(key), value)).collect(),
+                    ),
+                };
+                let entry = encode(&ciborium::Value::Array(vec![value, meta]))?;
+                file.write_all(&entry).await.map_err(|e| {
+                    failed(format!("the spool '{}' it is read whole from cannot be written: {e}", path.display()))
+                })?;
+            }
+        }
+    }
+    // The feed ended: let it go at once, so how it ended is said now.
+    drop(feed);
+    if let Some(mut file) = kept {
+        file.flush()
+            .await
+            .map_err(|e| failed(format!("the spool kept for its other readers cannot be written: {e}")))?;
+    }
+
+    match whole {
+        None => {
+            switch
+                .send_to_master(Frame::stream_end_unbounded(rid.clone(), stream_id), None)
+                .await
+                .map_err(|e| StreamIoError::Transport(format!("STREAM_END: {}", e)))?;
+        }
+        Some((path, mut file)) => {
+            file.flush().await.map_err(|e| {
+                failed(format!("the spool '{}' it is read whole from cannot be written: {e}", path.display()))
+            })?;
+            drop(file);
+            let mut ss = Frame::stream_start(rid.clone(), stream_id.clone(), stream_urn.to_string(), Some(true));
+            ss.meta = stream_meta;
+            switch
+                .send_to_master(ss, None)
+                .await
+                .map_err(|e| StreamIoError::Transport(format!("STREAM_START: {}", e)))?;
+            // Read off the runtime's threads, a bounded window at a time.
+            let (entries_tx, mut entries) = mpsc::channel::<Result<(Vec<u8>, Option<StreamMeta>), StreamIoError>>(8);
+            let spool = path.clone();
+            let reference = reference_urn.to_string();
+            let reader = tokio::task::spawn_blocking(move || {
+                let failed = |what: String| {
+                    StreamIoError::Protocol(format!(
+                        "live source '{reference}': the spool '{}' it is read whole from {what}",
+                        spool.display()
+                    ))
+                };
+                let read = || -> Result<(), StreamIoError> {
+                    let file = std::fs::File::open(&spool).map_err(|e| failed(format!("cannot be read: {e}")))?;
+                    let mut reader = std::io::BufReader::new(file);
+                    loop {
+                        let entry: ciborium::Value = match ciborium::from_reader(&mut reader) {
+                            Ok(entry) => entry,
+                            Err(ciborium::de::Error::Io(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+                                return Ok(())
+                            }
+                            Err(e) => return Err(failed(format!("cannot be read: {e}"))),
+                        };
+                        let not_a_pair = || failed("holds an entry that is no [item, meta] pair".to_string());
+                        let ciborium::Value::Array(mut parts) = entry else {
+                            return Err(not_a_pair());
+                        };
+                        let (Some(meta), Some(value), true) = (parts.pop(), parts.pop(), parts.is_empty()) else {
+                            return Err(not_a_pair());
+                        };
+                        let meta = match meta {
+                            ciborium::Value::Null => None,
+                            ciborium::Value::Map(entries) => Some(
+                                entries
+                                    .into_iter()
+                                    .map(|(key, value)| match key {
+                                        ciborium::Value::Text(key) => Ok((key, value)),
+                                        _ => Err(not_a_pair()),
+                                    })
+                                    .collect::<Result<StreamMeta, StreamIoError>>()?,
+                            ),
+                            _ => return Err(not_a_pair()),
+                        };
+                        let mut item = Vec::new();
+                        ciborium::into_writer(&value, &mut item)
+                            .map_err(|e| StreamIoError::CborEncode(e.to_string()))?;
+                        if entries_tx.blocking_send(Ok((item, meta))).is_err() {
+                            return Ok(()); // the sender stopped: nothing is left to give
+                        }
+                    }
+                };
+                if let Err(failure) = read() {
+                    let _ = entries_tx.blocking_send(Err(failure));
+                }
+            });
+            while let Some(entry) = entries.recv().await {
+                let (item, meta) = entry?;
+                send_item(switch, rid, &stream_id, &item, meta, &mut chunk_index, max_chunk, credit).await?;
+            }
+            reader
+                .await
+                .map_err(|e| failed(format!("the reader of the spool it is read whole from failed: {e}")))?;
+            switch
+                .send_to_master(Frame::stream_end(rid.clone(), stream_id, chunk_index), None)
+                .await
+                .map_err(|e| StreamIoError::Transport(format!("STREAM_END: {}", e)))?;
+        }
+    }
+    Ok(())
+}
+
 /// One member of a GATHER (N producers concatenating into one sequence
 /// arg), in the order the resolver declared its sources.
 pub enum GatherMember {
@@ -1510,12 +1763,20 @@ pub trait FlowObserver: Send + Sync {
     fn record(&self, rid: &crate::bifaci::frame::MessageId, token_id: &str);
 
     /// Record that request `rid` is FEED-BEARING: its input carries a live
-    /// reference the receiving cartridge resolved into an open device tap.
-    /// The stop-input control (15.2 §Runs Stop) sends a CloseStream frame to
-    /// exactly these requests — the runtime closes the taps and the machine
-    /// drains — without touching any other in-flight request. Default no-op
-    /// for observers that don't wire stop.
+    /// reference of a cartridge's own family, which the receiving cartridge
+    /// resolved into a tap of its own. The stop-input control (15.2 §Runs
+    /// Stop) sends a CloseStream frame to exactly these requests — the
+    /// runtime closes the taps and the machine drains — without touching any
+    /// other in-flight request. Default no-op for observers that don't wire
+    /// stop.
     fn record_feed_bearing(&self, _rid: &crate::bifaci::frame::MessageId) {}
+
+    /// Record that request `rid` is HOST-FED: the host streams it the items
+    /// of a device feed the host opened. The stop-input control closes the
+    /// host's tap, which ends the stream, and awaits this request's terminal
+    /// as the evidence that the input ended; it sends the request nothing.
+    /// Default no-op for observers that don't wire stop.
+    fn record_host_fed(&self, _rid: &crate::bifaci::frame::MessageId) {}
 }
 
 /// Send a single input stream (STREAM_START → CHUNKs → STREAM_END) to a cartridge.

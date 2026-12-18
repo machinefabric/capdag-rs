@@ -10467,7 +10467,8 @@ mod tests {
     // terminal, and one that never ends is FeedDidNotEnd at the deadline.
     #[tokio::test]
     async fn test1960_stop_feed_requests_verdict_from_evidence() {
-        use crate::bifaci::live_feed::{stop_feed_requests, StopInputsError};
+        use crate::bifaci::live_feed::{stop_feed_requests, LiveInputRequests, StopInputsError};
+        let closing = |rid: &MessageId| LiveInputRequests { feed_bearing: vec![rid.clone()], host_fed: Vec::new() };
         let (engine_socket, slave_socket) = UnixStream::pair().expect("socket pair");
         let limits = Limits::default();
         let caps = serde_json::json!([CAP_IDENTITY]);
@@ -10487,7 +10488,7 @@ mod tests {
         );
 
         assert_eq!(
-            stop_feed_requests(&switch, &[], 0, std::time::Duration::from_millis(50)).await,
+            stop_feed_requests(&switch, &LiveInputRequests::default(), 0, std::time::Duration::from_millis(50)).await,
             Err(StopInputsError::NothingToStop)
         );
 
@@ -10536,7 +10537,7 @@ mod tests {
 
         let verdict = stop_feed_requests(
             &switch,
-            &[ends.1.clone()],
+            &closing(&ends.1),
             1,
             std::time::Duration::from_secs(2),
         )
@@ -10550,7 +10551,7 @@ mod tests {
         // Already ended before the stop: counted as stopped and ended.
         let verdict = stop_feed_requests(
             &switch,
-            &[ends.1.clone()],
+            &closing(&ends.1),
             0,
             std::time::Duration::from_millis(50),
         )
@@ -10561,7 +10562,7 @@ mod tests {
         // Ended with ERR: the stop did not end the input cleanly.
         match stop_feed_requests(
             &switch,
-            &[fails.1.clone()],
+            &closing(&fails.1),
             0,
             std::time::Duration::from_millis(50),
         )
@@ -10578,7 +10579,7 @@ mod tests {
         // Never ends: the deadline names the request.
         match stop_feed_requests(
             &switch,
-            &[hangs.1.clone()],
+            &closing(&hangs.1),
             0,
             std::time::Duration::from_millis(80),
         )
@@ -10589,6 +10590,95 @@ mod tests {
                 assert_eq!(timeout_ms, 80);
             }
             other => panic!("expected FeedDidNotEnd, got {other:?}"),
+        }
+    }
+
+    // TEST7468: a request a host-opened feed streams to is sent nothing by a
+    // stop — the host holds its tap — and its terminal is the evidence: END
+    // counts it stopped and ended, beside the host taps the caller closed;
+    // ERR is FeedFailed naming it; one the switch never knew is NoHost.
+    #[tokio::test]
+    async fn test7468_a_host_fed_request_is_awaited_and_never_sent_a_close_stream() {
+        use crate::bifaci::live_feed::{stop_feed_requests, LiveInputRequests, StopInputsError};
+        let (engine_socket, slave_socket) = UnixStream::pair().expect("socket pair");
+        let limits = Limits::default();
+        let caps = serde_json::json!([CAP_IDENTITY]);
+        let (seen_tx, mut seen) = mpsc::unbounded_channel::<FrameType>();
+        let _slave = tokio::spawn(async move {
+            let (mut reader, _writer) = slave_notify_with_identity(slave_socket, &caps, &limits).await;
+            while let Ok(Some(frame)) = reader.read().await {
+                let _ = seen_tx.send(frame.frame_type);
+            }
+        });
+        let switch = Arc::new(
+            RelaySwitch::new(wrap_with_test_ids(vec![engine_socket]), test_fabric_registry(), test_policy())
+                .await
+                .expect("switch with one master must construct"),
+        );
+        let register = |n: u64| {
+            let key = (MessageId::Uint(n), MessageId::new_uuid());
+            let (tx, rx) = mpsc::unbounded_channel();
+            (key, tx, rx)
+        };
+        let (ends, tx_end, _rx_end) = register(1);
+        let (fails, tx_fail, _rx_fail) = register(2);
+        {
+            let mut requests = switch.requests.write().await;
+            for (key, tx) in [(&ends, tx_end), (&fails, tx_fail)] {
+                requests
+                    .register(
+                        key.clone(),
+                        RequestState::new(
+                            RoutingEntry {
+                                source_master_idx: None,
+                                destination_master_idx: 0,
+                                destination_cartridge: crate::bifaci::request_state::test_cartridge("test"),
+                            },
+                            None,
+                            Some(tx),
+                            false,
+                            crate::bifaci::frame::DEFAULT_INITIAL_CREDIT,
+                        ),
+                    )
+                    .unwrap();
+            }
+        }
+        let fed = |rid: &MessageId| LiveInputRequests { feed_bearing: Vec::new(), host_fed: vec![rid.clone()] };
+
+        // The host ended the stream it fed; the request ENDs while the stop awaits it.
+        let driver = {
+            let switch = Arc::clone(&switch);
+            let (ends, fails) = (ends.clone(), fails.clone());
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+                let mut requests = switch.requests.write().await;
+                requests.terminate(&ends, TerminalKind::End).unwrap();
+                requests.terminate(&fails, TerminalKind::Err).unwrap();
+            })
+        };
+        let verdict = stop_feed_requests(&switch, &fed(&ends.1), 1, std::time::Duration::from_secs(2))
+            .await
+            .expect("a host-fed request that ENDs after the stop is a stopped input");
+        assert_eq!(
+            (verdict.host_taps_closed, verdict.feed_requests_stopped, verdict.feeds_ended),
+            (1, 1, 1)
+        );
+        driver.await.unwrap();
+        match stop_feed_requests(&switch, &fed(&fails.1), 0, std::time::Duration::from_millis(50)).await {
+            Err(StopInputsError::FeedFailed { rid, kind }) => {
+                assert_eq!(rid, fails.1.to_string());
+                assert_eq!(kind, "err");
+            }
+            other => panic!("expected FeedFailed, got {other:?}"),
+        }
+        assert_eq!(
+            stop_feed_requests(&switch, &fed(&MessageId::new_uuid()), 0, std::time::Duration::from_millis(50)).await,
+            Err(StopInputsError::NoHost)
+        );
+        // Nothing of the stop reached the cartridge.
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        while let Ok(frame_type) = seen.try_recv() {
+            assert_ne!(frame_type, FrameType::CloseStream, "a host-fed request is never sent a CloseStream");
         }
     }
 
