@@ -273,9 +273,9 @@ const FILES: &[(&str, &str)] = &[
     ("in.txt", "hello brave world\n"),
     ("other.txt", "quiet small things\n"),
     ("loud.machine", "[words cap:in=\"media:enc=utf8\";test-dag-words;out=\"media:dag-word;enc=utf8\"]\n[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[doc -> words -> w]\n[w -> shout -> loud]\n"),
-    // Three steps, two of them in the map over the words: each word shouted,
-    // and its shout shouted again.
-    ("louder.machine", "[words cap:in=\"media:enc=utf8\";test-dag-words;out=\"media:dag-word;enc=utf8\"]\n[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[doc -> words -> w]\n[w -> shout -> loud]\n[loud -> shout -> louder]\n"),
+    // Three steps, two of them in the map over the words: each word paired
+    // with itself, and the pair shouted.
+    ("paired.machine", "[words cap:in=\"media:enc=utf8\";test-dag-words;out=\"media:dag-word;enc=utf8\"]\n[pair cap:in=\"media:enc=utf8\";test-dag-pair;out=\"media:dag-pair;enc=utf8\"]\n[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[doc -> words -> w]\n[(w, right=w) -> pair -> p]\n[p -> shout -> loud]\n"),
     ("say.machine","[say cap:in=\"media:void\";test-dag-say;out=\"media:dag-said;enc=utf8\"]\n[words cap:in=\"media:enc=utf8\";test-dag-words;out=\"media:dag-word;enc=utf8\"]\n[(text=\"hello brave world\") -> say -> s]\n[s -> words -> w]\n"),
     ("refuses.machine", "[words cap:in=\"media:enc=utf8\";test-dag-words;out=\"media:dag-word;enc=utf8\"]\n[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[doc -> words -> w]\n[(w, fail-on=\"brave\") -> shout -> loud]\n"),
     // A map whose last item is refused while the items before it are still
@@ -422,7 +422,7 @@ static CASES: &[Case] = &[
     Case::pipes("run_machine_refused_json", &["--json", "run", "refuses-one.machine", "brave.txt", DEV, CARTRIDGE]),
     Case::pipes("run_machine_tolerated", &["run", "tolerates-one.machine", "brave.txt", DEV, CARTRIDGE]),
     Case::pipes("run_machine_map", &["run", "loud.machine", "in.txt", "--progress", "none", DEV, CARTRIDGE]),
-    Case::pipes("run_machine_map_two_steps", &["run", "louder.machine", "in.txt", "--progress", "none", DEV, CARTRIDGE]),
+    Case::pipes("run_machine_map_two_steps", &["run", "paired.machine", "in.txt", "--progress", "none", DEV, CARTRIDGE]),
     Case::pipes("run_machine_map_refused", &["run", "refuses-last.machine", "in.txt", "--progress", "none", DEV, CARTRIDGE]),
     Case::pipes(
         "run_machine_map_dropped",
