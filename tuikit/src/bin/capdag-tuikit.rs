@@ -9,8 +9,8 @@
 //! - `capdag-tuikit --world <W> [--speed N] -- <capdag args>` — the capdag
 //!   command line, any of it, on a world, in the working directory.
 //! - `capdag-tuikit world files <W> <DIR>` — write a world's files into DIR.
-//! - `capdag-tuikit world fabric --out <FILE> [--anchor <URL>]` — snapshot a
-//!   published fabric for worlds to serve.
+//! - `capdag-tuikit world fabric --out <FILE> [--anchor <URL>] [--manifest <N>]`
+//!   — snapshot a published fabric for worlds to serve.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -80,6 +80,9 @@ enum WorldCommand {
         /// The fabric (default: the one this build is bound to)
         #[arg(long, value_name = "URL")]
         anchor: Option<String>,
+        /// The manifest version to take (default: the one this build is pinned to)
+        #[arg(long, value_name = "N")]
+        manifest: Option<u32>,
     },
 }
 
@@ -109,8 +112,8 @@ fn main() {
             journey(&scenarios, &id, mode.as_deref(), kit.speed, step)
         }
         (Some(KitCommand::World(WorldCommand::Files { world, dir })), None) => files(&scenarios, &world, &dir),
-        (Some(KitCommand::World(WorldCommand::Fabric { out, anchor })), None) => {
-            runtime.block_on(snapshot_fabric(&out, anchor))
+        (Some(KitCommand::World(WorldCommand::Fabric { out, anchor, manifest })), None) => {
+            runtime.block_on(snapshot_fabric(&out, anchor, manifest))
         }
     };
     std::process::exit(code);
@@ -253,56 +256,27 @@ fn check_journey(_scenarios: &Scenarios, _id: &str, _mode: Option<&str>, _speed:
     fail("journeys are played on a pseudo-terminal, which this platform does not have; run `--world <W> -- <capdag args>` instead")
 }
 
-/// Snapshot the fabric at `anchor`: every cap of its manifest, every alias,
-/// and the media types the command reads of it — every file type (what a
-/// file's extension is told by) and live source, every type a cap's input or
-/// output ends on (what planning reads), and every type a cap's arguments and
-/// outputs or an alias name. A fabric publishes tens of thousands of media
-/// types no cap reads; the snapshot leaves them out, and its manifest names
-/// only what it holds.
-async fn snapshot_fabric(out: &Path, anchor: Option<String>) -> i32 {
+/// Snapshot the fabric at `anchor`, at manifest `manifest` (the pinned one
+/// when not given): every cap of its manifest, every alias, and the media
+/// types the command reads of it ([`FabricSnapshot::media_to_keep`]). A
+/// fabric publishes tens of thousands of media types no cap reads; the
+/// snapshot leaves them out, and its manifest names only what it holds.
+async fn snapshot_fabric(out: &Path, anchor: Option<String>, manifest: Option<u32>) -> i32 {
     let taken = async {
         let mut config = capdag::RegistryConfig::new();
         if let Some(anchor) = anchor {
             config = config.with_anchor(anchor);
         }
         let anchor = config.anchor.clone();
-        let registry = capdag::FabricRegistry::with_config(config).await.map_err(|e| format!("{anchor}: {e}"))?;
+        let manifest = manifest.unwrap_or(capdag::FABRIC_MANIFEST_VERSION);
+        let registry = capdag::FabricRegistry::with_config_and_manifest_version(config, manifest)
+            .await
+            .map_err(|e| format!("{anchor} manifest {manifest}: {e}"))?;
         registry.prefetch_manifest_aliases().await.map_err(|e| e.to_string())?;
         let caps = registry.manifest_caps().await.map_err(|e| e.to_string())?;
         let aliases = registry.cached_aliases().map_err(|e| e.to_string())?;
-        let published: Vec<capdag::MediaUrn> =
-            registry.manifest_media_urns().map_err(|e| e.to_string())?.into_iter().filter(|urn| !urn.is_top()).collect();
-        let in_manifest: std::collections::BTreeSet<String> = published.iter().map(|urn| urn.to_string()).collect();
-        let mut read: std::collections::BTreeSet<String> = published
-            .iter()
-            .filter(|urn| urn.get_tag("ext").is_some() || urn.is_live_feed())
-            .map(|urn| urn.to_string())
-            .collect();
-        let mut named: Vec<String> = Vec::new();
-        for alias in &aliases {
-            match capdag::classify_alias_target(&alias.target) {
-                Some(capdag::AliasTargetKind::Media) => named.push(alias.target.clone()),
-                Some(capdag::AliasTargetKind::Cap) => {}
-                None => return Err(format!("the alias '{}' names '{}', no cap or media URN", alias.name, alias.target)),
-            }
-        }
-        for cap in caps.iter().filter(|cap| !cap.is_abstract) {
-            for node in [cap.urn.in_media_urn(), cap.urn.out_media_urn()] {
-                let node = node.map_err(|e| format!("{}: {e}", cap.urn))?;
-                if let Some(shapes) = node.ends_on(&published) {
-                    read.extend(shapes.iter().map(|shape| shape.to_string()));
-                }
-            }
-            named.extend(cap.args.iter().map(|arg| arg.media_urn.clone()));
-            named.extend(cap.outputs.iter().map(|output| output.media_urn.clone()));
-        }
-        for urn in &named {
-            let urn = capdag::MediaUrn::from_string(urn).map_err(|e| format!("{urn}: {e}"))?.to_string();
-            if in_manifest.contains(&urn) {
-                read.insert(urn);
-            }
-        }
+        let published = registry.manifest_media_urns().map_err(|e| e.to_string())?;
+        let read = FabricSnapshot::media_to_keep(&caps, &aliases, &published, registry.manifest_version())?;
         let mut media = Vec::new();
         for urn in &read {
             media.push(registry.get_media_def(urn).await.map_err(|e| format!("{urn}: {e}"))?);

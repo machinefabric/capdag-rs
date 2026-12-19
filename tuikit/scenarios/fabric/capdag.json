@@ -13687,6 +13687,13 @@
   ],
   "media": [
     {
+      "urn": "media:",
+      "version": 2,
+      "media_type": "application/octet-stream",
+      "title": "Any Media",
+      "description": "Identity URN; matches any media value"
+    },
+    {
       "urn": "media:aligned-series;enc=utf8;fmt=json;list;record",
       "version": 4,
       "media_type": "application/json",
@@ -14146,6 +14153,20 @@
       ],
       "extensions": [
         "astro"
+      ]
+    },
+    {
+      "urn": "media:audio",
+      "version": 2,
+      "media_type": "application/octet-stream",
+      "title": "Audio",
+      "description": "Audio, regardless of file format. The bare `media:audio` URN matches any audio (wav, flac, mp3, raw frames, etc.); format-specific variants like `media:audio;ext=wav` refine it.",
+      "documentation": "## Purpose\nThe umbrella media URN for audio. The abstract [Convert Audio Format](https://capdag.com/browse/cap:convert-audio;in=media:audio;out=media:audio) cap takes and makes this type, the abstract [Extract Audio Track](https://capdag.com/browse/cap:extract-audio-track;in=media:video;out=media:audio) cap makes it, and every per-format audio URN (`media:audio;ext=wav`, `media:audio;ext=flac`, ...) conforms to it. So do [raw PCM frames](https://capdag.com/browse/media:audio;audio-frames;pcm).\n\n## When to use\nUse `media:audio` for a cap that accepts any audio without committing to a format, and for an abstract cap whose specializations are all audio caps. A cap that reads one format only names that format.\n\n## Notes\nFormat-specific variants are produced by the `_audio-file.toml` template (one entry per file-type × medium=audio). The bare `media:audio` URN exists alongside them so that a cap written against the umbrella has a media def to anchor to.",
+      "dims": [
+        {
+          "dim": "medium",
+          "value": "audio"
+        }
       ]
     },
     {
@@ -16879,6 +16900,20 @@
         {
           "dim": "encoding",
           "value": "utf8"
+        }
+      ]
+    },
+    {
+      "urn": "media:document",
+      "version": 5,
+      "media_type": "application/octet-stream",
+      "title": "Document",
+      "description": "A document, regardless of file format. The bare `media:document` URN matches any document (pdf, docx, epub, etc.); format-specific variants like `media:document;ext=pdf` refine it.",
+      "documentation": "## Purpose\nThe umbrella media URN for documents: laid-out pages, sheets or slides kept in a binary container. The abstract [Extract Text from Document Pages](https://capdag.com/browse/cap:disbind;in=media:document;out=\"media:enc=utf8;ext=txt;text=prose\") cap takes this type, and every per-format document URN (`media:document;ext=pdf`, `media:document;ext=docx`, `media:document;ext=epub`, ...) conforms to it.\n\n## When to use\nUse `media:document` for a cap that accepts any document without committing to a format, and for an abstract cap whose specializations are all document caps. A cap that reads one format only names that format.\n\n## Notes\nFormat-specific variants are produced by the `_document-file.toml` template (one entry per file-type × medium=document). Writing kept as text — Markdown, reStructuredText, RTF, HTML — is a text file (`media:enc=utf8;ext=md;text=prose`), not this medium.",
+      "dims": [
+        {
+          "dim": "medium",
+          "value": "document"
         }
       ]
     },
@@ -23705,6 +23740,20 @@
         "min": 1.0,
         "max": 36500.0
       }
+    },
+    {
+      "urn": "media:image",
+      "version": 2,
+      "media_type": "application/octet-stream",
+      "title": "Image",
+      "description": "An image, regardless of file format. The bare `media:image` URN matches any image (png, jpeg, webp, etc.); format-specific variants like `media:ext=png;image` refine it.",
+      "documentation": "## Purpose\nThe umbrella media URN for images. The abstract [Convert Image Format](https://capdag.com/browse/cap:convert-image;in=media:image;out=media:image) cap takes and makes this type, and every per-format image URN (`media:ext=png;image`, `media:ext=jpeg;image`, `media:ext=webp;image`, ...) conforms to it.\n\n## When to use\nUse `media:image` for a cap that accepts any image without committing to a format, and for an abstract cap whose specializations are all image caps. A cap that reads one format only names that format.\n\n## Notes\nFormat-specific variants are produced by the `_image-file.toml` template (one entry per file-type × medium=image). The bare `media:image` URN exists alongside them so that a cap written against the umbrella has a media def to anchor to.",
+      "dims": [
+        {
+          "dim": "medium",
+          "value": "image"
+        }
+      ]
     },
     {
       "urn": "media:image;live;webcam",
