@@ -1,0 +1,14 @@
+{
+  "description": "A capdag with no cartridge bundled: the PDF cartridge installed from the registry, the image cartridge only in the registry",
+  "fabric": "capdag.json",
+  "cartridge_registry": "https://cartridges.capdag.com",
+  "installed": [
+    { "id": "pdfcartridge", "version": "1.42.0", "caps": ["disbind-pdf", "pdf2png"] }
+  ],
+  "store": [
+    { "id": "imagecartridge", "version": "1.9.0", "caps": ["convert-image"], "install_ms": 1500 }
+  ],
+  "files": {
+    "report.pdf": "%PDF-1.7 a report of three pages\n"
+  }
+}

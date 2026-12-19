@@ -12,9 +12,9 @@ fn player() -> Player {
     Player { exe: env!("CARGO_BIN_EXE_capdag-tuikit").into(), scenarios: Scenarios::bundled(), speed: 20.0 }
 }
 
-/// The journey of `args` on the ordinary world, played in `mode` with `keys`
-/// at the terminal; what it comes to is held by each test itself.
-fn journey(args: &[&str], mode: Mode, keys: serde_json::Value) -> Journey {
+/// The journey of `args` on `world`, played in `mode` with `keys` at the
+/// terminal; what it comes to is held by each test itself.
+fn journey(world: &str, args: &[&str], mode: Mode, keys: serde_json::Value) -> Journey {
     let mode = match mode {
         Mode::Plain => "plain",
         Mode::Json => "json",
@@ -23,17 +23,22 @@ fn journey(args: &[&str], mode: Mode, keys: serde_json::Value) -> Journey {
     };
     serde_json::from_value(serde_json::json!({
         "title": format!("capdag {}", args.join(" ")),
-        "world": "ordinary",
+        "world": world,
         "args": args,
         "modes": { mode: { "keys": keys, "expect": { "exit": 0 } } },
     }))
     .expect("a journey")
 }
 
+/// `args` played on the ordinary world.
 fn play(args: &[&str], mode: Mode, keys: serde_json::Value, dir: &Path) -> Played {
+    play_on("ordinary", args, mode, keys, dir)
+}
+
+fn play_on(world: &str, args: &[&str], mode: Mode, keys: serde_json::Value, dir: &Path) -> Played {
     player()
-        .play(&journey(args, mode, keys), mode, dir, None)
-        .unwrap_or_else(|e| panic!("capdag {} could not be played: {e}", args.join(" ")))
+        .play(&journey(world, args, mode, keys), mode, dir, None)
+        .unwrap_or_else(|e| panic!("capdag {} could not be played on {world}: {e}", args.join(" ")))
 }
 
 /// The words of a line as a POSIX shell reads them: bare words, and words in
@@ -206,4 +211,72 @@ fn test23350_a_csv_to_json_saves_every_machines_json_as_a_file() {
             "the CSV is named by an alias or by none, not by its title: {input}"
         );
     }
+}
+
+/// The machines a `--json` dry run lists, each as its notation and whether it
+/// needs a cartridge download.
+fn listed_downloads(played: &Played) -> Vec<(String, bool)> {
+    played
+        .stdout
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap_or_else(|e| panic!("a JSON line ({e}): {line}")))
+        .filter(|r| r["type"] == "machine")
+        .map(|r| {
+            (
+                r["notation"].as_str().expect("a machine has its notation").to_string(),
+                r["downloads"].as_bool().expect("a machine says whether it needs a download"),
+            )
+        })
+        .collect()
+}
+
+// TEST24406: a planned machine needs a cartridge download only when a cap it
+// runs has no cartridge on this machine. With the PDF cartridge installed
+// from the registry and nothing bundled, the machine that renders a PDF's
+// pages with pdf2png, and the one that takes its text with disbind-pdf, need
+// no download, in the listing and in the JSON alike; the machine that renders
+// that text with render-txt2png, which no cartridge here provides, still does.
+#[test]
+fn test24406_a_cap_an_installed_cartridge_provides_needs_no_download() {
+    let dir = tempfile::tempdir().expect("a working directory");
+    let downloads = |to: &str| -> Vec<(String, bool)> {
+        let played = play_on("installed", &["run", "report.pdf", "--to", to, "--dry-run"], Mode::Json, serde_json::json!([]), dir.path());
+        assert_eq!(played.code, Some(0), "--to {to}\n{}", played.shown);
+        listed_downloads(&played)
+    };
+    let needs_download = |listed: &[(String, bool)], notation: &str| -> bool {
+        listed
+            .iter()
+            .find(|(listed, _)| listed == notation)
+            .unwrap_or_else(|| panic!("{notation} is listed: {listed:?}"))
+            .1
+    };
+
+    let png = downloads("png");
+    assert!(
+        !needs_download(&png, "[(input=pdf) -> pdf2png -> (output=png)]"),
+        "the installed pdfcartridge runs pdf2png: {png:?}"
+    );
+    assert!(
+        needs_download(&png, "[(input=pdf) -> disbind-pdf -> (output=txt)]\n[(input=txt) -> render-txt2png -> (output=png)]"),
+        "no cartridge here runs render-txt2png: {png:?}"
+    );
+    let txt = downloads("txt");
+    assert!(
+        !needs_download(&txt, "[(input=pdf) -> disbind-pdf -> (output=txt)]"),
+        "the installed pdfcartridge runs disbind-pdf: {txt:?}"
+    );
+
+    let shown = play_on("installed", &["run", "report.pdf", "--to", "png", "--dry-run"], Mode::Plain, serde_json::json!([]), dir.path());
+    assert_eq!(shown.code, Some(0), "{}", shown.shown);
+    let lines: Vec<&str> = shown.stdout.lines().collect();
+    let at = lines
+        .iter()
+        .position(|line| line.trim() == "[(input=pdf) -> pdf2png -> (output=png)]")
+        .unwrap_or_else(|| panic!("the pdf2png machine is listed\n{}", shown.stdout));
+    assert!(
+        at > 0 && lines[at - 1].trim().ends_with("1 step"),
+        "the pdf2png machine is said to be one step and nothing more\n{}",
+        shown.stdout
+    );
 }
