@@ -8,18 +8,15 @@ use super::names;
 use capdag::fabric::registry::FabricRegistry;
 use capdag::MediaUrn;
 
-/// Extensions a directory's listing leaves out: what lies beside content, not
-/// content.
-const SKIP_EXTENSIONS: &[&str] = &[
-    "json", "log", "txt", "md", "yml", "yaml", "toml", "sh", "py", "rb", "js", "ts", "rs", "go",
-    "c", "h", "cpp", "zip", "tar", "gz", "bz2", "xz",
-];
+/// Files a directory's listing leaves out beside hidden ones: what a desktop
+/// writes into a folder it shows, which nobody gave as content.
+const SKIP_FILES: &[&str] = &["Thumbs.db"];
 
-/// Files a directory's listing always leaves out.
-const SKIP_FILES: &[&str] = &[".DS_Store", "Thumbs.db", ".gitignore", ".gitkeep"];
-
-/// A path as given: a file, a directory (its content files, not recursive), or
-/// a glob. Each given path must name something.
+/// A path as given: a file, a directory (its files, not hidden ones and not
+/// those of its subdirectories), or a glob. Each given path must name
+/// something. Which of a directory's files a run takes is the run's to say:
+/// a file no input of its machine takes is refused by name, never left out
+/// by its extension.
 pub fn expand(given: &str) -> CliResult<Vec<PathBuf>> {
     let path = PathBuf::from(given);
     if given.contains('*') || given.contains('?') {
@@ -46,10 +43,10 @@ pub fn expand(given: &str) -> CliResult<Vec<PathBuf>> {
         if files.is_empty() {
             return Err(CliError::usage(format!("the directory '{given}' holds no input files"))
                 .context(format!(
-                    "a directory's listing leaves out hidden files and these extensions: {}",
-                    SKIP_EXTENSIONS.join(", ")
+                    "a directory's listing leaves out its subdirectories, hidden files and {}",
+                    SKIP_FILES.join(", ")
                 ))
-                .hint("give the files by name, or a glob such as 'dir/*.txt'"));
+                .hint("give the files by name, or the subdirectory that holds them"));
         }
         files.sort();
         return Ok(files);
@@ -63,13 +60,7 @@ pub fn expand(given: &str) -> CliResult<Vec<PathBuf>> {
 
 fn is_content_file(path: &Path) -> bool {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    if name.starts_with('.') || SKIP_FILES.contains(&name) || path.is_dir() {
-        return false;
-    }
-    match path.extension().and_then(|e| e.to_str()) {
-        Some(ext) => !SKIP_EXTENSIONS.contains(&ext.to_lowercase().as_str()),
-        None => true,
-    }
+    !name.starts_with('.') && !SKIP_FILES.contains(&name) && !path.is_dir()
 }
 
 /// Read a file the run is given.
@@ -212,7 +203,8 @@ mod tests {
     use super::*;
 
     // TEST20115: an input that names nothing is a usage error naming it; a
-    // directory lists its content files, sorted.
+    // directory lists its files, sorted, text files among them, and leaves out
+    // hidden files, a desktop's thumbnail cache and its subdirectories.
     #[test]
     fn test20115_inputs_name_what_is_missing() {
         let error = expand("no/such/file.pdf").unwrap_err();
@@ -224,9 +216,13 @@ mod tests {
         std::fs::write(dir.path().join("a.pdf"), b"a").unwrap();
         std::fs::write(dir.path().join(".hidden"), b"h").unwrap();
         std::fs::write(dir.path().join("notes.md"), b"n").unwrap();
+        std::fs::write(dir.path().join("abstract.txt"), b"t").unwrap();
+        std::fs::write(dir.path().join("Thumbs.db"), b"t").unwrap();
+        std::fs::create_dir(dir.path().join("earlier")).unwrap();
+        std::fs::write(dir.path().join("earlier").join("c.pdf"), b"c").unwrap();
         let files = expand(dir.path().to_str().unwrap()).unwrap();
         let names: Vec<String> = files.iter().map(|f| f.file_name().unwrap().to_string_lossy().into_owned()).collect();
-        assert_eq!(names, ["a.pdf", "b.pdf"]);
+        assert_eq!(names, ["a.pdf", "abstract.txt", "b.pdf", "notes.md"]);
     }
 
     // TEST8472: a file two kinds no file is at once stand for is said to be
