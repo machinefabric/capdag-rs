@@ -1142,6 +1142,20 @@ impl Cap {
         &self.args
     }
 
+    /// The cap's settings: the arguments it takes with a default that are not
+    /// its main input (which a `stdin` source marks). A setting is set once,
+    /// for its media URN, and given to every step of a cap that takes it and
+    /// that nothing else gives a value; left unset, the default holds.
+    pub fn setting_args(&self) -> Vec<&CapArg> {
+        self.args
+            .iter()
+            .filter(|arg| {
+                arg.default_value.is_some()
+                    && !arg.sources.iter().any(|source| matches!(source, ArgSource::Stdin { .. }))
+            })
+            .collect()
+    }
+
     /// Set the args
     pub fn set_args(&mut self, args: Vec<CapArg>) {
         self.args = args;

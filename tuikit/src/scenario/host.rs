@@ -219,6 +219,10 @@ impl Host for ScenarioHost {
         Ok((self.root.join("fabric-cache"), self.registry.manifest_version()))
     }
 
+    fn settings_file(&self) -> Result<PathBuf, HostError> {
+        Ok(self.root.join("settings.json"))
+    }
+
     fn cartridge_registry(&self) -> Option<String> {
         self.world.cartridge_registry.clone()
     }
@@ -587,6 +591,9 @@ impl RunHost for ScenarioRuns {
             // A cartridge refuses a request that gives a required argument
             // no value: so does the world, before it plays anything.
             if let Err(refused) = missing_argument(&registry, &strand, &given).await {
+                return (strand, Err(refused));
+            }
+            if let Err(refused) = names.needs_met(&script, &strand, &given) {
                 return (strand, Err(refused));
             }
             let result: Result<PipelineResult, ExecutionError> = script::play(script, names, callbacks, control, speed).await;

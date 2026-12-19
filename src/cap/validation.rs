@@ -397,8 +397,10 @@ impl InputValidator {
     /// Hold `value` to the argument's media URN: the URN resolves to the
     /// definition of each shape of its base, and the value is the argument's
     /// when some one of them takes it ([`definition_refusal`]). A value none
-    /// takes is refused once, with each definition's refusal.
-    async fn validate_single_argument(
+    /// takes is refused once, with each definition's refusal. What a value
+    /// given to one argument outside a request is held to as well: a setting
+    /// is checked when it is set.
+    pub async fn validate_single_argument(
         &self,
         cap: &Cap,
         arg_def: &CapArg,

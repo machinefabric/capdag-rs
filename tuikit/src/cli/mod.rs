@@ -33,6 +33,7 @@ pub mod model;
 pub mod names;
 pub mod run;
 pub mod say;
+pub mod setting;
 pub mod term;
 pub mod watch;
 
@@ -174,6 +175,9 @@ pub enum Command {
     /// The local copy of the fabric: refresh or clear it
     #[command(subcommand)]
     Cache(CacheCommand),
+    /// Values set once, given to every step that takes them: list, set, unset
+    #[command(subcommand)]
+    Setting(setting::Command),
     /// Develop cartridges: start a project, install it for local runs
     #[command(subcommand)]
     Dev(dev::Command),
@@ -286,6 +290,7 @@ fn invocation_of(argv: &[String], kind: clap::error::ErrorKind) -> f::Invocation
             Some("cartridge") => f::Invocation::Group { g: f::Group::Cartridge },
             Some("model") => f::Invocation::Group { g: f::Group::Model },
             Some("cache") => f::Invocation::Group { g: f::Group::Cache },
+            Some("setting") => f::Invocation::Group { g: f::Group::Setting },
             Some("dev") => f::Invocation::Group { g: f::Group::Dev },
             Some("self") => f::Invocation::Group { g: f::Group::Self_ },
             Some(_) => f::Invocation::Unreadable,
@@ -341,6 +346,7 @@ async fn dispatch(ctx: &Ctx, command: Command) -> CliResult<Exit> {
         Command::Model(command) => Some(model::placeholder(command)),
         Command::Cache(CacheCommand::Refresh) => Some(f::Command::CacheRefresh),
         Command::Cache(CacheCommand::Clear) => Some(f::Command::CacheClear),
+        Command::Setting(command) => Some(setting::placeholder(command)),
         Command::Dev(command) => Some(dev::placeholder(command)),
         Command::SelfCmd(SelfCommand::Update) => Some(f::Command::SelfUpdate),
         Command::Help { .. } | Command::Unknown(_) => None,
@@ -358,6 +364,7 @@ async fn dispatch(ctx: &Ctx, command: Command) -> CliResult<Exit> {
         Command::Cartridge(command) => cartridge::cartridge(ctx, command).await,
         Command::Model(command) => model::model(ctx, command).await,
         Command::Cache(command) => cache(ctx, command).await,
+        Command::Setting(command) => setting::setting(ctx, command).await,
         Command::Dev(command) => dev::dev(ctx, command).await,
         Command::SelfCmd(SelfCommand::Update) => self_update(ctx).await,
         Command::Help { command } => help(&command),
