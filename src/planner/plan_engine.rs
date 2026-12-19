@@ -2330,6 +2330,103 @@ mod tests {
         }
     }
 
+    // TEST8558: a folder of PNG and JPEG images planned to WebP offers the
+    // direct conversions first. Both image types also reach an image-embedding
+    // record (a JPEG through a conversion to PNG), and the records fold into a
+    // list a tail renders back to an image, so converged plans exist; they are
+    // still offered, below the per-file conversions they take a detour around.
+    #[test]
+    fn test8558_images_to_webp_offer_the_direct_conversions_first() {
+        const PNG: &str = "media:ext=png;image";
+        const JPEG: &str = "media:ext=jpeg;image";
+        const WEBP: &str = "media:ext=webp;image";
+        const EMBEDDING: &str = "media:embedding-vector;enc=utf8;fmt=json;record";
+        const RECORDS: &str = "media:enc=utf8;fmt=json;list;record";
+        let png2webp = build_cap(
+            "cap:convert-image;in=\"media:ext=png;image\";out=\"media:ext=webp;image\"",
+            "png2webp",
+            &[PNG],
+            WEBP,
+        );
+        let jpeg2webp = build_cap(
+            "cap:convert-image;in=\"media:ext=jpeg;image\";out=\"media:ext=webp;image\"",
+            "jpeg2webp",
+            &[JPEG],
+            WEBP,
+        );
+        let jpeg2png = build_cap(
+            "cap:convert-image;in=\"media:ext=jpeg;image\";out=\"media:ext=png;image\"",
+            "jpeg2png",
+            &[JPEG],
+            PNG,
+        );
+        let embed = build_cap(
+            "cap:candle;generate-image-embeddings;in=\"media:ext=png;image\";ml-model;\
+             out=\"media:embedding-vector;enc=utf8;fmt=json;record\"",
+            "image-embeddings-candle",
+            &[PNG],
+            EMBEDDING,
+        );
+        let mut collect = build_cap(
+            "cap:collect-json-objects;in=\"media:enc=utf8;fmt=json;!list;record\";\
+             out=\"media:enc=utf8;fmt=json;list;record\"",
+            "collect-json2array",
+            &["media:enc=utf8;fmt=json;!list;record"],
+            RECORDS,
+        );
+        collect.args[0].is_sequence = true;
+        let render = build_cap(
+            "cap:in=\"media:enc=utf8;fmt=json;list;record\";out=\"media:ext=png;image\";render-records",
+            "render-records",
+            &[RECORDS],
+            PNG,
+        );
+        let caps = vec![png2webp, jpeg2webp, jpeg2png, embed, collect, render];
+        let bookends: HashSet<MediaUrn> = [media(PNG), media(JPEG), media(WEBP), media(RECORDS)]
+            .into_iter()
+            .collect();
+        let registry = registry_with(caps.clone());
+        let mut fab = LiveCapFab::new();
+        fab.sync_from_caps(&caps, &bookends);
+
+        let request = PlanRequest::auto(
+            vec![SourceSpec::sequence(media(PNG)), SourceSpec::sequence(media(JPEG))],
+            TargetSpec::Exact(vec![media(WEBP)]),
+        );
+        let candidates = fab
+            .plan(&request, &registry)
+            .expect("png+jpeg → webp must plan")
+            .candidates;
+        let describe = || {
+            candidates
+                .iter()
+                .map(|c| format!("{:.2} {}", c.cost.intent_score, c.notation))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        assert!(
+            candidates.iter().any(|c| c.profile.converged),
+            "the fixture must offer a converged plan through the embedding record:\n{}",
+            describe()
+        );
+        let top = &candidates[0];
+        assert!(
+            !top.profile.converged && top.profile.apexes.is_empty(),
+            "the direct conversions must rank first, got:\n{}",
+            describe()
+        );
+        assert!(
+            top.notation.contains("png2webp") && top.notation.contains("jpeg2webp"),
+            "the first plan converts each image to WebP directly, got:\n{}",
+            describe()
+        );
+        assert!(
+            !top.notation.contains("image-embeddings-candle"),
+            "the first plan takes no detour through the embeddings:\n{}",
+            describe()
+        );
+    }
+
     // TEST1412 (region 5): the denominator ∨ — pdf ∨ md = media:ext (wildcard
     // promotion) — lands on the generic `any2text` cap with ZERO leg
     // transforms; the generalize candidate must exist and outrank the
