@@ -229,7 +229,7 @@ pub async fn run_command_line(argv: Vec<String>, host: std::sync::Arc<dyn Host>)
         _ => false,
     };
     let term = Term::decide(
-        cli.global.json,
+        cli.global.json || asks_for_json(&argv),
         cli.global.no_input,
         cli.global.color,
         cli.global.verbose,
@@ -266,11 +266,47 @@ pub async fn run_command_line(argv: Vec<String>, host: std::sync::Arc<dyn Host>)
 
 /// A line the argument parser did not hand over as a command: help or the
 /// version asked for, no command named, or a line it could not read. clap
-/// says what, and the model what it comes to.
+/// says what, and the model what it comes to. A line it could not read that
+/// asks for `--json` is also the `error` record every refusal is, on stdout;
+/// help and the version are text.
 fn parse_outcome(argv: &[String], error: clap::Error) -> i32 {
     let invocation = invocation_of(argv, error.kind());
+    let unreadable = matches!(invocation, f::Invocation::Unreadable);
+    let verdict = f::cli(ctx_free_world(), invocation);
+    let code = f::exit_of(&verdict).expect("help, the version and a line not read each end the command");
+    if unreadable && asks_for_json(argv) {
+        term::emit_record(&unreadable_error(&error, &verdict).record());
+    }
     let _ = error.print();
-    exit_without_world(invocation)
+    code
+}
+
+/// Whether a line gives `--json`: the word `--json` anywhere before `--`.
+/// No option of the command takes a value that starts with `-`, so wherever
+/// the parser reads that word it reads the flag; this reads it also where the
+/// parser does not: after a word it could not read, where it stops, and among
+/// the words after a first word that is no command, which it hands over
+/// unread. After `--` every word is an input.
+fn asks_for_json(argv: &[String]) -> bool {
+    argv.iter().skip(1).take_while(|word| *word != "--").any(|word| word == "--json")
+}
+
+/// A line the parser could not read, as the error every refusal is: clap's
+/// first line is the problem, its other lines (a tip, the usage) the
+/// context, and its pointer to the help the hint.
+fn unreadable_error(error: &clap::Error, verdict: &f::CliVerdict) -> CliError {
+    let text = error.render().to_string();
+    let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+    let problem = lines.next().expect("clap says what it could not read");
+    let problem = problem.strip_prefix("error: ").unwrap_or(problem);
+    let mut said = say::with_exit(CliError::usage(problem), verdict);
+    for line in lines {
+        said = match line.strip_prefix("For more information, ") {
+            Some(pointer) => said.hint(pointer.trim_end_matches('.')),
+            None => said.context(line),
+        };
+    }
+    said
 }
 
 /// What a line the parser did not hand over is, as the model knows it.
@@ -725,6 +761,36 @@ mod tests {
         let model_aliases: Vec<(String, Vec<String>)> =
             f::command_aliases().0.into_iter().map(|(alias, words)| (alias, words.0)).collect();
         assert_eq!(aliases, model_aliases, "the aliases");
+    }
+
+    // TEST20133: no option of the command takes a value that starts with
+    // `-`, so the word `--json` before `--` is the flag wherever the parser
+    // reads it: what lets a line the parser stops reading, and the words it
+    // hands over unread after a first word that is no command, be read for it.
+    #[test]
+    fn test20133_the_word_json_before_the_separator_is_the_flag() {
+        fn walk(command: &clap::Command, path: &str, takes_hyphens: &mut Vec<String>) {
+            for arg in command.get_arguments() {
+                if arg.is_allow_hyphen_values_set() && !arg.is_last_set() {
+                    takes_hyphens.push(format!("{path} {}", arg.get_id()));
+                }
+            }
+            for sub in command.get_subcommands() {
+                walk(sub, &format!("{path} {}", sub.get_name()), takes_hyphens);
+            }
+        }
+        let mut command = Cli::command();
+        command.build();
+        let mut takes_hyphens = Vec::new();
+        walk(&command, "capdag", &mut takes_hyphens);
+        assert!(takes_hyphens.is_empty(), "these take a value that starts with -: {takes_hyphens:?}");
+        let words = |line: &str| line.split(' ').map(str::to_string).collect::<Vec<_>>();
+        assert!(asks_for_json(&words("capdag caps --nope --json")));
+        assert!(asks_for_json(&words("capdag cpas --json")));
+        assert!(!asks_for_json(&words("capdag run m.machine -- --json")));
+        assert!(!asks_for_json(&words("capdag caps --nope")));
+        let parsed = Cli::try_parse_from(words("capdag --fabric --json caps"));
+        assert!(parsed.is_err(), "a flag's value is not read from --json");
     }
 
     // TEST20132: a line the parser hands over as no command ends as the model

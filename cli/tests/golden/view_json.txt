@@ -1,0 +1,12 @@
+$ capdag --json view say.machine
+exit: 0
+--- stdout ---
+{"canonical":"[edge_0 cap:in=media:void;out=\"media:dag-said;enc=utf8\";test-dag-say][edge_1 cap:in=\"media:enc=utf8\";out=\"media:dag-word;enc=utf8\";test-dag-words][(text=\"hello brave world\") -> edge_0 -> (output=n0)][(input=n0) -> edge_1 -> (output=n1)]","file":"say.machine","inputs":[],"notation":"[(text=\"hello brave world\") -> say -> (output=value)]\n[(input=value) -> words -> (output=value_2)]","options":[],"outputs":[{"media":"dag-word;enc=utf8","name":"w","strand":0,"urn":"media:dag-word;enc=utf8"}],"steps":2,"strands":1,"type":"machine"}
+{"id":"n0","input":false,"media":"dag-said;enc=utf8","name":"s","output":false,"strand":0,"title":"dag-said;enc=utf8","type":"node","urn":"media:dag-said;enc=utf8"}
+{"id":"n1","input":false,"media":"dag-word;enc=utf8","name":"w","output":true,"strand":0,"title":"dag-word;enc=utf8","type":"node","urn":"media:dag-word;enc=utf8"}
+{"arguments":[{"main":false,"media":"dag-say-text;enc=utf8","name":"text","urn":"media:dag-say-text;enc=utf8","value":"hello brave world"}],"id":"edge_0","included_as":[],"map":false,"on_error":"fail","outputs":[{"main":true,"media":"dag-said;enc=utf8","name":"output","node":"n0","urn":"media:dag-said;enc=utf8"}],"retry":0,"step":"say","strand":0,"title":"Test DAG (test-dag-say)","type":"step","urn":"cap:in=media:void;out=\"media:dag-said;enc=utf8\";test-dag-say"}
+{"arguments":[{"main":true,"media":"enc=utf8","name":"input","node":"n0","urn":"media:enc=utf8"}],"id":"edge_1","included_as":[],"map":false,"on_error":"fail","outputs":[{"main":true,"media":"dag-word;enc=utf8","name":"output","node":"n1","urn":"media:dag-word;enc=utf8"}],"retry":0,"step":"words","strand":0,"title":"Test DAG (test-dag-words)","type":"step","urn":"cap:in=\"media:enc=utf8\";out=\"media:dag-word;enc=utf8\";test-dag-words"}
+{"from":"edge_0","main":true,"output":"output","strand":0,"to":"n0","type":"edge"}
+{"arg":"input","from":"n0","main":true,"strand":0,"to":"edge_1","type":"edge"}
+{"from":"edge_1","main":true,"output":"output","strand":0,"to":"n1","type":"edge"}
+--- stderr ---

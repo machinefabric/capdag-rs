@@ -329,6 +329,8 @@ static CASES: &[Case] = &[
     Case::pipes("machine_as_command", &["loud.machine"]),
     Case::pipes("unknown_word", &["zzzqqq"]),
     Case::pipes("unknown_flag", &["caps", "--nope"]),
+    Case::pipes("unknown_flag_json", &["caps", "--nope", "--json"]),
+    Case::pipes("unknown_subcommand_json", &["--json", "self", "version"]),
     Case::pipes("fabric_twice", &["--fabric", "https://a.example", "--fabric", "https://b.example", "caps"]),
     Case::pipes("fabric_not_a_url", &["--fabric", "ftp://a.example", "caps"]),
     // ── caps ──
@@ -371,7 +373,10 @@ static CASES: &[Case] = &[
         stdin: None,
         steps: &[],
     },
+    Case::pipes("graph_json", &["--json", "graph", "loud.machine"]),
+    Case::pipes("graph_json_format", &["--json", "graph", "loud.machine", "--format", "dot"]),
     Case::pipes("view_without_terminal", &["view", "loud.machine"]),
+    Case::pipes("view_json", &["--json", "view", "say.machine"]),
     Case::pipes("edit_without_terminal", &["edit", "loud.machine"]),
     Case {
         name: "view_full_screen",
@@ -550,8 +555,43 @@ static CASES: &[Case] = &[
 // Running a case
 // =============================================================================
 
+/// What a case did: its command line, its exit status, stdout, stderr (on
+/// pipes) and the screens it marked, as they were; and the scratch directory
+/// and the test cartridge's path, which [`normalised`] names.
+struct Done {
+    root: PathBuf,
+    cartridge: PathBuf,
+    argv: Vec<String>,
+    code: Option<i32>,
+    stdout: String,
+    stderr: Option<String>,
+    looks: Vec<(String, String)>,
+}
+
 /// What a case did, as its record holds it.
 fn record(case: &Case, test: &str) -> String {
+    let done = execute(case, test);
+    let mut out = format!("$ {}\n", shown(&done.argv));
+    out.push_str(&format!("exit: {}\n", done.code.map_or("signal".to_string(), |c| c.to_string())));
+    out.push_str("--- stdout ---\n");
+    out.push_str(&done.stdout);
+    if let Some(stderr) = done.stderr {
+        out.push_str("--- stderr ---\n");
+        out.push_str(&stderr);
+    }
+    for (name, screen) in done.looks {
+        out.push_str(&format!("--- screen: {name} ---\n"));
+        out.push_str(&screen);
+        if !screen.ends_with('\n') {
+            out.push('\n');
+        }
+    }
+    normalised(&out, &done.root, &done.cartridge)
+}
+
+/// Run a case in a process of its own, in a scratch directory holding
+/// [`FILES`]: what it did.
+fn execute(case: &Case, test: &str) -> Done {
     let cartridge = support::testcartridge_bin(TAG);
     let scratch = tempfile::TempDir::new().expect("a scratch directory");
     // Paths are said as the command sees them: through any link in the
@@ -598,26 +638,11 @@ fn record(case: &Case, test: &str) -> String {
     if case.mode != Mode::Pipes {
         command.env("TERM", "xterm-256color");
     }
-    let mut out = format!("$ {}\n", shown(&argv));
     let (code, stdout, stderr, looks) = match case.mode {
         Mode::Pipes => run_on_pipes(command, case.stdin),
         Mode::Inline | Mode::FullScreen => run_on_terminal(command, case),
     };
-    out.push_str(&format!("exit: {}\n", code.map_or("signal".to_string(), |c| c.to_string())));
-    out.push_str("--- stdout ---\n");
-    out.push_str(&stdout);
-    if let Some(stderr) = stderr {
-        out.push_str("--- stderr ---\n");
-        out.push_str(&stderr);
-    }
-    for (name, screen) in looks {
-        out.push_str(&format!("--- screen: {name} ---\n"));
-        out.push_str(&screen);
-        if !screen.ends_with('\n') {
-            out.push('\n');
-        }
-    }
-    normalised(&out, &root, &cartridge)
+    Done { root, cartridge, argv, code, stdout, stderr, looks }
 }
 
 /// A command line as it is typed.
@@ -1524,6 +1549,230 @@ fn test24015_the_dag_worlds_journeys_come_to_the_same_on_the_engine() {
                     played.shown
                 ));
             }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+// TEST22300: `graph --json` prints the machine as records: the `machine`
+// record `run --explain` gives, then each node (its name in the machine, its
+// media), each step (its cap, its arguments and what feeds each, its outputs)
+// and each edge between them.
+#[test]
+fn test22300_graph_json() { golden("test22300_graph_json", "graph_json") }
+
+// TEST22301: `graph --json` with a drawing's format is refused, exit 2, as an
+// `error` record: --json prints records, not a drawing.
+#[test]
+fn test22301_graph_json_format() { golden("test22301_graph_json_format", "graph_json_format") }
+
+// TEST22302: `view --json` with nothing to draw on prints the machine as
+// `graph --json` does: a constant a step's argument is given is its value.
+#[test]
+fn test22302_view_json() { golden("test22302_view_json", "view_json") }
+
+// TEST22303: a flag the parser does not know, under --json given after it,
+// is one `error` record on stdout, clap's text on stderr, exit 2.
+#[test]
+fn test22303_unknown_flag_json() { golden("test22303_unknown_flag_json", "unknown_flag_json") }
+
+// TEST22304: a group's command the parser does not know, under --json, is
+// one `error` record on stdout naming it, with the group's usage, exit 2.
+#[test]
+fn test22304_unknown_subcommand_json() { golden("test22304_unknown_subcommand_json", "unknown_subcommand_json") }
+
+/// What stdout holds for a line run under `--json`.
+#[derive(Debug, Clone, Copy)]
+enum Holds {
+    /// Records, among them one of each of these types, and exit 0.
+    Records(&'static [&'static str]),
+    /// One `error` record, which says the exit status the process ends with.
+    Error,
+    /// Help, which is text.
+    Help,
+}
+
+/// A line run under `--json`, for the command it runs: the command's words as
+/// `capdag --help` and its groups' help list them, the line after `capdag`,
+/// and what stdout holds.
+struct JsonLine {
+    command: &'static [&'static str],
+    args: &'static [&'static str],
+    holds: Holds,
+}
+
+const fn json_line(command: &'static [&'static str], args: &'static [&'static str], holds: Holds) -> JsonLine {
+    JsonLine { command, args, holds }
+}
+
+/// Every command, run under `--json`: what it answers, and a line it refuses.
+static JSON_LINES: &[JsonLine] = &[
+    json_line(&["caps"], &["--json", "caps"], Holds::Records(&["cap"])),
+    json_line(&["caps"], &["--json", "caps", "--in", "nosuchtype"], Holds::Error),
+    json_line(&["info"], &["--json", "info", "shout", "txt"], Holds::Records(&["cap", "media"])),
+    json_line(&["info"], &["--json", "info", "nosuch"], Holds::Error),
+    json_line(&["run"], &["--json", "run", "upper.machine", "in.txt", DEV, CARTRIDGE], Holds::Records(&["step", "run_finished", "finished"])),
+    json_line(&["run"], &["--json", "run", "in.txt", "--dry-run"], Holds::Records(&["input", "target"])),
+    json_line(&["run"], &["--json", "run", "loud.machine", "--explain"], Holds::Records(&["machine"])),
+    json_line(&["run"], &["--json", "run", "absent.machine", "in.txt"], Holds::Error),
+    json_line(&["graph"], &["--json", "graph", "loud.machine"], Holds::Records(&["machine", "node", "step", "edge"])),
+    json_line(&["graph"], &["--json", "graph", "loud.machine", "--width", "60"], Holds::Error),
+    json_line(&["view"], &["--json", "view", "loud.machine"], Holds::Records(&["machine", "node", "step", "edge"])),
+    json_line(&["view"], &["--json", "view", "loud.machine", "in.txt"], Holds::Error),
+    json_line(&["edit"], &["--json", "edit", "loud.machine"], Holds::Error),
+    // The test fabric bundles no cartridge, and no model and no cache can be
+    // read from it: each says so as an error record.
+    json_line(&["cartridge", "list"], &["--json", "cartridge", "list"], Holds::Records(&[])),
+    json_line(&["cartridge", "install"], &["--json", "--offline", "cartridge", "install", "nosuch"], Holds::Error),
+    json_line(&["cartridge", "remove"], &["--json", "cartridge", "remove", "nosuch"], Holds::Error),
+    json_line(&["model", "list"], &["--json", "--offline", "model", "list"], Holds::Error),
+    json_line(&["model", "search"], &["--json", "--offline", "model", "search", "llama"], Holds::Error),
+    json_line(&["model", "pull"], &["--json", "model", "pull", "not-a-spec"], Holds::Error),
+    json_line(&["model", "remove"], &["--json", "model", "remove", "not-a-spec"], Holds::Error),
+    json_line(&["cache", "refresh"], &["--json", "--offline", "cache", "refresh"], Holds::Error),
+    json_line(&["cache", "clear"], &["--json", "cache", "clear"], Holds::Error),
+    json_line(&["dev", "new"], &["--json", "dev", "new", "made-cartridge", "--lang", "python"], Holds::Records(&["project"])),
+    json_line(&["dev", "install"], &["--json", "dev", "install", "absent"], Holds::Error),
+    json_line(&["dev", "hash-dir"], &["--json", "dev", "hash-dir", "."], Holds::Records(&["hash"])),
+    json_line(&["dev", "hash-dir"], &["--json", "dev", "hash-dir", "absent"], Holds::Error),
+    json_line(&["dev", "bundle-manifest"], &["--json", "dev", "bundle-manifest", "--root", "absent", "--environment", "dev"], Holds::Error),
+    json_line(&["dev", "bundle-rehash"], &["--json", "dev", "bundle-rehash", "--root", "absent", "--environment", "dev"], Holds::Error),
+    json_line(&["self", "update"], &["--json", "--offline", "self", "update"], Holds::Error),
+    json_line(&["help"], &["--json", "help", "run"], Holds::Help),
+    json_line(&["help"], &["--json", "help", "rnu"], Holds::Error),
+    // A word that is no command, and --json among the words after it.
+    json_line(&[], &["--json", "cpas"], Holds::Error),
+    json_line(&[], &["cpas", "--json"], Holds::Error),
+    // Lines the argument parser cannot read: a group's unknown command, an
+    // unknown flag, a flag's missing value, a value outside its list, a
+    // missing argument, and flags that conflict.
+    json_line(&[], &["--json", "self", "version"], Holds::Error),
+    json_line(&[], &["--json", "caps", "--nope"], Holds::Error),
+    json_line(&[], &["caps", "--nope", "--json"], Holds::Error),
+    json_line(&[], &["--json", "graph", "loud.machine", "--format"], Holds::Error),
+    json_line(&[], &["--json", "graph", "loud.machine", "--format", "png"], Holds::Error),
+    json_line(&[], &["--json", "--color", "sometimes", "caps"], Holds::Error),
+    json_line(&[], &["--json", "graph"], Holds::Error),
+    json_line(&[], &["--json", "-v", "-q", "caps"], Holds::Error),
+    // Help asked for is text.
+    json_line(&[], &["--json", "--help"], Holds::Help),
+    json_line(&[], &["--json", "run", "--help"], Holds::Help),
+];
+
+/// Every command the CLI has, by its words: each command `capdag --help`
+/// lists, and each command of a group.
+fn every_command() -> Vec<Vec<String>> {
+    fn walk(command: &clap::Command, path: &[String], out: &mut Vec<Vec<String>>) {
+        for sub in command.get_subcommands() {
+            let mut here = path.to_vec();
+            here.push(sub.get_name().to_string());
+            if sub.has_subcommands() {
+                walk(sub, &here, out);
+            } else {
+                out.push(here);
+            }
+        }
+    }
+    let mut cli = <capdag_tuikit::cli::Cli as clap::CommandFactory>::command();
+    cli.build();
+    let mut out = Vec::new();
+    walk(&cli, &[], &mut out);
+    out
+}
+
+/// What is wrong with what a line under `--json` did, if anything.
+fn json_line_faults(line: &JsonLine, code: Option<i32>, stdout: &str) -> Vec<String> {
+    let mut faults = Vec::new();
+    if let Holds::Help = line.holds {
+        if code != Some(0) {
+            faults.push(format!("help ends with exit {code:?}, not 0"));
+        }
+        if !stdout.contains("Usage:") {
+            faults.push("help is not on stdout".to_string());
+        }
+        return faults;
+    }
+    let mut records = Vec::new();
+    for text in stdout.lines() {
+        match serde_json::from_str::<serde_json::Value>(text) {
+            Ok(record) if record.get("type").and_then(serde_json::Value::as_str).is_some() => records.push(record),
+            _ => faults.push(format!("stdout holds a line that is no JSON record with a type: {text}")),
+        }
+    }
+    let errors: Vec<&serde_json::Value> = records.iter().filter(|r| r["type"] == "error").collect();
+    match line.holds {
+        Holds::Records(types) => {
+            if code != Some(0) {
+                faults.push(format!("ends with exit {code:?}, not 0"));
+            }
+            if !errors.is_empty() {
+                faults.push(format!("says errors: {errors:?}"));
+            }
+            for wanted in types {
+                if !records.iter().any(|r| r["type"] == *wanted) {
+                    faults.push(format!("has no `{wanted}` record"));
+                }
+            }
+        }
+        Holds::Error => match errors.as_slice() {
+            [error] => {
+                let shape = error["problem"].as_str().is_some_and(|p| !p.is_empty())
+                    && error["context"].is_array()
+                    && (error["hint"].is_null() || error["hint"].is_string())
+                    && error["exit"].is_i64();
+                if !shape {
+                    faults.push(format!("its error record is not problem, context, hint and exit: {error}"));
+                }
+                if code.is_none_or(|code| code == 0 || error["exit"] != code) {
+                    faults.push(format!("ends with exit {code:?}, and its error record says {}", error["exit"]));
+                }
+                if records.last() != Some(*error) {
+                    faults.push("its error record is not its last".to_string());
+                }
+            }
+            _ => faults.push(format!("says {} error records, not one", errors.len())),
+        },
+        Holds::Help => unreachable!("help is checked above"),
+    }
+    faults
+}
+
+// TEST22305: every command — each `capdag --help` lists and each of a group —
+// under --json writes nothing on stdout but JSON Lines, a record with a type
+// per line: what it answers is records, and what it refuses is one `error`
+// record (problem, context, hint, exit) saying the exit status it ends with.
+// So is a line the argument parser cannot read: a group's unknown command, an
+// unknown flag before or after --json, a flag's missing value or one outside
+// its list, a missing argument, flags that conflict. Help asked for is text.
+#[test]
+fn test22305_every_command_under_json_writes_json_lines() {
+    run_child_if_asked();
+    let commands = every_command();
+    for command in &commands {
+        assert!(
+            JSON_LINES.iter().any(|line| line.command == command.as_slice()),
+            "capdag {} is run under --json by no line of this test",
+            command.join(" ")
+        );
+    }
+    let mut failures = Vec::new();
+    for line in JSON_LINES {
+        assert!(
+            line.command.is_empty() || commands.iter().any(|command| command.as_slice() == line.command),
+            "{:?} is no command of the CLI",
+            line.command
+        );
+        let case = Case::pipes("json", line.args);
+        let done = execute(&case, "test22305_every_command_under_json_writes_json_lines");
+        let faults = json_line_faults(line, done.code, &done.stdout);
+        if !faults.is_empty() {
+            failures.push(format!(
+                "$ {}: {}\n--- stdout ---\n{}--- stderr ---\n{}",
+                shown(&done.argv),
+                faults.join("; "),
+                done.stdout,
+                done.stderr.unwrap_or_default()
+            ));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));

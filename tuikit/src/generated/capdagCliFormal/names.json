@@ -504,6 +504,12 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.CliRefusal.drawingWithJson",
+    "kind": "constructor",
+    "rust_path": "CliRefusal::DrawingWithJson",
+    "renamed": true
+  },
+  {
     "lean_name": "CapdagCli.CliRefusal.viewInputsWithoutTerminal",
     "kind": "constructor",
     "rust_path": "CliRefusal::ViewInputsWithoutTerminal",

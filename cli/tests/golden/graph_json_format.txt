@@ -1,0 +1,7 @@
+$ capdag --json graph loud.machine --format dot
+exit: 2
+--- stdout ---
+{"context":[],"exit":2,"hint":"the machine as records: capdag --json graph loud.machine; a drawing: leave out --json","problem":"--json prints the machine as records, and --format or --width asks for a drawing","type":"error"}
+--- stderr ---
+error: --json prints the machine as records, and --format or --width asks for a drawing
+hint: the machine as records: capdag --json graph loud.machine; a drawing: leave out --json

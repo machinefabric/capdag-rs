@@ -6,7 +6,9 @@
 //! terminal cells ([`crate::tui`]). `view` and `edit` take the whole terminal
 //! (the alternate screen), because a graph a person moves around in needs it;
 //! without a terminal `view` prints the picture as `graph` does, and `edit`
-//! says to edit the file and `capdag run <machine> --explain` it.
+//! says to edit the file and `capdag run <machine> --explain` it. Under
+//! `--json`, `graph` and `view` print the machine as records instead: its
+//! nodes, its steps with their caps and arguments, and the edges between them.
 
 use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
@@ -80,26 +82,54 @@ pub async fn graph(ctx: &Ctx, args: GraphArgs) -> CliResult<Exit> {
     let verdict = world.settle(&[], |w| ctx.decide(f::Command::Graph { m: m.clone(), text, width, w }, false)).await?;
     match &verdict {
         f::CliVerdict::Is { v: f::Verdict::Answers } => {}
-        f::CliVerdict::Refused { r: f::CliRefusal::WidthWithoutText } => {
+        f::CliVerdict::Refused { r: r @ f::CliRefusal::WidthWithoutText } => {
             return Err(super::say::with_exit(
-                super::say::cli_refusal(&f::CliRefusal::WidthWithoutText).hint("leave out --width, or draw it as text"),
+                super::say::cli_refusal(r).hint("leave out --width, or draw it as text"),
+                &verdict,
+            ))
+        }
+        f::CliVerdict::Refused { r: r @ f::CliRefusal::DrawingWithJson } => {
+            return Err(super::say::with_exit(
+                super::say::cli_refusal(r).hint(format!(
+                    "the machine as records: capdag --json graph {}; a drawing: leave out --json",
+                    super::shell_word(&args.machine)
+                )),
                 &verdict,
             ))
         }
         other => return Err(explain::showing_error(&world, &m, other)),
     }
+    let entry = world.tables.machines[index(&m.base)].clone();
     let resolved = world.machine(index(&m.base)).and_then(MachineFacts::resolved).expect("a machine shown resolves");
-    draw(ctx, &world.registry, resolved, args.format, args.width).await
+    // Under --json the model has refused --format other than text and
+    // --width: what is printed is the machine's records.
+    let shown = if ctx.term.json { Shown::Records } else { Shown::Drawing { format: args.format, width: args.width } };
+    show(ctx, &world.registry, &entry, resolved, shown).await
 }
 
-/// A machine that resolves, drawn as `format` says.
-async fn draw(
+/// How a machine that resolves is shown on stdout.
+enum Shown {
+    /// `--json`: the machine as records.
+    Records,
+    /// A picture of it, for a person or a drawing program.
+    Drawing { format: Format, width: Option<u16> },
+}
+
+/// A machine that resolves, shown as `shown` says.
+async fn show(
     ctx: &Ctx,
     registry: &Arc<capdag::FabricRegistry>,
+    entry: &MachineEntry,
     resolved: &Resolved,
-    format: Format,
-    width: Option<u16>,
+    shown: Shown,
 ) -> CliResult<Exit> {
+    let (format, width) = match shown {
+        Shown::Records => {
+            print_records(ctx, registry, entry, resolved)?;
+            return Ok(Exit::Ok);
+        }
+        Shown::Drawing { format, width } => (format, width),
+    };
     match format {
         Format::Text => print_picture(ctx, registry, &resolved.resolution, width).await?,
         Format::Mermaid | Format::Dot => {
@@ -131,6 +161,156 @@ async fn draw(
         }
     }
     Ok(Exit::Ok)
+}
+
+/// A machine's render payload, as `capdag::orchestrator::machine_plan::ResolvedNotation::render_payload_json`
+/// writes it: what the desktop clients draw, and what `--json` prints of a
+/// machine. A field it does not carry is a defect, said as one.
+#[derive(serde::Deserialize)]
+struct Payload {
+    strands: Vec<PayloadStrand>,
+}
+
+#[derive(serde::Deserialize)]
+struct PayloadStrand {
+    nodes: Vec<PayloadNode>,
+    edges: Vec<PayloadStep>,
+    input_anchor_nodes: Vec<String>,
+    output_anchor_nodes: Vec<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct PayloadNode {
+    id: String,
+    urn: String,
+    title: String,
+    name: String,
+}
+
+#[derive(serde::Deserialize)]
+struct PayloadStep {
+    alias: String,
+    cap_urn: String,
+    title: String,
+    is_loop: bool,
+    retry: u64,
+    on_error: String,
+    included_as: Vec<String>,
+    assignment: Vec<PayloadBinding>,
+    outputs: Vec<PayloadOutput>,
+}
+
+#[derive(serde::Deserialize)]
+struct PayloadBinding {
+    cap_arg_media_urn: String,
+    arg_name: String,
+    is_main_input: bool,
+    source_node: Option<String>,
+    constant: Option<serde_json::Value>,
+}
+
+#[derive(serde::Deserialize)]
+struct PayloadOutput {
+    output_media_urn: String,
+    output_name: String,
+    is_main_output: bool,
+    node: String,
+}
+
+/// The machine as records on stdout, for `--json`: the `machine` record
+/// `run --explain` gives, then for each strand its `node`, `step` and `edge`
+/// records. A node is a data position, named as the machine's text names it;
+/// a step applies a capability, its arguments fed by nodes or given as
+/// constants; an edge goes from a node to the argument of a step it feeds, or
+/// from a step's output to the node it goes to.
+fn print_records(ctx: &Ctx, registry: &Arc<capdag::FabricRegistry>, entry: &MachineEntry, resolved: &Resolved) -> CliResult<()> {
+    let undrawn = |e: String| CliError::failed(format!("{} could not be given as records", entry.shown())).context(e);
+    let payload = resolved.resolution.render_payload_json().map_err(|e| undrawn(e.to_string()))?;
+    let payload: Payload = serde_json::from_str(&payload)
+        .map_err(|e| undrawn(format!("the machine's render payload is not what it is declared to be: {e}")))?;
+    explain::show(ctx, registry, entry, resolved)?;
+    let mut records = Vec::new();
+    for (strand, part) in payload.strands.iter().enumerate() {
+        for node in &part.nodes {
+            records.push(serde_json::json!({
+                "type": "node",
+                "strand": strand,
+                "id": node.id,
+                "name": node.name,
+                "media": names::media_urn(registry, &node.urn)?,
+                "title": node.title,
+                "urn": node.urn,
+                "input": part.input_anchor_nodes.contains(&node.id),
+                "output": part.output_anchor_nodes.contains(&node.id),
+            }));
+        }
+        for step in &part.edges {
+            let mut arguments = Vec::with_capacity(step.assignment.len());
+            for binding in &step.assignment {
+                let mut argument = serde_json::json!({
+                    "name": binding.arg_name,
+                    "media": names::media_urn(registry, &binding.cap_arg_media_urn)?,
+                    "urn": binding.cap_arg_media_urn,
+                    "main": binding.is_main_input,
+                });
+                match (&binding.source_node, &binding.constant) {
+                    (Some(node), None) => argument["node"] = serde_json::json!(node),
+                    (None, Some(value)) => argument["value"] = value.clone(),
+                    _ => {
+                        return Err(undrawn(format!(
+                            "argument {} of step {} is fed by neither a node nor a constant, or by both",
+                            binding.arg_name, step.alias
+                        )))
+                    }
+                }
+                arguments.push(argument);
+            }
+            let mut outputs = Vec::with_capacity(step.outputs.len());
+            for output in &step.outputs {
+                outputs.push(serde_json::json!({
+                    "name": output.output_name,
+                    "media": names::media_urn(registry, &output.output_media_urn)?,
+                    "urn": output.output_media_urn,
+                    "main": output.is_main_output,
+                    "node": output.node,
+                }));
+            }
+            records.push(serde_json::json!({
+                "type": "step",
+                "strand": strand,
+                "id": step.alias,
+                "step": names::cap_urn(registry, &step.cap_urn)?,
+                "title": step.title,
+                "urn": step.cap_urn,
+                "map": step.is_loop,
+                "retry": step.retry,
+                "on_error": step.on_error,
+                "included_as": step.included_as,
+                "arguments": arguments,
+                "outputs": outputs,
+            }));
+        }
+        for step in &part.edges {
+            for binding in &step.assignment {
+                if let Some(node) = &binding.source_node {
+                    records.push(serde_json::json!({
+                        "type": "edge", "strand": strand, "from": node, "to": step.alias,
+                        "arg": binding.arg_name, "main": binding.is_main_input,
+                    }));
+                }
+            }
+            for output in &step.outputs {
+                records.push(serde_json::json!({
+                    "type": "edge", "strand": strand, "from": step.alias, "to": output.node,
+                    "output": output.output_name, "main": output.is_main_output,
+                }));
+            }
+        }
+    }
+    for record in &records {
+        super::term::emit_record(record);
+    }
+    Ok(())
 }
 
 /// The picture of every strand of a machine, as text on stdout, in colour
@@ -209,8 +389,10 @@ pub async fn view(ctx: &Ctx, args: ViewArgs) -> CliResult<Exit> {
         // Where nothing can be drawn and no inputs are given, the view is the
         // picture; it runs nothing.
         f::CliVerdict::Is { v: f::Verdict::Answers } => {
+            let entry = world.tables.machines[index(&m.base)].clone();
             let resolved = world.machine(index(&m.base)).and_then(MachineFacts::resolved).expect("a machine shown resolves");
-            return draw(ctx, &world.registry, resolved, Format::Text, None).await;
+            let shown = if ctx.term.json { Shown::Records } else { Shown::Drawing { format: Format::Text, width: None } };
+            return show(ctx, &world.registry, &entry, resolved, shown).await;
         }
         f::CliVerdict::Refused { r: f::CliRefusal::Line { r } } if !matches!(r, f::Refusal::NoSuchMachine) => {
             let state = super::explain::showing_state(&m);
