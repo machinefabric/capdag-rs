@@ -298,7 +298,7 @@ pub fn summary(run: &RunWatch, outputs: &[String], style: &Style) -> Vec<String>
         RunOutcome::Stopped => style.warning(style.glyph("■", "#")),
         RunOutcome::Failed | RunOutcome::Aborted => style.bad(style.glyph("✗", "x")),
     };
-    let steps = run.rows.len();
+    let steps = run.steps;
     let items: usize = run.rows.iter().filter_map(|r| r.map.as_ref()).map(|m| m.done).sum();
     let dot = style.glyph(" · ", ", ");
     let mut head = format!(
