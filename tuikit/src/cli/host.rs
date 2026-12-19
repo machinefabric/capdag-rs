@@ -41,6 +41,10 @@ pub enum HostError {
     /// The engine failed, and said why.
     #[error("{0}")]
     Engine(String),
+    /// A cartridge could not be made ready to take a request: still starting
+    /// when the wait ended, not startable, or on a host that failed.
+    #[error("{0}")]
+    NotReady(capdag::NotReady),
 }
 
 impl HostError {

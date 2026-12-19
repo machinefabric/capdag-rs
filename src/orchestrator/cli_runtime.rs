@@ -36,7 +36,7 @@ use tokio::sync::Mutex;
 use crate::bifaci::cartridge_repo::CartridgeChannel;
 use crate::bifaci::peer_hold::{PeerProvider, PeerProvision, PeerRefusal};
 use crate::bifaci::protocol_trace::ProtocolTraceSink;
-use crate::bifaci::relay_switch::RelaySwitch;
+use crate::bifaci::relay_switch::{NotReady, RelaySwitch};
 use crate::cap::registry::FabricRegistry;
 use crate::orchestrator::execute_plan::{EngineRuntime, MapFailurePolicy};
 use crate::orchestrator::executor::{
@@ -643,20 +643,21 @@ impl CliRuntime {
         &self,
         id: &str,
         cartridge: HostableCartridge,
-    ) -> Result<Arc<RelaySwitch>, ExecutionError> {
+    ) -> Result<Arc<RelaySwitch>, NotReady> {
         let switch = {
             let mut host = self.host.lock().await;
-            host.host(self, vec![cartridge]).await?;
+            host.host(self, vec![cartridge]).await.map_err(|e| NotReady::HostFailed {
+                host: format!("the host of '{id}'"),
+                reason: e.to_string(),
+            })?;
             host.ctx
                 .as_ref()
                 .expect("hosting builds the bootstrap context")
                 .switch()
                 .clone()
         };
-        match switch.wait_for_cartridge(id, CAP_DISPATCH_READY_TIMEOUT).await {
-            Ok(_) => Ok(switch),
-            Err(not_ready) => Err(ExecutionError::HostError(not_ready.to_string())),
-        }
+        switch.wait_for_cartridge(id, CAP_DISPATCH_READY_TIMEOUT).await?;
+        Ok(switch)
     }
 }
 

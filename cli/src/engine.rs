@@ -458,7 +458,7 @@ impl RunHost for EngineRuns {
     }
 
     async fn inspect(&self, id: &str, cartridge: HostableCartridge, file: &Path) -> Result<Option<Vec<String>>, HostError> {
-        let switch = self.runtime.host_inspector(id, cartridge).await.map_err(HostError::engine)?;
+        let switch = self.runtime.host_inspector(id, cartridge).await.map_err(HostError::NotReady)?;
         RelaySwitchAdapterInvoker::new(switch)
             .invoke_adapter_selection(id, file)
             .await

@@ -12,7 +12,9 @@
 //!   never stands;
 //! - a candidate under a cartridge's content-inspection adapter stands only if
 //!   a consulted cartridge claims the file as it, or as a kind inside it (the
-//!   adapter speaks for its whole domain);
+//!   adapter speaks for its whole domain); a consulted cartridge that fails
+//!   judged nothing, and leaves the file not inspected
+//!   ([`InputResolverError::NotInspected`]);
 //! - any other candidate stands if the content met rules it declares, or if
 //!   it is a base of the extension that no proven candidate is disjoint from:
 //!   the extension presumes it, and what the bytes prove (rules met, or a
@@ -45,7 +47,7 @@ use crate::formal::detect as model;
 use crate::input_resolver::adapter::{CartridgeAdapterInvoker, MAX_CONTENT_INSPECTION_BYTES};
 use crate::input_resolver::adapters::MediaAdapterRegistry;
 use crate::input_resolver::value_adapter_registry::ValueAdapterRegistry;
-use crate::input_resolver::InputResolverError;
+use crate::input_resolver::{InputResolverError, InspectionFailure};
 use crate::media::registry::FabricRegistry;
 use crate::media::spec::MediaValidation;
 use crate::urn::media_urn::MediaUrn;
@@ -385,17 +387,21 @@ fn read_prefix(path: &Path) -> Result<(u64, Vec<u8>), InputResolverError> {
 }
 
 /// Ask every cartridge whose adapter covers a candidate what the file is.
-/// A cartridge that declines, or fails, claims nothing; its domain stays
-/// covered, so its candidates fall.
+/// A cartridge that has nothing to claim gives no answer, and claims nothing.
+/// One that fails — its answer an error, or it could not be asked at all —
+/// judged nothing, so the file is not inspected: once every owner has been
+/// asked, the failures end detection as [`InputResolverError::NotInspected`],
+/// in the order the cartridges were asked, and no candidate is decided.
 async fn consult(
     path: &Path,
     candidates: &[FileMediaCandidate],
     adapters: &dyn AdapterSource,
     invoker: &dyn CartridgeAdapterInvoker,
-) -> AdapterVerdict {
+) -> Result<AdapterVerdict, InputResolverError> {
     let urns: Vec<MediaUrn> = candidates.iter().map(|c| c.urn.clone()).collect();
     let pairs = adapters.adapters_for(&urns);
     let mut verdict = AdapterVerdict::default();
+    let mut failures: Vec<InspectionFailure> = Vec::new();
     let mut asked: HashSet<String> = HashSet::new();
     for (cartridge_id, adapter_urn) in pairs {
         verdict.owners.push(adapter_urn.clone());
@@ -418,17 +424,20 @@ async fn consult(
                 }
             }
             Ok(None) => {}
-            Err(e) => tracing::error!(
-                target: "capdag::input_resolver",
-                cartridge_id = %cartridge_id,
-                adapter_urn = %adapter_urn,
-                file = %path.display(),
-                error = %e,
-                "a cartridge's content inspection failed"
-            ),
+            Err(e) => failures.push(InspectionFailure {
+                cartridge: cartridge_id.clone(),
+                reason: match e {
+                    InputResolverError::InspectionFailed { reason, .. } => reason,
+                    other => other.to_string(),
+                },
+            }),
         }
     }
-    verdict
+    if failures.is_empty() {
+        Ok(verdict)
+    } else {
+        Err(InputResolverError::NotInspected { path: path.to_path_buf(), failures })
+    }
 }
 
 /// What a file is, by its extension and its content: the one detection
@@ -445,7 +454,7 @@ pub async fn detect_file_media(
     let candidates = candidates_for(path, &extension, registry).await?;
     let (size_bytes, bytes) = read_prefix(path)?;
     let content = Content { bytes: &bytes, whole: bytes.len() as u64 == size_bytes };
-    let verdict = consult(path, &candidates, adapters, invoker).await;
+    let verdict = consult(path, &candidates, adapters, invoker).await?;
     let failed = |reason: String| InputResolverError::InspectionFailed { path: path.to_path_buf(), reason };
     let survivors = match surviving_candidates(content, &candidates, &verdict).map_err(failed)? {
         Standing::Stand(survivors) => survivors,
@@ -604,7 +613,7 @@ mod tests {
             .collect();
         let invoker = ClaimsOne { claim: record.to_string(), calls: AtomicUsize::new(0) };
 
-        let verdict = consult(Path::new("doc.json"), &candidates, &adapters, &invoker).await;
+        let verdict = consult(Path::new("doc.json"), &candidates, &adapters, &invoker).await.expect("the cartridge answers");
         assert_eq!(invoker.calls.load(Ordering::SeqCst), 1, "the cartridge is asked once");
         assert_eq!(verdict.owners.len(), 2, "both adapters own candidates");
 

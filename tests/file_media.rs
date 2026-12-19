@@ -215,7 +215,7 @@ async fn test7180_offline_on_a_cold_cache_fails_saying_what_is_not_cached() {
 // ---------------------------------------------------------------------------
 
 use capdag::{
-    detect_file_media, extension_media, CartridgeAdapterInvoker, InputResolverError,
+    detect_file_media, extension_media, CartridgeAdapterInvoker, InputResolverError, InspectionFailure,
     MediaAdapterRegistry, NoAdapters, NoInvoker, ValueAdapterRegistry,
 };
 use std::path::{Path, PathBuf};
@@ -466,4 +466,92 @@ async fn test7184_validation_rules_prove_or_disprove_a_refinement() {
         .await
         .unwrap_err();
     assert!(err.to_string().contains("media:broken;enc=utf8;ext=txt;text=prose"), "{err}");
+}
+
+/// Cartridges asked what a `.txt` is: `prosecartridge` claims prose, and
+/// `brokencartridge` fails, as a cartridge that could not be started or whose
+/// answer was an error does.
+struct TxtInspectors;
+
+#[async_trait::async_trait]
+impl CartridgeAdapterInvoker for TxtInspectors {
+    async fn invoke_adapter_selection(
+        &self,
+        cartridge_id: &str,
+        file_path: &Path,
+    ) -> Result<Option<Vec<String>>, InputResolverError> {
+        match cartridge_id {
+            "prosecartridge" => Ok(Some(vec!["media:enc=utf8;ext=txt;text=prose".to_string()])),
+            "brokencartridge" => Err(InputResolverError::InspectionFailed {
+                path: file_path.to_path_buf(),
+                reason: "it ended while starting".to_string(),
+            }),
+            other => panic!("{other} was not expected to be asked"),
+        }
+    }
+}
+
+// TEST1716: a file whose owning cartridge fails is not inspected: a .txt
+// whose lines match pip requirements' pattern, owned by a cartridge that
+// fails, is refused naming the cartridge and why, and is neither prose nor
+// pip requirements
+#[tokio::test]
+async fn test1716_a_file_whose_inspector_fails_is_not_inspected() {
+    let fabric = Arc::new(warm_machine_registry().await);
+    let mut adapters = MediaAdapterRegistry::new(Arc::clone(&fabric));
+    adapters
+        .register_cap_group("txt", &["media:enc=utf8;ext=txt".to_string()], "brokencartridge")
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = write(&dir, "requirements.txt", "numpy>=1.26\n");
+    let err = detect_file_media(&path, &fabric, &adapters, &TxtInspectors, &ValueAdapterRegistry::new())
+        .await
+        .expect_err("a file its inspector could not judge is not detected");
+    match &err {
+        InputResolverError::NotInspected { path: refused, failures } => {
+            assert_eq!(refused, &path);
+            assert_eq!(
+                failures,
+                &vec![InspectionFailure {
+                    cartridge: "brokencartridge".to_string(),
+                    reason: "it ended while starting".to_string()
+                }]
+            );
+        }
+        other => panic!("not inspected, not {other}"),
+    }
+    assert_eq!(
+        err.to_string(),
+        format!(
+            "{} could not be inspected: the cartridge 'brokencartridge' failed: it ended while starting",
+            path.display()
+        )
+    );
+}
+
+// TEST1717: of two cartridges owning a file's candidates, one failing leaves
+// the file not inspected, naming that one only, and the other's claim decides
+// nothing
+#[tokio::test]
+async fn test1717_one_failing_owner_of_two_leaves_the_file_not_inspected() {
+    let fabric = Arc::new(warm_machine_registry().await);
+    let mut adapters = MediaAdapterRegistry::new(Arc::clone(&fabric));
+    adapters
+        .register_cap_group("prose", &["media:enc=utf8;ext=txt;text=prose".to_string()], "prosecartridge")
+        .unwrap();
+    adapters
+        .register_cap_group("pip", &["media:enc=utf8;ext=txt;text=pip-requirements".to_string()], "brokencartridge")
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = write(&dir, "notes.txt", "A line of text.\n");
+    let err = detect_file_media(&path, &fabric, &adapters, &TxtInspectors, &ValueAdapterRegistry::new())
+        .await
+        .expect_err("prose's claim does not decide a file another owner could not judge");
+    match err {
+        InputResolverError::NotInspected { failures, .. } => {
+            let named: Vec<&str> = failures.iter().map(|f| f.cartridge.as_str()).collect();
+            assert_eq!(named, vec!["brokencartridge"], "only the cartridge that failed is named");
+        }
+        other => panic!("not inspected, not {other}"),
+    }
 }
