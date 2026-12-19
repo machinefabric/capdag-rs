@@ -19,6 +19,11 @@ use capdag::{handshake, Frame, FrameReader, FrameType, FrameWriter, MessageId, S
 const HOST_ROLE: &str = "CAPDAG_TEST_HOST_ROLE";
 /// The test cartridge the host role starts.
 const HOST_CARTRIDGE: &str = "CAPDAG_TEST_HOST_CARTRIDGE";
+/// What a host says, followed by its pids, once its cartridge runs. The host
+/// runs under libtest, which writes `test <name> ... ` to the same stdout,
+/// without a newline, before the test runs: the host's words follow it on
+/// that line.
+const HOST_READY: &str = "capdag test host ready:";
 
 const SLOW_CONSUME_CAP: &str =
     "cap:in=\"media:enc=utf8;chunk-stream\";test-slow-consume;out=\"media:enc=utf8;consume-report\"";
@@ -26,8 +31,8 @@ const RANDOM_NUMBERS_CAP: &str =
     "cap:in=\"media:random-number\";test-random-numbers;out=\"media:random-number\"";
 
 /// Start this test binary as a host, in a process group of its own, running
-/// `test` in `role`. It says `ready <cartridge pid> [<other pid>]` on its
-/// stdout once its cartridge runs.
+/// `test` in `role`. It says [`HOST_READY`] `<cartridge pid> [<other pid>]`
+/// on its stdout once its cartridge runs.
 fn start_host(test: &str, role: &str) -> (std::process::Child, Vec<u32>) {
     let mut command = std::process::Command::new(std::env::current_exe().expect("this test's own executable"));
     command
@@ -47,7 +52,7 @@ fn start_host(test: &str, role: &str) -> (std::process::Child, Vec<u32>) {
             .next()
             .expect("the host says it is ready before it ends")
             .expect("the host's stdout reads");
-        if let Some(rest) = line.strip_prefix("ready ") {
+        if let Some((_, rest)) = line.split_once(HOST_READY) {
             break rest
                 .split_whitespace()
                 .map(|pid| pid.parse::<u32>().expect("a pid"))
@@ -147,9 +152,9 @@ async fn play_host_role() -> bool {
             {
                 extern "C" fn interrupted(_: libc::c_int) {}
                 // SAFETY: an empty handler is async-signal-safe.
-                unsafe { libc::signal(libc::SIGINT, interrupted as libc::sighandler_t) };
+                unsafe { libc::signal(libc::SIGINT, interrupted as *const () as libc::sighandler_t) };
             }
-            println!("ready {cartridge_pid}");
+            println!("{HOST_READY} {cartridge_pid}");
             std::io::stdout().flush().unwrap();
             // Until the test closes this host's stdin. Then the host says, by
             // its exit status, whether its cartridge was still running: it
@@ -185,7 +190,7 @@ async fn play_host_role() -> bool {
                 std::process::Command::new("sleep").arg("120").stdin(held).spawn()
             }
             .expect("the holder starts");
-            println!("ready {cartridge_pid} {}", holder.id());
+            println!("{HOST_READY} {cartridge_pid} {}", holder.id());
             std::io::stdout().flush().unwrap();
             tokio::time::sleep(Duration::from_secs(120)).await;
         }
