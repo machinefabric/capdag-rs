@@ -671,7 +671,7 @@ async fn test23479_a_cartridge_that_inspects_nothing_answers_no_match() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     };
     assert!(
-        switch.wait_for_cartridge(&id, Duration::from_secs(60)).await.is_some(),
+        switch.wait_for_cartridge(&id, Duration::from_secs(60)).await.is_ok(),
         "the test cartridge '{id}' never became ready"
     );
 

@@ -60,6 +60,18 @@ const RETIRE_DRAIN_TIMEOUT: Duration = Duration::from_secs(600);
 /// Maximum time to wait for a heartbeat response before considering a cartridge unhealthy.
 const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// How long a cartridge the host starts has to become ready: from its process
+/// being spawned until it has greeted the host (HELLO) and answered the
+/// identity check. A cartridge whose process ends before then is not waited
+/// for: its end is seen at once and reported as the cartridge ending while it
+/// started. This bounds only a process that is alive and says nothing.
+///
+/// Everything that waits on a cartridge being started — the switch's identity
+/// probe, a run waiting for a cap or for a cartridge to inspect a file — waits
+/// at least this long, so the host's verdict on a start always arrives before
+/// any of them gives up.
+pub const CARTRIDGE_START_TIMEOUT: Duration = Duration::from_secs(60);
+
 /// How often a killed cartridge's process is asked whether it has exited, and
 /// how long it is asked for.
 const REAP_POLL: Duration = Duration::from_millis(20);
@@ -2204,23 +2216,27 @@ impl CartridgeHostRuntime {
                     // per-cartridge attachment state — including freshly
                     // recorded failures — to the engine's RelaySwitch.
                     self.rebuild_capabilities(Some(outbound_tx));
-                    if let Err(AsyncHostError::CartridgeRefused(why)) = &spawn_outcome {
-                        // A cartridge the host will not start is a deployment
-                        // problem — Environment. Its request is told why, by
-                        // the cartridge's name; it has already left dispatch
-                        // with that reason recorded against it.
-                        let mut err = Frame::err(
-                            frame.id.clone(),
-                            crate::EngineCode::CartridgeRefused.as_str(),
-                            crate::failure::AttributionClass::Environment,
-                            why,
-                            None,
-                        );
-                        err.routing_id = frame.routing_id.clone();
-                        outbound_tx.send(err).map_err(|_| AsyncHostError::SendError)?;
-                        return Ok(());
+                    if let Err(failure) = spawn_outcome {
+                        // A cartridge that could not be started — refused,
+                        // ended while starting, silent past its start's
+                        // deadline, failing its identity check — has the
+                        // failure recorded against it. The request that
+                        // started it is told that failure in its own words,
+                        // a later one what `named_refusal` says, and the host
+                        // and its other cartridges go on. A failure recorded
+                        // against no cartridge is the host's own.
+                        let cartridge = &self.cartridges[cartridge_idx];
+                        let recorded = cartridge
+                            .installed_identity
+                            .as_ref()
+                            .and_then(|identity| identity.attachment_error.as_ref())
+                            .map(|error| error.message.clone());
+                        return match (cartridge.named_refusal(&target), recorded) {
+                            (Some((code, _)), Some(message)) => refuse(code, &message),
+                            (Some((code, message)), None) => refuse(code, &message),
+                            (None, _) => Err(failure),
+                        };
                     }
-                    spawn_outcome?;
                 }
 
                 // Record in List 2: INCOMING_RXIDS (XID, RID) → cartridge_idx
@@ -3445,6 +3461,10 @@ impl CartridgeHostRuntime {
             )));
         }
 
+        // How long each part of the start took, said at debug once it is
+        // ready: what the start bound rests on.
+        let began = Instant::now();
+
         // A bundled cartridge is held to the hash its build recorded each time
         // it is started: discovery took its caps from the signed manifest and
         // read none of its bytes, so this is where a changed bundle is caught,
@@ -3532,26 +3552,33 @@ impl CartridgeHostRuntime {
             })
         });
 
-        // HELLO handshake — bounded by a hard timeout so a cartridge
-        // that fails to start its CBOR-mode reader cannot hold up the
-        // host event loop indefinitely. Cold-start of a Rust cartridge
-        // is normally <1s; a Swift cartridge with sandbox-deferred
-        // init can stretch to a few seconds. 15s is generous but
-        // still bounded.
-        const HELLO_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+        // The start — HELLO, then the identity check — has one deadline,
+        // `CARTRIDGE_START_TIMEOUT`, from the spawn. A process that ends
+        // before it is seen at once, by the end of its output; the deadline
+        // bounds only a live process that says nothing.
+        let spawned = Instant::now();
+        let start_deadline = spawned + CARTRIDGE_START_TIMEOUT;
         let mut reader = FrameReader::new(stdout);
         let mut writer = FrameWriter::new(stdin);
 
         let hs_outcome =
-            tokio::time::timeout(HELLO_TIMEOUT, handshake(&mut reader, &mut writer)).await;
+            tokio::time::timeout_at(start_deadline, handshake(&mut reader, &mut writer)).await;
         let handshake_result = match hs_outcome {
             Ok(Ok(result)) => result,
             Ok(Err(e)) => {
-                // HELLO failure = permanent removal. Binary is broken.
+                // HELLO failure = permanent removal. Binary is broken. A
+                // process whose output ended is asked how it ended, so a
+                // cartridge that died while starting is said to have.
+                let ended = match wait_for_exit(&mut child, EXIT_WAIT_LIMIT).await {
+                    Ok(Some(status)) => format!("ended while starting ({})", describe_exit(&status)),
+                    Ok(None) => "did not start".to_string(),
+                    Err(error) => format!("did not start, and whether it exited could not be read ({error})"),
+                };
                 kill_and_reap(&mut child).await;
                 let msg = format!(
-                    "Cartridge '{}' HELLO failed: {} — permanently removed{}",
+                    "Cartridge '{}' {}: HELLO failed: {}{}",
                     self.cartridges[cartridge_idx].path.display(),
+                    ended,
                     e,
                     stderr_said(stderr_drain, &stderr_tail).await
                 );
@@ -3565,9 +3592,9 @@ impl CartridgeHostRuntime {
             Err(_) => {
                 kill_and_reap(&mut child).await;
                 let msg = format!(
-                    "Cartridge '{}' HELLO timed out after {:?} — cartridge process did not respond. Permanently quarantining.{}",
+                    "Cartridge '{}' was started but did not greet its host within {} s, so it was stopped{}",
                     self.cartridges[cartridge_idx].path.display(),
-                    HELLO_TIMEOUT,
+                    CARTRIDGE_START_TIMEOUT.as_secs(),
                     stderr_said(stderr_drain, &stderr_tail).await
                 );
                 tracing::error!(target: "host_runtime", error = %msg, "[CartridgeHostRuntime] HELLO timed out");
@@ -3603,23 +3630,19 @@ impl CartridgeHostRuntime {
 
         // Verify identity — proves the protocol stack works end-to-end.
         //
-        // Bounded by a hard timeout so a cartridge that handshakes
+        // Within the start's deadline, so a cartridge that handshakes
         // successfully but then fails to respond to the identity
         // probe (because its IdentityOp dispatch is broken, its
         // frame writer wedged, or it crashed mid-flight) is
-        // diagnosed and quarantined immediately instead of holding
-        // up `spawn_cartridge` indefinitely. Without this,
+        // diagnosed and quarantined instead of holding up
+        // `spawn_cartridge` indefinitely. Without this,
         // `spawn_cartridge.await` from the cap-dispatch path would
         // never return, the entire host event loop would stall on
         // that one REQ, and every subsequent REQ — even to other
         // cartridges — would queue forever.
-        const PER_CARTRIDGE_IDENTITY_TIMEOUT: std::time::Duration =
-            std::time::Duration::from_secs(15);
-        let id_outcome = tokio::time::timeout(
-            PER_CARTRIDGE_IDENTITY_TIMEOUT,
-            verify_identity(&mut reader, &mut writer),
-        )
-        .await;
+        let greeted = Instant::now();
+        let id_outcome =
+            tokio::time::timeout_at(start_deadline, verify_identity(&mut reader, &mut writer)).await;
         match id_outcome {
             Ok(Ok(())) => {}
             Ok(Err(e)) => {
@@ -3642,9 +3665,9 @@ impl CartridgeHostRuntime {
             }
             Err(_) => {
                 let msg = format!(
-                    "Cartridge '{}' identity verification timed out after {:?} — cartridge handshaked but did not respond to the identity REQ. Permanently quarantining.",
+                    "Cartridge '{}' greeted its host but did not answer the identity check within {} s of starting, so it was stopped",
                     self.cartridges[cartridge_idx].path.display(),
-                    PER_CARTRIDGE_IDENTITY_TIMEOUT
+                    CARTRIDGE_START_TIMEOUT.as_secs()
                 );
                 tracing::error!(
                     target: "host_runtime",
@@ -3659,6 +3682,17 @@ impl CartridgeHostRuntime {
                 return Err(AsyncHostError::Protocol(msg));
             }
         }
+
+        let ready = Instant::now();
+        tracing::debug!(
+            target: "host_runtime",
+            "[CartridgeHostRuntime] cartridge '{}' started in {} ms: before its process {} ms, greeting {} ms, identity check {} ms",
+            self.cartridges[cartridge_idx].path.display(),
+            ready.duration_since(began).as_millis(),
+            spawned.duration_since(began).as_millis(),
+            greeted.duration_since(spawned).as_millis(),
+            ready.duration_since(greeted).as_millis(),
+        );
 
         // Start writer task
         let (writer_tx, writer_rx) = mpsc::unbounded_channel::<Frame>();
@@ -5054,10 +5088,10 @@ mod tests {
         send_handle.await.unwrap();
     }
 
-    /// What a host did with one REQ for a bundled cartridge: the ERR it
+    /// What a host did with one REQ for its first cartridge: the ERR it
     /// answered the request with (code, message), if any; how its run ended;
     /// and the cartridge's record afterwards.
-    struct BundledStart {
+    struct FirstRequest {
         answered: Option<(String, String)>,
         run: Result<(), String>,
         record: InstalledCartridgeRecord,
@@ -5066,7 +5100,7 @@ mod tests {
 
     /// Register a bundled cartridge whose entry point cannot be started, held
     /// to `recorded`, send one REQ for its cap, and answer what the host did.
-    async fn start_bundled(recorded: impl Fn(&std::path::Path) -> String) -> BundledStart {
+    async fn start_bundled(recorded: impl Fn(&std::path::Path) -> String) -> FirstRequest {
         let cartridge_dir = tempfile::tempdir().unwrap();
         std::fs::write(
             cartridge_dir.path().join("cartridge.json"),
@@ -5092,7 +5126,13 @@ mod tests {
         // Registration takes the recorded hash as the cartridge's identity
         // rather than hashing the directory.
         assert_eq!(runtime.cartridges[0].installed_cartridge_record().unwrap().sha256, recorded);
+        first_request(runtime, "cap:in=\"media:void\";test;out=\"media:void\"").await
+    }
 
+    /// Run `runtime` with one REQ for `cap` addressed to its first cartridge,
+    /// until the host answers it with an ERR or ends: what it answered, how
+    /// its run ended, and what it records and advertises of the cartridge.
+    async fn first_request(mut runtime: CartridgeHostRuntime, cap: &'static str) -> FirstRequest {
         let (relay_rt_read, relay_eng_write) = crate::bifaci::local_socket::UnixStream::pair().unwrap();
         let (relay_eng_read, relay_rt_write) = crate::bifaci::local_socket::UnixStream::pair().unwrap();
         let (rt_read_half, _) = relay_rt_read.into_split();
@@ -5107,7 +5147,7 @@ mod tests {
                 let mut seq = SeqAssigner::new();
                 let mut writer = FrameWriter::new(eng_write_half);
                 let mut reader = FrameReader::new(eng_read_half);
-                let mut req = Frame::req(req_id.clone(), "cap:in=\"media:void\";test;out=\"media:void\"", vec![], "text/plain");
+                let mut req = Frame::req(req_id.clone(), cap, vec![], "text/plain");
                 target_0.stamp(&mut req);
                 req.routing_id = Some(MessageId::Uint(1));
                 seq.assign(&mut req);
@@ -5137,7 +5177,7 @@ mod tests {
             .into_iter()
             .next()
             .expect("the cartridge stays in the inventory");
-        BundledStart { answered, run, record, advertised }
+        FirstRequest { answered, run, record, advertised }
     }
 
     // TEST1962: a host holds a bundled cartridge to its recorded hash when it
@@ -5172,12 +5212,49 @@ mod tests {
         // fails here only because the fixture is not a program.
         let unchanged =
             start_bundled(|dir| crate::bifaci::cartridge_json::hash_cartridge_directory(dir).unwrap()).await;
-        assert!(unchanged.answered.is_none(), "an unchanged cartridge must pass the check: {:?}", unchanged.answered);
-        let said = unchanged.run.expect_err("the fixture cannot be started");
+        let (code, said) = unchanged.answered.expect("a cartridge that cannot be started answers its request");
+        assert_eq!(code, "CARTRIDGE_UNAVAILABLE", "an unchanged cartridge passes the check: {said}");
         assert!(
             said.to_lowercase().contains("spawn") || said.contains("permission") || said.contains("Exec"),
             "an unchanged cartridge must be started: {said}"
         );
+        assert!(unchanged.run.is_ok(), "a cartridge that cannot be started does not take the host down: {:?}", unchanged.run);
+    }
+
+    // TEST1714: a cartridge that ends while it starts, before it greets its
+    // host, is said to have: the request that started it is answered
+    // CARTRIDGE_UNAVAILABLE with how the process ended and what it wrote on
+    // stderr, the failure is recorded against the cartridge and advertised,
+    // and the host goes on.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test1714_a_cartridge_that_ends_while_starting_answers_its_request_with_how() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let entry = dir.path().join("endingcartridge");
+        std::fs::write(&entry, b"#!/bin/sh\necho 'the model file is missing' >&2\nexit 3\n").unwrap();
+        std::fs::set_permissions(&entry, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut runtime = policed_host();
+        let cap = "cap:in=\"media:void\";test;out=\"media:void\"";
+        runtime.register_cartridge(
+            &entry,
+            None,
+            "endingcartridge",
+            "1.0.0",
+            crate::bifaci::cartridge_repo::CartridgeChannel::Release,
+            None,
+            &cap_groups_from_urns(&[cap]),
+        );
+
+        let ended = first_request(runtime, cap).await;
+        let (code, message) = ended.answered.expect("the request that started it is answered");
+        assert_eq!(code, "CARTRIDGE_UNAVAILABLE", "{message}");
+        assert!(message.contains("ended while starting (exit code 3)"), "how it ended is said: {message}");
+        assert!(message.contains("stderr:\nthe model file is missing"), "what it wrote is quoted: {message}");
+        assert!(ended.run.is_ok(), "the host goes on: {:?}", ended.run);
+        let error = ended.advertised.attachment_error.expect("the failure is advertised");
+        assert_eq!(error.kind, CartridgeAttachmentErrorKind::HandshakeFailed);
+        assert_eq!(error.message, message, "the inventory says what the request was told");
     }
 
     // TEST416: Attach cartridge performs HELLO handshake, extracts manifest, updates capabilities

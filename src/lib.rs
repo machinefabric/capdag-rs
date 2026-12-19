@@ -255,7 +255,7 @@ pub use bifaci::relay::{RelayMaster, RelaySlave};
 pub use bifaci::peer_hold::{PeerHoldBound, PeerProvider, PeerProvision, PeerRefusal};
 pub use bifaci::relay_switch::{
     CartridgeAttachmentError, CartridgeAttachmentErrorKind, CartridgeLifecycle,
-    InstalledCartridgeRecord, MasterHealthStatus, RelayNotifyCapabilitiesPayload, RelaySwitch,
+    InstalledCartridgeRecord, MasterHealthStatus, NotReady, RelayNotifyCapabilitiesPayload, RelaySwitch,
     RelaySwitchError, RelaySwitchProtocolStats,
 };
 

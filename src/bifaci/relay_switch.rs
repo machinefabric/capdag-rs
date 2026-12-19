@@ -478,6 +478,54 @@ pub struct InstalledCartridgeRecord {
     pub lifecycle: CartridgeLifecycle,
 }
 
+/// How long a cartridge's answer to the identity probe is waited for once it
+/// is running.
+const IDENTITY_PROBE_ANSWER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// How long the identity probe of a master waits for its echo. The probe is
+/// addressed to a cartridge, and a host starts a cartridge that is not running
+/// to answer it, so the probe waits as long as the host gives a start
+/// ([`CARTRIDGE_START_TIMEOUT`](crate::bifaci::host_runtime::CARTRIDGE_START_TIMEOUT))
+/// and then for the answer. A start that fails is answered at once, with the
+/// host's reason, well within it.
+pub(crate) const IDENTITY_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
+    crate::bifaci::host_runtime::CARTRIDGE_START_TIMEOUT.as_secs() + IDENTITY_PROBE_ANSWER_TIMEOUT.as_secs(),
+);
+
+/// Why a wait for a cartridge, or for a cap, ended without it being ready to
+/// take a request ([`RelaySwitch::wait_for_cartridge`],
+/// [`RelaySwitch::wait_for_cap`]). Each is known as soon as it holds, except
+/// [`StillStarting`](Self::StillStarting), which is what the wait's bound says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotReady {
+    /// The cartridge could not be started or attached: the host's reason.
+    CartridgeFailed { cartridge: String, reason: String },
+    /// The host the cartridge is on failed its identity check, or its
+    /// connection ended.
+    HostFailed { host: String, reason: String },
+    /// No cartridge on the switch provides it, and none is still starting.
+    NotProvided,
+    /// It was still starting when the wait's bound ran out.
+    StillStarting { waited: std::time::Duration },
+}
+
+impl std::fmt::Display for NotReady {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NotReady::CartridgeFailed { cartridge, reason } => {
+                write!(f, "the cartridge '{cartridge}' could not be started: {reason}")
+            }
+            NotReady::HostFailed { host, reason } => {
+                write!(f, "the cartridge host '{host}' could not be used: {reason}")
+            }
+            NotReady::NotProvided => write!(f, "no cartridge provides it"),
+            NotReady::StillStarting { waited } => {
+                write!(f, "its cartridge was still starting after {} s", waited.as_secs())
+            }
+        }
+    }
+}
+
 /// The REQ meta key the switch names the cartridge a call is addressed to
 /// under ([`CartridgeAddress::to_meta`]). Only the switch writes it, and the
 /// host that receives the REQ delivers it to that cartridge.
@@ -788,6 +836,17 @@ struct MasterConnection {
     host_protocol_stats: RwLock<Option<crate::bifaci::host_runtime::HostProtocolStats>>,
     /// Connection health status
     healthy: AtomicBool,
+    /// Whether the runtime identity probe of this master is queued or running:
+    /// it is unhealthy because it has not been verified yet, not because it
+    /// failed. Set with the probe's queueing and cleared once its outcome has
+    /// been written to `healthy` and `last_error`, so a waiter that sees it
+    /// clear sees that outcome.
+    probe_pending: AtomicBool,
+    /// Whether a RelayNotify has come from this connection's host since it
+    /// attached: until one has, the switch knows only what the connection's
+    /// opening said, which for a host that has just been given its cartridges
+    /// is nothing yet.
+    heard_from_host: AtomicBool,
     /// Reader task handle. `Mutex<Option<…>>` so reattach can swap
     /// it under a `read()` lock on the masters Vec — keeping the
     /// hot dispatch path unblocked during a registration. The
@@ -1438,6 +1497,8 @@ impl RelaySwitch {
                 installed_cartridges: RwLock::new(payload.installed_cartridges),
                 host_protocol_stats: RwLock::new(payload.host_protocol_stats),
                 healthy: AtomicBool::new(true),
+                probe_pending: AtomicBool::new(false),
+                heard_from_host: AtomicBool::new(false),
                 reader_handle: Mutex::new(None), // Spawned in phase 2
                 connected_at: std::sync::Mutex::new(Instant::now()),
                 last_error: RwLock::new(None),
@@ -1710,6 +1771,7 @@ impl RelaySwitch {
                         drop(masters);
                         switch.rebuild_cap_table().await;
                         switch.rebuild_capabilities().await;
+                        switch.settle_probe(master_idx).await;
                         info!(
                             target: "relay_switch",
                             master_idx = master_idx,
@@ -1737,6 +1799,7 @@ impl RelaySwitch {
                         drop(masters);
                         switch.rebuild_cap_table().await;
                         switch.rebuild_capabilities().await;
+                        switch.settle_probe(master_idx).await;
                     }
                 }
             }
@@ -2015,63 +2078,183 @@ impl RelaySwitch {
         self.expected_master_count.store(expected, Ordering::SeqCst);
     }
 
-    /// Wait until a master advertises a cap that is dispatchable for
-    /// the given request URN, or until `timeout` elapses. Returns the
-    /// master index on success, or `None` on timeout.
-    ///
-    /// This is the synchronization point between async master setup
-    /// (where a RelayNotify with real caps lands some time after the
-    /// master is added) and a synchronous-feeling caller that wants
-    /// to invoke `execute_cap` and have it route to the right master.
-    /// Without this wait, callers race the RelayNotify and observe
-    /// an empty cap table.
-    pub async fn wait_for_cap(&self, request: &crate::CapUrn, timeout: std::time::Duration) -> Option<usize> {
-        let started = std::time::Instant::now();
+    /// Mark a master's runtime identity probe done: its outcome is already in
+    /// `healthy` and `last_error`.
+    async fn settle_probe(&self, master_idx: usize) {
+        if let Some(master) = self.masters.read().await.get(master_idx) {
+            master.probe_pending.store(false, Ordering::SeqCst);
+        }
+    }
+
+    /// Wait until the host behind master `master_idx` has said what it holds:
+    /// a RelayNotify of its own has been applied, or its connection has ended.
+    /// A host given its cartridges as it is attached says so in its first
+    /// RelayNotify, which comes after the connection's opening; until it has,
+    /// no question about its cartridges or caps has an answer. Both outcomes
+    /// are certain to come — the host sends its RelayNotify as it starts, and
+    /// a host that ends closes its connection — so this has no clock.
+    pub async fn wait_for_host(&self, master_idx: usize) -> Result<(), NotReady> {
         loop {
-            if let Some(idx) = self.find_master_for_cap(request, None).await {
-                return Some(idx);
-            }
-            if started.elapsed() >= timeout {
-                return None;
+            {
+                let masters = self.masters.read().await;
+                let master = masters.get(master_idx).ok_or_else(|| NotReady::HostFailed {
+                    host: format!("#{master_idx}"),
+                    reason: format!("the switch has no master {master_idx}"),
+                })?;
+                if master.heard_from_host.load(Ordering::SeqCst) {
+                    return Ok(());
+                }
+                let ended = master.reader_handle.lock().await.as_ref().is_none_or(|h| h.is_finished());
+                if ended {
+                    let reason = master.last_error.read().await.clone();
+                    return Err(NotReady::HostFailed {
+                        host: master.id.clone(),
+                        reason: reason.unwrap_or_else(|| "its connection ended before it said what it holds".to_string()),
+                    });
+                }
             }
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
     }
 
+    /// Wait until a master advertises a cap that is dispatchable for the given
+    /// request URN, and return that master's index.
+    ///
+    /// This is the synchronization point between async master setup (where a
+    /// RelayNotify with real caps lands some time after the master is added,
+    /// and the master's identity probe starts a cartridge) and a caller that
+    /// wants to invoke `execute_cap` and have it route to the right master.
+    ///
+    /// The wait goes on only while some master's identity probe is pending —
+    /// a cartridge is being started and checked. Once none is, the answer is
+    /// known at once: the cap is served, or [`NotReady`] says why not — the
+    /// cartridge that would provide it could not be started, its host failed,
+    /// or nothing provides it. `timeout` bounds the wait on a start, and is at
+    /// least [`IDENTITY_PROBE_TIMEOUT`] for the probe's verdict to come first.
+    pub async fn wait_for_cap(
+        &self,
+        request: &crate::CapUrn,
+        timeout: std::time::Duration,
+    ) -> Result<usize, NotReady> {
+        let started = std::time::Instant::now();
+        loop {
+            if let Some(idx) = self.find_master_for_cap(request, None).await {
+                return Ok(idx);
+            }
+            let probing = {
+                let masters = self.masters.read().await;
+                masters.iter().any(|m| m.probe_pending.load(Ordering::SeqCst))
+            };
+            if !probing {
+                return Err(self.why_no_provider(request).await);
+            }
+            if started.elapsed() >= timeout {
+                return Err(NotReady::StillStarting { waited: timeout });
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }
+
+    /// Why no healthy master serves `request`, once no probe is pending: a
+    /// cartridge declaring a cap that serves it could not be started, or the
+    /// host holding it failed; otherwise nothing provides it.
+    async fn why_no_provider(&self, request: &crate::CapUrn) -> NotReady {
+        let masters = self.masters.read().await;
+        for master in masters.iter() {
+            for cartridge in master.installed_cartridges.read().await.iter() {
+                let caps: Vec<crate::CapUrn> = cartridge
+                    .cap_groups
+                    .iter()
+                    .flat_map(|group| group.caps.iter().map(|cap| cap.urn.clone()))
+                    .collect();
+                if crate::CapUrn::select_route(&caps, request, None).is_none() {
+                    continue;
+                }
+                if let Some(error) = &cartridge.attachment_error {
+                    return NotReady::CartridgeFailed {
+                        cartridge: cartridge.id.clone(),
+                        reason: error.message.clone(),
+                    };
+                }
+                if !master.healthy.load(Ordering::SeqCst) {
+                    return NotReady::HostFailed {
+                        host: master.id.clone(),
+                        reason: master
+                            .last_error
+                            .read()
+                            .await
+                            .clone()
+                            .unwrap_or_else(|| "it is not healthy".to_string()),
+                    };
+                }
+            }
+        }
+        NotReady::NotProvided
+    }
+
     /// Wait until a healthy master reports the cartridge `cartridge_id`, so a
     /// request can be addressed to it
     /// ([`register_external_request_for_cartridge`](Self::register_external_request_for_cartridge)),
-    /// or until `timeout` elapses. Returns the master index on success, or
-    /// `None` on timeout.
+    /// and return that master's index.
     ///
     /// A cartridge appears in its master's inventory when the master
     /// advertises it, which can be before the master passes its identity
     /// probe; until it does, a request addressed to the cartridge is refused
-    /// as going to an unhealthy master. This waits for both.
+    /// as going to an unhealthy master. This waits for both, and only while
+    /// a master listing the cartridge has its probe pending: a cartridge the
+    /// host could not start, a master whose probe failed, and a cartridge no
+    /// master lists end the wait at once with what [`NotReady`] says.
+    /// `timeout` bounds the wait on a start, as in [`wait_for_cap`](Self::wait_for_cap).
     pub async fn wait_for_cartridge(
         &self,
         cartridge_id: &str,
         timeout: std::time::Duration,
-    ) -> Option<usize> {
+    ) -> Result<usize, NotReady> {
         let started = std::time::Instant::now();
         loop {
             {
                 let masters = self.masters.read().await;
+                let mut starting = false;
+                let mut failure: Option<NotReady> = None;
                 for (idx, master) in masters.iter().enumerate() {
-                    if master.healthy.load(Ordering::SeqCst)
-                        && master
-                            .installed_cartridges
-                            .read()
-                            .await
-                            .iter()
-                            .any(|c| c.id == cartridge_id)
-                    {
-                        return Some(idx);
+                    let cartridges = master.installed_cartridges.read().await;
+                    let listed: Vec<&InstalledCartridgeRecord> =
+                        cartridges.iter().filter(|c| c.id == cartridge_id).collect();
+                    if listed.is_empty() {
+                        continue;
                     }
+                    if listed.iter().any(|c| c.attachment_error.is_none()) {
+                        if master.healthy.load(Ordering::SeqCst) {
+                            return Ok(idx);
+                        }
+                        if master.probe_pending.load(Ordering::SeqCst) {
+                            starting = true;
+                        } else if failure.is_none() {
+                            failure = Some(NotReady::HostFailed {
+                                host: master.id.clone(),
+                                reason: master
+                                    .last_error
+                                    .read()
+                                    .await
+                                    .clone()
+                                    .unwrap_or_else(|| "it is not healthy".to_string()),
+                            });
+                        }
+                    } else if failure.is_none() {
+                        let reason = listed
+                            .iter()
+                            .find_map(|c| c.attachment_error.as_ref())
+                            .map(|error| error.message.clone())
+                            .expect("a listed cartridge with no attachable record has an attachment error");
+                        failure = Some(NotReady::CartridgeFailed { cartridge: cartridge_id.to_string(), reason });
+                    }
+                }
+                if !starting {
+                    return Err(failure.unwrap_or(NotReady::NotProvided));
                 }
             }
             if started.elapsed() >= timeout {
-                return None;
+                return Err(NotReady::StillStarting { waited: timeout });
             }
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
@@ -2882,7 +3065,7 @@ impl RelaySwitch {
         use crate::standard::caps::CAP_IDENTITY;
         use std::time::Duration;
 
-        const RUNTIME_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+        const RUNTIME_PROBE_TIMEOUT: Duration = IDENTITY_PROBE_TIMEOUT;
 
         // Build (xid, rid) and a one-shot response channel keyed by
         // them. The frame loop's request-table channel lookup
@@ -3359,7 +3542,6 @@ impl RelaySwitch {
         // trigger a rebuild. With the timeout, identity failure / hang
         // surfaces as a hard error with a typed message — exposed,
         // not hidden.
-        const IDENTITY_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
         let mut identity_failure: Option<String> = None;
         if let Some(target) = identity_probe_target(&payload.installed_cartridges) {
             let probe_started_at = std::time::Instant::now();
@@ -3511,6 +3693,8 @@ impl RelaySwitch {
                     installed_cartridges: RwLock::new(payload.installed_cartridges),
                     host_protocol_stats: RwLock::new(payload.host_protocol_stats),
                     healthy: AtomicBool::new(healthy_at_register),
+                    probe_pending: AtomicBool::new(false),
+                    heard_from_host: AtomicBool::new(false),
                     reader_handle: Mutex::new(Some(reader_handle)),
                     connected_at: std::sync::Mutex::new(Instant::now()),
                     last_error: RwLock::new(identity_failure.clone()),
@@ -3545,6 +3729,8 @@ impl RelaySwitch {
                 *slot.installed_cartridges.write().await = payload.installed_cartridges;
                 *slot.host_protocol_stats.write().await = payload.host_protocol_stats;
                 slot.healthy.store(healthy_at_register, Ordering::SeqCst);
+                slot.probe_pending.store(false, Ordering::SeqCst);
+                slot.heard_from_host.store(false, Ordering::SeqCst);
                 *slot.last_error.write().await = identity_failure.clone();
                 *slot.retirement.lock().expect("retirement mutex poisoned") = retirement;
                 {
@@ -4645,11 +4831,13 @@ impl RelaySwitch {
                         *master.limits.write().await = new_limits;
                         if probe_required {
                             master.healthy.store(false, Ordering::SeqCst);
+                            master.probe_pending.store(true, Ordering::SeqCst);
                             *master.last_error.write().await = Some(
                                 "runtime identity probe pending — caps held back from routing"
                                     .to_string(),
                             );
                         }
+                        master.heard_from_host.store(true, Ordering::SeqCst);
                     }
                 }
 
