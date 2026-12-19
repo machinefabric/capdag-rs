@@ -86,6 +86,9 @@ pub struct RunWatch {
     pub key: RunKey,
     /// What the run is of: its input file, or the machine.
     pub label: String,
+    /// How many steps its machine has: every cap it runs, a map's body's
+    /// among them. A map is one row, however many steps its body holds.
+    pub steps: usize,
     pub rows: Vec<Row>,
     pub logs: Vec<LogLine>,
     pub notes: Vec<NoteLine>,
@@ -145,11 +148,13 @@ impl Watch {
     pub fn add_run(&mut self, key: RunKey, label: String, strand: &StrandPlan, registry: &FabricRegistry) -> CliResult<()> {
         let now = Instant::now();
         let rows = rows_of(&strand.plan, &strand.node_names, registry, now)?;
+        let steps = strand.plan.nodes.values().filter(|node| node.is_cap()).count();
         self.runs.insert(
             key,
             RunWatch {
                 key,
                 label,
+                steps,
                 rows,
                 logs: Vec::new(),
                 notes: Vec::new(),
