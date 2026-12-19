@@ -2,7 +2,7 @@
 
 Generated from the test catalogue. Edit the tests, not this file.
 
-2173 tests: 2164 numbered, 9 unnumbered.
+2174 tests: 2165 numbered, 9 unnumbered.
 
 ## Numbered
 
@@ -2172,6 +2172,7 @@ Generated from the test catalogue. Edit the tests, not this file.
 | TEST24613 | capdag/capdag-rs | rust | `test24613_a_machine_can_be_emptied_by_an_edit_and_by_an_undo` | tuikit/tests/tui_session.rs:591 | TEST24613: a machine's last step can be taken away, and a new machine's first step undone: the machine is then empty, as a new one is, and a step is added to it again. |
 | TEST24614 | capdag/capdag-rs | rust | `test24614_a_narrow_footer_keeps_the_way_out` | tuikit/tests/tui_session.rs:610 | TEST24614: on a narrow terminal the footer holds whole keys only, and still names the card of keys and the way out. |
 | TEST24615 | capdag/capdag-rs | rust | `test24615_the_commands_and_the_card_offer_only_what_acts` | tuikit/tests/tui_session.rs:622 | TEST24615: the commands and the card of keys offer only what acts too: a view's name nothing that changes the machine, and an editor's nothing that needs a step while none is focused. |
+| TEST24616 | capdag/capdag-rs | rust | `test24616_cartridge_list_keeps_versions_in_one_column` | tuikit/tests/journeys.rs:232 | TEST24616: `cartridge list` keeps each cartridge's version, and its state, in one column, whatever the length of its name or version: on a colour terminal as on pipes. Names of 13, 15 and 28 characters, and versions of 6 to 13, are listed; every row's version and state start where the others' do, as a person reads them on the screen and in what stdout holds. |
 
 ## Unnumbered
 
