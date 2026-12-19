@@ -59,7 +59,7 @@ pub enum Key {
 pub enum Shower {
     Live(LiveView),
     Plain(PlainLines),
-    Json,
+    Json(JsonRecords),
     /// No progress: the summary, and what the run's steps log.
     Quiet(Style),
     /// A lookup's run (a model search, the models listed): nothing of it is
@@ -73,7 +73,7 @@ impl Shower {
     pub fn new(term: &Term, choice: Option<ProgressChoice>) -> CliResult<Self> {
         let Some(choice) = choice else { return Ok(Shower::Silent) };
         if term.json {
-            return Ok(Shower::Json);
+            return Ok(Shower::Json(JsonRecords::default()));
         }
         Ok(match choice {
             ProgressChoice::None => Shower::Quiet(term.style),
@@ -144,9 +144,9 @@ impl Shower {
                 }
                 lines.changed(run, changed);
             }
-            Shower::Json => {
-                if let Some(index) = changed.row {
-                    emit_record(&row_record(run, index));
+            Shower::Json(records) => {
+                if let Some(record) = changed.row.and_then(|index| records.step(run, index)) {
+                    emit_record(&record);
                 }
                 if let Some(log) = changed.log.map(|index| &run.logs[index]) {
                     emit_record(&serde_json::json!({
@@ -167,7 +167,7 @@ impl Shower {
         match self {
             Shower::Live(view) => view.say(line),
             Shower::Plain(_) | Shower::Quiet(_) | Shower::Silent => eprintln!("{line}"),
-            Shower::Json => emit_record(&record),
+            Shower::Json(_) => emit_record(&record),
         }
     }
 
@@ -210,7 +210,7 @@ impl Shower {
         let named: &[String] = if names_outputs { outputs } else { &[] };
         match self {
             Shower::Silent => {}
-            Shower::Json => {
+            Shower::Json(_) => {
                 let (outcome, elapsed) = run.ended.clone().expect("a run is shown ended once it is");
                 emit_record(&serde_json::json!({
                     "type": "run_finished",
@@ -374,6 +374,29 @@ pub fn note_record(key: RunKey, note: &NoteLine) -> serde_json::Value {
             "type": "narrowed", "run": key.run, "strand": key.strand,
             "alias": alias, "cap": cap, "cap_urn": cap_urn, "token": token,
         }),
+    }
+}
+
+/// A `step` record for a row each time what it says changes: a signal that
+/// touches a row without changing its state, progress or items (a log line,
+/// a progress figure said again) writes nothing.
+#[derive(Default)]
+pub struct JsonRecords {
+    /// The record last written of each row.
+    written: HashMap<(RunKey, usize), serde_json::Value>,
+}
+
+impl JsonRecords {
+    /// The record a change to row `index` writes, if it says something the
+    /// last one of that row did not.
+    fn step(&mut self, run: &RunWatch, index: usize) -> Option<serde_json::Value> {
+        let record = row_record(run, index);
+        let key = (run.key, index);
+        if self.written.get(&key) == Some(&record) {
+            return None;
+        }
+        self.written.insert(key, record.clone());
+        Some(record)
     }
 }
 
@@ -831,6 +854,45 @@ mod tests {
         let closed = block(&watch);
         assert!(closed.iter().all(|line| !line.contains("is live") && !line.contains("until mic")), "{closed:?}");
         assert_eq!(closed.last().unwrap(), "Ctrl-C stop · Ctrl-C twice abort · l log · ↑↓ step");
+    }
+
+    // TEST8981: under --json a step record is written each time what it
+    // says changes and at no other time: the start the executor reports and
+    // the cartridge's own progress 0 after it, a keepalive repeating 50%, and
+    // a warning the step logs, write one record each for what is new.
+    #[tokio::test]
+    async fn test8981_json_writes_a_step_record_only_when_it_changes() {
+        let (mut watch, key, _) = live_transcription().await;
+        let transcribe = token(&watch, key, "transcribe-candle");
+        let warning = capdag::orchestrator::observe::RunEvent {
+            key,
+            signal: capdag::orchestrator::observe::RunSignal::Log(capdag::PipelineLogRecord {
+                step_token_id: Some(transcribe.parse().expect("a step token")),
+                cap_urn: None,
+                level: "warn".into(),
+                attribution_class: capdag::failure::AttributionClass::Input,
+                message: "the window is short".into(),
+                meta: None,
+                body_index: None,
+                arg_urn: None,
+            }),
+        };
+        let mut records = JsonRecords::default();
+        let mut written: Vec<(String, f64)> = Vec::new();
+        let events = [0.0, 0.0, 0.05, 0.5, 0.5, 0.5]
+            .into_iter()
+            .map(|value| progress(key, &transcribe, value))
+            .chain([warning])
+            .chain([progress(key, &transcribe, 0.5), progress(key, &transcribe, 1.0)]);
+        for event in events {
+            let changed = watch.apply(&event).expect("the signal folds in");
+            let run = &watch.runs[&key];
+            if let Some(record) = changed.row.and_then(|index| records.step(run, index)) {
+                written.push((record["state"].as_str().unwrap().to_string(), record["progress"].as_f64().unwrap()));
+            }
+        }
+        let said: Vec<(&str, f64)> = written.iter().map(|(state, progress)| (state.as_str(), *progress)).collect();
+        assert_eq!(said, [("running", 0.0), ("running", 0.05f32 as f64), ("running", 0.5), ("done", 1.0)]);
     }
 
     // TEST20117: the progress bar fills in proportion and states the percent,

@@ -5,6 +5,8 @@ exit: 0
 <work>/say · 2.w.txt
 <work>/say · 3.w.txt
 --- stderr ---
+[1/2] say    0%
+[2/2] words    0%
 [1/2] say  done
 [2/2] words  done
 ✓ say.machine  2 steps · <time>

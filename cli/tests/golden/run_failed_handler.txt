@@ -2,6 +2,7 @@ $ capdag run fails.machine in.txt --dev-bin <cartridge>
 exit: 1
 --- stdout ---
 --- stderr ---
+[1/1] fail    0%
 ✗ in.txt  1 step · <time> · failed
   fail failed
 error: fail failed
