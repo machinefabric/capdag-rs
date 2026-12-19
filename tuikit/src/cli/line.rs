@@ -1008,6 +1008,21 @@ impl<'a> World<'a> {
         }
     }
 
+    /// The caps a cartridge on this machine provides: the bundled
+    /// cartridges, the `--dev-bin` binaries, and the cartridges installed for
+    /// the user, from the registry or as dev cartridges. A cap none of them
+    /// provides is one a run needs a cartridge download for.
+    async fn caps_here(&mut self) -> CliResult<Vec<CapUrn>> {
+        let mut here: Vec<CapUrn> = super::cartridge::bundled_caps(self.ctx).await?;
+        here.extend(self.dev_caps()?);
+        for found in super::cartridge::installed(self.ctx).await? {
+            if let capdag::cartridge_discovery::DiscoveredCartridge::Directory { cap_groups, .. } = found {
+                here.extend(cap_groups.iter().flat_map(|g| g.caps.iter().map(|c| c.urn.clone())));
+            }
+        }
+        Ok(here)
+    }
+
     /// What running machine `m` needs: each cap of it no bundled cartridge,
     /// `--dev-bin` binary, dev cartridge or installed cartridge provides, and
     /// the registry's cartridges that do. Without the network
@@ -1020,13 +1035,7 @@ impl<'a> World<'a> {
             return Ok(Needs::default());
         };
         let caps = resolved.caps.clone();
-        let mut here: Vec<CapUrn> = super::cartridge::bundled_caps(self.ctx).await?;
-        here.extend(self.dev_caps()?);
-        for found in super::cartridge::installed(self.ctx).await? {
-            if let capdag::cartridge_discovery::DiscoveredCartridge::Directory { cap_groups, .. } = found {
-                here.extend(cap_groups.iter().flat_map(|g| g.caps.iter().map(|c| c.urn.clone())));
-            }
-        }
+        let here = self.caps_here().await?;
         let missing_caps: Vec<CapUrn> =
             caps.into_iter().filter(|cap| !here.iter().any(|provided| provided.is_equivalent(cap))).collect();
         if missing_caps.is_empty() || self.ctx.offline {
@@ -1130,11 +1139,11 @@ impl<'a> World<'a> {
             Err(p::PlanError::SourceNotAFileType { sources }) => return Err(no_source(&sources)),
             Err(e) => return Err(CliError::failed("no machine could be planned").context(e.to_string())),
         };
-        let bundled = super::cartridge::bundled_caps(self.ctx).await?;
+        let here = self.caps_here().await?;
         let mut machines = Vec::with_capacity(outcome.candidates.len());
         let mut described = Vec::with_capacity(outcome.candidates.len());
         for candidate in &outcome.candidates {
-            let shown = describe(&self.registry, &bundled, candidate).await?;
+            let shown = describe(&self.registry, &here, candidate).await?;
             let m = self.tables.add_machine(MachineEntry::Inline(shown.notation.replace('\n', "")));
             machines.push(m);
             described.push(shown);
@@ -1634,9 +1643,9 @@ fn allowed_values(validations: &[p::ShapeValidation]) -> Option<Vec<String>> {
 }
 
 /// A planned machine, as it is listed: in alias form, with its step count and
-/// whether a step runs a model or needs a cartridge download. `bundled` is
-/// every cap the bundled cartridges provide.
-async fn describe(registry: &Arc<FabricRegistry>, bundled: &[CapUrn], candidate: &p::PlanCandidate) -> CliResult<Described> {
+/// whether a step runs a model or needs a cartridge download. `here` is
+/// every cap a cartridge on this machine provides.
+async fn describe(registry: &Arc<FabricRegistry>, here: &[CapUrn], candidate: &p::PlanCandidate) -> CliResult<Described> {
     let machine = capdag::machine::parse_machine_async(&candidate.notation, registry)
         .await
         .map_err(|e| CliError::failed("a planned machine could not be read back").context(e.to_string()))?;
@@ -1652,7 +1661,7 @@ async fn describe(registry: &Arc<FabricRegistry>, bundled: &[CapUrn], candidate:
                 .model_spec_arg()
                 .map_err(|e| CliError::failed("a planned machine could not be described").context(e.to_string()))?
                 .is_some();
-            downloads |= !bundled.iter().any(|b| b.is_equivalent(&edge.cap_urn));
+            downloads |= !here.iter().any(|provided| provided.is_equivalent(&edge.cap_urn));
         }
     }
     Ok(Described {
