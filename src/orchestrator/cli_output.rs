@@ -681,6 +681,52 @@ mod tests {
         assert_eq!(error.unsaved[0].content, UnsavedContent::Bytes(b"# summary".to_vec()));
     }
 
+    // TEST24407: with stdout a terminal and no --output, a single result that
+    // is text — its media declares a text encoding — is still written raw to
+    // stdout, for the person to read, and no file is made.
+    #[test]
+    fn test24407_a_text_result_is_written_raw_to_a_terminal() {
+        let result = result_of(vec![terminal("output", "media:enc=utf8;summary", false, vec![b"the summary text"])]);
+        let mut stdout: Vec<u8> = Vec::new();
+        let written = emit_terminals(
+            &result,
+            &EmitOptions {
+                output_dir: None,
+                force: false,
+                stdout_is_terminal: true,
+                naming: naming("doc"),
+                output_names: names(),
+            },
+            &mut stdout,
+        )
+        .unwrap();
+        assert!(written.is_empty(), "no file is made: {written:?}");
+        assert_eq!(stdout, b"the summary text");
+    }
+
+    // TEST24408: with stdout a pipe or a file and no --output, a single result
+    // that is not text (a PDF) is written raw to stdout, whatever its kind, and
+    // no file is made: the pipe contract does not depend on the media.
+    #[test]
+    fn test24408_a_binary_result_is_written_raw_to_a_pipe() {
+        let result = result_of(vec![terminal("output", "media:document;ext=pdf", false, vec![b"%PDF-1.7 bound"])]);
+        let mut stdout: Vec<u8> = Vec::new();
+        let written = emit_terminals(
+            &result,
+            &EmitOptions {
+                output_dir: None,
+                force: false,
+                stdout_is_terminal: false,
+                naming: naming("doc"),
+                output_names: names(),
+            },
+            &mut stdout,
+        )
+        .unwrap();
+        assert!(written.is_empty(), "no file is made: {written:?}");
+        assert_eq!(stdout, b"%PDF-1.7 bound");
+    }
+
     // TEST12761: a terminal that was not produced writes nothing — no file,
     // no bytes on stdout — and is not what makes a result "one terminal": a
     // produced terminal beside it still goes to a file, by its contract name.
