@@ -130,21 +130,131 @@ async fn media_named(registry: &capdag::FabricRegistry, name: &str) -> CliResult
     }
 }
 
-async fn show_cap(ctx: &Ctx, registry: &capdag::FabricRegistry, cap: &Cap) -> CliResult<()> {
-    let alias = names::cap(registry, cap)?;
-    let bundled = super::cartridge::bundled_providers(ctx, &cap.urn).await?;
-    let installed: Vec<String> = super::cartridge::installed(ctx)
+/// Where a cap's cartridge is: bundled with capdag, installed, in the
+/// registry, or nowhere.
+enum Provider {
+    /// A bundled cartridge that declares it, as `<id> <version>`.
+    Bundled(String),
+    /// An installed cartridge that declares it, as `<id> <version>`.
+    Installed(String),
+    /// None bundled or installed, and the registry is not asked offline.
+    NotLookedUpOffline,
+    /// The registry's cartridge that declares it, the likeliest of them.
+    Registry(String),
+    /// No cartridge in the registry declares it.
+    Nowhere,
+    /// The registry could not be read: its problem.
+    Unknown(String),
+}
+
+impl Provider {
+    /// The sentence `info` says it in.
+    fn sentence(&self) -> String {
+        match self {
+            Provider::Bundled(cartridge) => format!("Provided by {cartridge}, bundled with capdag."),
+            Provider::Installed(cartridge) => format!("Provided by {cartridge}, installed."),
+            Provider::NotLookedUpOffline => {
+                "Provided by a cartridge that is not installed; it is not looked up offline.".to_string()
+            }
+            Provider::Registry(id) => format!(
+                "Provided by {id}, which is downloaded the first time a run needs it (or: capdag cartridge install {id})."
+            ),
+            Provider::Nowhere => "No cartridge in the registry provides it.".to_string(),
+            Provider::Unknown(problem) => format!("Its cartridge could not be looked up: {problem}"),
+        }
+    }
+}
+
+/// The cartridges a cap's provider is looked for among: the bundled and the
+/// installed, read once for every cap one `info` names, and the registry's,
+/// opened the first time a cap neither declares is looked up.
+struct Cartridges {
+    bundled: Vec<capdag::orchestrator::executor::HostableCartridge>,
+    installed: Vec<capdag::cartridge_discovery::DiscoveredCartridge>,
+    store: tokio::sync::OnceCell<Result<Box<dyn super::host::CartridgeStore>, String>>,
+}
+
+impl Cartridges {
+    async fn read(ctx: &Ctx) -> CliResult<Self> {
+        Ok(Cartridges {
+            bundled: super::cartridge::bundled(ctx).await?,
+            installed: super::cartridge::installed(ctx).await?,
+            store: tokio::sync::OnceCell::new(),
+        })
+    }
+
+    /// The bundled cartridges that declare `urn` itself (`is_equivalent`, the
+    /// relation a run resolves a cap to a cartridge by), as `<id> <version>`.
+    fn bundled_declaring(&self, urn: &capdag::CapUrn) -> Vec<String> {
+        self.bundled
+            .iter()
+            .filter(|cartridge| cartridge.cap_groups.iter().any(|g| g.caps.iter().any(|c| c.urn.is_equivalent(urn))))
+            .map(|cartridge| {
+                let (id, version, _) =
+                    cartridge.identity.as_ref().expect("discovery gives every hostable bundled cartridge its identity");
+                format!("{id} {version}")
+            })
+            .collect()
+    }
+
+    /// The installed cartridges that declare `urn` itself, as `<id> <version>`.
+    fn installed_declaring(&self, urn: &capdag::CapUrn) -> Vec<String> {
+        self.installed
+            .iter()
+            .filter_map(|found| match found {
+                capdag::cartridge_discovery::DiscoveredCartridge::Directory { id, version, cap_groups, .. }
+                    if cap_groups.iter().any(|g| g.caps.iter().any(|c| c.urn.is_equivalent(urn))) =>
+                {
+                    Some(format!("{id} {version}"))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Where the cartridge that declares `urn` is.
+    async fn provider(&self, ctx: &Ctx, urn: &capdag::CapUrn) -> Provider {
+        if let Some(cartridge) = self.bundled_declaring(urn).into_iter().next() {
+            return Provider::Bundled(cartridge);
+        }
+        if let Some(cartridge) = self.installed_declaring(urn).into_iter().next() {
+            return Provider::Installed(cartridge);
+        }
+        if ctx.offline {
+            return Provider::NotLookedUpOffline;
+        }
+        let store = self
+            .store
+            .get_or_init(|| async { super::cartridge::manager(ctx).await.map_err(|e| e.problem) })
+            .await;
+        match store {
+            Ok(store) => match store.providers_of(&urn.to_string()).await.into_iter().next() {
+                Some(id) => Provider::Registry(id),
+                None => Provider::Nowhere,
+            },
+            Err(problem) => Provider::Unknown(problem.clone()),
+        }
+    }
+}
+
+/// The fabric's concrete caps that specialize the abstract cap `cap`, by
+/// name: those a step that names it can run in its place.
+async fn specializations(ctx: &Ctx, registry: &capdag::FabricRegistry, cap: &Cap) -> CliResult<Vec<(String, Cap)>> {
+    let mut found: Vec<(String, Cap)> = ctx
+        .fabric_caps(registry)
         .await?
         .into_iter()
-        .filter_map(|found| match found {
-            capdag::cartridge_discovery::DiscoveredCartridge::Directory { id, version, cap_groups, .. }
-                if cap_groups.iter().any(|g| g.caps.iter().any(|c| c.urn.is_equivalent(&cap.urn))) =>
-            {
-                Some(format!("{id} {version}"))
-            }
-            _ => None,
-        })
-        .collect();
+        .filter(|concrete| !concrete.is_abstract() && concrete.urn.specializes(&cap.urn))
+        .map(|concrete| Ok((names::cap(registry, &concrete)?, concrete)))
+        .collect::<CliResult<_>>()?;
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(found)
+}
+
+async fn show_cap(ctx: &Ctx, registry: &capdag::FabricRegistry, cap: &Cap) -> CliResult<()> {
+    let alias = names::cap(registry, cap)?;
+    let cartridges = Cartridges::read(ctx).await?;
+    let specialized_by = if cap.is_abstract() { Some(specializations(ctx, registry, cap).await?) } else { None };
     if ctx.term.json {
         // The definition is written as the fabric publishes it, its fields in
         // their declared order: cartridges' builds embed it as it is.
@@ -158,14 +268,27 @@ async fn show_cap(ctx: &Ctx, registry: &capdag::FabricRegistry, cap: &Cap) -> Cl
             .map_err(|e| CliError::failed(format!("the media definitions {alias} is held with are not at hand")).context(e.to_string()))?;
         let media = serde_json::to_string(&held_with)
             .map_err(|e| CliError::failed(format!("{alias}'s media definitions could not be written as JSON")).context(e.to_string()))?;
-        let head = serde_json::json!({
+        let mut head = serde_json::json!({
             "type": "cap",
             "alias": alias,
             "urn": cap.urn.to_string(),
-            "bundled": bundled.iter().map(|p| format!("{} {}", p.id, p.version)).collect::<Vec<_>>(),
-            "installed": installed,
-        })
-        .to_string();
+            "bundled": cartridges.bundled_declaring(&cap.urn),
+            "installed": cartridges.installed_declaring(&cap.urn),
+        });
+        if let Some(specialized_by) = &specialized_by {
+            head["specialized_by"] = specialized_by
+                .iter()
+                .map(|(name, concrete)| {
+                    serde_json::json!({
+                        "alias": name,
+                        "urn": concrete.urn.to_string(),
+                        "bundled": cartridges.bundled_declaring(&concrete.urn),
+                        "installed": cartridges.installed_declaring(&concrete.urn),
+                    })
+                })
+                .collect();
+        }
+        let head = head.to_string();
         let record = format!("{},\"definition\":{definition},\"media\":{media}}}", head.trim_end_matches('}'));
         super::term::emit_line(&record);
         return Ok(());
@@ -192,22 +315,24 @@ async fn show_cap(ctx: &Ctx, registry: &capdag::FabricRegistry, cap: &Cap) -> Cl
         outln!("\nRuns a model: {model} by default; another is written in the machine as {option}=\"<spec>\"");
     }
     outln!();
-    match (bundled.first(), installed.first()) {
-        (Some(provider), _) => outln!("Provided by {} {}, bundled with capdag.", provider.id, provider.version),
-        (None, Some(cartridge)) => outln!("Provided by {cartridge}, installed."),
-        (None, None) if ctx.offline => outln!("Provided by a cartridge that is not installed; it is not looked up offline."),
-        (None, None) => match super::cartridge::manager(ctx).await {
-            Ok(manager) => {
-                let providers = manager.providers_of(&cap.urn.to_string()).await;
-                match providers.first() {
-                    Some(id) => outln!(
-                        "Provided by {id}, which is downloaded the first time a run needs it (or: capdag cartridge install {id})."
-                    ),
-                    None => outln!("No cartridge in the registry provides it."),
-                }
+    match &specialized_by {
+        None => outln!("{}", cartridges.provider(ctx, &cap.urn).await.sentence()),
+        // An abstract cap is never a cartridge's: each call of a step that
+        // names it runs the concrete cap that specializes it for what the
+        // step is sent, from that cap's cartridge.
+        Some(specialized_by) if specialized_by.is_empty() => {
+            outln!("Abstract: no concrete capability specializes it, so a step that names it cannot run.")
+        }
+        Some(specialized_by) => {
+            outln!(
+                "Abstract: a step that names it runs the concrete capability that specializes it for what the step is sent. Its {} concrete capabilit{}:",
+                specialized_by.len(),
+                if specialized_by.len() == 1 { "y" } else { "ies" }
+            );
+            for (name, concrete) in specialized_by {
+                outln!("  {name} — {}", cartridges.provider(ctx, &concrete.urn).await.sentence());
             }
-            Err(e) => outln!("Its cartridge could not be looked up: {}", e.problem),
-        },
+        }
     }
     let machine = names::one_step_machine(registry, cap)
         .map_err(|e| CliError::failed(format!("the machine of {alias}'s one step could not be written")).context(e))?;

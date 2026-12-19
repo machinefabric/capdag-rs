@@ -1,0 +1,28 @@
+{
+  "title": "Look at an abstract capability: the concrete capabilities that specialize it and their cartridges",
+  "world": "ordinary",
+  "args": ["info", "disbind"],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "disbind — ",
+          "Abstract: a step that names it runs the concrete capability that specializes it for what the step is sent. Its 1 concrete capability:",
+          "  disbind-pdf — Provided by pdfcartridge 1.42.0, bundled with capdag."
+        ],
+        "absent": ["No cartridge in the registry provides it."]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "\"alias\":\"disbind\"",
+          "\"specialized_by\":[{\"alias\":\"disbind-pdf\"",
+          "\"bundled\":[\"pdfcartridge 1.42.0\"]"
+        ]
+      }
+    }
+  }
+}
