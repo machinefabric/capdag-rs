@@ -1292,7 +1292,7 @@ fn test22281_run_machine_map() { golden("test22281_run_machine_map", "run_machin
 // three caps, two of them in the map over the first one's items, says
 // `3 steps`, not one for the map and one for the step outside it.
 #[test]
-fn test8109_run_summary_counts_the_steps_of_a_map() { golden("test8109_run_machine_map_two_steps", "run_machine_map_two_steps") }
+fn test8109_run_machine_map_two_steps() { golden("test8109_run_machine_map_two_steps", "run_machine_map_two_steps") }
 
 // TEST22282: an item of a map that refuses its input fails the run, named by the
 // step, and cancels the map's other items still running: all three were
