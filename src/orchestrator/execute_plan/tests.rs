@@ -741,6 +741,14 @@ impl Built {
         format!("output_{}", self.names[name])
     }
 
+    /// The token of the step that runs the test cap `op`.
+    fn token(&self, op: &str) -> String {
+        match &self.plan.nodes[&self.step(op)].node_type {
+            ExecutionNodeType::Cap { token_id, .. } => token_id.to_string(),
+            other => panic!("the step of '{op}' is no cap: {other:?}"),
+        }
+    }
+
     /// The step that runs the test cap `op`.
     fn step(&self, op: &str) -> String {
         let found: Vec<&String> = self
@@ -1981,9 +1989,12 @@ async fn test7119_a_maps_progress_is_reported_under_its_own_token() {
             .await
             .unwrap();
         let seen = seen.lock().unwrap().clone();
-        assert!(!seen.is_empty(), "the map reported (overall followed: {with_overall})");
-        assert!(seen.iter().all(|(_, token)| *token == map_token), "{seen:?}");
-        let values: Vec<f32> = seen.iter().map(|(p, _)| *p).collect();
+        // The step before the map says only that it started.
+        let split = built.token("split");
+        let (map, other): (Vec<_>, Vec<_>) = seen.into_iter().partition(|(_, token)| *token == map_token);
+        assert_eq!(other, vec![(0.0, split)], "only the map reports beside the steps' starts");
+        assert!(!map.is_empty(), "the map reported (overall followed: {with_overall})");
+        let values: Vec<f32> = map.iter().map(|(p, _)| *p).collect();
         assert!(values.windows(2).all(|pair| pair[0] <= pair[1]), "{values:?}");
         assert_eq!(*values.last().unwrap(), 1.0);
         // Four runs: the aggregate passes through a quarter, a half, three quarters.
@@ -2159,6 +2170,127 @@ async fn test1454_live_source_drives_a_map_host_side() {
         1,
         "the host must be able to close the feed on a run stop"
     );
+}
+
+// TEST8976: a live input is said once, as it opens: the run's note names the
+// input it was given at and the live source, and the step it is sent to, or
+// the map whose items it is when the host opens it.
+#[tokio::test]
+async fn test8976_a_live_input_is_said_once_as_it_opens() {
+    let notes = || {
+        let noted: Arc<Mutex<Vec<RunNote>>> = Arc::default();
+        let sink = noted.clone();
+        let callbacks = RunCallbacks {
+            note: Some(Arc::new(move |note: RunNote| sink.lock().unwrap().push(note))),
+            ..Default::default()
+        };
+        (noted, callbacks)
+    };
+    // The token of the plan's step, or of its map.
+    let token = |built: &Built, map: bool| {
+        built
+            .plan
+            .nodes
+            .values()
+            .find_map(|node| match &node.node_type {
+                ExecutionNodeType::ForEach { token_id, .. } if map => Some(token_id.clone()),
+                ExecutionNodeType::Cap { token_id, .. } if !map => Some(token_id.clone()),
+                _ => None,
+            })
+            .expect("the plan has it")
+    };
+
+    // Sent to the step that reads it: its cartridge opens it.
+    let built = build("[feed -> upper -> out]", &[]).await;
+    let runtime = Scripted::new();
+    runtime.on("upper", |call| value(call.main()));
+    let slot = built.slot("feed");
+    let (noted, callbacks) = notes();
+    let upper = token(&built, false);
+    execute_plan(
+        &built.plan,
+        runtime.clone() as Arc<dyn EngineRuntime>,
+        HashMap::from([(
+            slot.clone(),
+            PlanInput::LiveReference {
+                reference_urn: "media:live;synthetic".to_string(),
+                selector: b"{\"params\":{}}".to_vec(),
+            },
+        )]),
+        HashMap::from([(slot.clone(), false)]),
+        Arc::new(RunArgumentLedger::new(&built.plan, HashMap::new()).unwrap()),
+        callbacks,
+        Arc::new(RunControl::new()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        *noted.lock().unwrap(),
+        vec![RunNote::LiveInput {
+            step_token_id: upper,
+            input: slot,
+            reference_urn: "media:live;synthetic".to_string(),
+        }]
+    );
+
+    // Feeding a map: the host opens it, and the map reads it.
+    let built = build("[frames -> upper -> out]", &["frames"]).await;
+    let runtime = Scripted::new();
+    runtime.on("upper", |call| value(format!("{}", call.inputs[0].1[0].len())));
+    let slot = built.slot("frames");
+    let (noted, callbacks) = notes();
+    let map = token(&built, true);
+    execute_plan(
+        &built.plan,
+        runtime.clone() as Arc<dyn EngineRuntime>,
+        HashMap::from([(
+            slot.clone(),
+            PlanInput::LiveReference {
+                reference_urn: "media:live;synthetic".to_string(),
+                selector: br#"{"params":{"items":2,"interval_ms":0,"item_bytes":4}}"#.to_vec(),
+            },
+        )]),
+        HashMap::from([(slot.clone(), true)]),
+        Arc::new(RunArgumentLedger::new(&built.plan, HashMap::new()).unwrap()),
+        callbacks,
+        Arc::new(RunControl::new()),
+    )
+    .await
+    .expect("a live source drives the map");
+    assert_eq!(
+        *noted.lock().unwrap(),
+        vec![RunNote::LiveInput {
+            step_token_id: map,
+            input: slot,
+            reference_urn: "media:live;synthetic".to_string(),
+        }]
+    );
+}
+
+// TEST8978: every step is reported started, as its progress 0, when it is
+// sent its request, before anything it says of itself: a step whose
+// cartridge reports no progress, as a live encoder does, is still shown
+// running while it runs. A step in a map's body is its map's to report.
+#[tokio::test(start_paused = true)]
+async fn test8978_every_step_is_reported_started_when_it_is_sent() {
+    let built = build("[doc -> split -> ws][ws -> slow -> out][doc -> upper -> u]", &[]).await;
+    let seen: Arc<Mutex<Vec<(f32, String)>>> = Arc::default();
+    let sink = seen.clone();
+    let callbacks = RunCallbacks {
+        step_progress: Some(Arc::new(move |p: f32, _cap: &str, token: &str| {
+            sink.lock().unwrap().push((p, token.to_string()));
+        })),
+        ..Default::default()
+    };
+    run_with(&built, &Scripted::new(), &[("doc", Given::One("a b"))], callbacks).await.unwrap();
+    let seen = seen.lock().unwrap().clone();
+    for step in ["split", "upper"] {
+        let token = built.token(step);
+        let of_step: Vec<f32> = seen.iter().filter(|(_, t)| *t == token).map(|(p, _)| *p).collect();
+        assert_eq!(of_step, vec![0.0], "{step} is reported started, once, and says nothing else: {seen:?}");
+    }
+    let slow = built.token("slow");
+    assert!(seen.iter().all(|(_, t)| *t != slow), "a step in a map's body is not reported on its own: {seen:?}");
 }
 
 // TEST7440: a run's output given a live output is written to it: the output

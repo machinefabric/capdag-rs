@@ -746,6 +746,15 @@ pub type PipelineLogFn = Arc<dyn Fn(PipelineLogRecord) + Send + Sync>;
 /// LOG frames ([`PipelineLogRecord`]), and a step's failure is its report.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunNote {
+    /// A live input opened: `input`, a node the run was given the live
+    /// source `reference_urn` at, is read by `step_token_id` (the step it is
+    /// sent to, or the map whose items it is) from now until the run is
+    /// stopped. Said once, as the step is sent it.
+    LiveInput {
+        step_token_id: StepToken,
+        input: String,
+        reference_urn: String,
+    },
     /// Items a live feed dropped at its capture edge before the item it
     /// delivered: `lost` of them before item `item` (from 0) of `input`, the
     /// node the map reads it from.

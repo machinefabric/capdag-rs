@@ -1140,14 +1140,14 @@ async fn execute(
                         Some(Key::Interrupt) => RunAsk::Interrupt,
                         None => continue,
                     };
-                    act(&control, &runtime, &mut shower, ask, &mut grace_deadline, &mut stop_verdict, &mut killed, &aborts);
+                    act(&control, &runtime, &mut shower, &mut watch, ask, &mut grace_deadline, &mut stop_verdict, &mut killed, &aborts);
                 }
                 Ok(()) = tokio::signal::ctrl_c(), if signals_ctrl_c => {
-                    act(&control, &runtime, &mut shower, RunAsk::Interrupt, &mut grace_deadline, &mut stop_verdict, &mut killed, &aborts);
+                    act(&control, &runtime, &mut shower, &mut watch, RunAsk::Interrupt, &mut grace_deadline, &mut stop_verdict, &mut killed, &aborts);
                 }
                 _ = async { tokio::time::sleep_until(grace_deadline.expect("guarded")).await }, if grace_deadline.is_some() => {
                     grace_deadline = None;
-                    act(&control, &runtime, &mut shower, RunAsk::GraceOver, &mut grace_deadline, &mut stop_verdict, &mut killed, &aborts);
+                    act(&control, &runtime, &mut shower, &mut watch, RunAsk::GraceOver, &mut grace_deadline, &mut stop_verdict, &mut killed, &aborts);
                 }
                 verdict = async { stop_verdict.as_mut().expect("guarded").await }, if stop_verdict.is_some() => {
                     stop_verdict = None;
@@ -1281,6 +1281,7 @@ fn act(
     control: &Arc<RunControl>,
     runtime: &Arc<dyn RunHost>,
     shower: &mut Shower,
+    watch: &mut Watch,
     ask: RunAsk,
     grace_deadline: &mut Option<tokio::time::Instant>,
     stop_verdict: &mut Option<tokio::task::JoinHandle<Result<StopInputsOutcome, StopInputsError>>>,
@@ -1290,6 +1291,7 @@ fn act(
     match control.ask(ask) {
         RunAct::None | RunAct::Finish => {}
         RunAct::Stop => {
+            watch.close_live_inputs();
             shower.say(
                 "Stopping: nothing new starts; what started finishes and is written. Ctrl-C again aborts.",
                 serde_json::json!({ "type": "stopping" }),
@@ -1306,6 +1308,7 @@ fn act(
             }));
         }
         RunAct::Cancel => {
+            watch.close_live_inputs();
             shower.say(
                 &format!(
                     "Aborting: the cartridges are cancelled and have {} s to end. Ctrl-C again ends them now.",

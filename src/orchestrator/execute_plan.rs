@@ -2028,6 +2028,15 @@ impl Run {
                 ))
             })?;
             let (input, is_sequence, label) = held.as_plan_input(node)?;
+            // A live input opens as the step that reads it is sent it: the
+            // cartridge resolves the capture from the reference.
+            if let Some(reference_urn) = input.live_reference_urn() {
+                self.note(RunNote::LiveInput {
+                    step_token_id: head.token_id.clone(),
+                    input: node.clone(),
+                    reference_urn: reference_urn.to_string(),
+                });
+            }
             initial_inputs.insert(node.clone(), input);
             initial_is_sequence.insert(node.clone(), is_sequence);
             initial_labels.insert(node.clone(), label);
@@ -2083,6 +2092,15 @@ impl Run {
         } else {
             self.callbacks.step_progress.as_ref()
         };
+
+        // Each step starts now, as its request is sent: it is running, at
+        // nothing of its share yet (15.2 §Progress subdivision), whether or
+        // not its cartridge ever reports progress of its own.
+        if let Some(step_progress) = step_progress {
+            for step in &steps {
+                step_progress(0.0, &step.cap_urn, step.token_id.as_str());
+            }
+        }
 
         let policy = head.policy;
         let backoff = crate::net_retry::RetryPolicy::default();
@@ -2399,6 +2417,11 @@ impl Run {
                     // Register the tap so a run stop closes it (drain
                     // semantics, 15.2 §Runs Stop).
                     self.runtime.on_host_feed_open(&opened.handle);
+                    self.note(RunNote::LiveInput {
+                        step_token_id: token_id.clone(),
+                        input: source.node.clone(),
+                        reference_urn: reference_urn.clone(),
+                    });
                     let keep = if keeps.contains(&source.node) {
                         let path = std::env::temp_dir()
                             .join(format!("capdag-feed-spool-{}", uuid::Uuid::new_v4()));
