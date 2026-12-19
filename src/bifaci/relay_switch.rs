@@ -63,7 +63,7 @@ use crate::cap::registry::FabricRegistry;
 use crate::planner::live_cap_fab::{LiveCapFab, ReachableTargetInfo, Strand};
 use crate::planner::plan_space::PlanError;
 use crate::urn::media_urn::MediaUrn;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
@@ -760,6 +760,19 @@ impl RelayNotifyCapabilitiesPayload {
 /// a cartridge the host refused (twins of one identity among them) is not
 /// attached. `None` when the master has no attached cartridge: it is probed
 /// as a master advertising no caps is, which is not at all.
+/// The caps each of `cartridges` declares, by its identity: those whose
+/// records carry cap groups.
+fn declared_caps(cartridges: &[InstalledCartridgeRecord]) -> HashMap<CartridgeAddress, Vec<crate::CapUrn>> {
+    cartridges
+        .iter()
+        .filter(|record| !record.cap_groups.is_empty())
+        .map(|record| {
+            let caps = record.cap_groups.iter().flat_map(|group| group.caps.iter().map(|cap| cap.urn.clone())).collect();
+            (CartridgeAddress::of(record), caps)
+        })
+        .collect()
+}
+
 fn identity_probe_target(cartridges: &[InstalledCartridgeRecord]) -> Option<CartridgeAddress> {
     cartridges
         .iter()
@@ -847,6 +860,11 @@ struct MasterConnection {
     /// opening said, which for a host that has just been given its cartridges
     /// is nothing yet.
     heard_from_host: AtomicBool,
+    /// The caps each cartridge of this master has declared, by its identity,
+    /// kept when a later RelayNotify reports it failed (a failed cartridge's
+    /// record carries no cap groups): what lets a wait for a cap name the
+    /// cartridge that would have served it.
+    declared_caps: RwLock<HashMap<CartridgeAddress, Vec<crate::CapUrn>>>,
     /// Reader task handle. `Mutex<Option<…>>` so reattach can swap
     /// it under a `read()` lock on the masters Vec — keeping the
     /// hot dispatch path unblocked during a registration. The
@@ -1499,6 +1517,7 @@ impl RelaySwitch {
                 healthy: AtomicBool::new(true),
                 probe_pending: AtomicBool::new(false),
                 heard_from_host: AtomicBool::new(false),
+                declared_caps: RwLock::new(declared_caps(&payload.installed_cartridges)),
                 reader_handle: Mutex::new(None), // Spawned in phase 2
                 connected_at: std::sync::Mutex::new(Instant::now()),
                 last_error: RwLock::new(None),
@@ -2138,13 +2157,16 @@ impl RelaySwitch {
     ) -> Result<usize, NotReady> {
         let started = std::time::Instant::now();
         loop {
-            if let Some(idx) = self.find_master_for_cap(request, None).await {
-                return Ok(idx);
-            }
+            // Whether a probe is pending is read before the cap table: a probe
+            // is settled only after its outcome is in the table, so a table
+            // read after seeing none pending holds every outcome.
             let probing = {
                 let masters = self.masters.read().await;
                 masters.iter().any(|m| m.probe_pending.load(Ordering::SeqCst))
             };
+            if let Some(idx) = self.find_master_for_cap(request, None).await {
+                return Ok(idx);
+            }
             if !probing {
                 return Err(self.why_no_provider(request).await);
             }
@@ -2161,13 +2183,12 @@ impl RelaySwitch {
     async fn why_no_provider(&self, request: &crate::CapUrn) -> NotReady {
         let masters = self.masters.read().await;
         for master in masters.iter() {
+            let declared = master.declared_caps.read().await;
             for cartridge in master.installed_cartridges.read().await.iter() {
-                let caps: Vec<crate::CapUrn> = cartridge
-                    .cap_groups
-                    .iter()
-                    .flat_map(|group| group.caps.iter().map(|cap| cap.urn.clone()))
-                    .collect();
-                if crate::CapUrn::select_route(&caps, request, None).is_none() {
+                let Some(caps) = declared.get(&CartridgeAddress::of(cartridge)) else {
+                    continue;
+                };
+                if crate::CapUrn::select_route(caps, request, None).is_none() {
                     continue;
                 }
                 if let Some(error) = &cartridge.attachment_error {
@@ -2224,10 +2245,13 @@ impl RelaySwitch {
                         continue;
                     }
                     if listed.iter().any(|c| c.attachment_error.is_none()) {
+                        // Pending is read before health: a probe is settled
+                        // only after its outcome is in `healthy`.
+                        let pending = master.probe_pending.load(Ordering::SeqCst);
                         if master.healthy.load(Ordering::SeqCst) {
                             return Ok(idx);
                         }
-                        if master.probe_pending.load(Ordering::SeqCst) {
+                        if pending {
                             starting = true;
                         } else if failure.is_none() {
                             failure = Some(NotReady::HostFailed {
@@ -3695,6 +3719,7 @@ impl RelaySwitch {
                     healthy: AtomicBool::new(healthy_at_register),
                     probe_pending: AtomicBool::new(false),
                     heard_from_host: AtomicBool::new(false),
+                    declared_caps: RwLock::new(declared_caps(&payload.installed_cartridges)),
                     reader_handle: Mutex::new(Some(reader_handle)),
                     connected_at: std::sync::Mutex::new(Instant::now()),
                     last_error: RwLock::new(identity_failure.clone()),
@@ -3726,6 +3751,7 @@ impl RelaySwitch {
                 *slot.manifest.write().await = caps_payload;
                 *slot.limits.write().await = limits;
                 *slot.caps.write().await = caps;
+                *slot.declared_caps.write().await = declared_caps(&payload.installed_cartridges);
                 *slot.installed_cartridges.write().await = payload.installed_cartridges;
                 *slot.host_protocol_stats.write().await = payload.host_protocol_stats;
                 slot.healthy.store(healthy_at_register, Ordering::SeqCst);
@@ -4825,6 +4851,7 @@ impl RelaySwitch {
                     let masters = self.masters.read().await;
                     if let Some(master) = masters.get(source_idx) {
                         *master.caps.write().await = new_caps;
+                        master.declared_caps.write().await.extend(declared_caps(&payload.installed_cartridges));
                         *master.installed_cartridges.write().await = payload.installed_cartridges;
                         *master.host_protocol_stats.write().await = payload.host_protocol_stats;
                         *master.manifest.write().await = caps_payload.to_vec();
