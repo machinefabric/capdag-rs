@@ -6653,8 +6653,20 @@ mod tests {
         limits: &Limits,
         succeed: bool,
     ) {
+        slave_deferred_identity_after(socket, caps_json, limits, succeed, std::time::Duration::ZERO).await
+    }
+
+    /// `slave_deferred_identity` whose echo comes `starting` after the probe
+    /// has arrived, as from a host whose cartridge takes that long to start.
+    async fn slave_deferred_identity_after(
+        socket: UnixStream,
+        caps_json: &serde_json::Value,
+        limits: &Limits,
+        succeed: bool,
+        starting: std::time::Duration,
+    ) {
         if let Some((mut reader, _writer)) =
-            slave_deferred_identity_until_probed(socket, caps_json, limits, succeed).await
+            slave_deferred_identity_until_probed(socket, caps_json, limits, succeed, starting).await
         {
             hold_until_hangup(&mut reader).await;
         }
@@ -6713,6 +6725,7 @@ mod tests {
         caps_json: &serde_json::Value,
         limits: &Limits,
         succeed: bool,
+        starting: std::time::Duration,
     ) -> Option<(
         FrameReader<BufReader<crate::bifaci::local_socket::OwnedReadHalf>>,
         FrameWriter<BufWriter<crate::bifaci::local_socket::OwnedWriteHalf>>,
@@ -6773,6 +6786,7 @@ mod tests {
                 FrameType::Chunk => nonce.extend(f.payload.unwrap_or_default()),
                 FrameType::End => {
                     // Echo the nonce back on the probe's flow → probe passes.
+                    tokio::time::sleep(starting).await;
                     let rid = probe_rid.clone().expect("probe REQ must precede END");
                     let stream_id = "identity-echo".to_string();
                     let mut ss = Frame::stream_start(
@@ -8095,6 +8109,38 @@ mod tests {
         );
     }
 
+    // TEST1715: a runtime identity probe whose answer comes after longer than
+    // the probe's answer alone is given, as when its host starts the cartridge
+    // to answer it, passes: the probe waits as long as a host gives a start,
+    // and the master's caps become routable.
+    #[tokio::test]
+    async fn test1715_an_identity_probe_waits_for_its_cartridge_to_start() {
+        let (engine_sock, slave_sock) = UnixStream::pair().unwrap();
+        let starting = std::time::Duration::from_secs(12);
+        tokio::spawn(async move {
+            slave_deferred_identity_after(
+                slave_sock,
+                &serde_json::json!(["cap:effect=none", "cap:in=\"media:void\";test;out=\"media:void\""]),
+                &Limits::default(),
+                true,
+                starting,
+            )
+            .await;
+        });
+        let switch = Arc::new(
+            RelaySwitch::new(wrap_with_test_ids(vec![engine_sock]), test_fabric_registry(), test_policy())
+                .await
+                .expect("RelaySwitch construction must succeed for empty-cap initial notify"),
+        );
+        switch.start_background_pump();
+        switch.wait_for_host(0).await.expect("the host says what it holds");
+
+        let served = switch
+            .wait_for_cap(&test_cap("cap:in=\"media:void\";test;out=\"media:void\""), starting * 3)
+            .await;
+        assert_eq!(served, Ok(0), "the probe waited for the start, and the cap is routable");
+    }
+
     // TEST8438: a rebuild of the switch's cap graph holds no master back. Two
     // masters attach their cartridges after connecting, and the graph's
     // rebuild for the first caps is held on a registry fetch of the fabric's
@@ -8149,7 +8195,7 @@ mod tests {
         tokio::spawn(async move {
             let caps = serde_json::json!([CAP_IDENTITY, CAP_A]);
             let Some((mut reader, mut writer)) =
-                slave_deferred_identity_until_probed(host_a, &caps, &Limits::default(), true).await
+                slave_deferred_identity_until_probed(host_a, &caps, &Limits::default(), true, std::time::Duration::ZERO).await
             else {
                 return;
             };
