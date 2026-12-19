@@ -3,8 +3,11 @@
 //! - Exactly ONE terminal, scalar, single item, and stdout allowed for it (no
 //!   `--output` given and one strand) → the item's raw bytes go to STDOUT
 //!   (logs and progress are on stderr), so `capdag run summary.machine doc.pdf
-//!   | wc -w` behaves like a Unix tool.
-//! - Anything else → each value is written as a FILE of its own in the output
+//!   | wc -w` behaves like a Unix tool. When stdout is a terminal, only text
+//!   goes there: a person reads it, and the bytes of a PDF or an image would
+//!   be noise that can upset the terminal itself.
+//! - Anything else, a value that is not text with stdout a terminal among it →
+//!   each value is written as a FILE of its own in the output
 //!   directory (the working directory without `--output`), named so a shell
 //!   reads it without quoting:
 //!   - a value is `{title}.{output}.{ext}`: `{title}` what it descends from
@@ -60,6 +63,9 @@ pub struct EmitOptions {
     pub to_stdout: bool,
     /// Overwrite what an earlier invocation left instead of hard-erroring.
     pub force: bool,
+    /// Whether what is written to stdout is read on a terminal: a single
+    /// result that is not text is then written as a file, not to stdout.
+    pub stdout_is_terminal: bool,
     /// What the produced files are named after: what each descends from.
     pub naming: OutputNaming,
     /// The name the notation gives each output, by plan `Output` node id: the
@@ -448,12 +454,13 @@ pub fn emit_terminals_by_output(
     if let Some(reason) = untold {
         return Err(refused(format!("what the results descend from could not be told: {reason}"), Vec::new(), &every(&entries)));
     }
-    // The stdout fast path: one terminal, one single value, stdout allowed.
+    // The stdout fast path: one terminal, one single value, stdout allowed,
+    // and text unless stdout is a pipe or a file.
     // Persisted, its bytes stream to stdout and the part is removed, so the
     // pipe contract is identical either way.
     if options.to_stdout && result.terminals.len() == 1 {
         if let ([terminal], [Entry { kind: EntryKind::File(item), .. }]) = (produced.as_slice(), entries.as_slice()) {
-            if !terminal.is_sequence {
+            if !terminal.is_sequence && (!options.stdout_is_terminal || is_text_media(item.media_urn)) {
                 let streamed = match item.content {
                     PlannedContent::Bytes(data) => stdout.write_all(data),
                     PlannedContent::Part(part) => {
@@ -645,6 +652,7 @@ mod tests {
                 output_dir: None,
                 to_stdout: true,
                 force: false,
+                stdout_is_terminal: false,
                 naming: naming("doc"),
                 output_names: names(),
                 written: WrittenPaths::new(),
@@ -672,6 +680,7 @@ mod tests {
                 output_dir: Some(dir.path().to_path_buf()),
                 to_stdout: false,
                 force: false,
+                stdout_is_terminal: false,
                 naming: naming("doc"),
                 output_names: names(),
                 written: WrittenPaths::new(),
@@ -700,6 +709,7 @@ mod tests {
                 output_dir: Some(dir.path().to_path_buf()),
                 to_stdout: false,
                 force: false,
+                stdout_is_terminal: false,
                 naming: naming("doc"),
                 output_names: names(),
                 written: WrittenPaths::new(),
@@ -720,6 +730,7 @@ mod tests {
                 output_dir: Some(dir.path().to_path_buf()),
                 to_stdout: false,
                 force: false,
+                stdout_is_terminal: false,
                 naming: naming("doc"),
                 output_names: names(),
                 written: WrittenPaths::new(),
@@ -735,6 +746,7 @@ mod tests {
                 output_dir: Some(dir.path().to_path_buf()),
                 to_stdout: false,
                 force: true,
+                stdout_is_terminal: false,
                 naming: naming("doc"),
                 output_names: names(),
                 written: WrittenPaths::new(),
@@ -848,6 +860,7 @@ mod tests {
                 output_dir: Some(dir.path().to_path_buf()),
                 to_stdout: false,
                 force: false,
+                stdout_is_terminal: false,
                 naming,
                 output_names,
                 written: WrittenPaths::new(),
@@ -878,6 +891,7 @@ mod tests {
             output_dir: Some(dir.path().to_path_buf()),
             to_stdout: false,
             force: false,
+            stdout_is_terminal: false,
             naming: naming("doc"),
             output_names: output_names
                 .iter()
@@ -923,6 +937,7 @@ mod tests {
             output_dir: dir.map(Path::to_path_buf),
             to_stdout: dir.is_none(),
             force: false,
+            stdout_is_terminal: false,
             naming: naming("doc"),
             output_names: names(),
             written: WrittenPaths::new(),
@@ -984,6 +999,7 @@ mod tests {
                 output_dir: Some(dir.path().to_path_buf()),
                 to_stdout: false,
                 force: false,
+                stdout_is_terminal: false,
                 naming: naming("cam"),
                 output_names: names(),
                 written: WrittenPaths::new(),
@@ -1019,6 +1035,7 @@ mod tests {
                 output_dir: None,
                 to_stdout: true,
                 force: false,
+                stdout_is_terminal: false,
                 naming: naming("mic"),
                 output_names: names(),
                 written: WrittenPaths::new(),
@@ -1046,6 +1063,7 @@ mod tests {
                 output_dir: Some(dir.path().to_path_buf()),
                 to_stdout: false,
                 force: false,
+                stdout_is_terminal: false,
                 naming: naming("mic"),
                 output_names: names(),
                 written: WrittenPaths::new(),
@@ -1079,6 +1097,7 @@ mod tests {
                 output_dir: Some(dir.path().to_path_buf()),
                 to_stdout: false,
                 force: false,
+                stdout_is_terminal: false,
                 naming: naming("mic"),
                 output_names: names(),
                 written: WrittenPaths::new(),
@@ -1136,6 +1155,7 @@ mod tests {
                 output_dir: Some(dir.path().to_path_buf()),
                 to_stdout: false,
                 force: false,
+                stdout_is_terminal: false,
                 naming: naming("doc"),
                 output_names: names(),
                 written: WrittenPaths::new(),
@@ -1174,6 +1194,7 @@ mod tests {
             output_dir: output_dir.map(Path::to_path_buf),
             to_stdout: false,
             force,
+            stdout_is_terminal: false,
             naming,
             output_names: output_names.iter().map(|(id, name)| (id.to_string(), name.to_string())).collect(),
             written: WrittenPaths::new(),

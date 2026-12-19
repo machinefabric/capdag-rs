@@ -1,0 +1,34 @@
+{
+  "title": "A run's one result that is not text is written as a file, not poured onto the terminal, when no -o is given",
+  "world": "ordinary",
+  "args": [
+    "run",
+    "[documents -> bind-pdf -> application]",
+    "report.pdf",
+    "minutes.pdf"
+  ],
+  "modes": {
+    "full_screen": {
+      "expect": {
+        "exit": 0,
+        "shown": [
+          "report+minutes.application.pdf"
+        ],
+        "absent": [
+          "the report, bound into one document"
+        ]
+      }
+    },
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "%PDF-1.7 the report, bound into one document"
+        ],
+        "absent": [
+          "report+minutes.application.pdf"
+        ]
+      }
+    }
+  }
+}

@@ -108,6 +108,9 @@ pub struct EmitTarget {
     /// `--output` was given, and the run has one strand.
     pub to_stdout: bool,
     pub force: bool,
+    /// Whether stdout is read on a terminal, where the stdout fast path
+    /// takes only text: a single result that is not text is written as a file.
+    pub stdout_is_terminal: bool,
     /// What the run gave each input slot of the strand: positions among
     /// `sources`, in the order given.
     pub slots: Vec<(String, Vec<usize>)>,
@@ -225,6 +228,7 @@ pub fn emit_strand(
         output_dir: target.output_dir.clone(),
         to_stdout: target.to_stdout,
         force: target.force,
+        stdout_is_terminal: target.stdout_is_terminal,
         naming: OutputNaming {
             plan: strand.plan.clone(),
             slots: target.slots.clone(),
