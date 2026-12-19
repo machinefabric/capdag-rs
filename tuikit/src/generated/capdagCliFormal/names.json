@@ -552,6 +552,24 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.CliRefusal.noSuchSetting",
+    "kind": "constructor",
+    "rust_path": "CliRefusal::NoSuchSetting",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.CliRefusal.severalSettings",
+    "kind": "constructor",
+    "rust_path": "CliRefusal::SeveralSettings",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.CliRefusal.notASettingValue",
+    "kind": "constructor",
+    "rust_path": "CliRefusal::NotASettingValue",
+    "renamed": true
+  },
+  {
     "lean_name": "CapdagCli.CliRefusal.noDirectoryToMake",
     "kind": "constructor",
     "rust_path": "CliRefusal::NoDirectoryToMake",
@@ -912,6 +930,42 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.Command.settingList",
+    "kind": "constructor",
+    "rust_path": "Command::SettingList",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Command.settingSet",
+    "kind": "constructor",
+    "rust_path": "Command::SettingSet",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Command.settingSet.found",
+    "kind": "field",
+    "rust_path": "Command::SettingSet.found",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Command.settingSet.valid",
+    "kind": "field",
+    "rust_path": "Command::SettingSet.valid",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Command.settingUnset",
+    "kind": "constructor",
+    "rust_path": "Command::SettingUnset",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Command.settingUnset.found",
+    "kind": "field",
+    "rust_path": "Command::SettingUnset.found",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.Command.devNew",
     "kind": "constructor",
     "rust_path": "Command::DevNew",
@@ -1005,6 +1059,12 @@
     "lean_name": "CapdagCli.Group.cache",
     "kind": "constructor",
     "rust_path": "Group::Cache",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Group.setting",
+    "kind": "constructor",
+    "rust_path": "Group::Setting",
     "renamed": true
   },
   {

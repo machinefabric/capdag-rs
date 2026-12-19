@@ -1062,10 +1062,15 @@ async fn execute(
     settings: &RunSettings,
     showing: Option<ProgressChoice>,
     runtime: Arc<dyn RunHost>,
-    runs: Vec<PlannedRun>,
+    mut runs: Vec<PlannedRun>,
     single_scalar: bool,
     results: Results<'_>,
 ) -> CliResult<Exit> {
+    // What is set once on this machine goes to every step that takes it and
+    // that the line leaves without a value.
+    for run in &mut runs {
+        super::setting::give(ctx, registry, &mut run.strands).await?;
+    }
     let output_dir = settings.output.clone();
     let control = Arc::new(RunControl::new());
     let (observer, mut events) = RunObserver::new();

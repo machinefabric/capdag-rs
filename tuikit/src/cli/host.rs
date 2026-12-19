@@ -31,8 +31,9 @@ use capdag::{Cap, CapGroup, CapManifest, CapUrn, ExecutionError, PipelineResult}
 /// doing; this says why it could not.
 #[derive(Debug, thiserror::Error)]
 pub enum HostError {
-    /// There is no home directory, which every cartridge folder is under.
-    #[error("there is no home directory to keep cartridges in")]
+    /// There is no home directory, which every cartridge folder and the
+    /// settings file are under.
+    #[error("there is no home directory to keep cartridges and settings in")]
     NoHome,
     /// A file or directory of the host's could not be read or changed: what
     /// was done to it (`read`, `removed`), and why it failed.
@@ -110,6 +111,10 @@ pub trait Host: Send + Sync {
     /// copy only then, so a refresh that fails leaves the copy as it was.
     /// Answers the folder renewed and the manifest version it holds.
     async fn refresh_fabric_cache(&self) -> Result<(PathBuf, u32), FabricRegistryError>;
+
+    /// The file the settings set on this machine are kept in (`capdag
+    /// setting`), whether or not any is set yet.
+    fn settings_file(&self) -> Result<PathBuf, HostError>;
 
     /// The cartridge registry the host installs from; `None` for a build bound
     /// to none, which runs bundled and dev cartridges only.

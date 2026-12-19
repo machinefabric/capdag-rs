@@ -1,0 +1,31 @@
+{
+  "description": "Company facts read from SEC EDGAR, whose cartridge sends the SEC contact with every request and refuses one without it",
+  "fabric": "capdag.json",
+  "cartridge_registry": "https://cartridges.capdag.com",
+  "installed": [
+    { "id": "marketcartridge", "version": "0.3.0", "caps": ["fetch-company-facts", "list-filings", "fetch-filing"] }
+  ],
+  "files": {
+    "facts.machine": "[company -> fetch-company-facts -> facts]\n",
+    "facts-as-other.machine": "[(company, sec-contact=\"Other Person other@example.com\") -> fetch-company-facts -> facts]\n"
+  },
+  "runs": {
+    "fetch-company-facts": {
+      "needs": { "fetch-company-facts": { "sec-contact": "Jane Doe jane@example.com" } },
+      "signals": [
+        { "step": { "step": "fetch-company-facts", "progress": 0.0 } },
+        { "step": { "step": "fetch-company-facts", "progress": 1.0 } }
+      ],
+      "end": {
+        "completed": {
+          "outputs": {
+            "reported-fact": [
+              "{\"concept\":\"us-gaap:Revenues\",\"value\":391035000000,\"unit\":\"USD\",\"period\":\"FY2024\"}\n",
+              "{\"concept\":\"us-gaap:NetIncomeLoss\",\"value\":93736000000,\"unit\":\"USD\",\"period\":\"FY2024\"}\n"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

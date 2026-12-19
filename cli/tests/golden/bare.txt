@@ -16,6 +16,7 @@ Commands:
   cartridge  The cartridges that provide capabilities: list, install, remove
   model      The models capabilities run: list, search, download, remove
   cache      The local copy of the fabric: refresh or clear it
+  setting    Values set once, given to every step that takes them: list, set, unset
   dev        Develop cartridges: start a project, install it for local runs
   self       This capdag itself
   help       Show help for a command

@@ -81,6 +81,12 @@ pub fn user_cartridge_dir() -> Option<PathBuf> {
     dirs::home_dir().map(|home| home.join(".capdag").join("cartridges"))
 }
 
+/// The settings set on this machine (`capdag setting`),
+/// `~/.capdag/settings.json`, beside the cartridges.
+pub fn user_settings_file() -> Option<PathBuf> {
+    dirs::home_dir().map(|home| home.join(".capdag").join("settings.json"))
+}
+
 /// The cartridges that keep a cache of their own and are told by their host
 /// where it is: each cartridge's id and the variable it reads. A host keeps
 /// this contract for every cartridge it starts, as the engines do: without
@@ -239,6 +245,10 @@ impl Host for EngineHost {
         let dir =
             FabricRegistry::refresh_cache_of(&RegistryConfig::default(), capdag::FABRIC_MANIFEST_VERSION).await?;
         Ok((dir, capdag::FABRIC_MANIFEST_VERSION))
+    }
+
+    fn settings_file(&self) -> Result<PathBuf, HostError> {
+        user_settings_file().ok_or(HostError::NoHome)
     }
 
     fn cartridge_registry(&self) -> Option<String> {

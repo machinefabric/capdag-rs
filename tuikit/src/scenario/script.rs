@@ -41,6 +41,13 @@ pub struct RunScript {
     /// it plays: what started finishes, and nothing new starts.
     #[serde(default)]
     pub on_stop: Option<Branch>,
+    /// The values steps of the run need, by step (its cap's alias) and
+    /// argument name: a step given no value for one, or another value, is
+    /// refused before anything is played, as a cartridge that needs the value
+    /// refuses the request — what stands in for a cartridge that reads a
+    /// setting, such as the SEC contact.
+    #[serde(default)]
+    pub needs: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 /// The rest of a run, from the moment it is asked to stop.
@@ -157,6 +164,9 @@ pub enum End {
 /// outputs by the media type each holds.
 pub struct Names {
     steps: HashMap<String, (StepToken, String)>,
+    /// Each step's arguments, their names and the media URN of each, for a
+    /// step whose cap the fabric holds.
+    args: HashMap<String, Vec<(String, String)>>,
     maps: HashMap<String, (StepToken, Vec<String>)>,
     outputs: HashMap<String, (String, String)>,
     /// The map each step of a map's body runs in.
@@ -170,10 +180,14 @@ impl Names {
     pub fn of(strand: &StrandPlan, registry: &FabricRegistry) -> Result<Names, String> {
         let plan = &strand.plan;
         let mut steps: HashMap<String, (StepToken, String)> = HashMap::new();
+        let mut args: HashMap<String, Vec<(String, String)>> = HashMap::new();
         let mut twice: Vec<String> = Vec::new();
         for node in plan.nodes.values() {
             if let ExecutionNodeType::Cap { token_id, cap_urn, .. } = &node.node_type {
                 let name = crate::cli::names::cap_urn(registry, cap_urn).map_err(|e| e.to_string())?;
+                if let Some(cap) = registry.get_cached_cap_in_memory(cap_urn).map_err(|e| format!("the step {name}: {e}"))? {
+                    args.insert(name.clone(), cap.get_args().iter().map(|a| (a.name.clone(), a.media_urn.clone())).collect());
+                }
                 if steps.insert(name.clone(), (token_id.clone(), cap_urn.clone())).is_some() {
                     twice.push(name);
                 }
@@ -206,7 +220,7 @@ impl Names {
                 ));
             }
         }
-        Ok(Names { steps, maps, outputs, body_of })
+        Ok(Names { steps, args, maps, outputs, body_of })
     }
 
     fn step(&self, name: &str) -> Result<&(StepToken, String), String> {
@@ -229,9 +243,83 @@ impl Names {
         })
     }
 
+    /// The media URN of the argument `arg` of step `step`.
+    fn arg(&self, step: &str, arg: &str) -> Result<&str, String> {
+        self.step(step)?;
+        self.args
+            .get(step)
+            .ok_or_else(|| format!("the step '{step}' runs a cap the fabric does not hold, so no need of it can be named"))?
+            .iter()
+            .find(|(name, _)| name == arg)
+            .map(|(_, urn)| urn.as_str())
+            .ok_or_else(|| format!("the step '{step}' takes no argument '{arg}'"))
+    }
+
+    /// Whether every step `script` needs a value of is given it: `given` is
+    /// what the run gives each step, by its plan node, and a step reads that
+    /// with the constants the machine writes for it, as a ledger of the run
+    /// hands them to its dispatch. A need unmet is refused as the step's
+    /// cartridge refuses a request it cannot serve: an input failure naming
+    /// the argument.
+    pub fn needs_met(
+        &self,
+        script: &RunScript,
+        strand: &StrandPlan,
+        given: &HashMap<String, Vec<(String, Vec<u8>)>>,
+    ) -> Result<(), ExecutionError> {
+        for (step, needs) in &script.needs {
+            let (token, cap_urn) = self.step(step).map_err(ExecutionError::HostError)?;
+            let node = strand
+                .plan
+                .nodes
+                .iter()
+                .find(|(_, node)| matches!(&node.node_type, ExecutionNodeType::Cap { token_id, .. } if token_id == token))
+                .map(|(id, _)| id.as_str())
+                .ok_or_else(|| ExecutionError::HostError(format!("the plan has no node for the step '{step}'")))?;
+            // What the step reads, from a ledger of its own: the run's ledger
+            // is left as no dispatch has touched it.
+            let read = capdag::orchestrator::RunArgumentLedger::new(&strand.plan, given.clone())
+                .map_err(|e| ExecutionError::HostError(format!("argument values refused: {e}")))?
+                .dispatch_steps(&[node]);
+            let values = read.get(node).map(Vec::as_slice).unwrap_or_default();
+            for (arg, wanted) in needs {
+                let urn = self.arg(step, arg).map_err(ExecutionError::HostError)?;
+                let media = capdag::MediaUrn::from_string(urn)
+                    .map_err(|e| ExecutionError::HostError(format!("the argument '{arg}' of '{step}': {e}")))?;
+                let got = values
+                    .iter()
+                    .find(|(have, _)| capdag::MediaUrn::from_string(have).is_ok_and(|have| have.is_equivalent(&media)))
+                    .map(|(_, bytes)| String::from_utf8_lossy(bytes).into_owned());
+                if got.as_deref() != Some(wanted.as_str()) {
+                    let details = match got {
+                        None => format!("{arg} was given no value, and the request needs one"),
+                        Some(other) => format!("{arg} was given '{other}', and the request needs '{wanted}'"),
+                    };
+                    return Err(ExecutionError::StepFailed {
+                        step_token_id: token.clone(),
+                        source: Box::new(ExecutionError::CartridgeExecutionFailed {
+                            cap_urn: cap_urn.clone(),
+                            code: None,
+                            class: AttributionClass::Input,
+                            details,
+                            arg_urn: Some(urn.to_string()),
+                            hint: None,
+                        }),
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Every name `script` uses is one the plan has, and every output is
     /// accounted for at each end.
     pub fn check(&self, script: &RunScript) -> Result<(), String> {
+        for (step, needs) in &script.needs {
+            for arg in needs.keys() {
+                self.arg(step, arg)?;
+            }
+        }
         let mut branches = vec![(&script.signals, &script.end)];
         if let Some(stop) = &script.on_stop {
             branches.push((&stop.signals, &stop.end));
