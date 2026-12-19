@@ -98,7 +98,7 @@ pub use fabric::alias::{
 };
 pub use fabric::dim::{check_dim_refs, DimError, DimRef, DimTag, StoredDim, StoredDimValue};
 pub use fabric::registry::{
-    FabricRegistry, FabricRegistryError, FetchCause, FetchFailure, RegistryConfig, StoredMediaDef,
+    held_with_shapes, FabricRegistry, FabricRegistryError, FetchCause, FetchFailure, RegistryConfig, StoredMediaDef,
 };
 
 // Build-time-baked fabric manifest version (see capdag/build.rs).

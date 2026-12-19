@@ -3870,6 +3870,13 @@ fn referenced_media_urns(cap: &Cap) -> Result<Vec<ReferencedShape>, FabricRegist
     Ok(referenced)
 }
 
+/// The canonical shapes of the published media definitions `cap` is held
+/// with, each once, by the rule of [`referenced_media_urns`]: the keys a
+/// manifest must pin for the cap to be held, abstract caps and concrete alike.
+pub fn held_with_shapes(cap: &Cap) -> Result<Vec<String>, FabricRegistryError> {
+    Ok(referenced_media_urns(cap)?.into_iter().map(|referenced| referenced.shape).collect())
+}
+
 /// Atomic cap fetcher. Fetches the cap body, then ensures every media URN
 /// it references is in the media cache. Caches the cap only on full
 /// success; otherwise returns `Err` and writes nothing.

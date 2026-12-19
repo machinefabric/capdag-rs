@@ -191,7 +191,8 @@ pub struct FabricSnapshot {
 impl FabricSnapshot {
     /// A registry holding exactly this snapshot, which fetches nothing. A
     /// snapshot whose aliases or caps the registry's cache refuses is refused,
-    /// saying why.
+    /// saying why, and so is one that lacks the definition of a media shape
+    /// one of its caps is held with: a registry would refuse that cap.
     pub fn registry(&self) -> Result<Arc<FabricRegistry>, String> {
         let registry = FabricRegistry::new_for_test_with_config_and_version(
             RegistryConfig::new().with_anchor(&self.anchor),
@@ -211,8 +212,78 @@ impl FabricSnapshot {
         registry
             .add_caps_to_cache(self.caps.clone())
             .map_err(|e| format!("the fabric snapshot's caps cannot be held: {e}"))?;
+        let mut unpublished = Vec::new();
+        for cap in &self.caps {
+            unpublished.extend(
+                registry
+                    .unpublished_shapes(cap)
+                    .map_err(|e| format!("the fabric snapshot's cap '{}' cannot be read: {e}", cap.urn))?,
+            );
+        }
+        if !unpublished.is_empty() {
+            return Err(format!("the fabric snapshot lacks what its caps are held with: {}", unpublished.join("; ")));
+        }
         registry.set_offline(true);
         Ok(Arc::new(registry))
+    }
+
+    /// The media types a snapshot of a manifest keeps of the `published` ones:
+    /// every file type (what a file's extension is told by) and live source,
+    /// every type a concrete cap's input or output ends on (what planning
+    /// reads), every shape a cap is held with ([`capdag::held_with_shapes`],
+    /// the rule a registry holds a cap by, abstract caps and concrete alike,
+    /// the universal type `media:` among them), and every published type an
+    /// alias names. A cap held with a shape the manifest does not publish is
+    /// refused, saying which.
+    pub fn media_to_keep(
+        caps: &[Cap],
+        aliases: &[StoredAlias],
+        published: &[MediaUrn],
+        manifest_version: u32,
+    ) -> Result<BTreeSet<String>, String> {
+        let in_manifest: BTreeSet<String> = published.iter().map(|urn| urn.to_string()).collect();
+        // The universal type `media:` ends no plan: every type conforms to it.
+        // It is kept only as what a cap is held with.
+        let bookends: Vec<MediaUrn> = published.iter().filter(|urn| !urn.is_top()).cloned().collect();
+        let mut keep: BTreeSet<String> = bookends
+            .iter()
+            .filter(|urn| urn.get_tag("ext").is_some() || urn.is_live_feed())
+            .map(|urn| urn.to_string())
+            .collect();
+        let mut unpublished = Vec::new();
+        for cap in caps {
+            if !cap.is_abstract {
+                for node in [cap.urn.in_media_urn(), cap.urn.out_media_urn()] {
+                    let node = node.map_err(|e| format!("{}: {e}", cap.urn))?;
+                    if let Some(shapes) = node.ends_on(&bookends) {
+                        keep.extend(shapes.iter().map(|shape| shape.to_string()));
+                    }
+                }
+            }
+            for shape in capdag::held_with_shapes(cap).map_err(|e| format!("{}: {e}", cap.urn))? {
+                if in_manifest.contains(&shape) {
+                    keep.insert(shape);
+                } else {
+                    unpublished.push(format!("cap '{}' is held with media '{shape}', which manifest v{manifest_version} does not publish", cap.urn));
+                }
+            }
+        }
+        if !unpublished.is_empty() {
+            return Err(unpublished.join("; "));
+        }
+        for alias in aliases {
+            match capdag::classify_alias_target(&alias.target) {
+                Some(capdag::AliasTargetKind::Media) => {
+                    let urn = MediaUrn::from_string(&alias.target).map_err(|e| format!("{}: {e}", alias.target))?.to_string();
+                    if in_manifest.contains(&urn) {
+                        keep.insert(urn);
+                    }
+                }
+                Some(capdag::AliasTargetKind::Cap) => {}
+                None => return Err(format!("the alias '{}' names '{}', no cap or media URN", alias.name, alias.target)),
+            }
+        }
+        Ok(keep)
     }
 
     /// The cap of alias `alias`.

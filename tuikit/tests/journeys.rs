@@ -5,7 +5,7 @@
 
 use capdag_tuikit::scenario::check::check;
 use capdag_tuikit::scenario::play::{unmet, Player};
-use capdag_tuikit::scenario::world::Scenarios;
+use capdag_tuikit::scenario::world::{FabricSnapshot, Scenarios};
 
 fn player(scenarios: Scenarios) -> Player {
     // Twenty times as fast as the scripts' waits: what a journey waits for
@@ -137,6 +137,60 @@ async fn test22288_a_world_using_what_its_snapshot_lacks_is_refused() {
     std::fs::write(dir.path().join("worlds/bad.json"), whole.to_string()).unwrap();
     let wrong = check(&Scenarios::at(dir.path())).await;
     assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+// TEST22300: a fabric snapshot keeps every media shape a cap is held with,
+// an abstract cap's as well as a concrete one's — disbind is held with
+// media:document, convert-image with media:image, convert-audio with
+// media:audio, which no concrete cap names, and decimate-sequence with the
+// universal type media:, which ends no plan — and a manifest whose caps are
+// held with a shape it does not publish cannot be snapshot.
+#[test]
+fn test22300_a_snapshot_keeps_what_every_cap_is_held_with() {
+    let bundled = Scenarios::bundled();
+    let snapshot = bundled.fabric("capdag.json").expect("the bundled fabric snapshot");
+    let published: Vec<capdag::MediaUrn> =
+        snapshot.media.iter().map(|media| capdag::MediaUrn::from_string(&media.urn).expect("a media URN")).collect();
+    let keep = FabricSnapshot::media_to_keep(&snapshot.caps, &snapshot.aliases, &published, snapshot.manifest_version)
+        .expect("the manifest publishes what its caps are held with");
+    for shape in ["media:document", "media:image", "media:audio", "media:video", "media:"] {
+        assert!(keep.contains(shape), "the snapshot keeps {shape}, which an abstract cap is held with: {keep:?}");
+    }
+    let without: Vec<capdag::MediaUrn> =
+        published.iter().filter(|urn| urn.to_string() != "media:document").cloned().collect();
+    let refused = FabricSnapshot::media_to_keep(&snapshot.caps, &snapshot.aliases, &without, snapshot.manifest_version)
+        .expect_err("a cap held with an unpublished shape is refused");
+    assert!(
+        refused.contains("cap 'cap:disbind;in=media:document;out=\"media:enc=utf8;ext=txt;text=prose\"' is held with media 'media:document', which manifest v22 does not publish"),
+        "{refused}"
+    );
+}
+
+// TEST22301: a world whose fabric snapshot lacks the definition of a media
+// shape one of its caps is held with is refused, saying which: a registry
+// would refuse the cap, and `capdag info --json` could not write it.
+#[tokio::test]
+async fn test22301_a_snapshot_lacking_what_a_cap_is_held_with_is_refused() {
+    let bundled = Scenarios::bundled();
+    let dir = tempfile::tempdir().expect("a scenarios directory");
+    for sub in ["worlds", "journeys", "fabric"] {
+        std::fs::create_dir_all(dir.path().join(sub)).unwrap();
+    }
+    let mut snapshot = bundled.fabric("capdag.json").expect("the bundled fabric snapshot");
+    let world = serde_json::json!({ "description": "a world whose snapshot lacks media:document", "fabric": "capdag.json" });
+    std::fs::write(dir.path().join("worlds/bad.json"), world.to_string()).unwrap();
+    // As bundled, the snapshot holds what every cap is held with.
+    std::fs::write(dir.path().join("fabric/capdag.json"), serde_json::to_string(&snapshot).unwrap()).unwrap();
+    let wrong = check(&Scenarios::at(dir.path())).await;
+    assert!(wrong.is_empty(), "{wrong:?}");
+    snapshot.media.retain(|media| media.urn != "media:document");
+    std::fs::write(dir.path().join("fabric/capdag.json"), serde_json::to_string(&snapshot).unwrap()).unwrap();
+    let wrong = check(&Scenarios::at(dir.path())).await;
+    let said = "references media URN 'media:document', whose shape 'media:document' is not in manifest v22";
+    assert!(
+        wrong.iter().any(|line| line.contains("world bad") && line.contains("lacks what its caps are held with") && line.contains(said)),
+        "the check says {said}: {wrong:?}"
+    );
 }
 
 // TEST22290: stdout closed before the command writes to it — `capdag caps |
