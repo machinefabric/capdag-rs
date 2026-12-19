@@ -168,3 +168,100 @@ fn test22290_a_closed_stdout_ends_the_command_quietly() {
         assert!(!stderr.contains("panicked"), "capdag {args:?} panicked: {stderr}");
     }
 }
+
+// TEST24016: `cartridge list` keeps each cartridge's version, and its state,
+// in one column, whatever the length of its name or version: on a colour
+// terminal as on pipes. Names of 13, 15 and 28 characters, and versions of
+// 6 to 13, are listed; every row's version and state start where the others'
+// do, as a person reads them on the screen and in what stdout holds.
+#[test]
+fn test24016_cartridge_list_keeps_versions_in_one_column() {
+    use capdag_tuikit::scenario::journey::{Journey, Mode};
+
+    let bundled = Scenarios::bundled();
+    let dir = tempfile::tempdir().expect("a scenarios directory");
+    for sub in ["worlds", "journeys", "fabric"] {
+        std::fs::create_dir_all(dir.path().join(sub)).unwrap();
+    }
+    std::fs::copy(bundled.dir.join("fabric/capdag.json"), dir.path().join("fabric/capdag.json")).unwrap();
+    let cartridges = [
+        ("datacartridge", "1.285.1141", "bundled"),
+        ("marketcartridge", "1.68.960", "bundled"),
+        ("speechtranscriptioncartridge", "12.1234.56789", "bundled"),
+        ("candlecartridge", "1.426.1316", "installed"),
+        ("pdfcartridge", "2.0.1", "installed"),
+        ("notecartridge", "0.1.0", "dev"),
+    ];
+    let entry = |id: &str, version: &str, dev: bool| {
+        serde_json::json!({ "id": id, "version": version, "caps": ["pdf2png"], "dev": dev })
+    };
+    let world = serde_json::json!({
+        "description": "cartridges whose names and versions are of many lengths",
+        "fabric": "capdag.json",
+        "cartridge_registry": "https://cartridges.capdag.com",
+        "bundled": cartridges.iter().filter(|c| c.2 == "bundled").map(|c| serde_json::json!({ "id": c.0, "version": c.1, "caps": ["pdf2png"] })).collect::<Vec<_>>(),
+        "installed": cartridges.iter().filter(|c| c.2 != "bundled").map(|c| entry(c.0, c.1, c.2 == "dev")).collect::<Vec<_>>(),
+    });
+    std::fs::write(dir.path().join("worlds/lengths.json"), world.to_string()).unwrap();
+    let scenarios = Scenarios::at(dir.path());
+    let journey: Journey = serde_json::from_value(serde_json::json!({
+        "title": "List cartridges whose names and versions are of many lengths",
+        "world": "lengths",
+        "args": ["cartridge", "list"],
+        "modes": {
+            "full_screen": { "expect": { "exit": 0 } },
+            "inline": { "expect": { "exit": 0 } },
+            "plain": { "expect": { "exit": 0 } }
+        }
+    }))
+    .expect("the journey is valid");
+    let player = player(scenarios);
+
+    // Where each column starts on a row, in characters, as a terminal shows
+    // it: the colour's escapes take no column.
+    let shown = |text: &str| -> String {
+        let mut out = String::new();
+        let mut chars = text.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c == '\x1b' && chars.peek() == Some(&'[') {
+                chars.next();
+                for c in chars.by_ref() {
+                    if c.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    };
+    for mode in [Mode::FullScreen, Mode::Inline, Mode::Plain] {
+        let work = tempfile::tempdir().expect("a working directory for the journey");
+        let played = player.play(&journey, mode, work.path(), None).expect("the journey plays");
+        assert_eq!(played.code, Some(0), "{} mode: {played:?}", mode.name());
+        let listed = if mode == Mode::FullScreen { &played.shown } else { &played.stdout };
+        let mut columns = Vec::new();
+        for (id, version, state) in cartridges {
+            let line = listed
+                .lines()
+                .map(shown)
+                .find(|line| line.split_whitespace().next() == Some(id))
+                .unwrap_or_else(|| panic!("{} mode: {id} is listed in {listed:?}", mode.name()));
+            let at = |text: &str| line.find(&format!(" {text}")).map(|i| line[..=i].chars().count());
+            let (Some(v), Some(s)) = (at(version), at(state)) else {
+                panic!("{} mode: {id}'s row gives {version} and {state}: {line:?}", mode.name());
+            };
+            columns.push((id, v, s, line));
+        }
+        let (_, v0, s0, _) = columns[0];
+        for (id, v, s, _) in &columns {
+            assert!(
+                *v == v0 && *s == s0,
+                "{} mode: {id}'s version starts at column {v} and its state at {s}, where the first row's start at {v0} and {s0}:\n{}",
+                mode.name(),
+                columns.iter().map(|c| c.3.as_str()).collect::<Vec<_>>().join("\n"),
+            );
+        }
+    }
+}

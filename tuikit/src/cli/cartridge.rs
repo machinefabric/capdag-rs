@@ -151,11 +151,15 @@ async fn list(ctx: &Ctx) -> CliResult<Exit> {
         return Ok(Exit::Ok);
     }
     let style = &ctx.term.style;
+    // Each column as wide as its widest entry, padded before it is painted:
+    // the colour's escapes take no column on the screen.
+    let widest = |key: &str| rows.iter().map(|row| row[key].as_str().unwrap_or("").chars().count()).max().unwrap_or(0);
+    let (id_width, version_width) = (widest("id"), widest("version"));
     for row in &rows {
         let state = row["state"].as_str().unwrap_or("");
         outln!(
-            "{:<22} {:<12} {}",
-            style.name(row["id"].as_str().unwrap_or("")),
+            "{}  {:<version_width$}  {}",
+            style.name(&format!("{:<id_width$}", row["id"].as_str().unwrap_or(""))),
             row["version"].as_str().unwrap_or(""),
             match state {
                 "refused" => style.bad("refused"),

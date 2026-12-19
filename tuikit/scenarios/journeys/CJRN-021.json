@@ -8,9 +8,9 @@
       "expect": {
         "exit": 0,
         "stdout": [
-          "pdfcartridge           1.42.0       bundled",
-          "ggufcartridge          2.7.1        installed",
-          "notecartridge          0.1.0        dev"
+          "pdfcartridge    1.42.0  bundled",
+          "ggufcartridge   2.7.1   installed",
+          "notecartridge   0.1.0   dev"
         ]
       }
     },
