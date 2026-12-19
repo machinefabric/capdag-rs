@@ -369,15 +369,17 @@ fn line_column(text: &str, offset: usize) -> (usize, usize) {
     (lines + 1, before[line_start..].chars().count() + 1)
 }
 
-/// What is wrong with the quoted value the grammar gave up in, at the byte
-/// `position`, or `None` when it gave up outside every quoted value.
+/// What is wrong with the quoted values of a text the grammar refused, having
+/// given up at the byte `position`, or `None` when nothing is.
 ///
 /// Every quote in machine notation opens a quoted value, a JSON string or a
 /// cap URN's quoted value, which ends at the next quote no backslash escapes.
-/// A value still open where the text ends is never closed. A closed one the
-/// grammar gave up in holds what a JSON string cannot: a raw control
-/// character, a line break the likeliest. The grammar's own error says only
-/// which token it expected there, so a refusal says this instead.
+/// A value still open where the text ends is never closed, and no reading of
+/// the text can close it, so it is named wherever the grammar gave up. A
+/// closed one the grammar gave up in holds what a JSON string cannot: a raw
+/// control character, a line break the likeliest. The grammar's own error
+/// says only which token it expected where it gave up, so a refusal says this
+/// instead.
 fn quoted_fault(text: &str, position: usize) -> Option<String> {
     let mut opened: Option<usize> = None;
     let mut escaped = false;
@@ -396,7 +398,7 @@ fn quoted_fault(text: &str, position: usize) -> Option<String> {
             Some(_) => {}
         }
     }
-    let start = opened.filter(|start| position >= *start)?;
+    let start = opened?;
     let (line, column) = line_column(text, start);
     Some(format!("the quote opened at line {line}, column {column} is not closed"))
 }
@@ -874,7 +876,7 @@ mod tests {
     // TEST7472: a quote that is never closed is refused saying so, and where
     // it was opened, whatever the quote was opening: a constant, a key in
     // one, or a machine reference. Quotes before it that do close, and an
-    // escaped quote inside them, do not move it.
+    // escaped quote inside them, do not move it; nor does a fault before it.
     #[test]
     fn test7472_an_unclosed_quote_is_named() {
         for (input, line, column) in [
@@ -883,6 +885,7 @@ mod tests {
             ("[a -> f -> b]\n[(k=\"done\", p=\"say \\\"hi\\\" and) -> g -> c]", 2, 15),
             ("(a={\"k: 1}) -> f -> b", 1, 5),
             ("x machine \"ref", 1, 11),
+            ("[a -> -> b]\n[(c=\"x) -> f -> d]", 2, 5),
         ] {
             match refused(input) {
                 MachineSyntaxError::ParseError { details } => assert_eq!(
