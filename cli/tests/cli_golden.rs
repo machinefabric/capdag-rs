@@ -273,7 +273,10 @@ const FILES: &[(&str, &str)] = &[
     ("in.txt", "hello brave world\n"),
     ("other.txt", "quiet small things\n"),
     ("loud.machine", "[words cap:in=\"media:enc=utf8\";test-dag-words;out=\"media:dag-word;enc=utf8\"]\n[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[doc -> words -> w]\n[w -> shout -> loud]\n"),
-    ("say.machine", "[say cap:in=\"media:void\";test-dag-say;out=\"media:dag-said;enc=utf8\"]\n[words cap:in=\"media:enc=utf8\";test-dag-words;out=\"media:dag-word;enc=utf8\"]\n[(text=\"hello brave world\") -> say -> s]\n[s -> words -> w]\n"),
+    // Three steps, two of them in the map over the words: each word shouted,
+    // and its shout shouted again.
+    ("louder.machine", "[words cap:in=\"media:enc=utf8\";test-dag-words;out=\"media:dag-word;enc=utf8\"]\n[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[doc -> words -> w]\n[w -> shout -> loud]\n[loud -> shout -> louder]\n"),
+    ("say.machine","[say cap:in=\"media:void\";test-dag-say;out=\"media:dag-said;enc=utf8\"]\n[words cap:in=\"media:enc=utf8\";test-dag-words;out=\"media:dag-word;enc=utf8\"]\n[(text=\"hello brave world\") -> say -> s]\n[s -> words -> w]\n"),
     ("refuses.machine", "[words cap:in=\"media:enc=utf8\";test-dag-words;out=\"media:dag-word;enc=utf8\"]\n[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[doc -> words -> w]\n[(w, fail-on=\"brave\") -> shout -> loud]\n"),
     // A map whose last item is refused while the items before it are still
     // running: each of those takes far longer than any run takes to refuse,
@@ -419,6 +422,7 @@ static CASES: &[Case] = &[
     Case::pipes("run_machine_refused_json", &["--json", "run", "refuses-one.machine", "brave.txt", DEV, CARTRIDGE]),
     Case::pipes("run_machine_tolerated", &["run", "tolerates-one.machine", "brave.txt", DEV, CARTRIDGE]),
     Case::pipes("run_machine_map", &["run", "loud.machine", "in.txt", "--progress", "none", DEV, CARTRIDGE]),
+    Case::pipes("run_machine_map_two_steps", &["run", "louder.machine", "in.txt", "--progress", "none", DEV, CARTRIDGE]),
     Case::pipes("run_machine_map_refused", &["run", "refuses-last.machine", "in.txt", "--progress", "none", DEV, CARTRIDGE]),
     Case::pipes(
         "run_machine_map_dropped",
@@ -1283,6 +1287,12 @@ fn test22279_run_machine_tolerated() { golden("test22279_run_machine_tolerated",
 // TEST22281: `run` of a map writes a result for each item and says the run's summary.
 #[test]
 fn test22281_run_machine_map() { golden("test22281_run_machine_map", "run_machine_map") }
+
+// TEST8109: a run's summary counts every step of its machine: a machine of
+// three caps, two of them in the map over the first one's items, says
+// `3 steps`, not one for the map and one for the step outside it.
+#[test]
+fn test8109_run_summary_counts_the_steps_of_a_map() { golden("test8109_run_machine_map_two_steps", "run_machine_map_two_steps") }
 
 // TEST22282: an item of a map that refuses its input fails the run, named by the
 // step, and cancels the map's other items still running: all three were
