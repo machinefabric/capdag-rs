@@ -3,8 +3,12 @@
 //! - Exactly ONE terminal, scalar, single item, and no `--output` dir given
 //!   → the item's raw bytes go to STDOUT (logs/progress are on stderr), so
 //!   `capdag run summary.machine doc.pdf | wc -w` behaves like a Unix tool.
-//! - Anything else (sequence output, several terminals, or an explicit
-//!   `--output`) → each item is written as a FILE in the output directory
+//!   When stdout is a terminal, only text goes there: a person reads it, and
+//!   the bytes of a PDF or an image would be noise that can upset the
+//!   terminal itself.
+//! - Anything else (sequence output, several terminals, an explicit
+//!   `--output`, or one item that is not text with stdout a terminal) → each
+//!   item is written as a FILE in the output directory
 //!   (default: the current directory), named `{title}.{node}.{ext}` —
 //!   `{title}` what the item descends from, as every front-end names what a
 //!   run makes ([`crate::orchestrator::lineage`]): the inputs it was made of,
@@ -40,6 +44,9 @@ pub struct EmitOptions {
     pub output_dir: Option<PathBuf>,
     /// Overwrite existing files instead of hard-erroring.
     pub force: bool,
+    /// Whether what is written to stdout is read on a terminal: a single
+    /// result that is not text is then written as a file, not to stdout.
+    pub stdout_is_terminal: bool,
     /// What the produced files are named after: what each descends from.
     pub naming: OutputNaming,
     /// The name the notation gives each output, by plan `Output` node id: the
@@ -254,13 +261,14 @@ pub fn emit_terminals_by_output(
     if let Some(reason) = untold {
         return Err(refused(format!("what the results descend from could not be told: {reason}"), Vec::new(), &planned));
     }
-    // The stdout fast path: one terminal, scalar, one item, no explicit dir.
-    // Persisted, its bytes stream to stdout and the part is removed, so the
-    // pipe contract is identical either way.
+    // The stdout fast path: one terminal, scalar, one item, no explicit dir,
+    // and text unless stdout is a pipe or a file. Persisted, its bytes stream
+    // to stdout and the part is removed, so the pipe contract is identical
+    // either way.
     if let (None, 1, [terminal], [item]) =
         (&options.output_dir, result.terminals.len(), produced.as_slice(), planned.as_slice())
     {
-        if !terminal.is_sequence {
+        if !terminal.is_sequence && (!options.stdout_is_terminal || is_text_media(item.media_urn)) {
             let streamed = match item.content {
                 PlannedContent::Bytes(data) => stdout.write_all(data),
                 PlannedContent::Part(part) => {
@@ -417,6 +425,7 @@ mod tests {
             &EmitOptions {
                 output_dir: None,
                 force: false,
+                stdout_is_terminal: false,
                 naming: naming("doc"),
                 output_names: names(),
             },
@@ -442,6 +451,7 @@ mod tests {
             &EmitOptions {
                 output_dir: Some(dir.path().to_path_buf()),
                 force: false,
+                stdout_is_terminal: false,
                 naming: naming("doc"),
                 output_names: names(),
             },
@@ -468,6 +478,7 @@ mod tests {
             &EmitOptions {
                 output_dir: Some(dir.path().to_path_buf()),
                 force: false,
+                stdout_is_terminal: false,
                 naming: naming("doc"),
                 output_names: names(),
             },
@@ -486,6 +497,7 @@ mod tests {
             &EmitOptions {
                 output_dir: Some(dir.path().to_path_buf()),
                 force: false,
+                stdout_is_terminal: false,
                 naming: naming("doc"),
                 output_names: names(),
             },
@@ -499,6 +511,7 @@ mod tests {
             &EmitOptions {
                 output_dir: Some(dir.path().to_path_buf()),
                 force: true,
+                stdout_is_terminal: false,
                 naming: naming("doc"),
                 output_names: names(),
             },
@@ -605,7 +618,13 @@ mod tests {
             .collect();
         let written = emit_terminals(
             &result,
-            &EmitOptions { output_dir: Some(dir.path().to_path_buf()), force: false, naming, output_names },
+            &EmitOptions {
+                output_dir: Some(dir.path().to_path_buf()),
+                force: false,
+                stdout_is_terminal: false,
+                naming,
+                output_names,
+            },
             &mut Vec::new(),
         )
         .unwrap();
@@ -630,6 +649,7 @@ mod tests {
         let options = |output_names: &[(&str, &str)]| EmitOptions {
             output_dir: Some(dir.path().to_path_buf()),
             force: false,
+            stdout_is_terminal: false,
             naming: naming("doc"),
             output_names: output_names
                 .iter()
@@ -673,6 +693,7 @@ mod tests {
         let options = |dir: Option<&Path>| EmitOptions {
             output_dir: dir.map(Path::to_path_buf),
             force: false,
+            stdout_is_terminal: false,
             naming: naming("doc"),
             output_names: names(),
         };
@@ -731,6 +752,7 @@ mod tests {
             &EmitOptions {
                 output_dir: Some(dir.path().to_path_buf()),
                 force: false,
+                stdout_is_terminal: false,
                 naming: naming("cam"),
                 output_names: names(),
             },
@@ -764,6 +786,7 @@ mod tests {
             &EmitOptions {
                 output_dir: None,
                 force: false,
+                stdout_is_terminal: false,
                 naming: naming("mic"),
                 output_names: names(),
             },
@@ -789,6 +812,7 @@ mod tests {
             &EmitOptions {
                 output_dir: Some(dir.path().to_path_buf()),
                 force: false,
+                stdout_is_terminal: false,
                 naming: naming("mic"),
                 output_names: names(),
             },
@@ -819,6 +843,7 @@ mod tests {
             &EmitOptions {
                 output_dir: Some(dir.path().to_path_buf()),
                 force: false,
+                stdout_is_terminal: false,
                 naming: naming("mic"),
                 output_names: names(),
             },
@@ -875,6 +900,7 @@ mod tests {
             &EmitOptions {
                 output_dir: Some(dir.path().to_path_buf()),
                 force: false,
+                stdout_is_terminal: false,
                 naming: naming("doc"),
                 output_names: names(),
             },

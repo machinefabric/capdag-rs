@@ -65,7 +65,7 @@ Options:
 
   -o, --output <DIR>
           Write every result as a file in this directory. Without it, a single result goes to stdout
-          and several are written in the working directory
+          (on a terminal, only text) and the rest are written in the working directory
 
   -q, --quiet
           Say only what failed: errors, no cartridge logs

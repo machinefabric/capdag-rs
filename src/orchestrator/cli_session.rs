@@ -106,6 +106,9 @@ pub struct EmitTarget {
     /// fast path, which only a run that can produce one scalar result takes.
     pub output_dir: Option<PathBuf>,
     pub force: bool,
+    /// Whether stdout is read on a terminal, where the stdout fast path
+    /// takes only text: a single result that is not text is written as a file.
+    pub stdout_is_terminal: bool,
     /// What the run gave each input slot of the strand: positions among
     /// `sources`, in the order given.
     pub slots: Vec<(String, Vec<usize>)>,
@@ -218,6 +221,7 @@ pub fn emit_strand(
     let options = EmitOptions {
         output_dir: target.output_dir.clone(),
         force: target.force,
+        stdout_is_terminal: target.stdout_is_terminal,
         naming: OutputNaming {
             plan: strand.plan.clone(),
             slots: target.slots.clone(),

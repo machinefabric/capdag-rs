@@ -80,7 +80,7 @@ pub struct Args {
     /// What a live source captures, as JSON ('{"duration_ms":5000}')
     #[arg(long, value_name = "JSON")]
     pub selector: Option<String>,
-    /// Write every result as a file in this directory. Without it, a single result goes to stdout and several are written in the working directory
+    /// Write every result as a file in this directory. Without it, a single result goes to stdout (on a terminal, only text) and the rest are written in the working directory
     #[arg(short, long, value_name = "DIR")]
     pub output: Option<PathBuf>,
     /// Overwrite result files that exist
@@ -1169,6 +1169,7 @@ async fn execute(
                             let target = EmitTarget {
                                 output_dir: emit_dir.clone(),
                                 force: settings.force,
+                                stdout_is_terminal: results_on_terminal,
                                 slots: run.slots[key.strand].clone(),
                                 sources: run.sources.clone(),
                                 machine_name: run.machine_name.clone(),
