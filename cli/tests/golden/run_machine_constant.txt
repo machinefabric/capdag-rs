@@ -1,13 +1,13 @@
 $ capdag run say.machine --dev-bin <cartridge>
 exit: 0
 --- stdout ---
-<work>/say · 1.w.txt
-<work>/say · 2.w.txt
-<work>/say · 3.w.txt
+say.w/1.txt
+say.w/2.txt
+say.w/3.txt
 --- stderr ---
 [1/2] say  done
 [2/2] words  done
 ✓ say.machine  2 steps · <time>
-  → <work>/say · 1.w.txt
-  → <work>/say · 2.w.txt
-  → <work>/say · 3.w.txt
+  → say.w/1.txt
+  → say.w/2.txt
+  → say.w/3.txt

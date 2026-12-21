@@ -23,7 +23,7 @@
     "build/pdfcartridge": "a pdf cartridge built from its project\n",
     "summaries.machine": "[doc -> disbind-pdf -> pages]\n[(pages, for=\"a reader in a hurry\") -> summarize-en -> summary]\n",
     "broken.machine": "[doc -> disbind-pdf -> pages]\n[(pages, for=\"a reader in a hurry\") -> summarize-en -> summary\n",
-    "earlier/report · 1.pages.txt": "The first page, from an earlier run.\n",
+    "earlier/report.pages/1.txt": "The first page, from an earlier run.\n",
     "earlier/report.image.png": "an image from an earlier run\n"
   },
   "refused_machines": ["broken.machine"],

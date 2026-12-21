@@ -1,7 +1,7 @@
 $ capdag run in.txt -o out --dev-bin <cartridge>
 exit: 0
 --- stdout ---
-<work>/out/in.value_2.txt
+out/in.value_2.txt
 --- screen: what to make ---
 Choose what to make:   3/3
 › media:dag-joined;enc=utf8  dag-joined;enc=utf8 · each · 1 step
@@ -10,7 +10,7 @@ Choose what to make:   3/3
 type to filter · ↑↓ move · Enter choose · Esc cancel
 --- screen: the machine ---
 Choose the machine:   32/32
-› [(input=value) -> join -> (output=value_2)]  1 step · needs a cartridge download
+› [(input=value) -> join -> (output=value_2)]  1 step
   [(input=value) -> ask -> (output=value_2)] [(input=value_2) -> join -> (output=value_3)]  2 steps
   [(input=value) -> fail -> (output=value_2)] [(input=value_2) -> join -> (output=value_3)]  2 steps
   [(input=value) -> flaky -> (output=value_2)] [(input=value_2) -> join -> (output=value_3)]  2 step
@@ -24,4 +24,4 @@ type to filter · ↑↓ move · Enter choose · Esc cancel
 --- screen: at the end ---
 Run it again with: capdag run '[(input=value) -> join -> (output=value_2)]' --input value=@in.txt -o out --dev-bin <cartridge>
 ✓ in.txt  1 step · <time>
-  → <work>/out/in.value_2.txt
+  → out/in.value_2.txt

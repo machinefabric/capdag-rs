@@ -19,14 +19,19 @@
 //!      and a sequence-consuming fold cap combines them (via the resolver's
 //!      implicit gather — see `machine/resolve.rs`).
 //!    - *Merge* (product): a multi-input cap whose distinct args are each
-//!      reachable from a distinct source.
+//!      reachable from a distinct source; an arg the cap has a default for
+//!      only from a source as it is.
 //! 3. **Assembly** — legs + fold + tail are stitched into `PreInternedWiring`s
 //!    and resolved by the SAME resolver notation uses
 //!    (`resolve_pre_interned`), so a candidate's notation is the canonical
 //!    serialization of a real, executable `Machine` — never a hand-formatted
 //!    string.
-//! 4. **Ranking** — deterministic cost + intent scoring; `Auto` returns
-//!    multiple intent-ranked candidates (top = the magic pick).
+//! 4. **Ranking** — the plans of several sources are ranked as each source
+//!    alone would be, by the proved model (`planRank`): nearest first, then
+//!    those agreeing with what the sources read as, then the fewest caps one
+//!    source passes through, then fewer caps; one source's plans keep their
+//!    route order. `Auto` returns several ranked candidates; the first is what
+//!    a client preselects.
 //!
 //! Fail-hard throughout: a `Configured` request the fabric cannot satisfy is
 //! `PlanError::Unsatisfiable`; an empty result is `PlanError::NoPlan`; no
@@ -625,12 +630,11 @@ impl LiveCapFab {
         }
 
         let mut sink = CandidateSink::new(Some(&mut on_candidate));
-
-        // The degenerate |S|=1, |T|=1 region must be BYTE-IDENTICAL to the
-        // historical single-source enumeration — including its canonical
-        // order — so the fast path's strand order is preserved verbatim and
-        // never re-ranked.
-        let preserve_enumeration_order = request.sources.len() == 1 && targets.len() == 1;
+        // The sources the plans are of: all of them, or those left once the
+        // dead ends are set aside. One source's plans are its routes in their
+        // order (one target) or its one branching machine (several), and are
+        // never re-ranked; several sources' are ranked.
+        let mut planned: Vec<SourceSpec> = request.sources.clone();
 
         if request.sources.len() == 1 {
             self.plan_single_source(request, &request.sources[0], &targets, registry, &mut sink)?;
@@ -673,6 +677,7 @@ impl LiveCapFab {
                 }
                 sink.excluded.extend(reduced_sink.excluded.drain(..));
                 if !reduced_sink.is_empty() {
+                    planned = reduced.sources.clone();
                     dead_end_sources = dead.iter().map(|s| s.media_urn.clone()).collect();
                     let dead_names = label_medias(registry, &dead_end_sources, ", ");
                     for mut candidate in reduced_sink.candidates {
@@ -712,8 +717,9 @@ impl LiveCapFab {
             });
         }
 
-        if !preserve_enumeration_order {
-            rank_candidates(&mut candidates, &request.ranking);
+        if planned.len() > 1 {
+            let reading = self.request_reading(request, &planned, &targets, &candidates);
+            rank_candidates(&mut candidates, &request.ranking, reading);
         }
         candidates.truncate(request.max_candidates);
         for (i, c) in candidates.iter_mut().enumerate() {
@@ -724,6 +730,50 @@ impl LiveCapFab {
             dead_end_sources,
             excluded,
         })
+    }
+
+    /// What a request of several `sources` reads as (decision 58): combining
+    /// them when a merge takes them in their roles; otherwise what each
+    /// source, taken as a sequence of its kind, reads for each target — its
+    /// nearest route that gathers against its nearest that maps, as the
+    /// proved model decides (`planSourceReading`, `planRequestReading`). A
+    /// source given as one value is read as a sequence of its kind all the
+    /// same: its own routes are never its reading.
+    fn request_reading(
+        &self,
+        request: &PlanRequest,
+        sources: &[SourceSpec],
+        targets: &[MediaUrn],
+        candidates: &[PlanCandidate],
+    ) -> crate::formal::Reading {
+        use crate::formal::exec::{plan_request_reading, plan_source_reading, route_nearness};
+        use crate::formal::RouteKey;
+        if candidates.iter().any(|c| c.profile.in_roles) {
+            return plan_request_reading(true, lungo::List::new());
+        }
+        let mut readings: Vec<crate::formal::Reading> = Vec::with_capacity(sources.len() * targets.len());
+        for source in sources {
+            for target in targets {
+                let routes = self.paths_to_target(
+                    &source.media_urn,
+                    target,
+                    true,
+                    request.max_depth,
+                    request.max_paths,
+                    None,
+                    crate::planner::live_cap_fab::RouteEnd::Plan,
+                );
+                let key = |route: &Strand| {
+                    let (side, distance) =
+                        route_nearness(route.target_media_urn.formal().clone(), target.formal().clone());
+                    RouteKey { near: (side, distance), caps: nat(route.cap_step_count as usize) }
+                };
+                let gathers = routes.iter().find(|route| !strand_final_is_sequence(route, true)).map(key);
+                let maps = routes.iter().find(|route| strand_final_is_sequence(route, true)).map(key);
+                readings.push(plan_source_reading(gathers, maps));
+            }
+        }
+        plan_request_reading(false, readings.into_iter().collect())
     }
 
     /// Whether `source` can reach ANY of `targets` (scalar or sequence state)
@@ -791,24 +841,24 @@ impl LiveCapFab {
                 };
                 let cap_steps = strand.cap_step_count as usize;
                 let folded = is_seq && !strand_final_is_sequence(strand, is_seq);
+                let outputs = vec![strand.target_media_urn.clone()];
                 out.push(PlanCandidate {
                     notation,
+                    cost: PlanCost {
+                        cap_steps,
+                        total_steps: strand.total_steps as usize,
+                        max_leg_depth: 0,
+                        near: proposal_near(&targets[..1], &outputs),
+                        reach: cap_steps,
+                    },
                     profile: PlanProfile {
                         source_media: vec![source.media_urn.clone()],
                         target_media: vec![targets[0].clone()],
                         apexes: Vec::new(),
                         converged: folded,
                         diverged: false,
-                    },
-                    cost: PlanCost {
-                        cap_steps,
-                        total_steps: strand.total_steps as usize,
-                        max_leg_depth: 0,
-                        intent_score: intent_score(
-                            if folded { Shape::Fold } else { Shape::Linear },
-                            0,
-                            cap_steps,
-                        ),
+                        outputs,
+                        in_roles: false,
                     },
                     label: format!(
                         "{} → {}",
@@ -878,20 +928,28 @@ impl LiveCapFab {
             .map(|s| s.cap_step_count as usize)
             .sum::<usize>()
             - shared * (targets.len() - 1);
+        let outputs: Vec<MediaUrn> = per_target.iter().map(|s| s.target_media_urn.clone()).collect();
         out.push(PlanCandidate {
             notation,
+            cost: PlanCost {
+                cap_steps,
+                total_steps: cap_steps,
+                max_leg_depth: 0,
+                near: proposal_near(targets, &outputs),
+                reach: per_target
+                    .iter()
+                    .map(|s| s.cap_step_count as usize)
+                    .max()
+                    .expect("a fan-out has a route to each of its targets"),
+            },
             profile: PlanProfile {
                 source_media: vec![source.media_urn.clone()],
                 target_media: targets.to_vec(),
                 apexes: Vec::new(),
                 converged: false,
                 diverged: true,
-            },
-            cost: PlanCost {
-                cap_steps,
-                total_steps: cap_steps,
-                max_leg_depth: 0,
-                intent_score: intent_score(Shape::Diverged, 0, cap_steps),
+                outputs,
+                in_roles: false,
             },
             label: format!(
                 "{} → {}",
@@ -937,7 +995,7 @@ impl LiveCapFab {
 
         if want_independent {
             let before = out.len();
-            self.independent_candidates(request, targets, registry, out, converged_found)?;
+            self.independent_candidates(request, targets, registry, out)?;
             if request.mode == PlanMode::Configured
                 && presence == ConvergencePresence::Independent
                 && out.len() == before
@@ -1312,13 +1370,16 @@ impl LiveCapFab {
                 };
                 let folded = !strand_final_is_sequence(strand, entry_seq);
                 let cap_steps = strand.cap_step_count as usize;
-                let shape = if folded {
-                    Shape::Generalized
-                } else {
-                    Shape::GeneralizedMap
-                };
+                let outputs = vec![strand.target_media_urn.clone()];
                 out.push(PlanCandidate {
                     notation,
+                    cost: PlanCost {
+                        cap_steps,
+                        total_steps: strand.total_steps as usize,
+                        max_leg_depth: 0,
+                        near: proposal_near(std::slice::from_ref(target), &outputs),
+                        reach: cap_steps,
+                    },
                     profile: PlanProfile {
                         source_media: request
                             .sources
@@ -1333,12 +1394,8 @@ impl LiveCapFab {
                         }],
                         converged: folded,
                         diverged: false,
-                    },
-                    cost: PlanCost {
-                        cap_steps,
-                        total_steps: strand.total_steps as usize,
-                        max_leg_depth: 0,
-                        intent_score: intent_score(shape, 0, cap_steps),
+                        outputs,
+                        in_roles: false,
                     },
                     label: if folded {
                         format!("Combine as {joined} → {}", label_media(registry, target))
@@ -1442,8 +1499,21 @@ impl LiveCapFab {
                     .map(|l| l.as_ref().map_or(0, |s| s.cap_step_count as usize))
                     .sum();
                 let cap_steps = leg_steps + tail.cap_step_count as usize;
+                let deepest_leg = legs
+                    .iter()
+                    .map(|l| l.as_ref().map_or(0, |s| s.cap_step_count as usize))
+                    .max()
+                    .expect("a gather has a leg for each of its sources");
+                let outputs = vec![tail.target_media_urn.clone()];
                 out.push(PlanCandidate {
                     notation,
+                    cost: PlanCost {
+                        cap_steps,
+                        total_steps: cap_steps + 1, // + the implicit gather
+                        max_leg_depth: apex.depth,
+                        near: proposal_near(std::slice::from_ref(target), &outputs),
+                        reach: deepest_leg + tail.cap_step_count as usize,
+                    },
                     profile: PlanProfile {
                         source_media: sources.iter().map(|s| s.media_urn.clone()).collect(),
                         target_media: vec![target.clone()],
@@ -1454,12 +1524,8 @@ impl LiveCapFab {
                         }],
                         converged: true,
                         diverged: false,
-                    },
-                    cost: PlanCost {
-                        cap_steps,
-                        total_steps: cap_steps + 1, // + the implicit gather
-                        max_leg_depth: apex.depth,
-                        intent_score: intent_score(Shape::Collected, apex.depth, cap_steps),
+                        outputs,
+                        in_roles: false,
                     },
                     label: format!(
                         "Combine via {} → {}",
@@ -1504,28 +1570,40 @@ impl LiveCapFab {
                     })
                 }
             };
-            let arg_urns: Vec<MediaUrn> = cap
+            // Each arg the cap takes, by its type, and whether the cap requires
+            // it: an arg it has a default for is a setting.
+            let arg_urns: Vec<(MediaUrn, bool)> = cap
                 .args
                 .iter()
-                .filter_map(|a| MediaUrn::from_string(a.stream_urn()).ok())
-                .collect();
+                .map(|a| {
+                    MediaUrn::from_string(a.stream_urn()).map(|urn| (urn, a.required)).map_err(|e| {
+                        PlanError::Internal(format!(
+                            "cap '{cap_urn}' takes arg '{}' of a type that does not parse: {e}",
+                            a.name
+                        ))
+                    })
+                })
+                .collect::<Result<_, _>>()?;
             if arg_urns.len() < n {
                 continue;
             }
             // Greedy deterministic injection: source i claims the first
             // unclaimed arg some reached media satisfies, choosing the
-            // shallowest (then most specific) reached media.
+            // shallowest (then most specific) reached media. An arg the cap
+            // does not require is claimed only by a source as it is (depth 0:
+            // the source, or its items): no leg of caps makes a source into a
+            // setting (decision 59).
             let mut claimed: Vec<bool> = vec![false; arg_urns.len()];
-            let mut assignments: Vec<(usize, MediaUrn)> = Vec::with_capacity(n); // (arg idx, concrete media)
+            let mut assignments: Vec<(usize, MediaUrn, usize)> = Vec::with_capacity(n); // (arg idx, concrete media, depth)
             for reach in &reaches {
                 let mut best: Option<(usize, MediaUrn, usize)> = None;
-                for (a_idx, arg) in arg_urns.iter().enumerate() {
+                for (a_idx, (arg, required)) in arg_urns.iter().enumerate() {
                     if claimed[a_idx] {
                         continue;
                     }
                     for ((media, is_seq), depth) in reach.iter() {
                         // A reached node is what a step gave: complete.
-                        if *is_seq || !media.satisfies(arg) {
+                        if *is_seq || !media.satisfies(arg) || (!*required && *depth > 0) {
                             continue;
                         }
                         let better = match &best {
@@ -1544,13 +1622,16 @@ impl LiveCapFab {
                     }
                 }
                 match best {
-                    Some((a_idx, media, _)) => {
+                    Some((a_idx, media, depth)) => {
                         claimed[a_idx] = true;
-                        assignments.push((a_idx, media));
+                        assignments.push((a_idx, media, depth));
                     }
                     None => continue 'caps,
                 }
             }
+            // The sources are the cap's inputs, each in a role it requires:
+            // every one claimed a required arg as it is.
+            let in_roles = assignments.iter().all(|(a_idx, _, depth)| *depth == 0 && arg_urns[*a_idx].1);
 
             // Legs: source i → its assigned concrete media.
             let mut asm = Assembler::new();
@@ -1558,7 +1639,7 @@ impl LiveCapFab {
             let mut leg_steps_total = 0usize;
             let mut max_leg = 0usize;
             let mut ok = true;
-            for (s, (_a_idx, media)) in sources.iter().zip(assignments.iter()) {
+            for (s, (_a_idx, media, _depth)) in sources.iter().zip(assignments.iter()) {
                 let entry = asm.add_source(s.media_urn.clone());
                 if s.media_urn.satisfies(media) {
                     leg_exits.push(entry);
@@ -1594,11 +1675,14 @@ impl LiveCapFab {
             let (merge_node, _) = asm.add_cap(&cap_urn, leg_exits, merge_out.clone());
 
             let mut tail_steps = 0usize;
+            let mut longest_tail = 0usize;
             let mut reached: Vec<MediaUrn> = Vec::new();
+            let mut outputs: Vec<MediaUrn> = Vec::new();
             for target in targets {
                 let merge_gives_sequence = cap.main_output().is_some_and(|output| output.is_sequence);
                 if self.arrives(&merge_out, merge_gives_sequence, target) {
                     reached.push(target.clone());
+                    outputs.push(merge_out.clone());
                     continue;
                 }
                 let mut tails = self.paths_to_target(
@@ -1615,8 +1699,10 @@ impl LiveCapFab {
                 }
                 let tail = tails.remove(0);
                 tail_steps += tail.cap_step_count as usize;
+                longest_tail = longest_tail.max(tail.cap_step_count as usize);
                 asm.append_strand(&tail, merge_node);
                 reached.push(target.clone());
+                outputs.push(tail.target_media_urn.clone());
             }
             if reached.len() != targets.len() {
                 continue;
@@ -1628,6 +1714,13 @@ impl LiveCapFab {
             let cap_steps = leg_steps_total + 1 + tail_steps;
             out.push(PlanCandidate {
                 notation,
+                cost: PlanCost {
+                    cap_steps,
+                    total_steps: cap_steps,
+                    max_leg_depth: max_leg,
+                    near: proposal_near(targets, &outputs),
+                    reach: max_leg + 1 + longest_tail,
+                },
                 profile: PlanProfile {
                     source_media: sources.iter().map(|s| s.media_urn.clone()).collect(),
                     target_media: targets.to_vec(),
@@ -1638,12 +1731,8 @@ impl LiveCapFab {
                     }],
                     converged: true,
                     diverged: targets.len() > 1,
-                },
-                cost: PlanCost {
-                    cap_steps,
-                    total_steps: cap_steps,
-                    max_leg_depth: max_leg,
-                    intent_score: intent_score(Shape::Merged, max_leg, cap_steps),
+                    outputs,
+                    in_roles,
                 },
                 label: format!(
                     "Assemble with {} → {}",
@@ -1665,10 +1754,11 @@ impl LiveCapFab {
         targets: &[MediaUrn],
         registry: &FabricRegistry,
         out: &mut CandidateSink<'_>,
-        convergence_exists: bool,
     ) -> Result<(), PlanError> {
         let mut strands: Vec<MachineStrand> = Vec::new();
         let mut cap_steps = 0usize;
+        let mut reach = 0usize;
+        let mut outputs: Vec<MediaUrn> = Vec::new();
         for s in &request.sources {
             for target in targets {
                 let mut paths = self.paths_to_target(
@@ -1685,6 +1775,8 @@ impl LiveCapFab {
                 }
                 let strand = paths.remove(0);
                 cap_steps += strand.cap_step_count as usize;
+                reach = reach.max(strand.cap_step_count as usize);
+                outputs.push(strand.target_media_urn.clone());
                 let mut asm = Assembler::new();
                 let entry = asm.add_source(s.media_urn.clone());
                 asm.append_strand(&strand, entry);
@@ -1692,13 +1784,15 @@ impl LiveCapFab {
             }
         }
         let notation = notation_of(strands)?;
-        let shape = if convergence_exists {
-            Shape::IndependentAlternate
-        } else {
-            Shape::IndependentOnly
-        };
         out.push(PlanCandidate {
             notation,
+            cost: PlanCost {
+                cap_steps,
+                total_steps: cap_steps,
+                max_leg_depth: 0,
+                near: proposal_near(targets, &outputs),
+                reach,
+            },
             profile: PlanProfile {
                 source_media: request
                     .sources
@@ -1709,12 +1803,8 @@ impl LiveCapFab {
                 apexes: Vec::new(),
                 converged: false,
                 diverged: false,
-            },
-            cost: PlanCost {
-                cap_steps,
-                total_steps: cap_steps,
-                max_leg_depth: 0,
-                intent_score: intent_score(shape, 0, cap_steps),
+                outputs,
+                in_roles: false,
             },
             label: format!("Convert each → {}", label_medias(registry, targets, " + ")),
             rank: 0,
@@ -1786,8 +1876,17 @@ impl LiveCapFab {
             // converged candidate's notation is one strand; emit both.
             let notation = format!("{}{}", converged.notation, notation_of(vec![solo_strand])?);
             let cap_steps = converged.cost.cap_steps + solo.cap_step_count as usize;
+            let mut outputs = converged.profile.outputs.clone();
+            outputs.push(solo.target_media_urn.clone());
             out.push(PlanCandidate {
                 notation,
+                cost: PlanCost {
+                    cap_steps,
+                    total_steps: cap_steps + 1,
+                    max_leg_depth: converged.cost.max_leg_depth,
+                    near: proposal_near(targets, &outputs),
+                    reach: converged.cost.reach.max(solo.cap_step_count as usize),
+                },
                 profile: PlanProfile {
                     source_media: request
                         .sources
@@ -1798,16 +1897,8 @@ impl LiveCapFab {
                     apexes: converged.profile.apexes.clone(),
                     converged: true,
                     diverged: false,
-                },
-                cost: PlanCost {
-                    cap_steps,
-                    total_steps: cap_steps + 1,
-                    max_leg_depth: converged.cost.max_leg_depth,
-                    intent_score: intent_score(
-                        Shape::Partial,
-                        converged.cost.max_leg_depth,
-                        cap_steps,
-                    ),
+                    outputs,
+                    in_roles: false,
                 },
                 label: format!("Combine {} of {} sources; convert the rest", n - 1, n),
                 rank: 0,
@@ -2005,88 +2096,69 @@ impl LiveCapFab {
         }
 
         let mut targets: Vec<ConvergentTargetInfo> = results.into_values().collect();
+        // Fewer steps first, then CapDAG's structural order of media URNs;
+        // whether a combined result exists is said of a target and orders
+        // nothing (decision 60).
         targets.sort_by(|a, b| {
-            b.convergent
-                .cmp(&a.convergent)
-                .then_with(|| a.min_total_steps.cmp(&b.min_total_steps))
-                .then_with(|| a.display_name.cmp(&b.display_name))
+            a.min_total_steps
+                .cmp(&b.min_total_steps)
+                .then_with(|| a.media_def.cmp(&b.media_def))
         });
         Ok(targets)
     }
 }
 
 // =============================================================================
-// Ranking + intent (task #30)
+// Ranking: the plans of several sources, as each source alone would be
 // =============================================================================
 
-/// Candidate shape classes for intent inference. The scores encode decision 2
-/// of the design doc: when sources CAN combine, combining is what the user
-/// most likely meant; when they cannot, the independent map is the natural
-/// plan, not a downgrade.
-#[derive(Debug, Clone, Copy)]
-enum Shape {
-    /// Single-source linear strand.
-    Linear,
-    /// Single-source sequence folded to one result.
-    Fold,
-    /// Depth-0 join accepted directly and folded — the free convergence.
-    Generalized,
-    /// Depth-0 join, mapped per item (no fold).
-    GeneralizedMap,
-    /// Legs homogenized to an apex, gathered, folded.
-    Collected,
-    /// Product assembly through a multi-input cap.
-    Merged,
-    /// Independent map offered ALONGSIDE a convergence option.
-    IndependentAlternate,
-    /// Independent map when no convergence exists.
-    IndependentOnly,
-    /// Largest-subset convergence + independent remainder.
-    Partial,
-    /// Single-source multi-target fan-out.
-    Diverged,
+fn nat(n: usize) -> lungo::Nat {
+    lungo::Nat::from(n as u64)
 }
 
-fn intent_score(shape: Shape, apex_depth: usize, cap_steps: usize) -> f64 {
-    let base = match shape {
-        Shape::Generalized => 0.95,
-        Shape::IndependentOnly => 0.90,
-        Shape::Linear | Shape::Fold => 0.90,
-        Shape::Collected => 0.85,
-        Shape::Diverged => 0.80,
-        Shape::Merged => 0.75,
-        Shape::GeneralizedMap => 0.65,
-        Shape::Partial => 0.55,
-        Shape::IndependentAlternate => 0.50,
+fn small(n: &lungo::Nat) -> usize {
+    n.to_u64().expect("a planner count fits in u64") as usize
+}
+
+/// How near the farthest of `outputs` is to what was asked, `targets`, as
+/// the proved model decides it (`planNear`).
+fn proposal_near(targets: &[MediaUrn], outputs: &[MediaUrn]) -> (usize, usize) {
+    let (side, distance) = crate::formal::exec::plan_near(
+        targets.iter().map(|t| t.formal().clone()).collect(),
+        outputs.iter().map(|o| o.formal().clone()).collect(),
+    );
+    (small(&side), small(&distance))
+}
+
+/// Rank the plans of several sources by `policy` under the request's
+/// `reading`, as the proved model orders them (`planRank`). The plans are
+/// handed to it in canonical notation order, which plans equal in every key
+/// keep.
+fn rank_candidates(candidates: &mut Vec<PlanCandidate>, policy: &RankPolicy, reading: crate::formal::Reading) {
+    use crate::formal::{PlanCost as Cost, RankPolicy as Policy};
+    candidates.sort_by(|a, b| a.notation.cmp(&b.notation));
+    let costs: lungo::List<Cost> = candidates
+        .iter()
+        .map(|c| Cost {
+            cap_steps: nat(c.cost.cap_steps),
+            total_steps: nat(c.cost.total_steps),
+            max_leg_depth: nat(c.cost.max_leg_depth),
+            near: (nat(c.cost.near.0), nat(c.cost.near.1)),
+            reach: nat(c.cost.reach),
+            combined: c.profile.converged,
+        })
+        .collect();
+    let policy = match policy {
+        RankPolicy::Intent => Policy::Intent,
+        RankPolicy::Shortest => Policy::Shortest,
+        RankPolicy::Cost => Policy::Cost,
     };
-    (base - 0.03 * apex_depth as f64 - 0.02 * cap_steps as f64).clamp(0.0, 1.0)
-}
-
-fn rank_candidates(candidates: &mut [PlanCandidate], policy: &RankPolicy) {
-    match policy {
-        RankPolicy::Shortest => candidates.sort_by(|a, b| {
-            a.cost
-                .cap_steps
-                .cmp(&b.cost.cap_steps)
-                .then_with(|| a.cost.max_leg_depth.cmp(&b.cost.max_leg_depth))
-                .then_with(|| a.notation.cmp(&b.notation))
-        }),
-        RankPolicy::Cost => candidates.sort_by(|a, b| {
-            a.cost
-                .total_steps
-                .cmp(&b.cost.total_steps)
-                .then_with(|| a.cost.cap_steps.cmp(&b.cost.cap_steps))
-                .then_with(|| a.notation.cmp(&b.notation))
-        }),
-        RankPolicy::Intent => candidates.sort_by(|a, b| {
-            b.cost
-                .intent_score
-                .partial_cmp(&a.cost.intent_score)
-                .expect("intent scores are clamped finite values")
-                .then_with(|| a.cost.cap_steps.cmp(&b.cost.cap_steps))
-                .then_with(|| a.notation.cmp(&b.notation))
-        }),
-    }
+    let order = crate::formal::exec::plan_rank(policy, reading, costs);
+    let mut slots: Vec<Option<PlanCandidate>> = std::mem::take(candidates).into_iter().map(Some).collect();
+    *candidates = order
+        .iter()
+        .map(|index| slots[small(index)].take().expect("the model gives each plan's index once"))
+        .collect();
 }
 
 // =============================================================================
@@ -2157,7 +2229,7 @@ fn shared_prefix_len(strands: &[Strand], location: &DivergenceLocation) -> usize
 mod tests {
     use super::*;
     use crate::machine::test_fixtures::{
-        build_cap, cap_step, media, registry_with, seed_dim, seed_media_titles, seed_titled_media,
+        build_cap, build_cap_with_slot_stdin_pairs, cap_step, media, registry_with, seed_dim, seed_media_titles, seed_titled_media,
         strand_from_steps,
     };
     use crate::planner::plan_space::{SourceSpec, TargetSpec};
@@ -2264,11 +2336,11 @@ mod tests {
         assert!(!candidates[0].profile.diverged);
     }
 
-    // TEST1411 (regions 3+6): heterogeneous pdf+md → txt. The magic pick MUST
-    // be a converged plan (decision 2: combining is the inferred intent when a
-    // shared apex exists); the independent map is offered as a lower-ranked
-    // alternate. The converged candidate's notation must carry a fan-in group
-    // (the gather) and resolve through the real machine pipeline.
+    // TEST1411 (regions 3+6): heterogeneous pdf+md → txt. The first plan is a
+    // converged one: the fixture's only cap that makes txt gathers, so each
+    // source alone reads combine; the independent map is offered further
+    // down. The converged candidate's notation must carry a fan-in group (the
+    // gather) and resolve through the real machine pipeline.
     #[test]
     fn test1411_heterogeneous_convergence_ranks_first() {
         let (fab, registry) = fabric();
@@ -2321,13 +2393,6 @@ mod tests {
                 .any(|c| !c.profile.converged && c.profile.apexes.is_empty()),
             "the independent map must be offered as an alternate"
         );
-        // Intent scores are strictly ordered with the ranking.
-        for w in candidates.windows(2) {
-            assert!(
-                w[0].cost.intent_score >= w[1].cost.intent_score,
-                "intent ranking must be monotone"
-            );
-        }
     }
 
     // TEST1412 (region 5): the denominator ∨ — pdf ∨ md = media:ext (wildcard
@@ -3712,12 +3777,15 @@ mod tests {
                 apexes: Vec::new(),
                 converged: false,
                 diverged: false,
+                outputs: vec![txt()],
+                in_roles: false,
             },
             cost: PlanCost {
                 cap_steps: 1,
                 total_steps: 1,
                 max_leg_depth: 0,
-                intent_score: 0.5,
+                near: (0, 0),
+                reach: 1,
             },
             label: label.to_string(),
             rank: 0,
@@ -3851,4 +3919,385 @@ mod tests {
             );
         }
     }
+
+    // =========================================================================
+    // Several sources ranked as each of them alone would be (decision 58),
+    // optional args filled only as they are (59), discovery by fewer steps (60)
+    // =========================================================================
+
+    /// A fabric of `caps` whose bookends are `bookends`, and its registry.
+    fn fabric_of(caps: Vec<crate::Cap>, bookends: &[&str]) -> (LiveCapFab, crate::cap::registry::FabricRegistry) {
+        let registry = registry_with(caps.clone());
+        let bookends: HashSet<MediaUrn> = bookends.iter().map(|b| media(b)).collect();
+        let mut fab = LiveCapFab::new();
+        fab.sync_from_caps(&caps, &bookends);
+        (fab, registry)
+    }
+
+    const PNG: &str = "media:ext=png;image";
+    const JPEG: &str = "media:ext=jpeg;image";
+    const WEBP: &str = "media:ext=webp;image";
+    const QUESTION: &str = "media:enc=utf8;ext=txt;text=prose";
+    const CANVAS: &str = "media:ext=png;image;canvas";
+    const LAYER: &str = "media:ext=png;image;layer";
+
+    /// Images to WebP: each kind converts in one cap; a JPEG becomes a PNG; a
+    /// PNG is embedded as text (`media:enc=utf8;embedding`); `describe` takes
+    /// an image and a prompt it has a default for, and its description is
+    /// rendered as WebP; `collage` lays a layer PNG on a canvas PNG, both
+    /// required; a JPEG becomes a layer.
+    fn webp_fabric() -> (LiveCapFab, crate::cap::registry::FabricRegistry) {
+        let one = |urn: &str, title: &str, input: &str, output: &str| build_cap(urn, title, &[input], output);
+        let mut describe = build_cap(
+            "cap:in=\"media:ext=png;image\";describe;out=\"media:enc=utf8;description\"",
+            "describe",
+            &[PNG, "media:enc=utf8"],
+            "media:enc=utf8;description",
+        );
+        describe.args[1].required = false;
+        describe.args[1].default_value = Some(serde_json::json!("Describe this image in detail."));
+        let collage = build_cap_with_slot_stdin_pairs(
+            "cap:in=\"media:ext=png;image;canvas\";collage;out=\"media:ext=webp;image\"",
+            "collage",
+            &[(CANVAS, CANVAS), (LAYER, LAYER)],
+            WEBP,
+        );
+        let caps = vec![
+            one("cap:in=\"media:ext=png;image\";png2webp;out=\"media:ext=webp;image\"", "png2webp", PNG, WEBP),
+            one("cap:in=\"media:ext=jpeg;image\";jpeg2webp;out=\"media:ext=webp;image\"", "jpeg2webp", JPEG, WEBP),
+            one("cap:in=\"media:ext=jpeg;image\";jpeg2png;out=\"media:ext=png;image\"", "jpeg2png", JPEG, PNG),
+            one("cap:in=\"media:ext=jpeg;image\";jpeg2layer;out=\"media:ext=png;image;layer\"", "jpeg2layer", JPEG, LAYER),
+            one("cap:in=\"media:ext=png;image\";embed;out=\"media:enc=utf8;embedding\"", "embed", PNG, "media:enc=utf8;embedding"),
+            one("cap:in=\"media:enc=utf8\";render;out=\"media:ext=webp;image\"", "render", "media:enc=utf8", WEBP),
+            describe,
+            collage,
+        ];
+        fabric_of(caps, &[PNG, CANVAS, LAYER, JPEG, WEBP, QUESTION])
+    }
+
+    fn merges(candidates: &[PlanCandidate]) -> Vec<&PlanCandidate> {
+        candidates
+            .iter()
+            .filter(|c| c.profile.apexes.iter().any(|a| a.mechanism == ConvergenceMechanism::Merge))
+            .collect()
+    }
+
+    // TEST1434: a source that reaches an optional arg's type only through
+    // caps gives no merge on that arg: JPEGs are not made PNGs, embedded and
+    // given to `describe` as its prompt to describe the PNGs beside them.
+    #[test]
+    fn test1434_a_source_fills_an_optional_arg_only_as_it_is() {
+        let (fab, registry) = webp_fabric();
+        let request = PlanRequest::auto(
+            vec![SourceSpec::sequence(media(PNG)), SourceSpec::sequence(media(JPEG))],
+            TargetSpec::Exact(vec![media(WEBP)]),
+        );
+        let candidates = fab.plan(&request, &registry).expect("images to webp plan").candidates;
+        assert!(
+            !candidates.iter().any(|c| c.notation.contains("describe")),
+            "no source reaches describe's prompt as it is: {:?}",
+            candidates.iter().map(|c| &c.notation).collect::<Vec<_>>()
+        );
+    }
+
+    // TEST1435: a source already of an optional arg's type fills it: a
+    // photo and a question in a text file, the question as describe's prompt.
+    #[test]
+    fn test1435_a_source_of_the_optional_args_type_fills_it() {
+        let (fab, registry) = webp_fabric();
+        let request = PlanRequest::auto(
+            vec![SourceSpec::single(media(PNG)), SourceSpec::single(media(QUESTION))],
+            TargetSpec::Exact(vec![media(WEBP)]),
+        );
+        let candidates = fab.plan(&request, &registry).expect("a photo and a question plan").candidates;
+        assert!(
+            merges(&candidates).iter().any(|c| c.notation.contains("describe")),
+            "the question is describe's prompt as it is: {:?}",
+            candidates.iter().map(|c| &c.notation).collect::<Vec<_>>()
+        );
+    }
+
+    // TEST1436: a merge in which every source claims a required arg as it is
+    // takes the sources in their roles, and is marked so; one that reaches an
+    // arg through a leg, or fills an optional one, is not.
+    #[test]
+    fn test1436_a_merge_taking_the_sources_in_their_roles_is_marked() {
+        let (fab, registry) = webp_fabric();
+        let both_png = PlanRequest::auto(
+            vec![SourceSpec::single(media(CANVAS)), SourceSpec::single(media(LAYER))],
+            TargetSpec::Exact(vec![media(WEBP)]),
+        );
+        let candidates = fab.plan(&both_png, &registry).expect("a canvas and a layer plan").candidates;
+        let collage: Vec<&PlanCandidate> =
+            merges(&candidates).into_iter().filter(|c| c.notation.contains("collage")).collect();
+        assert!(!collage.is_empty(), "a canvas and a layer are a collage's two inputs");
+        assert!(collage.iter().all(|c| c.profile.in_roles), "each is one of its inputs as it is");
+
+        let canvas_and_jpeg = PlanRequest::auto(
+            vec![SourceSpec::single(media(CANVAS)), SourceSpec::single(media(JPEG))],
+            TargetSpec::Exact(vec![media(WEBP)]),
+        );
+        let candidates = fab.plan(&canvas_and_jpeg, &registry).expect("a canvas and a JPEG plan").candidates;
+        let led = merges(&candidates);
+        assert!(!led.is_empty(), "the JPEG is made a layer for the collage");
+        assert!(led.iter().all(|c| !c.profile.in_roles), "a source reached through a leg is no input as it is");
+
+        let question = PlanRequest::auto(
+            vec![SourceSpec::single(media(PNG)), SourceSpec::single(media(QUESTION))],
+            TargetSpec::Exact(vec![media(WEBP)]),
+        );
+        let candidates = fab.plan(&question, &registry).expect("a photo and a question plan").candidates;
+        assert!(merges(&candidates).iter().all(|c| !c.profile.in_roles), "a prompt is a setting, not a role");
+    }
+
+    const JSONL: &str = "media:enc=utf8;ext=json;fmt=json;list";
+    const YAMLL: &str = "media:enc=utf8;ext=yaml;fmt=yaml;list";
+    const CSV: &str = "media:enc=utf8;ext=csv;fmt=csv";
+
+    /// Lists to CSV: each kind converts in one cap; YAML lists become JSON
+    /// lists; a sequence of JSON lists merges into one.
+    fn lists_fabric() -> (LiveCapFab, crate::cap::registry::FabricRegistry) {
+        fabric_of(lists_caps(), &[JSONL, YAMLL, CSV])
+    }
+
+    fn lists_caps() -> Vec<crate::Cap> {
+        let one = |urn: &str, title: &str, input: &str, output: &str| build_cap(urn, title, &[input], output);
+        let mut merge = one(
+            "cap:in=\"media:enc=utf8;ext=json;fmt=json;list\";merge-lists;out=\"media:enc=utf8;ext=json;fmt=json;list\"",
+            "merge-lists",
+            JSONL,
+            JSONL,
+        );
+        merge.args[0].is_sequence = true;
+        let caps = vec![
+            one("cap:in=\"media:enc=utf8;ext=json;fmt=json;list\";json2csv;out=\"media:enc=utf8;ext=csv;fmt=csv\"", "json2csv", JSONL, CSV),
+            one("cap:in=\"media:enc=utf8;ext=yaml;fmt=yaml;list\";yaml2csv;out=\"media:enc=utf8;ext=csv;fmt=csv\"", "yaml2csv", YAMLL, CSV),
+            one("cap:in=\"media:enc=utf8;ext=yaml;fmt=yaml;list\";yaml2json;out=\"media:enc=utf8;ext=json;fmt=json;list\"", "yaml2json", YAMLL, JSONL),
+            merge,
+        ];
+        caps
+    }
+
+    // TEST1437: two kinds whose folders each convert one file at a time, with
+    // a plan that combines them available, list a plan that converts each
+    // first: each source alone would.
+    #[test]
+    fn test1437_kinds_that_each_map_list_converting_each_first() {
+        let (fab, registry) = lists_fabric();
+        let request = PlanRequest::auto(
+            vec![SourceSpec::sequence(media(JSONL)), SourceSpec::sequence(media(YAMLL))],
+            TargetSpec::Exact(vec![media(CSV)]),
+        );
+        let candidates = fab.plan(&request, &registry).expect("lists to csv plan").candidates;
+        assert!(candidates.iter().any(|c| c.profile.converged), "a combining plan is offered");
+        assert!(
+            !candidates[0].profile.converged,
+            "converting each comes first, got {}",
+            candidates[0].label
+        );
+    }
+
+    /// Records to a JSON list: a sequence of JSON records gathers into one
+    /// list, and a YAML record becomes a JSON record; nothing makes a list of
+    /// one record.
+    fn records_fabric() -> (LiveCapFab, crate::cap::registry::FabricRegistry) {
+        fabric_of(records_caps(), &[JREC, YREC, JSONL])
+    }
+
+    const JREC: &str = "media:enc=utf8;ext=json;fmt=json;record";
+    const YREC: &str = "media:enc=utf8;ext=yaml;fmt=yaml;record";
+
+    fn records_caps() -> Vec<crate::Cap> {
+        let jrec = "media:enc=utf8;ext=json;fmt=json;record";
+        let yrec = "media:enc=utf8;ext=yaml;fmt=yaml;record";
+        let mut gather = build_cap(
+            "cap:in=\"media:enc=utf8;ext=json;fmt=json;record\";gather-records;out=\"media:enc=utf8;ext=json;fmt=json;list\"",
+            "gather-records",
+            &[jrec],
+            JSONL,
+        );
+        gather.args[0].is_sequence = true;
+        let caps = vec![
+            build_cap(
+                "cap:in=\"media:enc=utf8;ext=yaml;fmt=yaml;record\";yaml2json-record;out=\"media:enc=utf8;ext=json;fmt=json;record\"",
+                "yaml2json-record",
+                &[yrec],
+                jrec,
+            ),
+            gather,
+        ];
+        caps
+    }
+
+    // TEST1438: two kinds whose folders each gather into one list list a
+    // plan that combines them first: JSON records and YAML records are one
+    // list of both.
+    #[test]
+    fn test1438_kinds_that_each_gather_list_combining_first() {
+        let (fab, registry) = records_fabric();
+        let request = PlanRequest::auto(
+            vec![SourceSpec::single(media(JREC)), SourceSpec::single(media(YREC))],
+            TargetSpec::Exact(vec![media(JSONL)]),
+        );
+        let candidates = fab.plan(&request, &registry).expect("records to a list plan").candidates;
+        assert!(candidates.iter().any(|c| !c.profile.converged), "a list of each is offered");
+        assert!(candidates[0].profile.converged, "one list of both comes first, got {}", candidates[0].label);
+    }
+
+    // TEST1439: kinds that read differently give the request no reading:
+    // its plans are ordered, as near, by the fewest caps one source passes
+    // through, then by caps in all.
+    #[test]
+    fn test1439_kinds_that_read_differently_are_ordered_by_reach() {
+        let mut caps = lists_caps();
+        caps.extend(records_caps());
+        let (fab, registry) = fabric_of(caps, &[JSONL, YAMLL, CSV, JREC, YREC]);
+        let request = PlanRequest::auto(
+            vec![
+                SourceSpec::sequence(media(YAMLL)),
+                SourceSpec::sequence(media("media:enc=utf8;ext=json;fmt=json;record")),
+            ],
+            TargetSpec::Exact(vec![media(CSV)]),
+        );
+        let candidates = fab.plan(&request, &registry).expect("lists and records to csv plan").candidates;
+        assert!(candidates.len() >= 2, "more than one plan is offered");
+        for pair in candidates.windows(2) {
+            let key = |c: &PlanCandidate| (c.cost.near, c.cost.reach, c.cost.cap_steps);
+            assert!(key(&pair[0]) <= key(&pair[1]), "{} before {}", pair[0].label, pair[1].label);
+        }
+    }
+
+    // TEST1444: a request its dead ends leave with one source lists that
+    // source's routes in their order, as the source alone would: the route
+    // ending exactly on what was asked comes before a shorter one ending on a
+    // more specific type, though it takes more caps.
+    #[test]
+    fn test1444_a_request_left_one_source_keeps_its_route_order() {
+        let pdf = "media:document;ext=pdf";
+        let plain = "media:enc=utf8;ext=txt";
+        let prose = "media:enc=utf8;ext=txt;text=prose";
+        let (fab, registry) = fabric_of(
+            vec![
+                build_cap("cap:in=\"media:document;ext=pdf\";pdf2prose;out=\"media:enc=utf8;ext=txt;text=prose\"", "pdf2prose", &[pdf], prose),
+                build_cap("cap:in=\"media:document;ext=pdf\";pdf2mid;out=\"media:enc=utf8;mid\"", "pdf2mid", &[pdf], "media:enc=utf8;mid"),
+                build_cap("cap:in=\"media:enc=utf8;mid\";mid2txt;out=\"media:enc=utf8;ext=txt\"", "mid2txt", &["media:enc=utf8;mid"], plain),
+            ],
+            &[pdf, plain, prose, "media:audio"],
+        );
+        let request = PlanRequest::auto(
+            vec![SourceSpec::single(media(pdf)), SourceSpec::single(media("media:audio"))],
+            TargetSpec::Exact(vec![media(plain)]),
+        );
+        let outcome = fab.plan(&request, &registry).expect("pdf plans to txt");
+        assert_eq!(outcome.dead_end_sources, vec![media("media:audio")]);
+        let alone = fab
+            .plan(&PlanRequest::auto(vec![SourceSpec::single(media(pdf))], TargetSpec::Exact(vec![media(plain)])), &registry)
+            .expect("pdf alone plans to txt")
+            .candidates;
+        assert!(alone.len() >= 2 && alone[0].notation.contains("mid2txt"), "the nearer route comes first: {:?}", alone.iter().map(|c| &c.notation).collect::<Vec<_>>());
+        let left: Vec<&str> = outcome.candidates.iter().map(|c| c.notation.as_str()).collect();
+        let own: Vec<&str> = alone.iter().map(|c| c.notation.as_str()).collect();
+        assert_eq!(left, own, "the routes of the one source left, in their order");
+    }
+
+    // TEST1445: a merge that takes the sources in their roles reads the
+    // request as combining them, and comes first, though each source alone
+    // converts one file at a time.
+    #[test]
+    fn test1445_a_merge_in_roles_comes_first() {
+        let (fab, registry) = webp_fabric();
+        let request = PlanRequest::auto(
+            vec![SourceSpec::single(media(CANVAS)), SourceSpec::single(media(LAYER))],
+            TargetSpec::Exact(vec![media(WEBP)]),
+        );
+        let candidates = fab.plan(&request, &registry).expect("a canvas and a layer plan").candidates;
+        assert!(candidates.iter().any(|c| !c.profile.converged), "converting each is offered");
+        assert!(
+            candidates[0].profile.converged && candidates[0].profile.in_roles,
+            "the collage of the two comes first, got {}",
+            candidates[0].label
+        );
+    }
+
+    // TEST1465: with room for one plan, PNGs and JPEGs to WebP keep the plan
+    // that converts each: ranked first, it survives the cut.
+    #[test]
+    fn test1465_the_cut_keeps_converting_each() {
+        let (fab, registry) = webp_fabric();
+        let mut request = PlanRequest::auto(
+            vec![SourceSpec::sequence(media(PNG)), SourceSpec::sequence(media(JPEG))],
+            TargetSpec::Exact(vec![media(WEBP)]),
+        );
+        request.max_candidates = 1;
+        let candidates = fab.plan(&request, &registry).expect("images to webp plan").candidates;
+        assert_eq!(candidates.len(), 1);
+        assert!(!candidates[0].profile.converged, "got {}", candidates[0].label);
+        assert!(
+            candidates[0].notation.contains("png2webp") && candidates[0].notation.contains("jpeg2webp"),
+            "{}",
+            candidates[0].notation
+        );
+    }
+
+    // TEST1466: what several sources can become is listed in fewer steps
+    // first: a target each record becomes in one step comes before the list
+    // they gather into, though that one is convergent.
+    #[test]
+    fn test1466_discovery_lists_fewer_steps_first() {
+        let mut caps = records_caps();
+        caps.push(build_cap(
+            "cap:in=\"media:enc=utf8;ext=yaml;fmt=yaml;record\";yaml2csv-row;out=\"media:enc=utf8;ext=csv;fmt=csv\"",
+            "yaml2csv-row",
+            &[YREC],
+            CSV,
+        ));
+        caps.push(build_cap(
+            "cap:in=\"media:enc=utf8;ext=json;fmt=json;record\";json2csv-row;out=\"media:enc=utf8;ext=csv;fmt=csv\"",
+            "json2csv-row",
+            &[JREC],
+            CSV,
+        ));
+        let (fab, _registry) = fabric_of(caps, &[JREC, YREC, JSONL, CSV]);
+        let targets = fab
+            .discover_convergent_targets(&[SourceSpec::single(media(JREC)), SourceSpec::single(media(YREC))], PlanRequest::DEFAULT_MAX_DEPTH)
+            .expect("records discover")
+            .targets;
+        let steps: Vec<i32> = targets.iter().map(|t| t.min_total_steps).collect();
+        assert!(steps.windows(2).all(|w| w[0] <= w[1]), "fewer steps first: {steps:?}");
+        let csv = targets.iter().position(|t| t.media_def.is_equivalent(&media(CSV))).expect("csv is reached");
+        let list = targets.iter().position(|t| t.media_def.is_equivalent(&media(JSONL))).expect("a list is reached");
+        assert!(targets[list].convergent, "the list combines both: {targets:?}");
+        assert!(csv < list, "the one-step per-record target first: {targets:?}");
+    }
+
+    // TEST1467: targets as near in steps are listed in CapDAG's structural
+    // order of media URNs, never by their text.
+    #[test]
+    fn test1467_discovery_breaks_ties_by_the_structural_order_of_types() {
+        // The text puts `file-path` first ('-' before ';'); the structure
+        // puts `file;sample` first: its key `file` is the beginning of
+        // `file-path`.
+        let one = |urn: &str, title: &str, output: &str| build_cap(urn, title, &[PNG], output);
+        let a = "media:ext=img;file;sample";
+        let b = "media:ext=img;file-path";
+        let (fab, _registry) = fabric_of(
+            vec![
+                one("cap:in=\"media:ext=png;image\";to-sample;out=\"media:ext=img;file;sample\"", "to-sample", a),
+                one("cap:in=\"media:ext=png;image\";to-path;out=\"media:ext=img;file-path\"", "to-path", b),
+            ],
+            &[PNG, a, b],
+        );
+        let targets = fab
+            .discover_convergent_targets(&[SourceSpec::sequence(media(PNG))], PlanRequest::DEFAULT_MAX_DEPTH)
+            .expect("pngs discover")
+            .targets;
+        let found: Vec<MediaUrn> = targets.iter().map(|t| t.media_def.clone()).collect();
+        let mut structural = found.clone();
+        structural.sort();
+        assert_eq!(found, structural, "ties in steps keep the structural order of types");
+        let mut textual = found.clone();
+        textual.sort_by_key(|m| m.to_string());
+        assert_ne!(structural, textual, "the fixture's text order differs from its structural order");
+    }
 }
+

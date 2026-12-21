@@ -13,13 +13,13 @@
       "expect": {
         "exit": 3,
         "stdout": [
-          "report · 2.summary.txt"
+          "report.summary/2.txt"
         ],
         "shown": [
           "tolerated"
         ],
         "absent": [
-          "report · 3.summary.txt"
+          "report.summary/3.txt"
         ]
       }
     },
@@ -27,15 +27,15 @@
       "expect": {
         "exit": 3,
         "stdout": [
-          "report · 1.summary.txt",
-          "report · 2.summary.txt"
+          "report.summary/1.txt",
+          "report.summary/2.txt"
         ],
         "shown": [
           "failed, and tolerated: summarize-en (item 2) [resource/GPU_OUT_OF_MEMORY] — GPU out of memory during prefill",
           "· tolerated"
         ],
         "absent": [
-          "report · 3.summary.txt"
+          "report.summary/3.txt"
         ]
       }
     },

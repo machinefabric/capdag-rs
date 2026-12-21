@@ -141,20 +141,15 @@ pub fn describe(file: &Path, media: &MediaUrn, registry: &FabricRegistry) -> Cli
     Ok(format!("{} ({})", file.display(), names::media(registry, media)?))
 }
 
-/// The stem outputs of a file are named for: `report` for `report.pdf`.
-pub fn stem(path: &Path) -> String {
-    path.file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "input".to_string())
-}
-
-/// Text made safe for a file name: `media:audio;live;microphone` →
-/// `audio-live-microphone`.
-pub fn file_safe(text: &str) -> String {
-    text.trim_start_matches("media:")
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect()
+/// The name what is made of a file is named after: the file's name as given,
+/// without its last extension, `report` for `report.pdf` and `Annual Report`
+/// for `Annual Report.pdf`. A path with no file name to take is refused,
+/// naming it.
+pub fn stem(path: &Path) -> CliResult<String> {
+    path.file_stem().map(|s| s.to_string_lossy().into_owned()).ok_or_else(|| {
+        CliError::usage(format!("'{}' has no file name to name what is made of it", path.display()))
+            .hint("give the file by a path that ends in its name")
+    })
 }
 
 /// `--dev-bin`: a cartridge binary, or a directory of them.
@@ -227,6 +222,20 @@ mod tests {
         let files = expand(dir.path().to_str().unwrap()).unwrap();
         let names: Vec<String> = files.iter().map(|f| f.file_name().unwrap().to_string_lossy().into_owned()).collect();
         assert_eq!(names, ["a.pdf", "b.pdf"]);
+    }
+
+    // TEST8569: what is made of a file is named after the file's name as
+    // given, without its last extension, spaces and all; a path with no file
+    // name to take is refused, naming it, rather than named something else.
+    #[test]
+    fn test8569_a_path_with_no_file_name_is_refused_naming_it() {
+        assert_eq!(stem(Path::new("cvs/Annual Report.pdf")).unwrap(), "Annual Report");
+        assert_eq!(stem(Path::new("report.txt")).unwrap(), "report");
+        for given in ["/", "cvs/.."] {
+            let error = stem(Path::new(given)).unwrap_err();
+            assert_eq!(error.problem, format!("'{given}' has no file name to name what is made of it"));
+            assert_eq!(error.exit, super::super::error::Exit::Usage);
+        }
     }
 
     // TEST8472: a file two kinds no file is at once stand for is said to be

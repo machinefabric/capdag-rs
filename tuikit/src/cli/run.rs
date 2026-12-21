@@ -142,13 +142,14 @@ pub struct RunSettings {
 }
 
 /// One run: what it is of, its strands, planned, and what its outputs are
-/// named after — what each source it was given is called, what each strand's
-/// input slots were given, and the machine's name for an output that reads
-/// no input.
+/// named after — what each source it was given is named and how it was
+/// given, what each strand's input slots were given, and the machine's name
+/// for an output that reads no input.
 struct PlannedRun {
     label: String,
     strands: Vec<PlannedStrand>,
     sources: Vec<String>,
+    given: Vec<String>,
     slots: Vec<Vec<(String, Vec<usize>)>>,
     machine_name: String,
 }
@@ -777,8 +778,11 @@ async fn planned_run(world: &World<'_>, running: &RunState, selector: Option<&st
     // no file has no label of its own: the input's declared type holds it.
     let mut labels: HashMap<String, Vec<Option<capdag::MediaUrn>>> = HashMap::new();
     // Each value given is a source of the run, in the order given; what it
-    // is called names what descends from it.
+    // is named names what descends from it, and how it was given is what a
+    // refusal names it by. A file is named by its name as given; what is no
+    // file by the machine's own names: the input it was given to.
     let mut sources: Vec<String> = Vec::new();
+    let mut given: Vec<String> = Vec::new();
     let mut positions: HashMap<String, Vec<usize>> = HashMap::new();
     for ((j, value), text) in running.line.named.iter().zip(&running.texts) {
         let name = resolved.inputs[index(j)].name.clone();
@@ -791,26 +795,34 @@ async fn planned_run(world: &World<'_>, running: &RunState, selector: Option<&st
                     None => inputs::detect(path, &world.inspection).await?,
                 };
                 labels.entry(name.clone()).or_default().push(Some(media));
+                let (named, as_given) = source_naming(Given::File(path), &name)?;
                 values.entry(name).or_default().push(inputs::read(path)?);
-                sources.push(inputs::stem(path));
+                sources.push(named);
+                given.push(as_given);
                 files_given.push(path.clone());
             }
             f::Value::Text => {
                 labels.entry(name.clone()).or_default().push(None);
-                values.entry(name.clone()).or_default().push(text.clone().expect("text is carried with its entry").into_bytes());
-                sources.push(name);
+                let (named, as_given) = source_naming(Given::Text, &name)?;
+                values.entry(name).or_default().push(text.clone().expect("text is carried with its entry").into_bytes());
+                sources.push(named);
+                given.push(as_given);
             }
             f::Value::Stdin => {
                 if stdin.is_none() {
                     stdin = Some(read_stdin()?);
                 }
                 labels.entry(name.clone()).or_default().push(None);
+                let (named, as_given) = source_naming(Given::Stdin, &name)?;
                 values.entry(name).or_default().push(stdin.clone().expect("read just above"));
-                sources.push("stdin".to_string());
+                sources.push(named);
+                given.push(as_given);
             }
             f::Value::Live { r } => {
                 let reference = world.tables.lives[index(r)].clone();
-                sources.push(inputs::file_safe(&reference));
+                let (named, as_given) = source_naming(Given::Live(&reference), &name)?;
+                sources.push(named);
+                given.push(as_given);
                 live.insert(name, reference);
             }
         }
@@ -903,22 +915,56 @@ async fn planned_run(world: &World<'_>, running: &RunState, selector: Option<&st
         strands.push(PlannedStrand { strand, inputs: plan_inputs, is_sequence, cap_arguments });
     }
     let entry = &world.tables.machines[m];
-    // What an output that reads no input is called: the machine file's
-    // stem, or for a machine written inline, its first step's name.
+    // What an output that reads no input is named: the machine file's name,
+    // or for a machine written inline, its first step as the notation writes
+    // it.
     let machine_name = match entry {
-        MachineEntry::File(path) => inputs::stem(path),
-        MachineEntry::Inline(_) => resolved
-            .caps
-            .first()
-            .map(|cap| names::cap_urn(&world.registry, &cap.to_string()))
-            .ok_or_else(|| CliError::failed("the machine has no step").hint("report it"))??,
+        MachineEntry::File(path) => inputs::stem(path)?,
+        MachineEntry::Inline(notation) => first_step(notation)?,
     };
     let label = match files_given.as_slice() {
         [one] => one.display().to_string(),
         _ => entry.shown(),
     };
     let single_scalar = strands.len() == 1;
-    Ok((PlannedRun { label, strands, sources, slots, machine_name }, single_scalar))
+    Ok((PlannedRun { label, strands, sources, given, slots, machine_name }, single_scalar))
+}
+
+/// A value given to an input of a machine, as the line gave it.
+enum Given<'a> {
+    File(&'a Path),
+    Text,
+    Stdin,
+    Live(&'a str),
+}
+
+/// What results made of a value given to `input` are named, and what the
+/// value is called where a person is told of it. A file is named by its name
+/// as given, without its last extension; what came on stdin `stdin`; what is
+/// no file by the machine's own names: the input it was given to.
+fn source_naming(given: Given<'_>, input: &str) -> CliResult<(String, String)> {
+    Ok(match given {
+        Given::File(path) => (inputs::stem(path)?, path.display().to_string()),
+        Given::Text => (input.to_string(), format!("the text given to {input}")),
+        Given::Stdin => ("stdin".to_string(), "stdin".to_string()),
+        Given::Live(reference) => (input.to_string(), format!("the live source {reference} given to {input}")),
+    })
+}
+
+/// The first step of a machine written inline, as its notation writes it:
+/// the alias token of its first wiring (`disbind-pdf` in `[cv -> disbind-pdf
+/// -> text]`). Notation gives every step one.
+fn first_step(notation: &str) -> CliResult<String> {
+    use capdag::machine::syntax::{parse_syntax, SyntaxStatementKind};
+    let statements = parse_syntax(notation)
+        .map_err(|e| CliError::failed("the machine's notation could not be read again").context(e.to_string()).hint("report it"))?;
+    statements
+        .into_iter()
+        .find_map(|statement| match statement.kind {
+            SyntaxStatementKind::Wiring(wiring) => Some(wiring.step.value),
+            _ => None,
+        })
+        .ok_or_else(|| CliError::failed("the machine has no step").hint("report it"))
 }
 
 fn read_stdin() -> CliResult<Vec<u8>> {
@@ -1031,9 +1077,10 @@ pub async fn cap_value(
     let run = PlannedRun {
         label: alias.to_string(),
         strands: vec![PlannedStrand { strand, inputs: plan_inputs, is_sequence, cap_arguments }],
-        sources: if slots.is_empty() { Vec::new() } else { vec![inputs::file_safe(alias)] },
+        sources: if slots.is_empty() { Vec::new() } else { vec![alias.to_string()] },
+        given: if slots.is_empty() { Vec::new() } else { vec![format!("the value given to {alias}")] },
         slots: vec![slots],
-        machine_name: inputs::file_safe(alias),
+        machine_name: alias.to_string(),
     };
     let runtime = new_runtime(ctx, &registry, Vec::new(), None, PathBuf::from("."), capdag::MapFailurePolicy::Fail)?;
     let settings = RunSettings { output: None, force: false };
@@ -1092,7 +1139,11 @@ async fn execute(
     // stdout is the terminal, they are printed there already.
     let names_outputs = ctx.term.json || !ctx.term.stdout_is_terminal;
     // Several runs, or several strands, never interleave raw results on stdout.
-    let emit_dir = if single_scalar { output_dir.clone() } else { Some(output_dir.clone().unwrap_or_else(|| PathBuf::from("."))) };
+    let to_stdout = single_scalar && output_dir.is_none();
+    // Two results of this invocation never share a path, whichever of its
+    // strands and runs wrote them: each strand is written as it ends, and what
+    // the earlier ones wrote is carried to the later ones.
+    let written_paths = capdag::orchestrator::WrittenPaths::new();
 
     let total = runs.len();
     let mut outcomes: Vec<RunOutcome> = Vec::with_capacity(total);
@@ -1172,11 +1223,14 @@ async fn execute(
                         Ok((strand, result)) => {
                             let failed_at = result.as_ref().err().and_then(|e| e.step_token_id().map(|t| t.as_str().to_string()));
                             let target = EmitTarget {
-                                output_dir: emit_dir.clone(),
+                                output_dir: output_dir.clone(),
+                                to_stdout,
                                 force: settings.force,
                                 slots: run.slots[key.strand].clone(),
                                 sources: run.sources.clone(),
+                                given: run.given.clone(),
                                 machine_name: run.machine_name.clone(),
+                                written: written_paths.clone(),
                             };
                             let report = if holds_results {
                                 let mut held = Vec::new();
@@ -1551,13 +1605,16 @@ fn deliver_unsaved(
                 }
             },
         };
+        // An item of a sequence is kept in its directory, as it would have
+        // been written.
         let path = dir.join(&item.file_name);
-        let kept = match &item.content {
+        let folder = path.parent().expect("a name joined to a directory has one").to_path_buf();
+        let kept = std::fs::create_dir_all(&folder).and_then(|()| match &item.content {
             UnsavedContent::Bytes(data) => std::fs::write(&path, data),
             // Across file systems a rename cannot move it: it is copied.
             UnsavedContent::Part(part) => std::fs::rename(part, &path)
                 .or_else(|_| std::fs::copy(part, &path).and_then(|_| std::fs::remove_file(part))),
-        };
+        });
         match kept {
             Ok(()) => {
                 said.push(format!("kept instead: {}", path.display()));
@@ -1665,6 +1722,40 @@ fn one_line(message: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // TEST8570: a live source's results are named by the machine input it was
+    // given to, as the notation names it, never by its media URN made into a
+    // file name; a file's by its name as given, spaces and all; stdin's
+    // `stdin`. Each is called what the line gave where a person is told.
+    #[test]
+    fn test8570_a_live_source_is_named_by_its_machine_input() {
+        assert_eq!(
+            source_naming(Given::Live("media:audio;live;microphone"), "speech").unwrap(),
+            ("speech".to_string(), "the live source media:audio;live;microphone given to speech".to_string())
+        );
+        assert_eq!(
+            source_naming(Given::File(Path::new("cvs/Ana Souza.pdf")), "cv").unwrap(),
+            ("Ana Souza".to_string(), "cvs/Ana Souza.pdf".to_string())
+        );
+        assert_eq!(source_naming(Given::Stdin, "doc").unwrap(), ("stdin".to_string(), "stdin".to_string()));
+        assert_eq!(
+            source_naming(Given::Text, "question").unwrap(),
+            ("question".to_string(), "the text given to question".to_string())
+        );
+        assert!(source_naming(Given::File(Path::new("/")), "doc").is_err(), "a path with no file name is refused");
+    }
+
+    // TEST8568: what a machine written inline makes and reads no input is
+    // named by its first step as the notation writes it: the alias the
+    // wiring gives the step, not the cap's alias in the fabric nor its URN.
+    #[test]
+    fn test8568_an_inline_machine_is_named_by_its_first_steps_alias() {
+        let notation = "[say cap:in=\"media:void\";test-dag-say;out=\"media:dag-said;enc=utf8\"]\
+                        [words cap:in=\"media:enc=utf8\";test-dag-words;out=\"media:dag-word;enc=utf8\"]\
+                        [(text=\"hello\") -> say -> s][s -> words -> w]";
+        assert_eq!(first_step(notation).unwrap(), "say");
+        assert_eq!(first_step("[cv -> disbind-pdf -> text] [text -> make-multiple-decisions-en -> answers]").unwrap(), "disbind-pdf");
+    }
 
     // TEST20152: a step whose cartridge's ERR carried a hint — a peer's
     // refusal it forwarded, naming the command that installs the cartridge

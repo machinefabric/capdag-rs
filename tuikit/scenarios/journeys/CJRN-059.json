@@ -13,9 +13,9 @@
       "expect": {
         "exit": 0,
         "screen": [
-          "{dir}/a-folder-whose-name-is-long-enough-that-every-path-in-it-is-wider-than-the-terminal/report · 1.pages.txt",
-          "{dir}/a-folder-whose-name-is-long-enough-that-every-path-in-it-is-wider-than-the-terminal/report · 2.pages.txt",
-          "{dir}/a-folder-whose-name-is-long-enough-that-every-path-in-it-is-wider-than-the-terminal/report · 3.pages.txt",
+          "a-folder-whose-name-is-long-enough-that-every-path-in-it-is-wider-than-the-terminal/report.pages/1.txt",
+          "a-folder-whose-name-is-long-enough-that-every-path-in-it-is-wider-than-the-terminal/report.pages/2.txt",
+          "a-folder-whose-name-is-long-enough-that-every-path-in-it-is-wider-than-the-terminal/report.pages/3.txt",
           "✓ report.pdf  1 step · {*} s"
         ]
       }
@@ -25,9 +25,9 @@
         "exit": 0,
         "screen": [
           "✓ report.pdf  1 step · {*} s",
-          "  → {dir}/a-folder-whose-name-is-long-enough-that-every-path-in-it-is-wider-than-the-terminal/report · 1.pages.txt",
-          "  → {dir}/a-folder-whose-name-is-long-enough-that-every-path-in-it-is-wider-than-the-terminal/report · 2.pages.txt",
-          "  → {dir}/a-folder-whose-name-is-long-enough-that-every-path-in-it-is-wider-than-the-terminal/report · 3.pages.txt"
+          "  → a-folder-whose-name-is-long-enough-that-every-path-in-it-is-wider-than-the-terminal/report.pages/1.txt",
+          "  → a-folder-whose-name-is-long-enough-that-every-path-in-it-is-wider-than-the-terminal/report.pages/2.txt",
+          "  → a-folder-whose-name-is-long-enough-that-every-path-in-it-is-wider-than-the-terminal/report.pages/3.txt"
         ]
       }
     }

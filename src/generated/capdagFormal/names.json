@@ -210,6 +210,24 @@
     "renamed": false
   },
   {
+    "lean_name": "CapDAG.PlanCost",
+    "kind": "type",
+    "rust_path": "PlanCost",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.RankPolicy",
+    "kind": "type",
+    "rust_path": "RankPolicy",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Reading",
+    "kind": "type",
+    "rust_path": "Reading",
+    "renamed": false
+  },
+  {
     "lean_name": "CapDAG.Registry.Install.Build",
     "kind": "type",
     "rust_path": "registry::install::Build",
@@ -225,6 +243,12 @@
     "lean_name": "CapDAG.Registry.Install.Listed",
     "kind": "type",
     "rust_path": "registry::install::Listed",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.RouteKey",
+    "kind": "type",
+    "rust_path": "RouteKey",
     "renamed": false
   },
   {
@@ -690,6 +714,30 @@
     "renamed": true
   },
   {
+    "lean_name": "CapDAG.Exec.planNear",
+    "kind": "function",
+    "rust_path": "exec::plan_near",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Exec.planRank",
+    "kind": "function",
+    "rust_path": "exec::plan_rank",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Exec.planRequestReading",
+    "kind": "function",
+    "rust_path": "exec::plan_request_reading",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Exec.planSourceReading",
+    "kind": "function",
+    "rust_path": "exec::plan_source_reading",
+    "renamed": true
+  },
+  {
     "lean_name": "CapDAG.Exec.queryAdmits",
     "kind": "function",
     "rust_path": "exec::query_admits",
@@ -741,6 +789,12 @@
     "lean_name": "CapDAG.Exec.rankingKey",
     "kind": "function",
     "rust_path": "exec::ranking_key",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Exec.routeNearness",
+    "kind": "function",
+    "rust_path": "exec::route_nearness",
     "renamed": true
   },
   {
@@ -1854,6 +1908,84 @@
     "renamed": true
   },
   {
+    "lean_name": "CapDAG.PlanCost.mk",
+    "kind": "constructor",
+    "rust_path": "PlanCost",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.PlanCost.capSteps",
+    "kind": "field",
+    "rust_path": "PlanCost.cap_steps",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.PlanCost.totalSteps",
+    "kind": "field",
+    "rust_path": "PlanCost.total_steps",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.PlanCost.maxLegDepth",
+    "kind": "field",
+    "rust_path": "PlanCost.max_leg_depth",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.PlanCost.near",
+    "kind": "field",
+    "rust_path": "PlanCost.near",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.PlanCost.reach",
+    "kind": "field",
+    "rust_path": "PlanCost.reach",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.PlanCost.combined",
+    "kind": "field",
+    "rust_path": "PlanCost.combined",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.RankPolicy.intent",
+    "kind": "constructor",
+    "rust_path": "RankPolicy::Intent",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.RankPolicy.shortest",
+    "kind": "constructor",
+    "rust_path": "RankPolicy::Shortest",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.RankPolicy.cost",
+    "kind": "constructor",
+    "rust_path": "RankPolicy::Cost",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Reading.combine",
+    "kind": "constructor",
+    "rust_path": "Reading::Combine",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Reading.each",
+    "kind": "constructor",
+    "rust_path": "Reading::Each",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Reading.neither",
+    "kind": "constructor",
+    "rust_path": "Reading::Neither",
+    "renamed": true
+  },
+  {
     "lean_name": "CapDAG.Registry.Install.Build.mk",
     "kind": "constructor",
     "rust_path": "registry::install::Build",
@@ -1935,6 +2067,24 @@
     "lean_name": "CapDAG.Registry.Install.Listed.builds",
     "kind": "field",
     "rust_path": "registry::install::Listed.builds",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.RouteKey.mk",
+    "kind": "constructor",
+    "rust_path": "RouteKey",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.RouteKey.near",
+    "kind": "field",
+    "rust_path": "RouteKey.near",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.RouteKey.caps",
+    "kind": "field",
+    "rust_path": "RouteKey.caps",
     "renamed": false
   },
   {

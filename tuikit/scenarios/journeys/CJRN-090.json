@@ -48,7 +48,7 @@
       "expect": {
         "exit": 0,
         "stdout": [
-          "report · 1.summary.txt"
+          "report.summary/1.txt"
         ],
         "shown": [
           "Run it again with: capdag run '[doc -> disbind-pdf -> pages][pages -> summarize-en -> summary]' --input doc=@report.pdf --arg 'for=a reader in a hurry' -o out",

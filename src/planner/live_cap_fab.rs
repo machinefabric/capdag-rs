@@ -1497,7 +1497,8 @@ impl LiveCapFab {
     /// multiplied by 20+ reachable targets.
     ///
     /// `is_sequence` is the initial cardinality state of the input (from context).
-    /// Returns targets sorted by (min_path_length, display_name). A source a
+    /// Returns targets sorted by fewer steps, then the structural order of what
+    /// their routes give (`media_def`). A source a
     /// plan may not begin on is refused ([`admits_source`](Self::admits_source)).
     pub fn get_reachable_targets(
         &self,
@@ -1641,17 +1642,13 @@ impl LiveCapFab {
             })
             .collect();
 
-        // Sort by (min_path_length, display_name).
-        //
-        // `display_name` is a presentation string (not an
-        // identity key), so lex-comparing it as a String is
-        // the correct semantics — this is user-visible
-        // alphabetical sort, not URN equivalence.
+        // Fewer steps first, then CapDAG's structural order of media URNs
+        // (decision 60): what the routes give, never its text.
         targets.sort_by(|a, b| {
             a.info
                 .min_path_length
                 .cmp(&b.info.min_path_length)
-                .then_with(|| a.info.display_name.cmp(&b.info.display_name))
+                .then_with(|| a.info.media_def.cmp(&b.info.media_def))
         });
 
         targets

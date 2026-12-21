@@ -23,7 +23,7 @@
       "expect": {
         "exit": 0,
         "stdout": [
-          "report · 1.summary.txt"
+          "report.summary/1.txt"
         ],
         "shown": [
           "Run it again with: capdag run summaries.machine --input doc=@report.pdf -o out",

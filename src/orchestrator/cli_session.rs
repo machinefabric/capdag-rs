@@ -13,7 +13,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::orchestrator::cli_output::{emit_terminals_by_output, EmitOptions, EmitRefusal, OutputNaming, UnsavedContent};
+use crate::orchestrator::cli_output::{emit_terminals_by_output, EmitOptions, EmitRefusal, OutputNaming, UnsavedContent, WrittenPaths};
 use crate::orchestrator::cli_runtime::{CliRuntime, TransientSink};
 use crate::orchestrator::execute_plan::{
     execute_plan, EngineRuntime, PipelineResult, PlanInput, RunVerdict, StepFailure, StepOutcome,
@@ -102,18 +102,24 @@ pub fn spawn_strand(
 /// Where a strand's outputs are written.
 #[derive(Debug, Clone)]
 pub struct EmitTarget {
-    /// `--output`, or `None` for the working directory — and for the stdout
-    /// fast path, which only a run that can produce one scalar result takes.
+    /// `--output` as given, or `None` for the working directory.
     pub output_dir: Option<PathBuf>,
+    /// Whether a result of one single value may go raw to stdout: no
+    /// `--output` was given, and the run has one strand.
+    pub to_stdout: bool,
     pub force: bool,
     /// What the run gave each input slot of the strand: positions among
     /// `sources`, in the order given.
     pub slots: Vec<(String, Vec<usize>)>,
-    /// What each source of the run is called — a file by its stem — by
-    /// position: what the produced files are named after.
+    /// What each source of the run is named, by position: what the produced
+    /// files are named after ([`OutputNaming::sources`]).
     pub sources: Vec<String>,
-    /// What a file that reads no input is called: the machine's name.
+    /// What each source of the run is, as the caller gave it, by position.
+    pub given: Vec<String>,
+    /// What a result that reads no input is named: the machine's name.
     pub machine_name: String,
+    /// What the invocation has written so far, shared by all its strands.
+    pub written: WrittenPaths,
 }
 
 /// What became of one output of a finished strand.
@@ -217,14 +223,17 @@ pub fn emit_strand(
     };
     let options = EmitOptions {
         output_dir: target.output_dir.clone(),
+        to_stdout: target.to_stdout,
         force: target.force,
         naming: OutputNaming {
             plan: strand.plan.clone(),
             slots: target.slots.clone(),
             sources: target.sources.clone(),
+            given: target.given.clone(),
             machine_name: target.machine_name.clone(),
         },
         output_names: strand.output_names(),
+        written: target.written.clone(),
     };
     let written = match emit_terminals_by_output(&result, &options, stdout) {
         Ok(written) => written,

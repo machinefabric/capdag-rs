@@ -213,17 +213,23 @@ impl Default for DivergencePolicy {
 
 // --- Ranking, search, mode (axes K, L) --------------------------------------
 
-/// How candidate plans are ranked (axis K). All rankings are stable and
-/// deterministic; ties break by canonical notation.
+/// How the plans of several sources are ranked (axis K). All rankings are
+/// stable and deterministic, decided by the proved model (`rankPlans`,
+/// formal/CapDAG/PlanRank.lean); ties keep canonical notation order. The plans
+/// of one source are its routes in their order, and are not ranked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RankPolicy {
     /// Fewest cap steps first (then shallowest, then canonical notation).
     Shortest,
-    /// By the cost model (leg + tail + apex cost), cheapest first.
+    /// Fewest steps first (then fewest cap steps, then canonical notation).
     Cost,
-    /// By inferred user intent — the planner's best guess at what the user meant
-    /// (shape-appropriate convergence, natural intermediates, fewest surprises).
-    /// This is the `Auto`-mode default and drives the "magic" preselection.
+    /// As each source alone would be: nearest to what was asked first, by
+    /// the farthest output (`PlanCost::near`); then the plans agreeing with
+    /// what the sources read as — combining them, when a merge takes them in
+    /// their roles or every source's nearest gathering route comes before its
+    /// nearest mapping one, or converting each when every source's mapping
+    /// route comes first; then the lower `reach`; then fewer cap steps. The
+    /// `Auto`-mode default, and what a client preselects.
     Intent,
 }
 
@@ -359,6 +365,13 @@ pub struct PlanProfile {
     pub converged: bool,
     /// Whether the plan fans out (a producer feeding multiple tails/targets).
     pub diverged: bool,
+    /// What each of the plan's outputs gives: what [`PlanCost::near`] is read
+    /// from.
+    pub outputs: Vec<MediaUrn>,
+    /// Whether the plan is a merge taking every source as it is, each on a
+    /// required argument of the merge cap: the sources are its inputs, each in
+    /// a role it requires, which reads the request as combining them.
+    pub in_roles: bool,
 }
 
 impl PlanProfile {
@@ -370,12 +383,14 @@ impl PlanProfile {
             apexes: Vec::new(),
             converged: false,
             diverged: false,
+            outputs: Vec::new(),
+            in_roles: false,
         }
     }
 }
 
-/// The cost of a candidate — drives ranking and the intent score.
-#[derive(Debug, Clone, PartialEq)]
+/// The cost of a candidate — what ranking reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlanCost {
     /// Total cap steps across the whole DAG (excludes ForEach/Collect shape ops).
     pub cap_steps: usize,
@@ -383,9 +398,14 @@ pub struct PlanCost {
     pub total_steps: usize,
     /// The deepest leg (apex depth) — how much independent work precedes a meet.
     pub max_leg_depth: usize,
-    /// Inferred-intent score in [0,1]; higher = closer to what the user likely
-    /// meant. `RankPolicy::Intent` sorts by this (desc), then cost (asc).
-    pub intent_score: f64,
+    /// How near the plan's farthest output is to what was asked, as dispatch
+    /// ranks caps (`proposalNear`): `(0, d)` as specific as a target it is
+    /// inside or more specific by `d`, `(1, d)` less specific by `d`, `(2, 0)`
+    /// inside no target. Smaller is nearer.
+    pub near: (usize, usize),
+    /// The most caps on a path from one source to an output: what one source
+    /// passes through. ForEach and Collect are no caps.
+    pub reach: usize,
 }
 
 /// One ranked candidate plan. `notation` is the complete, executable interchange

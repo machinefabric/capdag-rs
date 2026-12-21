@@ -1,15 +1,19 @@
-//! Which of a run's sources each file of its outputs descends from, and what
-//! the file is called for it.
+//! Which of a run's sources each result of its outputs descends from, and
+//! what the result is called for it.
 //!
 //! A run binds its sources to the inputs of its plan; an output descends from
 //! the sources its path through the plan reads. Inside a map, one run of the
-//! body reads one item of each sequence it maps over: a file written by run
+//! body reads one item of each sequence it maps over: a result written by run
 //! `i` descends from item `i` of an input the map reads directly, and from the
-//! whole of every value the body reads from outside the map. A file is called
-//! after what it descends from ([`lineage_title`]), and the items of a
-//! sequence that descend from one thing are told apart by their position
-//! among them ([`sequence_item_titles`]). Every front-end names what a run
-//! makes this one way.
+//! whole of every value the body reads from outside the map.
+//!
+//! What a result descends from is said two ways. For a person to read, a
+//! front-end titles it ([`display_title`]): the sources joined with ` + `,
+//! the items of a sequence that descend from one thing told apart by their
+//! place among them ([`display_item_titles`], `report · 2`). As a file, it is
+//! named ([`file_title`]): the sources' names joined with `+`, which a shell
+//! reads without quoting; the items of a sequence are files of a directory of
+//! that name, numbered, and take no place in the name itself.
 
 use crate::orchestrator::execute_plan::ForEachBodyCoordinate;
 use crate::planner::{ExecutionNodeType, MachinePlan};
@@ -182,10 +186,10 @@ impl<'a> RunLineage<'a> {
     }
 }
 
-/// What an output file is called, from the titles of the sources it
-/// descends from: their names joined, or the machine's codename for a file
-/// that reads no input.
-pub fn lineage_title(source_titles: &[&str], machine_codename: &str) -> String {
+/// What a result is titled for a person, from the titles of the sources it
+/// descends from: their titles joined with ` + `, or the machine's codename
+/// for a result that reads no input.
+pub fn display_title(source_titles: &[&str], machine_codename: &str) -> String {
     if source_titles.is_empty() {
         machine_codename.to_string()
     } else {
@@ -193,11 +197,23 @@ pub fn lineage_title(source_titles: &[&str], machine_codename: &str) -> String {
     }
 }
 
-/// What each item of a sequence output is called, given what its lineage
-/// calls it. An item whose lineage no other item shares is called that; items
-/// that share one — the pages of one document — are told apart by their
-/// position among them.
-pub fn sequence_item_titles(lineage_titles: &[String]) -> Vec<String> {
+/// What a result's file is named after, from the names of the sources it
+/// descends from: the names as given, joined with `+` (`letter+invoice`), or
+/// the machine's name for a result that reads no input. capdag adds nothing
+/// but the `+` to what it is given.
+pub fn file_title(source_names: &[&str], machine_name: &str) -> String {
+    if source_names.is_empty() {
+        machine_name.to_string()
+    } else {
+        source_names.join("+")
+    }
+}
+
+/// What each item of a sequence output is titled for a person, given what
+/// its lineage titles it. An item whose lineage no other item shares is
+/// titled that; items that share one — the pages of one document — are told
+/// apart by their position among them.
+pub fn display_item_titles(lineage_titles: &[String]) -> Vec<String> {
     let mut shared: HashMap<&str, usize> = HashMap::new();
     for title in lineage_titles {
         *shared.entry(title.as_str()).or_default() += 1;
@@ -366,25 +382,29 @@ mod tests {
         );
     }
 
-    // TEST12864: an output file is called what it descends from; items that
-    // descend from the same thing — the pages of one document — are told
-    // apart by their position among them, and only among them.
+    // TEST12864: a result is titled for a person by what it descends from;
+    // items that descend from the same thing — the pages of one document —
+    // are told apart by their position among them, and only among them. Its
+    // file is named by the same sources, joined with '+' and nothing else.
     #[test]
     fn test12864_output_titles_follow_lineage() {
-        assert_eq!(lineage_title(&[], "brisk-otter"), "brisk-otter");
-        assert_eq!(lineage_title(&["letter", "template"], "brisk-otter"), "letter + template");
+        assert_eq!(display_title(&[], "brisk-otter"), "brisk-otter");
+        assert_eq!(display_title(&["letter", "template"], "brisk-otter"), "letter + template");
+        assert_eq!(file_title(&[], "brisk-otter"), "brisk-otter");
+        assert_eq!(file_title(&["letter", "template"], "brisk-otter"), "letter+template");
+        assert_eq!(file_title(&["Annual Report"], "brisk-otter"), "Annual Report");
 
         let titles = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
         assert_eq!(
-            sequence_item_titles(&titles(&["letter", "invoice"])),
+            display_item_titles(&titles(&["letter", "invoice"])),
             titles(&["letter", "invoice"])
         );
         assert_eq!(
-            sequence_item_titles(&titles(&["story", "story"])),
+            display_item_titles(&titles(&["story", "story"])),
             titles(&["story · 1", "story · 2"])
         );
         assert_eq!(
-            sequence_item_titles(&titles(&["a", "b", "a"])),
+            display_item_titles(&titles(&["a", "b", "a"])),
             titles(&["a · 1", "b", "a · 2"])
         );
     }

@@ -14,7 +14,7 @@
       "expect": {
         "exit": 0,
         "stdout": [
-          "report · 1.txt.txt"
+          "report.txt/1.txt"
         ],
         "absent": [
           "Run it again"
@@ -25,7 +25,7 @@
       "expect": {
         "exit": 0,
         "stdout": [
-          "report · 3.txt.txt"
+          "report.txt/3.txt"
         ],
         "absent": [
           "Run it again",

@@ -21,7 +21,7 @@
       "expect": {
         "exit": 130,
         "stdout": [
-          "report · 3.summary.txt"
+          "report.summary/3.txt"
         ],
         "shown": [
           "Stopping: nothing new starts; what started finishes and is written.",

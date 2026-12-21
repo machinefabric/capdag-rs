@@ -68,7 +68,7 @@ pub use cli_cap::{
 pub use cli_output::{
     emit_terminals, emit_terminals_by_output, extension_for_media, is_text_media, EmitOptions, EmitRefusal, OutputNaming,
     UnsavedContent,
-    UnsavedItem,
+    UnsavedItem, WrittenPaths,
 };
 pub use cli_runtime::{CliRunScope, CliRuntime, RegistryReach, TransientSink, CLI_PEER_HOLD, CLI_UNSCOPED_FLOW};
 pub use cli_session::{
