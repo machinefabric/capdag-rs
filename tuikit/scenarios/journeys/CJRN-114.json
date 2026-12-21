@@ -1,0 +1,43 @@
+{
+  "title": "A value asked for offers Enter only once something is typed, and Esc declines it",
+  "world": "ordinary",
+  "args": [
+    "run",
+    "summaries.machine",
+    "-o",
+    "out"
+  ],
+  "modes": {
+    "inline": {
+      "keys": [
+        {
+          "wait": "A value for the input doc"
+        },
+        {
+          "lacks": {
+            "text": "Enter give",
+            "while": "Esc cancel"
+          }
+        },
+        {
+          "type": "@report.pdf"
+        },
+        {
+          "wait": "Enter give · Esc cancel"
+        },
+        {
+          "press": "Esc"
+        }
+      ],
+      "expect": {
+        "exit": 130,
+        "shown": [
+          "nothing was chosen, and the command ends here"
+        ],
+        "absent": [
+          "disbind-pdf  done"
+        ]
+      }
+    }
+  }
+}

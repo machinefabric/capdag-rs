@@ -1,0 +1,27 @@
+{
+  "title": "A picker offers ↑ and ↓ only where they move, and Enter only while something matches",
+  "world": "ordinary",
+  "args": ["caps", "--pick", "pdf"],
+  "modes": {
+    "inline": {
+      "keys": [
+        { "wait": "Extract Text from PDF Pages" },
+        { "lacks": { "text": "↑", "while": "· ↓ move" } },
+        { "press": "Down" },
+        { "wait": "· ↑↓ move" },
+        { "type": "zzz" },
+        { "wait": "0/5" },
+        { "lacks": { "text": "Enter choose", "while": "Esc cancel" } },
+        { "lacks": { "text": "move", "while": "Esc cancel" } },
+        { "press": "Backspace" },
+        { "press": "Backspace" },
+        { "press": "Backspace" },
+        { "type": "extract text from pdf" },
+        { "wait": "1/5" },
+        { "lacks": { "text": "move", "while": "Enter choose" } },
+        { "press": "Enter" }
+      ],
+      "expect": { "exit": 0, "stdout": ["[in -> disbind-pdf -> out]"] }
+    }
+  }
+}

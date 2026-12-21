@@ -1,0 +1,23 @@
+{
+  "title": "Move between a run's steps with ↑ and ↓ while it goes: each arrow is offered only where it moves",
+  "world": "lingering",
+  "args": ["run", "summaries.machine", "report.pdf", "-o", "out"],
+  "modes": {
+    "inline": {
+      "keys": [
+        { "wait": "›◐ disbind-pdf" },
+        { "lacks": { "text": "↑", "while": "· ↓ step" } },
+        { "press": "Down" },
+        { "wait": "›· summarize-en" },
+        { "lacks": { "text": "↓", "while": "· ↑ step" } },
+        { "press": "Up" },
+        { "wait": "›◐ disbind-pdf" },
+        { "lacks": { "text": "↑", "while": "· ↓ step" } },
+        { "press": "Ctrl-C" },
+        { "wait": "Ctrl-C abort" },
+        { "press": "Ctrl-C" }
+      ],
+      "expect": { "exit": 130, "shown": ["aborted"] }
+    }
+  }
+}

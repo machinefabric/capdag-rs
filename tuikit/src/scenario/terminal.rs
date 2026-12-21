@@ -149,6 +149,23 @@ impl Session {
         }
     }
 
+    /// Wait until the screen shows `shown`; then, once what was being drawn
+    /// has been drawn again, it shows `shown` still and not `text`.
+    pub fn lacks(&mut self, text: &str, shown: &str, timeout: Duration) -> Result<(), String> {
+        self.wait_for(shown, timeout)?;
+        // The live view draws ten times a second: a frame begun when `shown`
+        // appeared is whole by now.
+        std::thread::sleep(Duration::from_millis(250));
+        let screen = self.contents();
+        if !screen.contains(shown) {
+            return Err(format!("the screen no longer shows '{shown}', so what it lacks meanwhile cannot be read\n{screen}"));
+        }
+        if screen.contains(text) {
+            return Err(format!("the screen shows '{text}' while it shows '{shown}'\n{screen}"));
+        }
+        Ok(())
+    }
+
     /// Type `bytes`, as keys are typed.
     pub fn type_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
         self.keys.write_all(bytes).and_then(|()| self.keys.flush()).map_err(|e| format!("the terminal could not be typed on: {e}"))

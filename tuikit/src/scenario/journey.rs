@@ -90,6 +90,14 @@ pub enum Step {
     Press(String),
     /// Type this text.
     Type(String),
+    /// Wait until the screen shows `while`; a moment on, it shows `while`
+    /// still and not `text`: what a screen leaves out in a state, such as a
+    /// key that does nothing there.
+    Lacks {
+        text: String,
+        #[serde(rename = "while")]
+        shown: String,
+    },
 }
 
 /// What a journey comes to in one mode.

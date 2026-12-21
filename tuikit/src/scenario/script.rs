@@ -65,6 +65,10 @@ pub enum Signal {
     /// Nothing is said for this many milliseconds (at speed 1). An abort ends
     /// the run during a wait; a stop takes the script's `on_stop`.
     Wait(u64),
+    /// Nothing is said for this many milliseconds (at speed 1), and an abort
+    /// does not end it: a cartridge slow to end once it is cancelled, which
+    /// only ending the run now stops.
+    Linger(u64),
     /// The run's overall progress, 0 to 1.
     Progress {
         value: f32,
@@ -346,7 +350,7 @@ impl Names {
                             _ => {}
                         }
                     }
-                    Signal::Wait(_) | Signal::Progress { .. } | Signal::Log { step: None, .. } => {}
+                    Signal::Wait(_) | Signal::Linger(_) | Signal::Progress { .. } | Signal::Log { step: None, .. } => {}
                 }
             }
             match end {
@@ -411,6 +415,7 @@ pub async fn play(
                     }
                 }
             }
+            Signal::Linger(ms) => tokio::time::sleep(Duration::from_secs_f64(ms as f64 / 1000.0 / speed)).await,
             Signal::Progress { value, message } => {
                 if let Some(progress) = &callbacks.progress {
                     progress(value, "", &message);

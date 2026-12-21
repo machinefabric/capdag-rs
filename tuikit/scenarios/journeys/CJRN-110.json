@@ -1,0 +1,23 @@
+{
+  "title": "Press l while a run goes to see its log, every level of it, under the steps, and l again to hide it",
+  "world": "lingering",
+  "args": ["run", "summaries.machine", "report.pdf", "-o", "out"],
+  "modes": {
+    "inline": {
+      "keys": [
+        { "wait": "· l log" },
+        { "lacks": { "text": "page 1: 412 words", "while": "· l log" } },
+        { "press": "l" },
+        { "wait": "disbind-pdf: page 1: 412 words, no images" },
+        { "wait": "disbind-pdf: the document has 3 pages" },
+        { "wait": "· l hide log" },
+        { "press": "l" },
+        { "lacks": { "text": "page 1: 412 words", "while": "· l log" } },
+        { "press": "Ctrl-C" },
+        { "wait": "Ctrl-C abort" },
+        { "press": "Ctrl-C" }
+      ],
+      "expect": { "exit": 130, "shown": ["aborted"], "absent": ["412 words"] }
+    }
+  }
+}

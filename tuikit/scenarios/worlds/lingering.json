@@ -1,0 +1,54 @@
+{
+  "description": "Runs that take their time, for a person to press the live view's keys while they go: a PDF to pages and summaries whose cartridges log as they work, and a PDF to pages whose cartridge says nothing and is slow to end once cancelled",
+  "fabric": "capdag.json",
+  "cartridge_registry": "https://cartridges.capdag.com",
+  "bundled": [
+    { "id": "pdfcartridge", "version": "1.42.0", "caps": ["disbind-pdf"] }
+  ],
+  "installed": [
+    { "id": "ggufcartridge", "version": "2.7.1", "caps": ["summarize-en"] }
+  ],
+  "files": {
+    "report.pdf": "%PDF-1.7 a report of three pages\n",
+    "summaries.machine": "[doc -> disbind-pdf -> pages]\n[(pages, for=\"a reader in a hurry\") -> summarize-en -> summary]\n",
+    "pages.machine": "[doc -> disbind-pdf -> pages]\n"
+  },
+  "runs": {
+    "disbind-pdf > summarize-en": {
+      "signals": [
+        { "step": { "step": "disbind-pdf", "progress": 0.5 } },
+        { "log": { "step": "disbind-pdf", "level": "info", "message": "the document has 3 pages" } },
+        { "log": { "step": "disbind-pdf", "level": "debug", "message": "page 1: 412 words, no images" } },
+        { "wait": 1200000 }
+      ],
+      "end": {
+        "completed": {
+          "outputs": {
+            "txt": [
+              "Revenue up ten percent this quarter.\n",
+              "Costs flat; new office open since March.\n",
+              "Two summer hires and a second product planned.\n"
+            ]
+          }
+        }
+      }
+    },
+    "disbind-pdf": {
+      "signals": [
+        { "step": { "step": "disbind-pdf", "progress": 0.5 } },
+        { "linger": 1200000 }
+      ],
+      "end": {
+        "completed": {
+          "outputs": {
+            "txt": [
+              "Quarterly report. Revenue rose by a tenth over the quarter.\n",
+              "Costs held level; the new office opened in March.\n",
+              "Outlook: two hires in the summer, and a second product in the autumn.\n"
+            ]
+          }
+        }
+      }
+    }
+  }
+}
