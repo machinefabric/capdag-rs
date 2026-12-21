@@ -436,19 +436,21 @@ mod tests {
         assert_eq!(result.len(), 1);
     }
 
-    // TEST1018: Relative path
+    // TEST1018: a relative path resolves against the working directory, and
+    // the process stays where it is: a test that moved it would leave every
+    // test after it in a directory of its own, deleted once it ends.
     #[test]
     fn test1018_relative_path() {
-        let dir = create_test_dir();
+        let dir = tempfile::tempdir_in(".").unwrap();
         let file_path = dir.path().join("file.txt");
         File::create(&file_path).unwrap();
+        let cwd = std::env::current_dir().unwrap();
+        let relative = file_path.strip_prefix(&cwd).unwrap();
+        assert!(relative.is_relative());
 
-        // Change to temp dir
-        let _guard = std::env::set_current_dir(dir.path());
-
-        let result = resolve_file(Path::new("file.txt"));
-        // May fail due to working dir, but should handle relative paths
-        assert!(result.is_ok() || matches!(result, Err(InputResolverError::NotFound(_))));
+        let result = resolve_file(relative).unwrap();
+        assert_eq!(result.len(), 1);
+        assert_eq!(std::env::current_dir().unwrap(), cwd, "the working directory is unchanged");
     }
 
     // OS filtering is tested in os_filter.rs tests
