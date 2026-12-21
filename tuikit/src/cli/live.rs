@@ -5,8 +5,11 @@
 //!   drawn under the command in the normal scrollback — never the alternate
 //!   screen — with each step's state and progress, a map's items, and the
 //!   last thing the selected step's cartridge said, as tall as that takes.
-//!   Keys: Ctrl-C stops, Ctrl-C again aborts, Ctrl-Z suspends, `l` shows more
-//!   of the log, ↑ ↓ select a step. What a run writes for stdout, when stdout
+//!   Keys: Ctrl-C stops, Ctrl-C again aborts, Ctrl-Z suspends, `l` shows the
+//!   run's log at every level, ↑ ↓ select a step. The block offers a key only
+//!   where pressing it does something: what Ctrl-C does is the run's model's,
+//!   and `l`, ↑ and ↓ are offered when what they change is drawn differently.
+//!   What a run writes for stdout, when stdout
 //!   is the same terminal, and the summary of each run that ends are printed
 //!   above the block as ordinary lines; when the runs end the block is
 //!   cleared, so the scrollback keeps what happened and nothing else, with
@@ -31,8 +34,9 @@ use super::inline::{Stream, Surface};
 use super::log::frame_line;
 use super::term::{emit_record, Style, Term};
 use super::watch::{Changed, MapItems, NoteLine, RunWatch, StepState, Watch};
+use capdag::formal::run::control as model;
 use capdag::orchestrator::observe::RunKey;
-use capdag::orchestrator::run_control::{RunOutcome, RunPhase};
+use capdag::orchestrator::run_control::{RunAct, RunAsk, RunOutcome, RunPhase};
 
 /// `--progress`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -47,11 +51,25 @@ pub enum ProgressChoice {
     None,
 }
 
-/// What a person asked of the run from the keyboard: Ctrl-C, read as a key
-/// while the live view holds the terminal.
+/// What a person asked from the keyboard while the live view holds the
+/// terminal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
+    /// Ctrl-C, read as a key: asked of the run.
     Interrupt,
+    /// Asked of the view.
+    View(ViewKey),
+}
+
+/// A key that changes what the live view shows, and not the run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewKey {
+    /// `l`: the run's log, or the selected step's last line.
+    Log,
+    /// ↑: the step before.
+    Up,
+    /// ↓: the step after.
+    Down,
 }
 
 /// How runs are shown.
@@ -189,10 +207,18 @@ impl Shower {
     }
 
     /// The next key, for the live view; never resolves for the others.
-    pub async fn key(&mut self) -> Option<Key> {
+    pub async fn key(&mut self) -> Key {
         match self {
             Shower::Live(view) => view.key().await,
             _ => std::future::pending().await,
+        }
+    }
+
+    /// A key asked of the live view: it changes what the view shows of the
+    /// run it shows. The others read no keys.
+    pub fn press(&mut self, watch: &Watch, key: ViewKey) {
+        if let (Shower::Live(view), Some(run)) = (self, shown_run(watch)) {
+            view.viewing = view.viewing.press(key, run);
         }
     }
 
@@ -423,8 +449,7 @@ impl PlainLines {
 pub struct LiveView {
     surface: Surface,
     style: Style,
-    selected: usize,
-    show_log: bool,
+    viewing: Viewing,
     /// What goes above the block at its next draw, in order, and to which
     /// stream.
     said: Vec<(Stream, Vec<u8>)>,
@@ -441,8 +466,7 @@ impl LiveView {
         Ok(Self {
             surface,
             style,
-            selected: 0,
-            show_log: false,
+            viewing: Viewing::default(),
             said: Vec::new(),
         })
     }
@@ -466,11 +490,11 @@ impl LiveView {
         }
     }
 
-    /// The next key that asks something of the run. Keys are read here, in
-    /// the run's own task, and never by a thread of their own: a thread left
-    /// reading the terminal would take the answer the block's draw waits
-    /// for when it asks where the cursor is.
-    async fn key(&mut self) -> Option<Key> {
+    /// The next key that asks something of the run or of the view. Keys are
+    /// read here, in the run's own task, and never by a thread of their own:
+    /// a thread left reading the terminal would take the answer the block's
+    /// draw waits for when it asks where the cursor is.
+    async fn key(&mut self) -> Key {
         loop {
             while let Ok(true) = crossterm::event::poll(Duration::ZERO) {
                 let Ok(Event::Key(KeyEvent { code, modifiers, kind, .. })) = crossterm::event::read() else { continue };
@@ -478,16 +502,16 @@ impl LiveView {
                     continue;
                 }
                 match (code, modifiers) {
-                    (KeyCode::Char('c'), m) if m.contains(KeyModifiers::CONTROL) => return Some(Key::Interrupt),
+                    (KeyCode::Char('c'), m) if m.contains(KeyModifiers::CONTROL) => return Key::Interrupt,
                     (KeyCode::Char('z'), m) if m.contains(KeyModifiers::CONTROL) => {
                         // Stopped, the run waits with this process; a stop
                         // the terminal could not be given back for is not
                         // taken, and the block is drawn on as it was.
                         let _ = self.surface.suspend();
                     }
-                    (KeyCode::Char('l'), _) => self.show_log = !self.show_log,
-                    (KeyCode::Up, _) => self.selected = self.selected.saturating_sub(1),
-                    (KeyCode::Down, _) => self.selected += 1,
+                    (KeyCode::Char('l'), m) if !m.contains(KeyModifiers::CONTROL) => return Key::View(ViewKey::Log),
+                    (KeyCode::Up, _) => return Key::View(ViewKey::Up),
+                    (KeyCode::Down, _) => return Key::View(ViewKey::Down),
                     _ => {}
                 }
             }
@@ -501,9 +525,8 @@ impl LiveView {
             self.surface.print_above(stream, &text).map_err(failed)?;
         }
         let style = self.style;
-        let show_log = self.show_log;
         let width = self.surface.width().map_err(failed)?;
-        let lines = block_lines(watch, phase, &mut self.selected, show_log, style, width);
+        let lines = block_lines(watch, phase, &mut self.viewing, style, width);
         // The block grows to show every line, and does not shrink while the
         // run is shown, so it does not jump.
         let needed = u16::try_from(lines.len()).unwrap_or(u16::MAX);
@@ -537,33 +560,78 @@ impl LiveView {
     }
 }
 
-/// The block's lines: the run being watched, its steps, the selected step's
-/// last line (or more of the log), the keys.
-fn block_lines(
-    watch: &Watch,
-    phase: RunPhase,
-    selected: &mut usize,
+/// The run the block shows: the first that has not ended, else the last.
+fn shown_run(watch: &Watch) -> Option<&RunWatch> {
+    watch.runs.values().find(|r| r.ended.is_none()).or_else(|| watch.runs.values().last())
+}
+
+/// What a person has the block show of the run it shows: the selected step,
+/// and whether the run's log is shown in place of that step's last line.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Viewing {
+    selected: usize,
     show_log: bool,
-    style: Style,
-    width: u16,
-) -> Vec<Line<'static>> {
+}
+
+impl Viewing {
+    /// What pressing `key` makes of it on `run`: the one rule for what the
+    /// view's keys do, which the keys offered are read from.
+    fn press(self, key: ViewKey, run: &RunWatch) -> Viewing {
+        let last = run.rows.len().saturating_sub(1);
+        match key {
+            ViewKey::Log => Viewing { show_log: !self.show_log, ..self },
+            ViewKey::Up => Viewing { selected: self.selected.min(last).saturating_sub(1), ..self },
+            ViewKey::Down => Viewing { selected: (self.selected + 1).min(last), ..self },
+        }
+    }
+
+    /// Whether pressing `key` changes what a person can read: what the block
+    /// draws of the run, and, for showing the log, a line it holds that is
+    /// not already printed above the block.
+    fn acts(self, key: ViewKey, run: &RunWatch, style: Style, width: u16) -> bool {
+        let pressed = self.press(key, run);
+        if key == ViewKey::Log && pressed.show_log {
+            return run.heard.iter().any(|line| !line.said);
+        }
+        run_lines(run, pressed, style, width) != run_lines(run, self, style, width)
+    }
+}
+
+/// How many steps the block shows at once.
+const STEPS_SHOWN: usize = 10;
+
+/// The block's lines: the run being watched, its steps, the selected step's
+/// last line (or the run's log), the keys that act.
+fn block_lines(watch: &Watch, phase: RunPhase, viewing: &mut Viewing, style: Style, width: u16) -> Vec<Line<'static>> {
     let colour = style.is_colour();
     let paint = |color: Color| if colour { Paint::default().fg(color) } else { Paint::default() };
     let bold = if colour { Paint::default().add_modifier(Modifier::BOLD) } else { Paint::default() };
-    let mut lines = Vec::new();
-    // The run to show: the first that has not ended, else the last.
-    let Some(run) = watch.runs.values().find(|r| r.ended.is_none()).or_else(|| watch.runs.values().last()) else {
-        return lines;
+    let Some(run) = shown_run(watch) else {
+        return Vec::new();
     };
     let total = watch.runs.keys().map(|k| k.run).max().map(|m| m + 1).unwrap_or(1);
     let elapsed = run.started.elapsed().as_secs_f64();
     let counter = if total > 1 { format!("  run {}/{total}", run.key.run + 1) } else { String::new() };
-    lines.push(Line::from(vec![
+    let mut lines = vec![Line::from(vec![
         Span::styled(run.label.clone(), bold),
         Span::raw(format!("{counter}  {elapsed:.1} s")),
-    ]));
-    *selected = (*selected).min(run.rows.len().saturating_sub(1));
-    for (index, row) in run.rows.iter().enumerate().take(10) {
+    ])];
+    // The run shown changes as runs end: what was selected in one is kept
+    // within the next one's steps.
+    viewing.selected = viewing.selected.min(run.rows.len().saturating_sub(1));
+    lines.extend(run_lines(run, *viewing, style, width));
+    lines.push(Line::from(Span::styled(keys_line(phase, run, *viewing, style, width), paint(Color::DarkGray))));
+    lines
+}
+
+/// The lines the view's keys change: the steps, as many as are shown around
+/// the selected one, and the selected step's last line or the run's log.
+fn run_lines(run: &RunWatch, viewing: Viewing, style: Style, width: u16) -> Vec<Line<'static>> {
+    let colour = style.is_colour();
+    let paint = |color: Color| if colour { Paint::default().fg(color) } else { Paint::default() };
+    let mut lines = Vec::new();
+    let first = viewing.selected.saturating_sub(STEPS_SHOWN - 1);
+    for (index, row) in run.rows.iter().enumerate().skip(first).take(STEPS_SHOWN) {
         let (mark, color) = match row.state {
             StepState::Waiting => (style.glyph("·", "."), Color::DarkGray),
             StepState::Running => (style.glyph("◐", "*"), Color::Cyan),
@@ -579,30 +647,28 @@ fn block_lines(
             (None, StepState::Running) => bar(row.progress, 10, &style),
             (None, other) => state_word(other).to_string(),
         };
-        let pointer = if index == *selected { style.glyph("›", ">") } else { " " };
+        let pointer = if index == viewing.selected { style.glyph("›", ">") } else { " " };
         let name_width = (width as usize).saturating_sub(detail.chars().count() + 6).clamp(8, 40);
         let name: String = row.name.chars().take(name_width).collect();
         lines.push(Line::from(vec![
-            Span::raw(format!("{pointer}")),
+            Span::raw(pointer.to_string()),
             Span::styled(format!("{mark} "), paint(color)),
             Span::raw(format!("{name:<name_width$} ")),
             Span::styled(detail, paint(Color::Gray)),
         ]));
     }
-    if run.rows.len() > 10 {
-        lines.push(Line::from(format!("  … {} more steps", run.rows.len() - 10)));
+    let hidden = run.rows.len().saturating_sub(STEPS_SHOWN);
+    if hidden > 0 {
+        lines.push(Line::from(format!("  … {hidden} more steps")));
     }
-    let log_lines: Vec<String> = if show_log {
-        run.logs
+    let log_lines: Vec<String> = if viewing.show_log {
+        run.heard
             .iter()
-            .rev()
-            .take(4)
-            .rev()
             .map(|l| format!("{}: {}", l.step.as_deref().unwrap_or("machine"), l.message))
             .collect()
     } else {
         run.rows
-            .get(*selected)
+            .get(viewing.selected)
             .and_then(|row| row.last.as_ref().map(|said| format!("{}: {said}", row.name)))
             .into_iter()
             .collect()
@@ -611,14 +677,49 @@ fn block_lines(
         let line: String = line.chars().take(width as usize).collect();
         lines.push(Line::from(Span::styled(line, paint(Color::DarkGray))));
     }
-    let keys = match phase {
-        RunPhase::Running => style.glyph("Ctrl-C stop · Ctrl-C twice abort · l log · ↑↓ step", "Ctrl-C stop, Ctrl-C twice abort, l log, up/down step"),
-        RunPhase::Stopping => "stopping: nothing new starts, what started finishes · Ctrl-C abort",
-        RunPhase::Aborting => "aborting: the cartridges are ending · Ctrl-C end now",
-        RunPhase::Ended => "",
-    };
-    lines.push(Line::from(Span::styled(keys.to_string(), paint(Color::DarkGray))));
     lines
+}
+
+/// The keys line: what the run is doing when it is not simply running, and
+/// each key that does something now. What Ctrl-C does, now and pressed
+/// again, is the run's model's; the view's keys are offered where
+/// [`Viewing::acts`].
+fn keys_line(phase: RunPhase, run: &RunWatch, viewing: Viewing, style: Style, width: u16) -> String {
+    let mut said: Vec<String> = Vec::new();
+    match phase {
+        RunPhase::Ended => return String::new(),
+        RunPhase::Running => {}
+        RunPhase::Stopping => said.push("stopping: nothing new starts, what started finishes".into()),
+        RunPhase::Aborting => said.push("aborting: the cartridges are ending".into()),
+    }
+    let interrupt = |phase: RunPhase| {
+        let next = model::next(phase, RunAsk::Interrupt);
+        let does = match next.act {
+            RunAct::Stop => Some("stop"),
+            RunAct::Cancel => Some("abort"),
+            RunAct::Kill => Some("end now"),
+            RunAct::None | RunAct::Finish => None,
+        };
+        does.map(|does| (does, next.phase))
+    };
+    if let Some((does, then)) = interrupt(phase) {
+        said.push(format!("Ctrl-C {does}"));
+        if let Some((again, _)) = interrupt(then) {
+            said.push(format!("Ctrl-C twice {again}"));
+        }
+    }
+    if viewing.acts(ViewKey::Log, run, style, width) {
+        said.push(if viewing.show_log { "l hide log".into() } else { "l log".into() });
+    }
+    let up = viewing.acts(ViewKey::Up, run, style, width);
+    let down = viewing.acts(ViewKey::Down, run, style, width);
+    match (up, down) {
+        (true, true) => said.push(style.glyph("↑↓ step", "up/down step").into()),
+        (true, false) => said.push(style.glyph("↑ step", "up step").into()),
+        (false, true) => said.push(style.glyph("↓ step", "down step").into()),
+        (false, false) => {}
+    }
+    said.join(style.glyph(" · ", ", "))
 }
 
 /// `███████░░░` for a fraction.
@@ -645,6 +746,94 @@ mod tests {
         assert_eq!(items_text(&map), "3/5 pages");
         let map = MapItems { started: 5, done: 3, failed: 1, total: Some(5), current: None, of: "pages".into() };
         assert_eq!(items_text(&map), "4/5 pages, 1 failed");
+    }
+
+    fn run_of(steps: usize) -> RunWatch {
+        RunWatch {
+            key: RunKey { run: 0, strand: 0 },
+            label: "report.pdf".into(),
+            steps,
+            rows: (0..steps)
+                .map(|n| super::super::watch::Row {
+                    token: format!("step_{n}"),
+                    name: format!("step-{n}"),
+                    map: None,
+                    state: StepState::Waiting,
+                    progress: 0.0,
+                    last: None,
+                    changed: Instant::now(),
+                    body: Vec::new(),
+                })
+                .collect(),
+            logs: Vec::new(),
+            heard: Default::default(),
+            notes: Vec::new(),
+            started: Instant::now(),
+            ended: None,
+        }
+    }
+
+    fn text(lines: &[Line<'static>]) -> String {
+        lines.iter().map(|line| line.spans.iter().map(|s| s.content.as_ref()).collect::<String>() + "\n").collect()
+    }
+
+    fn heard(said: bool) -> super::super::watch::LogLine {
+        super::super::watch::LogLine { step: Some("step-0".into()), level: "debug".into(), message: "page 1 read".into(), said }
+    }
+
+    // TEST24408: the live view offers ↑ and ↓ only where the selection moves,
+    // and scrolls its ten steps to keep the selected one drawn, so ↓ reaches
+    // the last of twelve; a run of one step offers neither.
+    #[test]
+    fn test24408_the_arrows_are_offered_where_they_move() {
+        let style = Style::plain();
+        let run = run_of(12);
+        let mut viewing = Viewing::default();
+        let keys = keys_line(RunPhase::Running, &run, viewing, style, 100);
+        assert!(keys.ends_with("↓ step") && !keys.contains('↑'), "{keys}");
+        for _ in 0..11 {
+            assert!(viewing.acts(ViewKey::Down, &run, style, 100));
+            viewing = viewing.press(ViewKey::Down, &run);
+        }
+        let drawn = text(&run_lines(&run, viewing, style, 100));
+        assert!(drawn.contains("›· step-11"), "the selected step is drawn:\n{drawn}");
+        assert!(!drawn.contains("step-0 "), "the first steps have scrolled away:\n{drawn}");
+        assert!(!viewing.acts(ViewKey::Down, &run, style, 100), "nothing is after the last step");
+        let keys = keys_line(RunPhase::Running, &run, viewing, style, 100);
+        assert!(keys.ends_with("↑ step") && !keys.contains('↓'), "{keys}");
+        let one = run_of(1);
+        let keys = keys_line(RunPhase::Running, &one, Viewing::default(), style, 100);
+        assert_eq!(keys, "Ctrl-C stop · Ctrl-C twice abort", "a run of one step that logs nothing offers Ctrl-C alone");
+    }
+
+    // TEST24409: l is offered once the run has logged a line not printed above
+    // the block, shows the run's log in place of the selected step's last line,
+    // and is offered again to hide it; Ctrl-C is offered as what the run's
+    // model does with it in each phase, and nothing once the run has ended.
+    #[test]
+    fn test24409_l_is_offered_for_what_is_not_printed_and_ctrl_c_as_the_model_says() {
+        let style = Style::plain();
+        let mut run = run_of(1);
+        run.heard.push_back(heard(true));
+        let viewing = Viewing::default();
+        assert!(!viewing.acts(ViewKey::Log, &run, style, 100), "a line printed above the block is nothing more to show");
+        run.heard.push_back(heard(false));
+        assert!(keys_line(RunPhase::Running, &run, viewing, style, 100).ends_with("l log"));
+        let shown = viewing.press(ViewKey::Log, &run);
+        assert!(text(&run_lines(&run, shown, style, 100)).contains("step-0: page 1 read"));
+        assert!(!text(&run_lines(&run, viewing, style, 100)).contains("page 1 read"));
+        assert!(keys_line(RunPhase::Running, &run, shown, style, 100).ends_with("l hide log"));
+        assert_eq!(shown.press(ViewKey::Log, &run), viewing);
+        let quiet = run_of(1);
+        let phases = [
+            (RunPhase::Running, "Ctrl-C stop · Ctrl-C twice abort"),
+            (RunPhase::Stopping, "stopping: nothing new starts, what started finishes · Ctrl-C abort · Ctrl-C twice end now"),
+            (RunPhase::Aborting, "aborting: the cartridges are ending · Ctrl-C end now"),
+            (RunPhase::Ended, ""),
+        ];
+        for (phase, keys) in phases {
+            assert_eq!(keys_line(phase, &quiet, Viewing::default(), style, 100), keys);
+        }
     }
 
     // TEST20117: the progress bar fills in proportion and states the percent,
