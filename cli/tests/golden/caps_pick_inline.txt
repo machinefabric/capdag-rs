@@ -14,6 +14,6 @@ Choose a capability:   10/10
   test-random-numbers  Test DAG (test-random-numbers) · random-number → random-number
   test-random-parity   Test DAG (test-random-parity) · random-number → enc=utf8;random-parity
   words                Test DAG (test-dag-words) · enc=utf8 → dag-word;enc=utf8
-type to filter · ↑↓ move · Enter choose · Esc cancel
+type to filter · ↓ move · Enter choose · Esc cancel
 --- screen: at the end ---
 

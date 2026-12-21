@@ -7,7 +7,7 @@ Choose what to make:   3/3
 › media:dag-joined;enc=utf8  dag-joined;enc=utf8 · each · 1 step
   media:dag-shout;enc=utf8   dag-shout;enc=utf8 · each · 1 step
   media:dag-word;enc=utf8    dag-word;enc=utf8 · each · 1 step
-type to filter · ↑↓ move · Enter choose · Esc cancel
+type to filter · ↓ move · Enter choose · Esc cancel
 --- screen: the machine ---
 Choose the machine:   32/32
 › [(input=value) -> join -> (output=value_2)]  1 step
@@ -20,7 +20,7 @@ Choose the machine:   32/32
   [(input=value) -> ask -> (output=value_2)] [(input=value_2) -> fail -> (output=value_3)] [(input=v
   [(input=value) -> ask -> (output=value_2)] [(input=value_2) -> flaky -> (output=value_3)] [(input=
   [(input=value) -> ask -> (output=value_2)] [(left=value_2) -> pair -> (output=value_3)] [(input=va
-type to filter · ↑↓ move · Enter choose · Esc cancel
+type to filter · ↓ move · Enter choose · Esc cancel
 --- screen: at the end ---
 Run it again with: capdag run '[(input=value) -> join -> (output=value_2)]' --input value=@in.txt -o out --dev-bin <cartridge>
 ✓ in.txt  1 step · <time>
