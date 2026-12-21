@@ -1,0 +1,23 @@
+{
+  "title": "A run of one step that logs nothing offers only Ctrl-C: to stop, then to abort, then to end now a cartridge slow to end",
+  "world": "lingering",
+  "args": ["run", "pages.machine", "report.pdf", "-o", "out"],
+  "modes": {
+    "inline": {
+      "keys": [
+        { "wait": "Ctrl-C stop · Ctrl-C twice abort" },
+        { "lacks": { "text": "l log", "while": "Ctrl-C stop" } },
+        { "lacks": { "text": "step", "while": "Ctrl-C stop" } },
+        { "press": "Ctrl-C" },
+        { "wait": "Ctrl-C abort" },
+        { "lacks": { "text": "Ctrl-C stop", "while": "Ctrl-C abort" } },
+        { "lacks": { "text": "l log", "while": "Ctrl-C abort" } },
+        { "press": "Ctrl-C" },
+        { "wait": "Ctrl-C end now" },
+        { "lacks": { "text": "Ctrl-C abort", "while": "Ctrl-C end now" } },
+        { "press": "Ctrl-C" }
+      ],
+      "expect": { "exit": 130, "shown": ["Stopping:", "Aborting:", "Aborted.", "· aborted"] }
+    }
+  }
+}

@@ -179,6 +179,7 @@ fn on_terminal(command: Command, attached: Attached, leg: &Leg, watching: Option
         for key in &leg.keys {
             match key {
                 Step::Wait(text) => session.wait_for(text, PATIENCE)?,
+                Step::Lacks { text, shown } => session.lacks(text, shown, PATIENCE)?,
                 Step::Press(name) => {
                     if step {
                         let (open, waiting) = &*gate;
