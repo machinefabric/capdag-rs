@@ -11,7 +11,7 @@
 //! the model refuses for the step's state is a run other than the one being
 //! watched, and is an error, never drawn.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
 use capdag::fabric::registry::FabricRegistry;
@@ -40,6 +40,9 @@ pub struct Row {
     /// The latest thing its cartridge said, at the level shown.
     pub last: Option<String>,
     pub changed: Instant,
+    /// For a map, its body's steps' tokens: a log line one of them says is
+    /// the map's.
+    pub body: Vec<String>,
 }
 
 /// A map's items: how many were started, ended, failed, and of how many.
@@ -56,6 +59,9 @@ pub struct MapItems {
     pub of: String,
 }
 
+/// How many of a run's last log lines are kept at every level.
+pub const HEARD: usize = 6;
+
 /// One line a cartridge said.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LogLine {
@@ -63,6 +69,9 @@ pub struct LogLine {
     pub step: Option<String>,
     pub level: String,
     pub message: String,
+    /// Whether it is at the verbosity asked, and so said where the run is
+    /// shown as it comes.
+    pub said: bool,
 }
 
 /// What the run itself observed (13.4): said once, in its own form, never as
@@ -90,7 +99,11 @@ pub struct RunWatch {
     /// among them. A map is one row, however many steps its body holds.
     pub steps: usize,
     pub rows: Vec<Row>,
+    /// The log lines at the verbosity asked: each is said once.
     pub logs: Vec<LogLine>,
+    /// The last [`HEARD`] log lines its cartridges said, at every level,
+    /// whatever the verbosity: the log the live view shows on request.
+    pub heard: VecDeque<LogLine>,
     pub notes: Vec<NoteLine>,
     pub started: Instant,
     pub ended: Option<(RunOutcome, Duration)>,
@@ -157,6 +170,7 @@ impl Watch {
                 steps,
                 rows,
                 logs: Vec::new(),
+                heard: VecDeque::new(),
                 notes: Vec::new(),
                 started: now,
                 ended: None,
@@ -245,23 +259,32 @@ impl Watch {
                     "info" => 1,
                     _ => 2,
                 };
-                if level_rank > verbosity {
-                    return Ok(Changed::NOTHING);
-                }
                 let index = record
                     .step_token_id
                     .as_ref()
                     .and_then(|token| run.rows.iter().position(|row| row.token == token.as_str()));
-                let step = index.map(|i| run.rows[i].name.clone());
+                let speaker = index.or_else(|| {
+                    let token = record.step_token_id.as_ref()?;
+                    run.rows.iter().position(|row| row.body.iter().any(|step| step == token.as_str()))
+                });
+                let line = LogLine {
+                    step: speaker.map(|i| run.rows[i].name.clone()),
+                    level: record.level.clone(),
+                    message: record.message.clone(),
+                    said: level_rank <= verbosity,
+                };
+                if run.heard.len() == HEARD {
+                    run.heard.pop_front();
+                }
+                run.heard.push_back(line.clone());
+                if !line.said {
+                    return Ok(Changed::NOTHING);
+                }
                 if let Some(i) = index {
                     run.rows[i].last = Some(record.message.clone());
                     run.rows[i].changed = now;
                 }
-                run.logs.push(LogLine {
-                    step,
-                    level: record.level.clone(),
-                    message: record.message.clone(),
-                });
+                run.logs.push(line);
                 Ok(Changed { row: index, log: Some(run.logs.len() - 1), note: None })
             }
             RunSignal::Note(note) => {
@@ -398,6 +421,7 @@ fn rows_of(
                 progress: 0.0,
                 last: None,
                 changed: now,
+                body: Vec::new(),
             }),
             ExecutionNodeType::ForEach { token_id, sources, body } => {
                 let body_ids: std::collections::HashSet<&str> = body.iter().map(String::as_str).collect();
@@ -425,6 +449,13 @@ fn rows_of(
                     progress: 0.0,
                     last: None,
                     changed: now,
+                    body: body
+                        .iter()
+                        .filter_map(|id| match &plan.nodes.get(id)?.node_type {
+                            ExecutionNodeType::Cap { token_id, .. } => Some(token_id.as_str().to_string()),
+                            _ => None,
+                        })
+                        .collect(),
                 });
             }
             _ => {}
@@ -484,6 +515,45 @@ mod tests {
         let mut quiet = Watch::new(-1);
         quiet.add_run(key, "in.txt".into(), &strand, &registry).unwrap();
         assert_eq!(quiet.apply(&log("not shown")).unwrap(), Changed::NOTHING);
+    }
+
+    // TEST24407: every log line is kept to be shown on request, at every
+    // level and whatever the verbosity, the last few of them; only those at
+    // the verbosity asked are said, and each kept line says whether it was.
+    #[test]
+    fn test24407_every_log_line_is_heard_and_only_those_asked_for_are_said() {
+        let registry = FabricRegistry::new_for_test();
+        let key = RunKey { run: 0, strand: 0 };
+        let mut watch = Watch::new(0);
+        let strand = StrandPlan { strand: 0, plan: MachinePlan::new("m"), node_names: HashMap::new() };
+        watch.add_run(key, "in.txt".into(), &strand, &registry).unwrap();
+        let log = |level: &str, message: &str| RunEvent {
+            key,
+            signal: RunSignal::Log(capdag::PipelineLogRecord {
+                step_token_id: None,
+                cap_urn: None,
+                level: level.into(),
+                attribution_class: capdag::failure::AttributionClass::Internal,
+                message: message.into(),
+                meta: None,
+                body_index: None,
+                arg_urn: None,
+            }),
+        };
+        assert_eq!(watch.apply(&log("info", "loading the model")).unwrap(), Changed::NOTHING);
+        assert_eq!(watch.apply(&log("loading_model", "Loading: q4.gguf")).unwrap(), Changed::NOTHING);
+        assert_eq!(watch.apply(&log("warn", "the page is blank")).unwrap(), Changed { row: None, log: Some(0), note: None });
+        let run = &watch.runs[&key];
+        let heard: Vec<(&str, bool)> = run.heard.iter().map(|l| (l.message.as_str(), l.said)).collect();
+        assert_eq!(heard, [("loading the model", false), ("Loading: q4.gguf", false), ("the page is blank", true)]);
+        let said: Vec<&str> = run.logs.iter().map(|l| l.message.as_str()).collect();
+        assert_eq!(said, ["the page is blank"]);
+        for n in 0..HEARD {
+            watch.apply(&log("debug", &format!("token {n}"))).unwrap();
+        }
+        let heard: Vec<&str> = watch.runs[&key].heard.iter().map(|l| l.message.as_str()).collect();
+        assert_eq!(heard.len(), HEARD, "only the last few are kept");
+        assert_eq!(heard.last(), Some(&format!("token {}", HEARD - 1).as_str()));
     }
 
     // TEST8089: what the run itself observes is said once in its own form and

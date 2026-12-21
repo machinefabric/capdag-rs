@@ -1140,13 +1140,15 @@ async fn execute(
                         Err(e) => failures.push(CliError::failed("the run reported something this command cannot show").context(e.to_string())),
                     }
                 }
-                key = shower.key() => {
-                    let ask = match key {
-                        Some(Key::Interrupt) => RunAsk::Interrupt,
-                        None => continue,
-                    };
-                    act(&control, &runtime, &mut shower, ask, &mut grace_deadline, &mut stop_verdict, &mut killed, &aborts);
-                }
+                key = shower.key() => match key {
+                    Key::Interrupt => {
+                        act(&control, &runtime, &mut shower, RunAsk::Interrupt, &mut grace_deadline, &mut stop_verdict, &mut killed, &aborts);
+                    }
+                    Key::View(key) => {
+                        shower.press(&watch, key);
+                        shower.tick(&watch, control.phase())?;
+                    }
+                },
                 Ok(()) = tokio::signal::ctrl_c(), if signals_ctrl_c => {
                     act(&control, &runtime, &mut shower, RunAsk::Interrupt, &mut grace_deadline, &mut stop_verdict, &mut killed, &aborts);
                 }
@@ -1234,14 +1236,23 @@ async fn execute(
             }
         }
     }
+    // While the stop's verdict is awaited the block is still up: the view's
+    // keys go on doing what they offer.
     let interrupted = async {
-        tokio::select! {
-            Some(Key::Interrupt) = shower.key() => {}
-            Ok(()) = tokio::signal::ctrl_c(), if signals_ctrl_c => {}
-            else => std::future::pending::<()>().await,
+        loop {
+            tokio::select! {
+                key = shower.key() => match key {
+                    Key::Interrupt => return Ok(()),
+                    Key::View(key) => {
+                        shower.press(&watch, key);
+                        shower.tick(&watch, control.phase())?;
+                    }
+                },
+                Ok(()) = tokio::signal::ctrl_c(), if signals_ctrl_c => return Ok(()),
+            }
         }
     };
-    let verdict = last_verdict(stop_verdict.take(), killed, interrupted).await;
+    let verdict = last_verdict(stop_verdict.take(), killed, interrupted).await?;
     if let Some(verdict) = verdict {
         say_verdict(&mut shower, verdict);
     }
@@ -1337,18 +1348,18 @@ fn act(
 async fn last_verdict(
     pending: Option<tokio::task::JoinHandle<Result<StopInputsOutcome, StopInputsError>>>,
     killed: bool,
-    interrupted: impl std::future::Future<Output = ()>,
-) -> Option<Result<Result<StopInputsOutcome, StopInputsError>, tokio::task::JoinError>> {
-    let mut pending = pending?;
+    interrupted: impl std::future::Future<Output = CliResult<()>>,
+) -> CliResult<Option<Result<Result<StopInputsOutcome, StopInputsError>, tokio::task::JoinError>>> {
+    let Some(mut pending) = pending else { return Ok(None) };
     if killed {
         pending.abort();
-        return None;
+        return Ok(None);
     }
     tokio::select! {
-        verdict = &mut pending => Some(verdict),
-        () = interrupted => {
+        verdict = &mut pending => Ok(Some(verdict)),
+        interrupted = interrupted => {
             pending.abort();
-            None
+            interrupted.map(|()| None)
         }
     }
 }
@@ -1711,14 +1722,14 @@ mod tests {
         let (send, receive) = tokio::sync::oneshot::channel();
         let pending = tokio::spawn(async move { receive.await.expect("the verdict is sent") });
         assert!(!pending.is_finished(), "the verdict is not in when the runs end");
-        let (said, ()) = tokio::join!(last_verdict(Some(pending), false, std::future::pending()), async {
+        let (said, ()) = tokio::join!(last_verdict(Some(pending), false, std::future::pending::<CliResult<()>>()), async {
             send.send(Ok(feeds_stopped())).expect("the verdict is awaited");
         });
-        match said {
+        match said.expect("waiting for the verdict does not fail") {
             Some(Ok(Ok(outcome))) => assert_eq!(outcome, feeds_stopped()),
             other => panic!("the verdict that came in after the runs ended is said: {other:?}"),
         }
-        assert!(last_verdict(None, false, std::future::pending()).await.is_none(), "no stop, no verdict");
+        assert!(last_verdict(None, false, std::future::pending::<CliResult<()>>()).await.unwrap().is_none(), "no stop, no verdict");
     }
 
     // TEST20123: an aborted run's verdict is not waited for, nor is one an
@@ -1728,12 +1739,12 @@ mod tests {
         let never = || tokio::spawn(std::future::pending::<Result<StopInputsOutcome, StopInputsError>>());
         let aborted = never();
         let watched = aborted.abort_handle();
-        assert!(last_verdict(Some(aborted), true, std::future::pending()).await.is_none());
+        assert!(last_verdict(Some(aborted), true, std::future::pending::<CliResult<()>>()).await.unwrap().is_none());
         tokio::task::yield_now().await;
         assert!(watched.is_finished(), "the abandoned stop is ended");
         let interrupted = never();
         let watched = interrupted.abort_handle();
-        assert!(last_verdict(Some(interrupted), false, std::future::ready(())).await.is_none());
+        assert!(last_verdict(Some(interrupted), false, std::future::ready(Ok(()))).await.unwrap().is_none());
         tokio::task::yield_now().await;
         assert!(watched.is_finished(), "the abandoned stop is ended");
     }

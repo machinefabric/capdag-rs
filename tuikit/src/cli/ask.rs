@@ -90,17 +90,14 @@ pub async fn value(ctx: &Ctx, question: &ValueQuestion) -> CliResult<Answered<St
             let colour = style.is_colour();
             let strong = if colour { Paint::default().add_modifier(Modifier::BOLD) } else { Paint::default() };
             let dim = if colour { Paint::default().fg(Color::DarkGray) } else { Paint::default() };
+            let keys = if gives(&typed) {
+                style.glyph(" · Enter give · Esc cancel · the same as ", "; Enter give, Esc cancel; the same as ")
+            } else {
+                style.glyph(" · Esc cancel · the same as ", "; Esc cancel; the same as ")
+            };
             let lines = vec![
                 Line::from(vec![Span::styled(format!("A value for {}: ", question.what), strong), Span::raw(typed.clone())]),
-                Line::from(Span::styled(
-                    format!(
-                        "{}{}{}",
-                        question.forms,
-                        style.glyph(" · Enter give · Esc cancel · the same as ", "; Enter give, Esc cancel; the same as "),
-                        question.flag
-                    ) + "<value>",
-                    dim,
-                )),
+                Line::from(Span::styled(format!("{}{keys}{}<value>", question.forms, question.flag), dim)),
             ];
             frame.render_widget(Paragraph::new(lines), area);
         });
@@ -112,7 +109,7 @@ pub async fn value(ctx: &Ctx, question: &ValueQuestion) -> CliResult<Answered<St
             Err(e) => break Err(failed(e)),
         };
         match (code, modifiers) {
-            (KeyCode::Enter, _) if !typed.is_empty() => break Ok(Answered::Given(typed.clone())),
+            (KeyCode::Enter, _) if gives(&typed) => break Ok(Answered::Given(typed.clone())),
             (KeyCode::Esc, _) => break Ok(Answered::Declined),
             (KeyCode::Char('c'), m) if m.contains(KeyModifiers::CONTROL) => break Ok(Answered::Declined),
             (KeyCode::Char('z'), m) if m.contains(KeyModifiers::CONTROL) => {
@@ -129,6 +126,12 @@ pub async fn value(ctx: &Ctx, question: &ValueQuestion) -> CliResult<Answered<St
     };
     surface.close().map_err(failed)?;
     answered
+}
+
+/// Whether Enter gives what was typed: something was. Enter is offered only
+/// then.
+fn gives(typed: &str) -> bool {
+    !typed.is_empty()
 }
 
 /// Say why what was typed is not taken, before the question is asked again.
@@ -237,8 +240,8 @@ async fn picker(question: &Question, choices: &[Choice], show_urn: bool, style: 
             Err(e) => break Err(failed(e)),
         };
         match (code, modifiers) {
-            (KeyCode::Enter, _) => match matching.get(selected) {
-                Some(&index) => break Ok(Answered::Given(index)),
+            (KeyCode::Enter, _) => match chosen(&matching, selected) {
+                Some(index) => break Ok(Answered::Given(index)),
                 None => continue,
             },
             (KeyCode::Esc, _) => break Ok(Answered::Declined),
@@ -248,8 +251,8 @@ async fn picker(question: &Question, choices: &[Choice], show_urn: bool, style: 
                     break Err(failed(e));
                 }
             }
-            (KeyCode::Up, _) => selected = selected.saturating_sub(1),
-            (KeyCode::Down, _) => selected = (selected + 1).min(matching.len().saturating_sub(1)),
+            (KeyCode::Up, _) => selected = up(selected),
+            (KeyCode::Down, _) => selected = down(selected, matching.len()),
             (KeyCode::Backspace, _) => {
                 filter.pop();
                 selected = 0;
@@ -264,6 +267,39 @@ async fn picker(question: &Question, choices: &[Choice], show_urn: bool, style: 
     // What the command prints next starts on the row the picker began on.
     surface.close().map_err(failed)?;
     chosen
+}
+
+/// The option ↑ moves to from `selected`.
+fn up(selected: usize) -> usize {
+    selected.saturating_sub(1)
+}
+
+/// The option ↓ moves to from `selected`, among `matching` options.
+fn down(selected: usize, matching: usize) -> usize {
+    (selected + 1).min(matching.saturating_sub(1))
+}
+
+/// The option Enter chooses: the selected one of those matching, if any.
+fn chosen(matching: &[usize], selected: usize) -> Option<usize> {
+    matching.get(selected).copied()
+}
+
+/// The picker's keys that do something, `matching` the options the filter
+/// keeps and `selected` the one among them Enter takes: ↑ and ↓ where they
+/// move, Enter while an option is chosen, as the picker's keys do them.
+fn picker_keys(matching: &[usize], selected: usize, style: super::term::Style) -> String {
+    let mut keys = vec!["type to filter"];
+    match (up(selected) != selected, down(selected, matching.len()) != selected) {
+        (true, true) => keys.push(style.glyph("↑↓ move", "up/down move")),
+        (true, false) => keys.push(style.glyph("↑ move", "up move")),
+        (false, true) => keys.push(style.glyph("↓ move", "down move")),
+        (false, false) => {}
+    }
+    if chosen(matching, selected).is_some() {
+        keys.push("Enter choose");
+    }
+    keys.push("Esc cancel");
+    keys.join(style.glyph(" · ", ", "))
 }
 
 /// The next key pressed. Keys are read here, between draws, and never by a
@@ -355,12 +391,7 @@ fn picker_lines(
             Span::styled(detail, dim),
         ]));
     }
-    lines.push(Line::from(Span::styled(
-        style
-            .glyph("type to filter · ↑↓ move · Enter choose · Esc cancel", "type to filter, up/down move, Enter choose, Esc cancel")
-            .to_string(),
-        dim,
-    )));
+    lines.push(Line::from(Span::styled(picker_keys(matching, selected, style), dim)));
     lines
 }
 
