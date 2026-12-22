@@ -87,6 +87,16 @@ impl<A: Clone> Palette<A> {
         scored.into_iter().map(|(_, i)| &self.commands[i]).collect()
     }
 
+    /// Whether Enter would run something: a command matches.
+    pub fn can_run(&self) -> bool {
+        self.matches().get(self.selected).is_some()
+    }
+
+    /// Whether Up, and Down, would select another command.
+    pub fn can_move(&self) -> (bool, bool) {
+        (self.selected > 0, self.selected + 1 < self.matches().len())
+    }
+
     pub fn on_key(&mut self, key: KeyEvent) -> PaletteResult<A> {
         match key.code {
             KeyCode::Esc => PaletteResult::Close,

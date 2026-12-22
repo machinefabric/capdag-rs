@@ -8,6 +8,13 @@
 //! not is rolled back exactly, its diagnostic shown. Nothing partial, nothing
 //! silent. The source pane edits the text directly; applying it is one
 //! transaction too. Saving writes the file atomically.
+//!
+//! What a key would do in the state the editor is in is asked in one place
+//! ([`Editor::acts`]): the footer, the card of keys and the command palette
+//! show a key only when it says the key does something, and a key pressed that
+//! does nothing says why by the same rule ([`Editor::refusal`]). An edit made
+//! by one press is resolved ahead of the press, so one the fabric would refuse
+//! is known not to act before it is offered.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -29,8 +36,9 @@ use crate::tui::app::graph::{GraphAction, GraphView};
 use crate::tui::app::palette::{Command, Palette, PaletteResult};
 use crate::tui::app::source::SourceBuffer;
 use crate::tui::app::{too_small, Display, Tui, TuiError, TuiSettings};
+use crate::tui::layout::LayoutError;
 use crate::tui::edit::{CapChoice, DraftHeader, DraftValue, EditError, MachineDraft};
-use crate::tui::scene::{machine_scene, DraftCap, DraftInfo, SceneError};
+use crate::tui::scene::{machine_scene, DraftCap, DraftInfo, Scene, SceneError};
 use crate::tui::text;
 use crate::tui::theme::{Theme, Tone};
 use capdag::{AliasTargetKind, CapUrn, FabricRegistry, MachineSource, MediaUrn};
@@ -100,7 +108,8 @@ pub enum EditorOutcome {
 }
 
 /// What resolving `text` says of it: what each node holds, which cap each
-/// step runs. An error is the resolver's diagnostic, said as it said it.
+/// step runs. A text of no steps is an empty machine: a start, with nothing to
+/// resolve. An error is the resolver's diagnostic, said as it said it.
 async fn resolve(
     text: &str,
     registry: Arc<FabricRegistry>,
@@ -108,6 +117,10 @@ async fn resolve(
     machine_id: Option<&str>,
     catalog: &[CatalogCap],
 ) -> Result<DraftInfo, String> {
+    let draft = MachineDraft::parse(text).map_err(|e| e.to_string())?;
+    if draft.wirings.is_empty() {
+        return Ok(DraftInfo::default());
+    }
     let resolved = ResolvedNotation::resolve_from(text, registry.clone(), machines, machine_id)
         .await
         .map_err(|e| e.to_string())?;
@@ -125,7 +138,6 @@ async fn resolve(
             info.media_of.insert(name.to_string(), (urn, title.to_string()));
         }
     }
-    let draft = MachineDraft::parse(text).map_err(|e| e.to_string())?;
     info.caps = step_caps(&draft, &registry, catalog).await;
     Ok(info)
 }
@@ -228,61 +240,183 @@ enum Action {
     Run,
     ToggleSource,
     DiscardSource,
+    Commands,
     Help,
     Quit,
 }
 
-fn commands(read_only: bool) -> Vec<Command<Action>> {
-    let c = |name: &str, keys: &str, action: Action| Command {
-        name: name.to_string(),
-        keys: keys.to_string(),
-        action,
-    };
-    let mut all = vec![
-        c("Show or hide the source", "e", Action::ToggleSource),
-        c("Select the step's next source", ".", Action::NextSource),
-        c("Select the step's previous source", ",", Action::PreviousSource),
-        c("Keys", "?", Action::Help),
-        c("Quit", "q", Action::Quit),
-    ];
-    if !read_only {
-        all.extend([
-            c("Add a step reading the focused node", "a", Action::AddStep),
-            c("Add an independent step", "A", Action::NewStrand),
-            c("Delete the step, reconnecting around it", "d", Action::DeleteStep),
-            c("Disconnect the step", "D", Action::Disconnect),
-            c("Replace the step's cap", "r", Action::ReplaceCap),
-            c("Give the step a new input", "I", Action::NewInput),
-            c("Read another node into the step", "N", Action::JoinSource),
-            c("Remove the selected source", "X", Action::RemoveSource),
-            c("Insert a step before the selected source", "i", Action::InsertBefore),
-            c("Rewire the selected source", "s", Action::RewireSource),
-            c("Rewire the step's output", "o", Action::RewireOutput),
-            c("Undo", "u ^Z", Action::Undo),
-            c("Redo", "U ^Y", Action::Redo),
-            c("Save", "^S", Action::Save),
-            c("Discard the source's unapplied changes", "", Action::DiscardSource),
-        ]);
+impl Action {
+    /// Whether it changes the machine: what a view, an unsettled change and a
+    /// source not applied all stand in the way of.
+    fn changes(self) -> bool {
+        match self {
+            Action::AddStep
+            | Action::NewStrand
+            | Action::DeleteStep
+            | Action::Disconnect
+            | Action::ReplaceCap
+            | Action::NewInput
+            | Action::JoinSource
+            | Action::RemoveSource
+            | Action::InsertBefore
+            | Action::RewireSource
+            | Action::RewireOutput
+            | Action::Undo
+            | Action::Redo => true,
+            Action::NextSource
+            | Action::PreviousSource
+            | Action::Save
+            | Action::Run
+            | Action::ToggleSource
+            | Action::DiscardSource
+            | Action::Commands
+            | Action::Help
+            | Action::Quit => false,
+        }
     }
-    all.push(c(if read_only { "Run" } else { "Save and run" }, "x", Action::Run));
-    all
+
+    /// Whether it is done to the focused step.
+    fn of_a_step(self) -> bool {
+        matches!(
+            self,
+            Action::DeleteStep
+                | Action::Disconnect
+                | Action::ReplaceCap
+                | Action::NewInput
+                | Action::JoinSource
+                | Action::RemoveSource
+                | Action::InsertBefore
+                | Action::RewireSource
+                | Action::RewireOutput
+                | Action::NextSource
+                | Action::PreviousSource
+        )
+    }
 }
 
-const KEYS: &[&str] = &[
-    "Graph    ←↑↓→ hjkl move · HJKL pan · tab next · ] [ follow edges · +/- detail · f fit · w wrap · m map",
-    "Steps    a add a step reading the node · A an independent step · r replace the cap",
-    "         d delete (reconnecting around it) · D disconnect",
-    "Sources  . , select · I new input · N read another node · X remove",
-    "         i insert a step before it · s rewire it · o rewire the step's output",
-    "History  u ^Z undo · U ^Y redo",
-    "File     ^S save · x save and run · q quit",
-    "Source   e show and focus · ^S apply · esc back to the graph",
-    "Anywhere : or ^K every command by name · ? these keys",
+/// The keys of the actions while the graph is in use.
+const GRAPH_KEYS: &[(char, Action)] = &[
+    ('a', Action::AddStep),
+    ('A', Action::NewStrand),
+    ('d', Action::DeleteStep),
+    ('D', Action::Disconnect),
+    ('r', Action::ReplaceCap),
+    ('I', Action::NewInput),
+    ('N', Action::JoinSource),
+    ('X', Action::RemoveSource),
+    ('i', Action::InsertBefore),
+    ('s', Action::RewireSource),
+    ('o', Action::RewireOutput),
+    ('.', Action::NextSource),
+    (',', Action::PreviousSource),
+    ('u', Action::Undo),
+    ('U', Action::Redo),
+    ('x', Action::Run),
+    ('e', Action::ToggleSource),
+    (':', Action::Commands),
+    ('?', Action::Help),
+    ('q', Action::Quit),
 ];
+
+/// The keys pressed with Ctrl, in the graph and in the source alike — except
+/// that ^S applies a source with changes, where the source is in use.
+const CTRL_KEYS: &[(char, Action)] = &[
+    ('s', Action::Save),
+    ('z', Action::Undo),
+    ('y', Action::Redo),
+    ('k', Action::Commands),
+    ('t', Action::ToggleSource),
+];
+
+fn action_of(keys: &[(char, Action)], pressed: char) -> Option<Action> {
+    keys.iter().find(|(key, _)| *key == pressed).map(|(_, action)| *action)
+}
+
+/// The actions the command palette names.
+const COMMANDS: &[(&str, Action)] = &[
+    ("Show or hide the source", Action::ToggleSource),
+    ("Select the step's next source", Action::NextSource),
+    ("Select the step's previous source", Action::PreviousSource),
+    ("Keys", Action::Help),
+    ("Quit", Action::Quit),
+    ("Add a step reading the focused node", Action::AddStep),
+    ("Add an independent step", Action::NewStrand),
+    ("Delete the step, reconnecting around it", Action::DeleteStep),
+    ("Disconnect the step", Action::Disconnect),
+    ("Replace the step's cap", Action::ReplaceCap),
+    ("Give the step a new input", Action::NewInput),
+    ("Read another node into the step", Action::JoinSource),
+    ("Remove the selected source", Action::RemoveSource),
+    ("Insert a step before the selected source", Action::InsertBefore),
+    ("Rewire the selected source", Action::RewireSource),
+    ("Rewire the step's output", Action::RewireOutput),
+    ("Undo", Action::Undo),
+    ("Redo", Action::Redo),
+    ("Save", Action::Save),
+    ("Discard the source's unapplied changes", Action::DiscardSource),
+    ("Run", Action::Run),
+];
+
+/// The edits one press makes whole, with nothing more asked: each is resolved
+/// ahead, so whether the press would do anything is known before it.
+const ONE_PRESS: &[Action] = &[
+    Action::DeleteStep,
+    Action::Disconnect,
+    Action::NewInput,
+    Action::RemoveSource,
+    Action::Undo,
+    Action::Redo,
+];
+
+/// A key as it is shown: how it is written, and what it does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Hint {
+    keys: String,
+    does: &'static str,
+}
+
+impl Hint {
+    fn new(keys: impl Into<String>, does: &'static str) -> Self {
+        Hint { keys: keys.into(), does }
+    }
+
+    fn text(&self) -> String {
+        format!("{} {}", self.keys, self.does)
+    }
+}
+
+/// `hints` on one line of `width` cells, `last` at its end: as many as fit
+/// whole, so a key is never shown without what it does.
+fn on_one_line(hints: &[Hint], last: &[Hint], width: usize) -> String {
+    const BETWEEN: &str = " · ";
+    let ending: Vec<String> = last.iter().map(Hint::text).collect();
+    let mut shown: Vec<String> = Vec::new();
+    for hint in hints {
+        shown.push(hint.text());
+        let line = shown.iter().chain(&ending).cloned().collect::<Vec<_>>().join(BETWEEN);
+        if text::width(&line) > width {
+            shown.pop();
+            break;
+        }
+    }
+    shown.extend(ending);
+    shown.join(BETWEEN)
+}
+
+fn pressed(code: KeyCode) -> KeyEvent {
+    KeyEvent::new(code, KeyModifiers::NONE)
+}
+
+const ARROWS: [(&str, KeyCode); 4] =
+    [("←", KeyCode::Left), ("↑", KeyCode::Up), ("↓", KeyCode::Down), ("→", KeyCode::Right)];
 
 const TOAST_FOR: Duration = Duration::from_secs(6);
 
-const SOURCE_NOT_APPLIED: &str = "The source has changes not applied: apply them (^S) or discard them first.";
+const SOURCE_NOT_APPLIED: &str = "The source has changes not applied: apply them (^S in the source) or discard them first.";
+const STILL_CHECKING: &str = "The last change is still being checked.";
+
+/// Why an action does nothing now, and the tone to say it in.
+type Refusal = (String, Tone);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum History {
@@ -298,6 +432,13 @@ struct Verdict {
     previous: String,
     text: String,
     result: Result<DraftInfo, String>,
+}
+
+/// What a resolving task sends back.
+enum Answer {
+    Verdict(Verdict),
+    /// Whether `text`, which one press would make the machine, resolves.
+    Checked { text: String, resolves: bool },
 }
 
 struct Editor {
@@ -330,8 +471,11 @@ struct Editor {
     help: bool,
     /// A transaction is resolving.
     pending: bool,
+    /// The texts one press would make the machine, each with whether it
+    /// resolves; `None` while that is being found out.
+    checked: HashMap<String, Option<bool>>,
     quit: Option<EditorOutcome>,
-    results: mpsc::UnboundedSender<Verdict>,
+    results: mpsc::UnboundedSender<Answer>,
 }
 
 impl Editor {
@@ -353,7 +497,7 @@ impl Editor {
 
     fn focused_wiring(&self) -> Option<usize> {
         match self.focused()? {
-            Focused::Step(w) => Some(w),
+            Focused::Step(w) => (w < self.draft.wirings.len()).then_some(w),
             Focused::Node(_) => None,
         }
     }
@@ -364,93 +508,250 @@ impl Editor {
 
     /// The caps whose main input takes `media`; every cap when `media` is
     /// not known (an independent step, a replaced cap, an unresolved node).
-    fn caps_accepting(&self, media: Option<&MediaUrn>) -> Vec<Command<CapChoice>> {
+    fn caps_accepting<'a>(&'a self, media: Option<&'a MediaUrn>) -> impl Iterator<Item = &'a CatalogCap> {
         self.spec
             .catalog
             .iter()
-            .filter(|cap| media.is_none_or(|m| cap.input.accepts(m)))
+            .filter(move |cap| media.is_none_or(|m| cap.input.accepts(m)))
+    }
+
+    /// Member `source` of step `wiring`.
+    fn member(&self, wiring: usize, source: usize) -> Option<&DraftValue> {
+        self.draft.wirings.get(wiring)?.sources.get(source).map(|m| &m.value)
+    }
+
+    /// What a cap chosen for `purpose` must take, when that is known.
+    fn media_for(&self, purpose: &CapPurpose) -> Option<&MediaUrn> {
+        match purpose {
+            CapPurpose::Connect { from } => self.media_of(from),
+            CapPurpose::InsertBefore { wiring, source } => match self.member(*wiring, *source) {
+                Some(DraftValue::Node(node)) => self.media_of(node),
+                _ => None,
+            },
+            CapPurpose::SetCap { .. } | CapPurpose::NewStrand => None,
+        }
+    }
+
+    /// Why no cap can be chosen for `purpose`, when none can.
+    fn no_cap_for(&self, purpose: &CapPurpose) -> Option<Refusal> {
+        let media = self.media_for(purpose);
+        if self.caps_accepting(media).next().is_some() {
+            return None;
+        }
+        Some((
+            match media {
+                Some(m) => format!("No cap in the fabric takes {m}."),
+                None => "The fabric holds no caps.".to_string(),
+            },
+            Tone::Warning,
+        ))
+    }
+
+    fn open_cap_palette(&mut self, purpose: CapPurpose) {
+        let caps = self
+            .caps_accepting(self.media_for(&purpose))
             .map(|cap| Command {
                 name: cap.title.clone(),
                 keys: cap.alias.clone().unwrap_or_default(),
                 action: CapChoice { urn: cap.urn.clone(), alias: cap.alias.clone() },
             })
-            .collect()
-    }
-
-    fn open_cap_palette(&mut self, purpose: CapPurpose) {
-        let media = match &purpose {
-            CapPurpose::Connect { from } => self.media_of(from).cloned(),
-            CapPurpose::InsertBefore { wiring, source } => {
-                match self.draft.wirings.get(*wiring).and_then(|w| w.sources.get(*source)).map(|m| &m.value) {
-                    Some(DraftValue::Node(node)) => self.media_of(node).cloned(),
-                    _ => None,
-                }
-            }
-            CapPurpose::SetCap { .. } | CapPurpose::NewStrand => None,
-        };
-        let caps = self.caps_accepting(media.as_ref());
-        if caps.is_empty() {
-            self.toast(
-                match media {
-                    Some(m) => format!("No cap in the fabric takes {m}."),
-                    None => "The fabric holds no caps.".to_string(),
-                },
-                Tone::Warning,
-            );
-            return;
-        }
+            .collect();
         self.cap_palette = Some((purpose, Palette::new(caps)));
     }
 
-    /// Whether a change may start now; says why not when it may not.
-    fn can_change(&mut self) -> bool {
-        if self.spec.read_only {
-            self.toast("This is a view: nothing in it changes (open it with `capdag edit`).", Tone::Warning);
-            return false;
+    /// Why the machine may not be changed now, when it may not.
+    fn unchangeable(&self) -> Option<Refusal> {
+        let why = if self.spec.read_only {
+            "This is a view: nothing in it changes (open it with `capdag edit`)."
+        } else if self.pending {
+            STILL_CHECKING
+        } else {
+            return None;
+        };
+        Some((why.to_string(), Tone::Warning))
+    }
+
+    /// Why `action` would do nothing in the state the editor is in; `None`
+    /// when it would do something, as far as is known without resolving.
+    fn refusal(&self, action: Action) -> Option<Refusal> {
+        let warning = |why: &str| Some((why.to_string(), Tone::Warning));
+        if action.changes() {
+            if let Some(why) = self.unchangeable() {
+                return Some(why);
+            }
+            if self.source_dirty {
+                return warning(SOURCE_NOT_APPLIED);
+            }
         }
-        if self.pending {
-            self.toast("The last change is still being checked.", Tone::Warning);
-            return false;
+        if action.of_a_step() && self.focused_wiring().is_none() {
+            return warning("Focus a step first.");
         }
-        true
+        if let Some(Err(why)) = self.one_press(action) {
+            return Some((why.to_string(), Tone::Danger));
+        }
+        let step = self.focused_wiring().and_then(|w| self.draft.wirings.get(w));
+        let constant = step
+            .and_then(|step| step.sources.get(self.selected_source))
+            .is_some_and(|m| matches!(m.value, DraftValue::Constant(_)));
+        match action {
+            Action::AddStep => match self.focused() {
+                Some(Focused::Node(from)) => self.no_cap_for(&CapPurpose::Connect { from }),
+                _ => warning("Focus a node: the new step reads it."),
+            },
+            Action::NewStrand | Action::ReplaceCap => self.no_cap_for(&CapPurpose::NewStrand),
+            Action::InsertBefore if constant => Some((EditError::InsertBeforeConstant.to_string(), Tone::Danger)),
+            Action::InsertBefore => {
+                let wiring = self.focused_wiring()?;
+                self.no_cap_for(&CapPurpose::InsertBefore { wiring, source: self.selected_source })
+            }
+            Action::RewireSource if constant => Some((EditError::RewireConstant.to_string(), Tone::Danger)),
+            Action::RewireOutput if step.is_some_and(|step| step.targets.iter().all(|t| t.name.is_some())) => {
+                Some((EditError::NoMainOutput.to_string(), Tone::Danger))
+            }
+            Action::NextSource | Action::PreviousSource if step.is_none_or(|step| step.sources.len() < 2) => {
+                warning("The step has no other source.")
+            }
+            Action::Undo if self.undo.is_empty() => Some(("Nothing to undo.".to_string(), Tone::Muted)),
+            Action::Redo if self.redo.is_empty() => Some(("Nothing to redo.".to_string(), Tone::Muted)),
+            Action::Save if self.spec.read_only => warning("This is a view: nothing is saved."),
+            Action::Save if self.pending => warning(STILL_CHECKING),
+            Action::Save if !self.dirty() && self.spec.path.exists() => {
+                Some(("Nothing has changed since it was saved.".to_string(), Tone::Muted))
+            }
+            Action::Run => {
+                if !self.spec.inputs_given && !self.draft.input_names().is_empty() {
+                    warning("Give the machine's inputs on the command line to run it from here.")
+                } else if self.pending {
+                    warning(STILL_CHECKING)
+                } else if self.draft.wirings.is_empty() {
+                    warning("An empty machine has nothing to run.")
+                } else if self.diagnostic.is_some() {
+                    warning("Only a machine that resolves runs.")
+                } else if self.source_dirty {
+                    warning(SOURCE_NOT_APPLIED)
+                } else {
+                    None
+                }
+            }
+            Action::DiscardSource if !self.source_dirty => {
+                Some(("The source has no changes to discard.".to_string(), Tone::Muted))
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether `action` would do something now. An edit one press makes does
+    /// only once the machine it makes is known to resolve.
+    fn acts(&self, action: Action) -> bool {
+        self.refusal(action).is_none()
+            && match self.one_press(action) {
+                Some(Ok(text)) => self.checked.get(&text) == Some(&Some(true)),
+                Some(Err(_)) => false,
+                None => true,
+            }
+    }
+
+    /// The draft with `op` made on it, as notation.
+    fn written(&self, op: impl FnOnce(&mut MachineDraft) -> Result<(), EditError>) -> Result<String, EditError> {
+        let mut draft = self.draft.clone();
+        op(&mut draft)?;
+        Ok(draft.to_notation())
+    }
+
+    /// The text pressing `action`'s key once makes the machine; `None` when it
+    /// is not such an edit, or there is nothing for it to be made to.
+    fn one_press(&self, action: Action) -> Option<Result<String, EditError>> {
+        let step = self.focused_wiring();
+        let source = self.selected_source;
+        match action {
+            Action::DeleteStep => step.map(|w| self.written(|d| d.delete_step(w))),
+            Action::Disconnect => step.map(|w| self.written(|d| d.disconnect(w))),
+            Action::NewInput => step.map(|w| self.written(|d| d.add_source(w))),
+            Action::RemoveSource => step.map(|w| self.written(|d| d.remove_source(w, source))),
+            Action::Undo => self.undo.last().cloned().map(Ok),
+            Action::Redo => self.redo.last().cloned().map(Ok),
+            _ => None,
+        }
+    }
+
+    /// Start finding out whether what each one-press edit would make resolves,
+    /// where that is not known yet.
+    fn check_ahead(&mut self) {
+        for &action in ONE_PRESS {
+            if self.refusal(action).is_some() {
+                continue;
+            }
+            let Some(Ok(text)) = self.one_press(action) else { continue };
+            if self.checked.contains_key(&text) {
+                continue;
+            }
+            self.checked.insert(text.clone(), None);
+            let resolving = self.resolving(text.clone());
+            let results = self.results.clone();
+            tokio::spawn(async move {
+                let resolves = resolving.await.is_ok();
+                // The editor gone, there is no one to tell.
+                let _ = results.send(Answer::Checked { text, resolves });
+            });
+        }
+    }
+
+    /// `text` being resolved as this editor's machine.
+    fn resolving(&self, text: String) -> impl std::future::Future<Output = Result<DraftInfo, String>> + Send + 'static {
+        let registry = self.spec.registry.clone();
+        let machines = self.spec.machines.clone();
+        let machine_id = self.spec.machine_id.clone();
+        let catalog = self.spec.catalog.clone();
+        async move { resolve(&text, registry, machines.as_ref(), machine_id.as_deref(), &catalog).await }
     }
 
     /// A structural edit: `op` on a copy of the draft, written out and
     /// resolved before anything is committed.
     fn transact(&mut self, op: impl FnOnce(&mut MachineDraft) -> Result<(), EditError>) {
-        if !self.can_change() {
+        if let Some((why, tone)) = self.unchangeable() {
+            self.toast(why, tone);
             return;
         }
         if self.source_dirty {
             self.toast(SOURCE_NOT_APPLIED, Tone::Warning);
             return;
         }
-        let mut draft = self.draft.clone();
-        if let Err(e) = op(&mut draft) {
-            self.toast(e.to_string(), Tone::Danger);
-            return;
+        match self.written(op) {
+            Err(e) => self.toast(e.to_string(), Tone::Danger),
+            Ok(text) if text == self.draft.to_notation() => self.toast("That changes nothing.", Tone::Muted),
+            Ok(text) => self.submit(History::Edit, text),
         }
-        self.submit(History::Edit, draft.to_notation());
     }
 
     fn submit(&mut self, history: History, text: String) {
         self.pending = true;
-        let registry = self.spec.registry.clone();
-        let machines = self.spec.machines.clone();
-        let machine_id = self.spec.machine_id.clone();
-        let catalog = self.spec.catalog.clone();
         let previous = self.text.clone();
         let results = self.results.clone();
+        let resolving = self.resolving(text.clone());
         tokio::spawn(async move {
-            let result = resolve(&text, registry, machines.as_ref(), machine_id.as_deref(), &catalog).await;
+            let result = resolving.await;
             // The editor gone, there is no one to tell.
-            let _ = results.send(Verdict {
+            let _ = results.send(Answer::Verdict(Verdict {
                 history,
                 previous,
                 text,
                 result,
-            });
+            }));
         });
+    }
+
+    /// Take in what a resolving task found.
+    fn answered(&mut self, answer: Answer) -> Result<(), TuiError> {
+        match answer {
+            Answer::Verdict(verdict) => return self.settle(verdict),
+            Answer::Checked { text, resolves } => {
+                // What a commit has dropped since is not asked about any more.
+                if let Some(known) = self.checked.get_mut(&text) {
+                    *known = Some(resolves);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Commit a transaction that resolved, or roll back one that did not.
@@ -480,6 +781,7 @@ impl Editor {
                 self.draft = draft;
                 self.info = info;
                 self.diagnostic = None;
+                self.checked.clear();
                 if let Some(w) = self.focused_wiring() {
                     let count = self.draft.wirings.get(w).map_or(0, |w| w.sources.len());
                     self.selected_source = self.selected_source.min(count.saturating_sub(1));
@@ -499,7 +801,8 @@ impl Editor {
     }
 
     fn apply_source(&mut self) {
-        if !self.can_change() {
+        if let Some((why, tone)) = self.unchangeable() {
+            self.toast(why, tone);
             return;
         }
         let text = self.source.text();
@@ -513,10 +816,6 @@ impl Editor {
     /// Write the committed text: beside the file first, then renamed over
     /// it, so the file is the old text or the new one, never part of either.
     fn save(&mut self) -> bool {
-        if self.spec.read_only {
-            self.toast("This is a view: nothing is saved.", Tone::Warning);
-            return false;
-        }
         let path = self.spec.path.clone();
         let Some(file_name) = path.file_name() else {
             self.toast(format!("{} names no file.", path.display()), Tone::Danger);
@@ -542,136 +841,61 @@ impl Editor {
         }
     }
 
-    fn step_or_say(&mut self) -> Option<usize> {
-        let wiring = self.focused_wiring();
-        if wiring.is_none() {
-            self.toast("Focus a step first.", Tone::Warning);
-        }
-        wiring
-    }
-
+    /// Do `action`, or say why it does nothing now.
     fn act(&mut self, action: Action) {
+        if let Some((why, tone)) = self.refusal(action) {
+            self.toast(why, tone);
+            return;
+        }
+        let source = self.selected_source;
+        // What is done to a step is refused above while none is focused.
+        let step = |editor: &Self| editor.focused_wiring().expect("an action on a step has a step focused");
         match action {
             Action::AddStep => match self.focused() {
-                Some(Focused::Node(from)) => {
-                    if self.can_change() {
-                        self.open_cap_palette(CapPurpose::Connect { from })
-                    }
-                }
-                _ => self.toast("Focus a node: the new step reads it.", Tone::Warning),
+                Some(Focused::Node(from)) => self.open_cap_palette(CapPurpose::Connect { from }),
+                _ => unreachable!("a step is added only after a focused node"),
             },
-            Action::NewStrand => {
-                if self.can_change() {
-                    self.open_cap_palette(CapPurpose::NewStrand)
-                }
-            }
-            Action::DeleteStep => {
-                if let Some(w) = self.step_or_say() {
-                    self.transact(move |d| d.delete_step(w));
-                }
-            }
-            Action::Disconnect => {
-                if let Some(w) = self.step_or_say() {
-                    self.transact(move |d| d.disconnect(w));
-                }
-            }
-            Action::ReplaceCap => {
-                if let Some(w) = self.step_or_say() {
-                    if self.can_change() {
-                        self.open_cap_palette(CapPurpose::SetCap { wiring: w });
-                    }
-                }
-            }
-            Action::NewInput => {
-                if let Some(w) = self.step_or_say() {
-                    self.transact(move |d| d.add_source(w));
-                }
-            }
-            Action::JoinSource => {
-                if let Some(w) = self.step_or_say() {
-                    if self.can_change() {
-                        self.name_prompt = Some((NamePurpose::JoinSource { wiring: w }, String::new()));
-                    }
-                }
-            }
-            Action::RemoveSource => {
-                if let Some(w) = self.step_or_say() {
-                    let s = self.selected_source;
-                    self.transact(move |d| d.remove_source(w, s));
-                }
-            }
-            Action::InsertBefore => {
-                if let Some(w) = self.step_or_say() {
-                    if self.can_change() {
-                        let source = self.selected_source;
-                        self.open_cap_palette(CapPurpose::InsertBefore { wiring: w, source });
-                    }
-                }
-            }
-            Action::RewireSource => {
-                if let Some(w) = self.step_or_say() {
-                    if self.can_change() {
-                        let source = self.selected_source;
-                        self.name_prompt = Some((NamePurpose::RewireSource { wiring: w, source }, String::new()));
-                    }
-                }
-            }
-            Action::RewireOutput => {
-                if let Some(w) = self.step_or_say() {
-                    if self.can_change() {
-                        self.name_prompt = Some((NamePurpose::RewireTarget { wiring: w }, String::new()));
-                    }
-                }
-            }
-            Action::NextSource | Action::PreviousSource => {
-                if let Some(w) = self.step_or_say() {
-                    let count = self.draft.wirings.get(w).map_or(0, |w| w.sources.len());
-                    if count > 0 {
-                        self.selected_source = if action == Action::NextSource {
-                            (self.selected_source + 1) % count
-                        } else {
-                            (self.selected_source + count - 1) % count
-                        };
-                    }
-                }
-            }
-            Action::Undo | Action::Redo => {
-                if !self.can_change() {
-                    return;
-                }
-                if self.source_dirty {
-                    self.toast(SOURCE_NOT_APPLIED, Tone::Warning);
-                    return;
-                }
-                let (popped, history, none) = if action == Action::Undo {
-                    (self.undo.pop(), History::Undo, "Nothing to undo.")
-                } else {
-                    (self.redo.pop(), History::Redo, "Nothing to redo.")
+            Action::NewStrand => self.open_cap_palette(CapPurpose::NewStrand),
+            Action::ReplaceCap => self.open_cap_palette(CapPurpose::SetCap { wiring: step(self) }),
+            Action::InsertBefore => self.open_cap_palette(CapPurpose::InsertBefore { wiring: step(self), source }),
+            Action::DeleteStep
+            | Action::Disconnect
+            | Action::NewInput
+            | Action::RemoveSource
+            | Action::Undo
+            | Action::Redo => {
+                let Some(Ok(text)) = self.one_press(action) else {
+                    unreachable!("an edit that cannot be made is refused");
                 };
-                match popped {
-                    Some(text) => self.submit(history, text),
-                    None => self.toast(none, Tone::Muted),
-                }
+                let history = match action {
+                    Action::Undo => {
+                        self.undo.pop();
+                        History::Undo
+                    }
+                    Action::Redo => {
+                        self.redo.pop();
+                        History::Redo
+                    }
+                    _ => History::Edit,
+                };
+                self.submit(history, text);
+            }
+            Action::JoinSource => self.ask_name(NamePurpose::JoinSource { wiring: step(self) }),
+            Action::RewireSource => self.ask_name(NamePurpose::RewireSource { wiring: step(self), source }),
+            Action::RewireOutput => self.ask_name(NamePurpose::RewireTarget { wiring: step(self) }),
+            Action::NextSource | Action::PreviousSource => {
+                let count = self.draft.wirings[step(self)].sources.len();
+                self.selected_source = if action == Action::NextSource {
+                    (source + 1) % count
+                } else {
+                    (source + count - 1) % count
+                };
             }
             Action::Save => {
-                if self.pending {
-                    self.toast("The last change is still being checked.", Tone::Warning);
-                } else {
-                    self.save();
-                }
+                self.save();
             }
             Action::Run => {
-                if !self.spec.inputs_given && !self.draft.input_names().is_empty() {
-                    self.toast("Give the machine's inputs on the command line to run it from here.", Tone::Warning);
-                } else if self.pending {
-                    self.toast("The last change is still being checked.", Tone::Warning);
-                } else if self.draft.wirings.is_empty() {
-                    self.toast("An empty machine has nothing to run.", Tone::Warning);
-                } else if self.diagnostic.is_some() {
-                    self.toast("Only a machine that resolves runs.", Tone::Warning);
-                } else if self.source_dirty {
-                    self.toast(SOURCE_NOT_APPLIED, Tone::Warning);
-                } else if self.spec.read_only || !self.dirty() || self.save() {
+                if self.spec.read_only || !self.dirty() || self.save() {
                     self.quit = Some(EditorOutcome::Run(self.text.clone()));
                 }
             }
@@ -688,7 +912,8 @@ impl Editor {
                 self.source = SourceBuffer::new(&self.text);
                 self.source_dirty = false;
             }
-            Action::Help => self.help = !self.help,
+            Action::Commands => self.command_palette = Some(Palette::new(self.commands())),
+            Action::Help => self.help = true,
             Action::Quit => {
                 if !self.spec.read_only && (self.dirty() || self.source_dirty) {
                     self.confirm_quit = true;
@@ -696,6 +921,24 @@ impl Editor {
                     self.quit = Some(EditorOutcome::Closed { saved: self.saved_once });
                 }
             }
+        }
+    }
+
+    fn ask_name(&mut self, purpose: NamePurpose) {
+        self.name_prompt = Some((purpose, String::new()));
+    }
+
+    /// The first node whose name starts with `typed`, when it is not all typed.
+    fn completion(&self, typed: &str) -> Option<String> {
+        self.draft.node_names().into_iter().find(|n| n.starts_with(typed)).filter(|n| n != typed)
+    }
+
+    /// The edit a node named `name` makes for `purpose`.
+    fn named(purpose: NamePurpose, name: &str) -> impl FnOnce(&mut MachineDraft) -> Result<(), EditError> + '_ {
+        move |d| match purpose {
+            NamePurpose::RewireSource { wiring, source } => d.rewire_source(wiring, source, name),
+            NamePurpose::RewireTarget { wiring } => d.rewire_target(wiring, name),
+            NamePurpose::JoinSource { wiring } => d.add_existing_source(wiring, name),
         }
     }
 
@@ -752,9 +995,8 @@ impl Editor {
                     typed.pop();
                 }
                 KeyCode::Tab => {
-                    // Complete to the first name that starts with what is typed.
-                    let prefix = typed.clone();
-                    if let Some(name) = self.draft.node_names().into_iter().find(|n| n.starts_with(&prefix)) {
+                    let typed = typed.clone();
+                    if let Some(name) = self.completion(&typed) {
                         self.name_prompt = Some((purpose, name));
                     }
                 }
@@ -762,13 +1004,7 @@ impl Editor {
                 KeyCode::Enter => {
                     let name = typed.clone();
                     self.name_prompt = None;
-                    match purpose {
-                        NamePurpose::RewireSource { wiring, source } => {
-                            self.transact(move |d| d.rewire_source(wiring, source, &name))
-                        }
-                        NamePurpose::RewireTarget { wiring } => self.transact(move |d| d.rewire_target(wiring, &name)),
-                        NamePurpose::JoinSource { wiring } => self.transact(move |d| d.add_existing_source(wiring, &name)),
-                    }
+                    self.transact(Self::named(purpose, &name));
                 }
                 _ => {}
             }
@@ -786,65 +1022,256 @@ impl Editor {
             return;
         }
         if ctrl {
-            match key.code {
-                KeyCode::Char('s') if self.pane == Pane::Source && self.source_dirty => self.apply_source(),
-                KeyCode::Char('s') => self.act(Action::Save),
-                KeyCode::Char('z') => self.act(Action::Undo),
-                KeyCode::Char('y') => self.act(Action::Redo),
-                KeyCode::Char('k') => self.open_commands(),
-                _ => {
-                    if self.pane == Pane::Source {
-                        self.source_key(key);
-                    }
+            let action = match key.code {
+                KeyCode::Char('s') if self.pane == Pane::Source && self.source_dirty => {
+                    self.apply_source();
+                    return;
                 }
-            }
-            return;
-        }
-        if self.pane == Pane::Source {
-            if key.code == KeyCode::Esc {
-                self.pane = Pane::Graph;
-            } else {
+                KeyCode::Char(c) => action_of(CTRL_KEYS, c),
+                _ => None,
+            };
+            if let Some(action) = action {
+                self.act(action);
+            } else if self.pane == Pane::Source {
                 self.source_key(key);
             }
             return;
         }
-        let action = match key.code {
-            KeyCode::Char('q') => Action::Quit,
-            KeyCode::Char('?') => Action::Help,
-            KeyCode::Char(':') => {
-                self.open_commands();
+        if self.pane == Pane::Source {
+            match key.code {
+                KeyCode::Esc => self.pane = Pane::Graph,
+                // A view's source is not typed in: `e` is the key it is in the graph.
+                KeyCode::Char('e') if self.spec.read_only => self.act(Action::ToggleSource),
+                _ => self.source_key(key),
+            }
+            return;
+        }
+        if let KeyCode::Char(c) = key.code {
+            if let Some(action) = action_of(GRAPH_KEYS, c) {
+                self.act(action);
                 return;
             }
-            KeyCode::Char('e') => Action::ToggleSource,
-            KeyCode::Char('a') => Action::AddStep,
-            KeyCode::Char('A') => Action::NewStrand,
-            KeyCode::Char('d') => Action::DeleteStep,
-            KeyCode::Char('D') => Action::Disconnect,
-            KeyCode::Char('r') => Action::ReplaceCap,
-            KeyCode::Char('I') => Action::NewInput,
-            KeyCode::Char('N') => Action::JoinSource,
-            KeyCode::Char('X') => Action::RemoveSource,
-            KeyCode::Char('i') => Action::InsertBefore,
-            KeyCode::Char('s') => Action::RewireSource,
-            KeyCode::Char('o') => Action::RewireOutput,
-            KeyCode::Char('.') => Action::NextSource,
-            KeyCode::Char(',') => Action::PreviousSource,
-            KeyCode::Char('u') => Action::Undo,
-            KeyCode::Char('U') => Action::Redo,
-            KeyCode::Char('x') => Action::Run,
-            _ => {
-                let before = self.graph.focus.clone();
-                if self.graph.on_key(key) != GraphAction::Ignored && self.graph.focus != before {
-                    self.selected_source = 0;
-                }
-                return;
-            }
-        };
-        self.act(action);
+        }
+        let before = self.graph.focus.clone();
+        if self.graph.on_key(key) != GraphAction::Ignored && self.graph.focus != before {
+            self.selected_source = 0;
+        }
     }
 
-    fn open_commands(&mut self) {
-        self.command_palette = Some(Palette::new(commands(self.spec.read_only)));
+    /// The commands that do something now, each with the keys that do it in the
+    /// pane in use.
+    fn commands(&self) -> Vec<Command<Action>> {
+        COMMANDS
+            .iter()
+            .filter(|(_, action)| self.acts(*action))
+            .map(|(name, action)| Command {
+                name: name.to_string(),
+                keys: self.keys_of(*action),
+                action: *action,
+            })
+            .collect()
+    }
+
+    /// The keys that do `action` in the pane in use, as they are shown.
+    fn keys_of(&self, action: Action) -> String {
+        let written = |keys: &[(char, Action)], ctrl: bool| -> Vec<String> {
+            keys.iter()
+                .filter(|(_, a)| *a == action)
+                .map(|(key, _)| if ctrl { format!("^{}", key.to_ascii_uppercase()) } else { key.to_string() })
+                .collect()
+        };
+        let mut keys = match self.pane {
+            Pane::Graph => written(GRAPH_KEYS, false),
+            Pane::Source if self.spec.read_only && action == Action::ToggleSource => vec!["e".to_string()],
+            Pane::Source => Vec::new(),
+        };
+        // ^S applies a source with changes, where the source is in use.
+        if !(action == Action::Save && self.pane == Pane::Source && self.source_dirty) {
+            keys.extend(written(CTRL_KEYS, true));
+        }
+        keys.join(" ")
+    }
+
+    /// `action`'s first key, saying `does`, when it would do something.
+    fn hint(&self, action: Action, does: &'static str) -> Option<Hint> {
+        let keys = self.keys_of(action);
+        let first = keys.split(' ').next()?;
+        self.acts(action).then(|| Hint::new(first, does))
+    }
+
+    /// The keys among `keys` that change what is drawn of the graph.
+    fn graph_hint(
+        &self,
+        scene: &Scene,
+        keys: &[(&str, KeyCode)],
+        between: &str,
+        does: &'static str,
+    ) -> Result<Option<Hint>, LayoutError> {
+        let mut acting = Vec::new();
+        for (name, code) in keys {
+            if self.graph.acts(pressed(*code), scene)? {
+                acting.push(*name);
+            }
+        }
+        Ok((!acting.is_empty()).then(|| Hint::new(acting.join(between), does)))
+    }
+
+    /// The footer's keys: those that do something in the state the editor is
+    /// in, most telling first, and those that always stand at its end.
+    fn footer_hints(&self, scene: Option<&Scene>) -> Result<(Vec<Hint>, Vec<Hint>), LayoutError> {
+        // In the order a key is given to them.
+        if self.confirm_quit {
+            // The question names its own keys.
+            return Ok((Vec::new(), Vec::new()));
+        }
+        if self.help {
+            return Ok((vec![Hint::new("any key", "closes")], Vec::new()));
+        }
+        if let Some((_, palette)) = &self.cap_palette {
+            return Ok(palette_hints(palette.can_move(), palette.can_run(), "choose"));
+        }
+        if let Some((purpose, typed)) = &self.name_prompt {
+            let mut hints = Vec::new();
+            if self.written(Self::named(*purpose, typed)).is_ok_and(|text| text != self.draft.to_notation()) {
+                hints.push(Hint::new("enter", "apply"));
+            }
+            if self.completion(typed).is_some() {
+                hints.push(Hint::new("tab", "complete"));
+            }
+            return Ok((hints, vec![Hint::new("esc", "cancel")]));
+        }
+        if let Some(palette) = &self.command_palette {
+            return Ok(palette_hints(palette.can_move(), palette.can_run(), "do it"));
+        }
+        match self.pane {
+            Pane::Source => Ok((self.source_hints(), Vec::new())),
+            Pane::Graph => self.graph_hints(scene),
+        }
+    }
+
+    fn source_hints(&self) -> Vec<Hint> {
+        let mut hints = Vec::new();
+        let arrows: String = ARROWS.iter().filter(|(_, code)| self.source.moves(pressed(*code))).map(|(name, _)| *name).collect();
+        if !arrows.is_empty() {
+            hints.push(Hint::new(arrows, "move"));
+        }
+        if !self.spec.read_only {
+            hints.push(Hint::new("type", "to edit"));
+            if self.source_dirty && !self.pending {
+                hints.push(Hint::new("^S", "apply"));
+            }
+        }
+        hints.extend(self.hint(Action::Save, "save").filter(|_| !self.source_dirty));
+        hints.extend(self.hint(Action::Undo, "undo"));
+        hints.extend(self.hint(Action::Redo, "redo"));
+        hints.push(Hint::new("esc", "graph"));
+        hints.extend(self.hint(Action::ToggleSource, "hide"));
+        hints.extend(self.hint(Action::Commands, "commands"));
+        hints
+    }
+
+    fn graph_hints(&self, scene: Option<&Scene>) -> Result<(Vec<Hint>, Vec<Hint>), LayoutError> {
+        let mut hints = Vec::new();
+        if let Some(scene) = scene {
+            hints.extend(self.graph_hint(scene, &ARROWS, "", "move")?);
+        }
+        hints.extend(self.hint(Action::NextSource, "sources").map(|h| Hint::new(format!("{} ,", h.keys), h.does)));
+        hints.extend(self.hint(Action::AddStep, "add"));
+        hints.extend(self.hint(Action::NewStrand, "new step"));
+        hints.extend(self.hint(Action::DeleteStep, "delete"));
+        hints.extend(self.hint(Action::ReplaceCap, "replace"));
+        hints.extend(self.hint(Action::InsertBefore, "insert"));
+        let rewire: Vec<String> = [Action::RewireSource, Action::RewireOutput]
+            .into_iter()
+            .filter_map(|a| self.hint(a, "rewire").map(|h| h.keys))
+            .collect();
+        if !rewire.is_empty() {
+            hints.push(Hint::new(rewire.join("/"), "rewire"));
+        }
+        hints.extend(self.hint(Action::Undo, "undo"));
+        hints.extend(self.hint(Action::Redo, "redo"));
+        hints.extend(self.hint(Action::Save, "save").map(|h| Hint::new(h.keys, h.does)));
+        hints.extend(self.hint(Action::Run, "run"));
+        hints.extend(self.hint(Action::ToggleSource, "source"));
+        if let Some(scene) = scene {
+            hints.extend(self.graph_hint(scene, &[("+", KeyCode::Char('+')), ("-", KeyCode::Char('-'))], "/", "detail")?);
+            hints.extend(self.graph_hint(scene, &[("f", KeyCode::Char('f'))], "", "fit")?);
+        }
+        hints.extend(self.hint(Action::Commands, "commands"));
+        let last = [self.hint(Action::Help, "keys"), self.hint(Action::Quit, "quit")];
+        Ok((hints, last.into_iter().flatten().collect()))
+    }
+
+    /// The card of keys: every key that does something in the state the editor
+    /// is in, grouped by what it is for.
+    fn key_card(&self, scene: Option<&Scene>) -> Result<Vec<(&'static str, Vec<Hint>)>, LayoutError> {
+        if self.pane == Pane::Source {
+            return Ok(vec![("Source", self.source_hints())]);
+        }
+        let mut graph = Vec::new();
+        if let Some(scene) = scene {
+            let key = |name: &'static str| (name, KeyCode::Char(name.chars().next().expect("a key has a name")));
+            for (keys, between, does) in [
+                (ARROWS.to_vec(), "", "move"),
+                (["h", "j", "k", "l"].map(key).to_vec(), "", "move"),
+                (["H", "J", "K", "L"].map(key).to_vec(), "", "pan"),
+                (vec![("tab", KeyCode::Tab)], "", "next"),
+                (["]", "["].map(key).to_vec(), " ", "follow edges"),
+                (["+", "-"].map(key).to_vec(), "/", "detail"),
+                (vec![key("f")], "", "fit"),
+                (vec![key("c")], "", "back to the start"),
+                (vec![key("w")], "", "wrap"),
+                (vec![key("m")], "", "map"),
+            ] {
+                graph.extend(self.graph_hint(scene, &keys, between, does)?);
+            }
+        }
+        let of = |actions: &[(Action, &'static str)]| -> Vec<Hint> {
+            actions
+                .iter()
+                .filter(|(action, _)| self.acts(*action))
+                .map(|(action, does)| Hint::new(self.keys_of(*action), does))
+                .collect()
+        };
+        let mut groups = vec![
+            ("Graph", graph),
+            (
+                "Steps",
+                of(&[
+                    (Action::AddStep, "add a step reading the node"),
+                    (Action::NewStrand, "an independent step"),
+                    (Action::ReplaceCap, "replace the cap"),
+                    (Action::DeleteStep, "delete (reconnecting around it)"),
+                    (Action::Disconnect, "disconnect"),
+                ]),
+            ),
+            (
+                "Sources",
+                of(&[
+                    (Action::NextSource, "next"),
+                    (Action::PreviousSource, "previous"),
+                    (Action::NewInput, "new input"),
+                    (Action::JoinSource, "read another node"),
+                    (Action::RemoveSource, "remove"),
+                    (Action::InsertBefore, "insert a step before it"),
+                    (Action::RewireSource, "rewire it"),
+                    (Action::RewireOutput, "rewire the step's output"),
+                ]),
+            ),
+            ("History", of(&[(Action::Undo, "undo"), (Action::Redo, "redo")])),
+            (
+                "File",
+                of(&[
+                    (Action::Save, "save"),
+                    (Action::Run, if self.spec.read_only { "run" } else { "save and run" }),
+                    (Action::Quit, "quit"),
+                ]),
+            ),
+            ("Source", of(&[(Action::ToggleSource, "show it, in use")])),
+            ("Anywhere", of(&[(Action::Commands, "every command by name"), (Action::Help, "these keys")])),
+        ];
+        groups.retain(|(_, hints)| !hints.is_empty());
+        Ok(groups)
     }
 
     fn source_key(&mut self, key: KeyEvent) {
@@ -953,23 +1380,27 @@ impl Editor {
         } else {
             Split::vertical([Constraint::Percentage(55), Constraint::Percentage(45)]).areas(body)
         };
-        match machine_scene(&self.draft, &self.info) {
-            Ok(scene) => self
-                .graph
-                .draw(frame.buffer_mut(), graph_area, &scene, &theme)
-                .map_err(|e| TuiError::Inconsistent(format!("the machine cannot be laid out: {e}")))?,
+        let scene = match machine_scene(&self.draft, &self.info) {
+            Ok(scene) => {
+                self.graph
+                    .draw(frame.buffer_mut(), graph_area, &scene, &theme)
+                    .map_err(unlaid)?;
+                Some(scene)
+            }
             Err(SceneError::Empty) => {
-                let hint = if self.spec.read_only {
-                    "An empty machine."
-                } else {
+                self.graph.clear();
+                let hint = if self.acts(Action::NewStrand) {
                     "An empty machine. A adds a step."
+                } else {
+                    "An empty machine."
                 };
                 Paragraph::new(hint)
                     .style(theme.fg(Tone::Muted))
                     .render(graph_area.inner(Margin::new(2, 1)), frame.buffer_mut());
+                None
             }
             Err(e) => return Err(TuiError::Inconsistent(e.to_string())),
-        }
+        };
         let block = Block::default()
             .borders(if wide { Borders::LEFT } else { Borders::TOP })
             .border_style(theme.rule())
@@ -983,7 +1414,7 @@ impl Editor {
         } else {
             self.draw_inspector(frame, inner, &theme);
         }
-        self.draw_footer(frame, footer, &theme);
+        self.draw_footer(frame, footer, scene.as_ref(), &theme)?;
         if let Some((_, palette)) = &self.cap_palette {
             palette.draw(frame.buffer_mut(), body, &theme);
         }
@@ -1009,14 +1440,16 @@ impl Editor {
             banner(frame, body, line, &theme, Tone::Warning);
         }
         if self.help {
-            let w = (KEYS.iter().map(|l| text::width(l)).max().unwrap_or(0) as u16 + 4).min(body.width);
-            let h = (KEYS.len() as u16 + 2).min(body.height);
+            let groups = self.key_card(scene.as_ref()).map_err(unlaid)?;
+            let lines = card_lines(&groups, body.width.saturating_sub(4) as usize);
+            let w = (lines.iter().map(|l| text::width(l)).max().unwrap_or(0) as u16 + 4).min(body.width);
+            let h = (lines.len() as u16 + 2).min(body.height);
             let card = Area::new(body.x + (body.width - w) / 2, body.y + (body.height - h) / 2, w, h);
             Clear.render(card, frame.buffer_mut());
             let block = Block::bordered().border_style(theme.fg(Tone::Border)).style(theme.chrome());
             let inner = block.inner(card);
             block.render(card, frame.buffer_mut());
-            let lines: Vec<Line> = KEYS.iter().map(|l| Line::raw(format!(" {l}"))).collect();
+            let lines: Vec<Line> = lines.iter().map(|l| Line::raw(format!(" {l}"))).collect();
             Paragraph::new(lines).render(inner, frame.buffer_mut());
         }
         Ok(())
@@ -1057,30 +1490,31 @@ impl Editor {
         );
     }
 
-    fn draw_footer(&mut self, frame: &mut Frame, footer: Area, theme: &Theme) {
+    fn draw_footer(
+        &mut self,
+        frame: &mut Frame,
+        footer: Area,
+        scene: Option<&Scene>,
+        theme: &Theme,
+    ) -> Result<(), TuiError> {
         let now = Instant::now();
         self.toasts.retain(|(_, _, at)| now.duration_since(*at) < TOAST_FOR);
+        let width = footer.width.saturating_sub(2) as usize;
         let (line, tone) = if let Some((t, tone, _)) = self.toasts.last() {
             (t.clone(), *tone)
         } else {
-            let keys = match (self.pane, self.spec.read_only) {
-                (Pane::Source, true) => "←↑↓→ move · esc graph · e hide",
-                (Pane::Source, false) => "type to edit · ^S apply · esc graph · e hide",
-                (Pane::Graph, true) => "←↑↓→ move · . , sources · e source · +/- detail · f fit · : commands · ? keys · q quit",
-                (Pane::Graph, false) => {
-                    "a add · A new step · d delete · r replace · i insert · s/o rewire · u/U undo · ^S save · x run · e source · ? keys · q quit"
-                }
-            };
-            (keys.to_string(), Tone::Muted)
+            let (hints, last) = self.footer_hints(scene).map_err(unlaid)?;
+            (on_one_line(&hints, &last, width), Tone::Muted)
         };
         let buffer = frame.buffer_mut();
         buffer.set_style(footer, theme.chrome());
         buffer.set_string(
             footer.x + 1,
             footer.y,
-            text::truncate(&line, footer.width.saturating_sub(2) as usize),
+            text::truncate(&line, width),
             theme.chrome().patch(theme.fg(tone)),
         );
+        Ok(())
     }
 
     fn draw_inspector(&self, frame: &mut Frame, area: Area, theme: &Theme) {
@@ -1216,6 +1650,47 @@ impl Editor {
     }
 }
 
+fn unlaid(e: LayoutError) -> TuiError {
+    TuiError::Inconsistent(format!("the machine cannot be laid out: {e}"))
+}
+
+/// The keys of an open palette: what they do in it.
+fn palette_hints((up, down): (bool, bool), runs: bool, does: &'static str) -> (Vec<Hint>, Vec<Hint>) {
+    let mut hints = vec![Hint::new("type", "to find")];
+    if up || down {
+        hints.push(Hint::new(format!("{}{}", if up { "↑" } else { "" }, if down { "↓" } else { "" }), "select"));
+    }
+    if runs {
+        hints.push(Hint::new("enter", does));
+    }
+    (hints, vec![Hint::new("esc", "close")])
+}
+
+/// The card's lines, each of at most `width` cells: a group's name, then its
+/// keys, going on under them where one line does not hold them all.
+fn card_lines(groups: &[(&'static str, Vec<Hint>)], width: usize) -> Vec<String> {
+    let indent = groups.iter().map(|(name, _)| text::width(name)).max().unwrap_or(0) + 1;
+    let mut lines = Vec::new();
+    for (name, hints) in groups {
+        let mut line = text::pad(name, indent);
+        let mut empty = true;
+        for hint in hints {
+            let hint = hint.text();
+            if !empty && text::width(&line) + 3 + text::width(&hint) > width {
+                lines.push(std::mem::replace(&mut line, " ".repeat(indent)));
+                empty = true;
+            }
+            if !empty {
+                line.push_str(" · ");
+            }
+            line.push_str(&hint);
+            empty = false;
+        }
+        lines.push(line);
+    }
+    lines
+}
+
 /// One line across the middle of `area`, on a tone's soft ground.
 fn banner(frame: &mut Frame, area: Area, line: &str, theme: &Theme, tone: Tone) {
     let width = area.width.saturating_sub(2) as usize;
@@ -1248,19 +1723,16 @@ where
     let draft = MachineDraft::parse(&text)
         .map_err(|e| TuiError::Inconsistent(format!("{} is not machine notation: {e}", spec.path.display())))?;
     // Text that does not resolve still opens: the editor is where it is
-    // made to. An empty machine is a start, with nothing to resolve yet.
-    let (info, diagnostic) = if draft.wirings.is_empty() {
-        (DraftInfo::default(), None)
-    } else {
+    // made to.
+    let (info, diagnostic) =
         match resolve(&text, spec.registry.clone(), spec.machines.as_ref(), spec.machine_id.as_deref(), &spec.catalog).await {
             Ok(info) => (info, None),
             Err(why) => {
                 let caps = step_caps(&draft, &spec.registry, &spec.catalog).await;
                 (DraftInfo { caps, ..DraftInfo::default() }, Some(why))
             }
-        }
-    };
-    let (results, mut verdicts) = mpsc::unbounded_channel();
+        };
+    let (results, mut answers) = mpsc::unbounded_channel();
     let mut editor = Editor {
         settings,
         saved_text: text.clone(),
@@ -1284,6 +1756,7 @@ where
         confirm_quit: false,
         help: false,
         pending: false,
+        checked: HashMap::new(),
         quit: None,
         results,
         spec,
@@ -1298,6 +1771,8 @@ where
         if let Some(outcome) = editor.quit.take() {
             return Ok(outcome);
         }
+        // Once the focus and the draft are what was drawn.
+        editor.check_ahead();
         tokio::select! {
             event = input.next() => match event {
                 Some(Ok(Event::Key(key))) => editor.on_key(key),
@@ -1321,7 +1796,7 @@ where
                 // The input ended: nothing more can be asked of the editor.
                 None => return Ok(EditorOutcome::Closed { saved: editor.saved_once }),
             },
-            Some(verdict) = verdicts.recv() => editor.settle(verdict)?,
+            Some(answer) = answers.recv() => editor.answered(answer)?,
             _ = tick.tick(), if !editor.toasts.is_empty() => {}
         }
     }

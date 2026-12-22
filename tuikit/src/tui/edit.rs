@@ -419,6 +419,7 @@ impl MachineDraft {
 
     /// An existing node joins step `wiring`'s sources.
     pub fn add_existing_source(&mut self, wiring: usize, node: &str) -> Result<(), EditError> {
+        check_name(node)?;
         let w = self.wiring_mut(wiring)?;
         if w.source_nodes().contains(&node) {
             return Err(EditError::AlreadyConnected(node.to_string()));

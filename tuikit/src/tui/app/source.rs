@@ -190,6 +190,12 @@ impl SourceBuffer {
         true
     }
 
+    /// Whether `key` would move the cursor from where it is.
+    pub fn moves(&self, key: KeyEvent) -> bool {
+        let mut after = self.clone();
+        after.move_cursor(key) && after.cursor != self.cursor
+    }
+
     /// Insert pasted text at the cursor.
     pub fn paste(&mut self, value: &str) {
         self.insert(&value.replace("\r\n", "\n").replace('\r', "\n"));
@@ -264,7 +270,13 @@ impl SourceBuffer {
                     style = style.patch(theme.soft(Tone::Accent));
                 }
                 if focused && self.cursor == (index, col) {
-                    style = style.add_modifier(Modifier::REVERSED);
+                    // The other way round from the text it is on, which is
+                    // itself reversed where there is no colour to mark it by.
+                    style = if style.add_modifier.contains(Modifier::REVERSED) {
+                        style.remove_modifier(Modifier::REVERSED)
+                    } else {
+                        style.add_modifier(Modifier::REVERSED)
+                    };
                 }
                 buffer.set_string(x, y, g, style);
                 x += w.max(1);

@@ -116,26 +116,36 @@ impl GraphView {
         self.follow = true;
     }
 
-    /// Lay out `scene` for `area` and draw it.
-    pub fn draw(&mut self, buffer: &mut Buffer, area: Area, scene: &Scene, theme: &Theme) -> Result<(), LayoutError> {
-        self.area = area;
+    /// `scene` laid out for `area` as the view is set.
+    fn arrange(&self, area: Area, scene: &Scene) -> Result<Layout, LayoutError> {
         let arrangements = self.arrangements(area);
-        let laid = match self.lod {
-            None => layout::fit(scene, area.width as i32, area.height as i32, &arrangements)?,
+        match self.lod {
+            None => layout::fit(scene, area.width as i32, area.height as i32, &arrangements),
             // A chosen level is panned around, so only the width decides
             // between the arrangements.
-            Some(lod) => layout::fit_width(scene, lod, area.width as i32, &arrangements)?,
-        };
+            Some(lod) => layout::fit_width(scene, lod, area.width as i32, &arrangements),
+        }
+    }
+
+    /// Put the focus and the viewport where `laid` has them in `area`.
+    fn settle(&mut self, area: Area, scene: &Scene, laid: &Layout) {
         if self.focus.as_ref().is_some_and(|f| laid.node(f).is_none()) {
             self.focus = None;
         }
         if self.follow {
-            let target = self.focus.clone().or_else(|| subject(scene, &laid));
+            let target = self.focus.clone().or_else(|| subject(scene, laid));
             if let Some(target) = target.and_then(|id| laid.node(&id).cloned()) {
-                self.origin = centred_on(&laid, area, target.rect);
+                self.origin = centred_on(laid, area, target.rect);
             }
         }
-        self.origin = clamp_origin(&laid, area, self.origin);
+        self.origin = clamp_origin(laid, area, self.origin);
+    }
+
+    /// Lay out `scene` for `area` and draw it.
+    pub fn draw(&mut self, buffer: &mut Buffer, area: Area, scene: &Scene, theme: &Theme) -> Result<(), LayoutError> {
+        self.area = area;
+        let laid = self.arrange(area, scene)?;
+        self.settle(area, scene, &laid);
         let overlay = Overlay {
             focused: self.focus.clone(),
         };
@@ -151,6 +161,35 @@ impl GraphView {
         }
         self.layout = Some(laid);
         Ok(())
+    }
+
+    /// Nothing is drawn: there is no scene, so nothing to focus or move in.
+    pub fn clear(&mut self) {
+        self.layout = None;
+        self.focus = None;
+        self.origin = (0, 0);
+    }
+
+    /// Whether `key` would change what is drawn of `scene`, which is what was
+    /// drawn last: the key is handled on a copy of the view, and what the copy
+    /// would draw is compared with what is on the screen.
+    pub fn acts(&self, key: KeyEvent, scene: &Scene) -> Result<bool, LayoutError> {
+        let Some(drawn) = &self.layout else { return Ok(false) };
+        let mut after = self.clone();
+        if after.on_key(key) == GraphAction::Ignored {
+            return Ok(false);
+        }
+        let laid = if (after.lod, after.wrapped) == (self.lod, self.wrapped) {
+            drawn.clone()
+        } else {
+            after.arrange(self.area, scene)?
+        };
+        after.settle(self.area, scene, &laid);
+        let minimap = |view: &GraphView| view.minimap && minimap_area(self.area).is_some();
+        Ok(&laid != drawn
+            || after.focus != self.focus
+            || after.origin != self.origin
+            || minimap(&after) != minimap(self))
     }
 
     fn focused_rect(&self) -> Option<layout::Rect> {
@@ -504,16 +543,22 @@ fn draw_rails(buffer: &mut Buffer, area: Area, laid: &Layout, origin: (i32, i32)
     }
 }
 
+/// Where the minimap goes in `area`; nowhere when it is too small for one.
+fn minimap_area(area: Area) -> Option<Area> {
+    let w = (area.width / 4).clamp(12, 32);
+    let h = (area.height / 3).clamp(4, 10);
+    if area.width < w + 4 || area.height < h + 2 {
+        return None;
+    }
+    Some(Area::new(area.x + area.width - w - 1, area.y + area.height - h - 1, w, h))
+}
+
 /// The minimap: the whole scene in braille dots (two by four per cell) in
 /// the viewport's bottom-right corner, each node in its state's colour, and
 /// the viewport outlined.
 fn draw_minimap(buffer: &mut Buffer, area: Area, laid: &Layout, scene: &Scene, origin: (i32, i32), theme: &Theme) {
-    let w = (area.width / 4).clamp(12, 32);
-    let h = (area.height / 3).clamp(4, 10);
-    if area.width < w + 4 || area.height < h + 2 {
-        return;
-    }
-    let map = Area::new(area.x + area.width - w - 1, area.y + area.height - h - 1, w, h);
+    let Some(map) = minimap_area(area) else { return };
+    let (w, h) = (map.width, map.height);
     let dots_w = (w as i32) * 2;
     let dots_h = (h as i32) * 4;
     let scale_x = (laid.width.max(1) as f64) / dots_w as f64;
