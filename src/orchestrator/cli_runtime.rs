@@ -972,3 +972,24 @@ impl Drop for CliHost {
         }
     }
 }
+
+/// A peer call for `cap_urn`, brought its provider as a run brings one that
+/// none of its hosted cartridges serves, by a run whose cartridges come from
+/// `manager`.
+#[cfg(test)]
+pub(crate) async fn bring_peer_provider(manager: CartridgeManager, cap_urn: &str) -> Result<(), PeerRefusal> {
+    let runtime = CliRuntime::new(
+        PathBuf::new(),
+        RegistryReach::NoRegistry,
+        CartridgeChannel::Release,
+        crate::FABRIC_MANIFEST_VERSION,
+        Vec::new(),
+        None,
+        Arc::new(FabricRegistry::new_for_test()),
+        None,
+        PathBuf::new(),
+    );
+    runtime.host.lock().await.manager = Some(manager);
+    let provider = CliPeerProvider { host: Arc::downgrade(&runtime.host), sources: Arc::clone(&runtime.sources) };
+    provider.provision(cap_urn).await?.ready.await
+}

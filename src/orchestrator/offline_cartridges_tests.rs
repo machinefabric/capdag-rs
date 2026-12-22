@@ -488,6 +488,40 @@ async fn a_cartridge_declaring(caps: Vec<crate::Cap>) -> Vec<u8> {
     format!("#!/bin/sh\nprintf '{octal}'\nexec sleep 60\n").into_bytes()
 }
 
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+const STAMP: &str = "cap:in=\"media:void\";stamp;out=\"media:void\"";
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+const SEAL: &str = "cap:in=\"media:void\";out=\"media:void\";seal";
+
+/// A registry whose cartridge has two versions: 2.0.0, which no system runs and
+/// whose caps, [`STAMP`] and [`SEAL`], are the ones the registry lists, and the
+/// older [`VERSION`], which runs here and declares [`STAMP`] alone.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+async fn a_newer_version_with_one_more_cap() -> Published {
+    use crate::bifaci::cartridge_repo::tests::{build_cap, build_cap_group};
+    let identity = || build_cap(crate::standard::caps::CAP_IDENTITY, "Identity", "identity");
+    let old = a_cartridge_declaring(vec![identity(), build_cap(STAMP, "Stamp", "stamp")]).await;
+    Published::start_serving(old, |entry| {
+        a_newer_version_no_system_runs(entry);
+        entry.cap_groups = vec![build_cap_group(
+            "testcart",
+            vec![identity(), build_cap(STAMP, "Stamp", "stamp"), build_cap(SEAL, "Seal", "seal")],
+            vec![],
+        )];
+    })
+    .await
+}
+
+/// That [`VERSION`], installed, does not provide [`SEAL`].
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn lacks_the_seal() -> String {
+    format!(
+        "{ID} {VERSION} does not provide {SEAL}, which the registry lists for 2.0.0: 2.0.0 needs glibc 99.1 or later, \
+         and this system has {}",
+        this_glibc()
+    )
+}
+
 // TEST8575: a registry lists the caps of a cartridge's newest version. When
 // the older one a system installs does not declare the cap a run needs, the run
 // stops as its cartridges are resolved, before a step waits for a provider that
@@ -496,20 +530,7 @@ async fn a_cartridge_declaring(caps: Vec<crate::Cap>) -> Vec<u8> {
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 #[tokio::test]
 async fn test8575_a_cap_the_installed_version_lacks_stops_the_run_naming_both_versions() {
-    use crate::bifaci::cartridge_repo::tests::{build_cap, build_cap_group};
-    const STAMP: &str = "cap:in=\"media:void\";stamp;out=\"media:void\"";
-    const SEAL: &str = "cap:in=\"media:void\";out=\"media:void\";seal";
-    let identity = || build_cap(crate::standard::caps::CAP_IDENTITY, "Identity", "identity");
-    let old = a_cartridge_declaring(vec![identity(), build_cap(STAMP, "Stamp", "stamp")]).await;
-    let published = Published::start_serving(old, |entry| {
-        a_newer_version_no_system_runs(entry);
-        entry.cap_groups = vec![build_cap_group(
-            "testcart",
-            vec![identity(), build_cap(STAMP, "Stamp", "stamp"), build_cap(SEAL, "Seal", "seal")],
-            vec![],
-        )];
-    })
-    .await;
+    let published = a_newer_version_with_one_more_cap().await;
     let dir = tempfile::tempdir().unwrap();
     let mut manager = published.manager(dir.path());
     manager.init().await.expect("the signed registry syncs");
@@ -519,12 +540,57 @@ async fn test8575_a_cap_the_installed_version_lacks_stops_the_run_naming_both_ve
 
     let error = manager.resolve_cartridges(&[STAMP, SEAL]).await.expect_err("only the newest declares it");
     assert!(matches!(error, ExecutionError::CapNotInInstalledVersion { .. }), "{error:?}");
+    assert_eq!(error.to_string(), lacks_the_seal());
+}
+
+// TEST8576: a cap another cartridge calls, which the registry lists for a
+// cartridge's newest version and the version installed here lacks, ends the
+// call as soon as that version has said what it declares, naming both versions
+// and why the newest is not installed: the call is not held for it
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[tokio::test]
+async fn test8576_a_called_cap_the_installed_version_lacks_ends_the_call_naming_both_versions() {
+    let published = a_newer_version_with_one_more_cap().await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut manager = published.manager(dir.path());
+    manager.init().await.expect("the signed registry syncs");
+    let refusal = crate::orchestrator::cli_runtime::bring_peer_provider(manager, SEAL)
+        .await
+        .expect_err("only the newest version provides it");
+    assert_eq!(refusal.message, lacks_the_seal());
+    assert_eq!(refusal.code, crate::EngineCode::NoHandler.as_str());
+}
+
+// TEST8577: a run that installs a cartridge it needs says once which version it
+// installed, as a warning when the registry lists a newer one, naming that one
+// and why it is not installed; a later run of the installed version says
+// nothing of versions
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[tokio::test]
+async fn test8577_a_run_says_once_that_what_it_installed_is_not_the_newest() {
+    let published = a_newer_version_with_one_more_cap().await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut said = Vec::new();
+    for _ in 0..2 {
+        let mut manager = published.manager(dir.path());
+        manager.init().await.expect("the signed registry syncs");
+        let (_collecting, logged) = crate::bifaci::logged::collect();
+        manager.resolve_cartridges(&[STAMP]).await.expect("the version installed provides it");
+        let logged: Vec<_> = logged.lock().unwrap().iter().filter(|(_, line)| line.contains("newest")).cloned().collect();
+        said.push(logged);
+    }
     assert_eq!(
-        error.to_string(),
-        format!(
-            "{ID} {VERSION} does not provide {SEAL}, which the registry lists for 2.0.0: 2.0.0 needs glibc 99.1 or \
-             later, and this system has {}",
-            this_glibc()
-        )
+        said,
+        vec![
+            vec![(
+                tracing::Level::WARN,
+                format!(
+                    "installed and verified {ID} {VERSION}, not the newest: 2.0.0 needs glibc 99.1 or later, and this \
+                     system has {}",
+                    this_glibc()
+                )
+            )],
+            Vec::new()
+        ]
     );
 }
