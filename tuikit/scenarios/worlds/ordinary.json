@@ -13,7 +13,7 @@
   ],
   "store": [
     { "id": "imagecartridge", "version": "1.9.0", "caps": ["convert-image"], "install_ms": 1500 },
-    { "id": "pixelcartridge", "version": "0.4.0", "caps": ["convert-image"], "install_ms": 500, "passed_over": "pixelcartridge 0.5.0, the newest, needs glibc 2.43 and this system has 2.41; installing 0.4.0, the newest that runs here" }
+    { "id": "pixelcartridge", "version": "0.4.0", "caps": ["convert-image"], "install_ms": 500, "newest": { "version": "0.5.0", "reason": "0.5.0 needs glibc 2.43 or later, and this system has 2.41" } }
   ],
   "files": {
     "report.pdf": "%PDF-1.7 a report of three pages\n",

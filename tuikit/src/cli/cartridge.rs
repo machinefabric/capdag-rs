@@ -263,11 +263,10 @@ async fn install(ctx: &Ctx, name: &str) -> CliResult<Exit> {
     let path = installed.entry_point.display().to_string();
     if ctx.term.json {
         let mut record = serde_json::json!({
-            "type": "cartridge", "id": cartridge_id, "state": "installed", "path": path,
+            "type": "cartridge", "id": cartridge_id, "version": installed.version, "state": "installed", "path": path,
         });
-        // The older version a system that cannot run the newest is given.
-        if let Some(why) = installed.passed_over {
-            record["passed_over"] = why.into();
+        if let Some(newest) = &installed.newest {
+            record["newest"] = serde_json::json!({ "version": newest.version, "reason": newest.reason });
         }
         emit_record(&record);
     } else {
@@ -330,7 +329,7 @@ pub async fn install_cartridge(ctx: &Ctx, id: &str) -> CliResult<InstalledCartri
         None => CliError::failed(format!("{id} could not be installed")).context(e.to_string()),
     })?;
     if !ctx.term.json {
-        eprintln!("Installed and verified {id}");
+        eprintln!("Installed and verified {}", installed.says());
     }
     Ok(installed)
 }

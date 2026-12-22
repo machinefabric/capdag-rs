@@ -466,21 +466,40 @@ impl CliHost {
                 let manager = self.manager(sources).await.map_err(|e| registry_unreadable(cap_urn, &e))?;
                 CartridgeRef::Installed(
                     manager
-                        .installed_cartridge(id)
+                        .brought_cartridge(id)
                         .await
                         .map_err(|e| install_failed(id, cap_urn, &e))?,
                 )
             }
         };
         let path = provider.entry_point().to_path_buf();
-        if self.registered_paths.contains(&path) {
-            return Ok(());
-        }
+        let installed = match &provider {
+            CartridgeRef::Installed(installed) => Some(installed.clone()),
+            CartridgeRef::Dev(_) => None,
+        };
         let manager = self.manager(sources).await.map_err(|e| registry_unreadable(cap_urn, &e))?;
         let cartridge = manager
             .hostable(provider)
             .await
             .map_err(|e| start_failed(source, cap_urn, &e))?;
+        // The registry lists the caps of the cartridge's newest version. A
+        // version installed that does not serve the request never will, and
+        // the call is not held for it.
+        if let Some(installed) = installed {
+            let request = crate::urn::cap_urn::CapUrn::from_string(cap_urn)
+                .map_err(|e| start_failed(source, cap_urn, &ExecutionError::HostError(e.to_string())))?;
+            if !cartridge.declares(|declared| declared.is_dispatchable(&request)) {
+                let error = manager.not_in_installed_version(&installed, cap_urn).await;
+                return Err(refusal(
+                    crate::EngineCode::NoHandler.as_str(),
+                    error.attribution_class(),
+                    error.to_string(),
+                ));
+            }
+        }
+        if self.registered_paths.contains(&path) {
+            return Ok(());
+        }
         let ctx = self
             .ctx
             .as_mut()

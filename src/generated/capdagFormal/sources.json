@@ -4704,34 +4704,10 @@
     ]
   },
   {
-    "lean_name": "CapDAG.Registry.Install.Build.fits",
-    "file": "CapDAG/Registry/Install.lean",
-    "start": [
-      84,
-      1
-    ],
-    "end": [
-      87,
-      48
-    ]
-  },
-  {
-    "lean_name": "CapDAG.Registry.Install.Build.isFor",
-    "file": "CapDAG/Registry/Install.lean",
-    "start": [
-      79,
-      1
-    ],
-    "end": [
-      82,
-      68
-    ]
-  },
-  {
     "lean_name": "CapDAG.Registry.Install.Choice.ctorElim",
     "file": "CapDAG/Registry/Install.lean",
     "start": [
-      63,
+      68,
       1
     ],
     "end": [
@@ -4749,40 +4725,16 @@
     "lean_name": "CapDAG.Registry.Install.Choice.current.elim",
     "file": "CapDAG/Registry/Install.lean",
     "start": [
-      65,
-      3
-    ],
-    "end": [
-      66,
-      31
-    ]
-  },
-  {
-    "lean_name": "CapDAG.Registry.Install.Choice.needsNewer.elim",
-    "file": "CapDAG/Registry/Install.lean",
-    "start": [
-      69,
+      70,
       3
     ],
     "end": [
       71,
-      50
+      31
     ]
   },
   {
-    "lean_name": "CapDAG.Registry.Install.Choice.noPlatform.elim",
-    "file": "CapDAG/Registry/Install.lean",
-    "start": [
-      72,
-      3
-    ],
-    "end": [
-      73,
-      15
-    ]
-  },
-  {
-    "lean_name": "CapDAG.Registry.Install.Choice.otherManifests.elim",
+    "lean_name": "CapDAG.Registry.Install.Choice.nothing.elim",
     "file": "CapDAG/Registry/Install.lean",
     "start": [
       74,
@@ -4790,65 +4742,53 @@
     ],
     "end": [
       76,
-      42
+      25
     ]
   },
   {
     "lean_name": "CapDAG.Registry.Install.Choice.outdated.elim",
     "file": "CapDAG/Registry/Install.lean",
     "start": [
-      67,
+      72,
       3
     ],
     "end": [
-      68,
-      47
+      73,
+      63
     ]
   },
   {
-    "lean_name": "CapDAG.Registry.Install.Listed.fits",
+    "lean_name": "CapDAG.Registry.Install.Miss.ctorElim",
     "file": "CapDAG/Registry/Install.lean",
     "start": [
-      89,
+      57,
       1
     ],
     "end": [
-      91,
-      50
-    ]
-  },
-  {
-    "lean_name": "CapDAG.Registry.Install.Listed.tooNew",
-    "file": "CapDAG/Registry/Install.lean",
-    "start": [
-      99,
-      1
-    ],
-    "end": [
-      105,
-      17
-    ]
-  },
-  {
-    "lean_name": "CapDAG.Registry.Install.Passed.ctorElim",
-    "file": "CapDAG/Registry/Install.lean",
-    "start": [
-      55,
-      1
-    ],
-    "end": [
-      61,
+      66,
       29
     ]
   },
   {
-    "lean_name": "CapDAG.Registry.Install.Passed.ctorIdx",
+    "lean_name": "CapDAG.Registry.Install.Miss.ctorIdx",
     "file": "CapDAG/Registry/Install.lean",
     "start": null,
     "end": null
   },
   {
-    "lean_name": "CapDAG.Registry.Install.Passed.needs.elim",
+    "lean_name": "CapDAG.Registry.Install.Miss.needsGlibc.elim",
+    "file": "CapDAG/Registry/Install.lean",
+    "start": [
+      63,
+      3
+    ],
+    "end": [
+      65,
+      31
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.Miss.noBuild.elim",
     "file": "CapDAG/Registry/Install.lean",
     "start": [
       59,
@@ -4856,30 +4796,30 @@
     ],
     "end": [
       60,
-      26
+      12
     ]
   },
   {
-    "lean_name": "CapDAG.Registry.Install.Passed.noBuild.elim",
+    "lean_name": "CapDAG.Registry.Install.Miss.otherManifests.elim",
     "file": "CapDAG/Registry/Install.lean",
     "start": [
-      57,
+      61,
       3
     ],
     "end": [
-      58,
-      12
+      62,
+      42
     ]
   },
   {
     "lean_name": "CapDAG.Registry.Install.addOnce",
     "file": "CapDAG/Registry/Install.lean",
     "start": [
-      114,
+      79,
       1
     ],
     "end": [
-      116,
+      81,
       42
     ]
   },
@@ -4887,11 +4827,11 @@
     "lean_name": "CapDAG.Registry.Install.instDecidableEqBuild",
     "file": "CapDAG/Registry/Install.lean",
     "start": [
-      47,
+      49,
       18
     ],
     "end": [
-      47,
+      49,
       29
     ]
   },
@@ -4899,11 +4839,11 @@
     "lean_name": "CapDAG.Registry.Install.instDecidableEqBuild.decEq",
     "file": "CapDAG/Registry/Install.lean",
     "start": [
-      47,
+      49,
       18
     ],
     "end": [
-      47,
+      49,
       29
     ]
   },
@@ -4935,11 +4875,11 @@
     "lean_name": "CapDAG.Registry.Install.instDecidableEqListed",
     "file": "CapDAG/Registry/Install.lean",
     "start": [
-      53,
+      55,
       18
     ],
     "end": [
-      53,
+      55,
       29
     ]
   },
@@ -4947,59 +4887,35 @@
     "lean_name": "CapDAG.Registry.Install.instDecidableEqListed.decEq",
     "file": "CapDAG/Registry/Install.lean",
     "start": [
-      53,
+      55,
       18
     ],
     "end": [
-      53,
+      55,
       29
     ]
   },
   {
-    "lean_name": "CapDAG.Registry.Install.instDecidableEqPassed",
+    "lean_name": "CapDAG.Registry.Install.instDecidableEqMiss",
     "file": "CapDAG/Registry/Install.lean",
     "start": [
-      61,
+      66,
       18
     ],
     "end": [
-      61,
+      66,
       29
     ]
   },
   {
-    "lean_name": "CapDAG.Registry.Install.instDecidableEqPassed.decEq",
+    "lean_name": "CapDAG.Registry.Install.instDecidableEqMiss.decEq",
     "file": "CapDAG/Registry/Install.lean",
     "start": [
-      61,
+      66,
       18
     ],
     "end": [
-      61,
-      29
-    ]
-  },
-  {
-    "lean_name": "CapDAG.Registry.Install.instDecidableEqTooNew",
-    "file": "CapDAG/Registry/Install.lean",
-    "start": [
-      97,
-      18
-    ],
-    "end": [
-      97,
-      29
-    ]
-  },
-  {
-    "lean_name": "CapDAG.Registry.Install.instDecidableEqTooNew.decEq",
-    "file": "CapDAG/Registry/Install.lean",
-    "start": [
-      97,
-      18
-    ],
-    "end": [
-      97,
+      66,
       29
     ]
   },
@@ -5007,11 +4923,11 @@
     "lean_name": "CapDAG.Registry.Install.instReprBuild",
     "file": "CapDAG/Registry/Install.lean",
     "start": [
-      47,
+      49,
       12
     ],
     "end": [
-      47,
+      49,
       16
     ]
   },
@@ -5019,11 +4935,11 @@
     "lean_name": "CapDAG.Registry.Install.instReprBuild.repr",
     "file": "CapDAG/Registry/Install.lean",
     "start": [
-      47,
+      49,
       12
     ],
     "end": [
-      47,
+      49,
       16
     ]
   },
@@ -5055,11 +4971,11 @@
     "lean_name": "CapDAG.Registry.Install.instReprListed",
     "file": "CapDAG/Registry/Install.lean",
     "start": [
-      53,
+      55,
       12
     ],
     "end": [
-      53,
+      55,
       16
     ]
   },
@@ -5067,96 +4983,72 @@
     "lean_name": "CapDAG.Registry.Install.instReprListed.repr",
     "file": "CapDAG/Registry/Install.lean",
     "start": [
-      53,
+      55,
       12
     ],
     "end": [
-      53,
+      55,
       16
     ]
   },
   {
-    "lean_name": "CapDAG.Registry.Install.instReprPassed",
+    "lean_name": "CapDAG.Registry.Install.instReprMiss",
     "file": "CapDAG/Registry/Install.lean",
     "start": [
-      61,
+      66,
       12
     ],
     "end": [
-      61,
+      66,
       16
     ]
   },
   {
-    "lean_name": "CapDAG.Registry.Install.instReprPassed.repr",
+    "lean_name": "CapDAG.Registry.Install.instReprMiss.repr",
     "file": "CapDAG/Registry/Install.lean",
     "start": [
-      61,
+      66,
       12
     ],
     "end": [
-      61,
+      66,
       16
     ]
   },
   {
-    "lean_name": "CapDAG.Registry.Install.instReprTooNew",
+    "lean_name": "CapDAG.Registry.Install.manifestsOf",
     "file": "CapDAG/Registry/Install.lean",
     "start": [
-      97,
-      12
-    ],
-    "end": [
-      97,
-      16
-    ]
-  },
-  {
-    "lean_name": "CapDAG.Registry.Install.instReprTooNew.repr",
-    "file": "CapDAG/Registry/Install.lean",
-    "start": [
-      97,
-      12
-    ],
-    "end": [
-      97,
-      16
-    ]
-  },
-  {
-    "lean_name": "CapDAG.Registry.Install.manifestsFor",
-    "file": "CapDAG/Registry/Install.lean",
-    "start": [
-      118,
+      83,
       1
     ],
     "end": [
-      122,
-      43
+      85,
+      54
     ]
   },
   {
-    "lean_name": "CapDAG.Registry.Install.passed",
+    "lean_name": "CapDAG.Registry.Install.misfit",
     "file": "CapDAG/Registry/Install.lean",
     "start": [
-      107,
+      87,
       1
     ],
     "end": [
-      112,
-      21
+      101,
+      57
     ]
   },
   {
     "lean_name": "CapDAG.Registry.Install.resolve",
     "file": "CapDAG/Registry/Install.lean",
     "start": [
-      124,
+      103,
       1
     ],
     "end": [
-      139,
-      37
+      117,
+      100
     ]
   },
   {
@@ -5217,6 +5109,18 @@
     "end": [
       22,
       16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Runs.oldest",
+    "file": "CapDAG/Registry/Runs.lean",
+    "start": [
+      38,
+      1
+    ],
+    "end": [
+      40,
+      54
     ]
   },
   {
@@ -7935,18 +7839,6 @@
     "end": [
       1621,
       26
-    ]
-  },
-  {
-    "lean_name": "List.findSome?",
-    "file": "<lean>/Init/Data/List/Basic.lean",
-    "start": [
-      1629,
-      1
-    ],
-    "end": [
-      1644,
-      31
     ]
   },
   {

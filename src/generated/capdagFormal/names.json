@@ -246,9 +246,9 @@
     "renamed": false
   },
   {
-    "lean_name": "CapDAG.Registry.Install.Passed",
+    "lean_name": "CapDAG.Registry.Install.Miss",
     "kind": "type",
-    "rust_path": "registry::install::Passed",
+    "rust_path": "registry::install::Miss",
     "renamed": false
   },
   {
@@ -2058,45 +2058,27 @@
     "renamed": false
   },
   {
+    "lean_name": "CapDAG.Registry.Install.Choice.outdated.newest",
+    "kind": "field",
+    "rust_path": "registry::install::Choice::Outdated.newest",
+    "renamed": false
+  },
+  {
     "lean_name": "CapDAG.Registry.Install.Choice.outdated.why",
     "kind": "field",
     "rust_path": "registry::install::Choice::Outdated.why",
     "renamed": false
   },
   {
-    "lean_name": "CapDAG.Registry.Install.Choice.needsNewer",
+    "lean_name": "CapDAG.Registry.Install.Choice.nothing",
     "kind": "constructor",
-    "rust_path": "registry::install::Choice::NeedsNewer",
+    "rust_path": "registry::install::Choice::Nothing",
     "renamed": true
   },
   {
-    "lean_name": "CapDAG.Registry.Install.Choice.needsNewer.version",
+    "lean_name": "CapDAG.Registry.Install.Choice.nothing.why",
     "kind": "field",
-    "rust_path": "registry::install::Choice::NeedsNewer.version",
-    "renamed": false
-  },
-  {
-    "lean_name": "CapDAG.Registry.Install.Choice.needsNewer.glibc",
-    "kind": "field",
-    "rust_path": "registry::install::Choice::NeedsNewer.glibc",
-    "renamed": false
-  },
-  {
-    "lean_name": "CapDAG.Registry.Install.Choice.noPlatform",
-    "kind": "constructor",
-    "rust_path": "registry::install::Choice::NoPlatform",
-    "renamed": true
-  },
-  {
-    "lean_name": "CapDAG.Registry.Install.Choice.otherManifests",
-    "kind": "constructor",
-    "rust_path": "registry::install::Choice::OtherManifests",
-    "renamed": true
-  },
-  {
-    "lean_name": "CapDAG.Registry.Install.Choice.otherManifests.manifests",
-    "kind": "field",
-    "rust_path": "registry::install::Choice::OtherManifests.manifests",
+    "rust_path": "registry::install::Choice::Nothing.why",
     "renamed": false
   },
   {
@@ -2118,21 +2100,33 @@
     "renamed": false
   },
   {
-    "lean_name": "CapDAG.Registry.Install.Passed.noBuild",
+    "lean_name": "CapDAG.Registry.Install.Miss.noBuild",
     "kind": "constructor",
-    "rust_path": "registry::install::Passed::NoBuild",
+    "rust_path": "registry::install::Miss::NoBuild",
     "renamed": true
   },
   {
-    "lean_name": "CapDAG.Registry.Install.Passed.needs",
+    "lean_name": "CapDAG.Registry.Install.Miss.otherManifests",
     "kind": "constructor",
-    "rust_path": "registry::install::Passed::Needs",
+    "rust_path": "registry::install::Miss::OtherManifests",
     "renamed": true
   },
   {
-    "lean_name": "CapDAG.Registry.Install.Passed.needs.glibc",
+    "lean_name": "CapDAG.Registry.Install.Miss.otherManifests.manifests",
     "kind": "field",
-    "rust_path": "registry::install::Passed::Needs.glibc",
+    "rust_path": "registry::install::Miss::OtherManifests.manifests",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.Miss.needsGlibc",
+    "kind": "constructor",
+    "rust_path": "registry::install::Miss::NeedsGlibc",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.Miss.needsGlibc.least",
+    "kind": "field",
+    "rust_path": "registry::install::Miss::NeedsGlibc.least",
     "renamed": false
   },
   {

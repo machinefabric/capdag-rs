@@ -48,6 +48,11 @@ impl Published {
 
     /// A registry whose entry for [`ID`] `change` has made what it is.
     async fn start_with(change: impl FnOnce(&mut CartridgeRegistryEntry)) -> Published {
+        Self::start_serving(b"#!/bin/sh\necho testcart\n".to_vec(), change).await
+    }
+
+    /// The same, whose every build's binary is `binary`.
+    async fn start_serving(binary: Vec<u8>, change: impl FnOnce(&mut CartridgeRegistryEntry)) -> Published {
         let line = Line::current();
         let served: Arc<Mutex<HashMap<String, Vec<u8>>>> = Arc::new(Mutex::new(HashMap::new()));
         let down = Arc::new(AtomicBool::new(false));
@@ -78,7 +83,6 @@ impl Published {
             "issued_at": line.issued_at,
             "not_after": null,
         }));
-        let binary = b"#!/bin/sh\necho testcart\n".to_vec();
         let manifest = manifest(&line, &anchor, &format!("{}/bin", stub.anchor), &binary, change);
         let signature = line.sign(&manifest);
         {
@@ -385,7 +389,10 @@ async fn test8572_a_cartridge_needing_a_newer_glibc_is_refused_before_it_is_down
     manager.init().await.expect("the signed registry syncs");
     let error = manager.get_cartridge_path(ID).await.expect_err("no system runs it").to_string();
     assert!(
-        error.contains(&format!("{ID} 2.0.0 needs glibc 99.1 and this system has {}", this_glibc())),
+        error.contains(&format!(
+            "no version of {ID} runs here: the least any needs is glibc 99.1, and this system has {}",
+            this_glibc()
+        )),
         "{error}"
     );
     let asked = published.stub.requested();
@@ -405,16 +412,18 @@ async fn test8573_an_older_version_that_runs_is_installed_and_said() {
     manager.init().await.expect("the signed registry syncs");
     let first = manager.installed_cartridge(ID).await.expect("the older version installs");
     assert_eq!(first.version_dir, published.version_dir(dir.path(), VERSION));
+    assert!(first.just_installed);
     assert_eq!(
-        first.passed_over,
-        Some(format!(
-            "{ID} 2.0.0, the newest, needs glibc 99.1 and this system has {}; installing {VERSION}, the newest that \
-             runs here",
+        first.says(),
+        format!(
+            "{ID} {VERSION}, not the newest: 2.0.0 needs glibc 99.1 or later, and this system has {}",
             this_glibc()
-        ))
+        )
     );
+    assert_eq!(first.newest.as_ref().map(|newest| newest.version.as_str()), Some("2.0.0"));
+    assert!(!published.stub.requested().iter().any(|path| path.contains("2.0.0")), "something of the newest was fetched");
     let again = manager.installed_cartridge(ID).await.expect("the installed version runs");
-    assert_eq!((again.version_dir, again.passed_over), (first.version_dir, None));
+    assert_eq!((again.version_dir, again.just_installed, again.newest), (first.version_dir, false, None));
 }
 
 // TEST8574: an installed cartridge this system cannot start is refused from its
@@ -429,7 +438,7 @@ async fn test8574_an_installed_cartridge_this_system_cannot_start_is_not_started
     let dir = tempfile::tempdir().unwrap();
     let path = installed(&published, dir.path()).await;
     fs::write(&path, crate::bifaci::system::tests::program_needing("GLIBC_2.2.5", "GLIBC_9.2.5")).unwrap();
-    let needs = format!("{ID} {VERSION} needs glibc 9.2.5 and this system has {}", this_glibc());
+    let needs = format!("{ID} {VERSION} needs glibc 9.2.5 or later, and this system has {}", this_glibc());
 
     let mut manager = published.manager(dir.path());
     manager.init().await.expect("the signed registry syncs");
@@ -453,4 +462,69 @@ async fn test8574_an_installed_cartridge_this_system_cannot_start_is_not_started
     };
     assert_eq!((id.as_str(), error.kind), (ID, crate::bifaci::relay_switch::CartridgeAttachmentErrorKind::Incompatible));
     assert!(error.message.starts_with(&needs) && !error.message.contains("GLIBC_"), "{}", error.message);
+}
+
+/// A program that greets its host as a cartridge declaring `caps` does, with a
+/// real HELLO, and then waits to be ended.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+async fn a_cartridge_declaring(caps: Vec<crate::Cap>) -> Vec<u8> {
+    use crate::bifaci::cartridge_repo::tests::build_cap_group;
+    let manifest = crate::CapManifest::new(
+        ID.to_string(),
+        VERSION.to_string(),
+        CartridgeChannel::Release,
+        None,
+        "A cartridge of the test registry".to_string(),
+        vec![build_cap_group("testcart", caps, vec![])],
+    );
+    let hello = crate::Frame::hello_with_manifest(
+        &crate::Limits::default(),
+        &serde_json::to_vec(&manifest).unwrap(),
+        &Default::default(),
+    );
+    let mut greeting = Vec::new();
+    crate::FrameWriter::new(&mut greeting).write(&hello).await.unwrap();
+    let octal: String = greeting.iter().map(|byte| format!("\\{byte:03o}")).collect();
+    format!("#!/bin/sh\nprintf '{octal}'\nexec sleep 60\n").into_bytes()
+}
+
+// TEST8575: a registry lists the caps of a cartridge's newest version. When
+// the older one a system installs does not declare the cap a run needs, the run
+// stops as its cartridges are resolved, before a step waits for a provider that
+// is not coming, naming both versions and why the newest is not installed; a
+// cap both declare is hosted.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[tokio::test]
+async fn test8575_a_cap_the_installed_version_lacks_stops_the_run_naming_both_versions() {
+    use crate::bifaci::cartridge_repo::tests::{build_cap, build_cap_group};
+    const STAMP: &str = "cap:in=\"media:void\";stamp;out=\"media:void\"";
+    const SEAL: &str = "cap:in=\"media:void\";out=\"media:void\";seal";
+    let identity = || build_cap(crate::standard::caps::CAP_IDENTITY, "Identity", "identity");
+    let old = a_cartridge_declaring(vec![identity(), build_cap(STAMP, "Stamp", "stamp")]).await;
+    let published = Published::start_serving(old, |entry| {
+        a_newer_version_no_system_runs(entry);
+        entry.cap_groups = vec![build_cap_group(
+            "testcart",
+            vec![identity(), build_cap(STAMP, "Stamp", "stamp"), build_cap(SEAL, "Seal", "seal")],
+            vec![],
+        )];
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut manager = published.manager(dir.path());
+    manager.init().await.expect("the signed registry syncs");
+
+    let hosted = manager.resolve_cartridges(&[STAMP]).await.expect("the older version declares it");
+    assert_eq!(hosted.len(), 1);
+
+    let error = manager.resolve_cartridges(&[STAMP, SEAL]).await.expect_err("only the newest declares it");
+    assert!(matches!(error, ExecutionError::CapNotInInstalledVersion { .. }), "{error:?}");
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "{ID} {VERSION} does not provide {SEAL}, which the registry lists for 2.0.0: 2.0.0 needs glibc 99.1 or \
+             later, and this system has {}",
+            this_glibc()
+        )
+    );
 }

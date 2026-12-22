@@ -211,7 +211,7 @@ pub use bifaci::cartridge_repo::{
     CartridgeCompatibilityResolution, CartridgeDistributionInfo, CartridgeInfo, CartridgeLibraryInfo,
     CartridgeRegistry,
     CartridgeRegistryChannels, CartridgeRegistryEntry, CartridgeRegistryResponse, CartridgeRepo,
-    CartridgeRepoError, CartridgeSuggestion, CartridgeVersionData, CompatStatus, InstallFrom,
+    CartridgeRepoError, CartridgeSuggestion, CartridgeVersionData, CompatStatus, InstallFrom, PassedOver,
     CARTRIDGE_REGISTRY_SCHEMA_VERSION,
 };
 pub use bifaci::system::{GlibcVersion, HostSystem};

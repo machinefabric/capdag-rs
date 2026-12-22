@@ -694,7 +694,7 @@
     "Lean.Elab.Structure",
     "Lungo.Attr.Names"
   ],
-  "declarations": 2877,
+  "declarations": 2857,
   "exports": [
     {
       "lean_name": "CapDAG.Bifaci.Credit.Gate.acquire",
@@ -1316,8 +1316,8 @@
       "lean_name": "CapDAG.Registry.Install.resolve",
       "module": "CapDAG.Registry.Install",
       "rust_path": "registry::install::resolve",
-      "lean_type": "String →\n  List CapDAG.Registry.Install.Listed →\n    String → Nat → Option CapDAG.Registry.Runs.Glibc → CapDAG.Registry.Install.Choice",
-      "source": "CapDAG/Registry/Install.lean:124:1"
+      "lean_type": "List CapDAG.Registry.Install.Listed → String → Nat → Option CapDAG.Registry.Runs.Glibc → CapDAG.Registry.Install.Choice",
+      "source": "CapDAG/Registry/Install.lean:103:1"
     },
     {
       "lean_name": "CapDAG.Registry.Runs.runs",

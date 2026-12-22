@@ -1,15 +1,22 @@
 {
-  "title": "Installing a version that is not the newest records why",
+  "title": "Installing a version that is not the newest says which it is, and why",
   "world": "ordinary",
   "args": ["cartridge", "install", "pixelcartridge"],
   "modes": {
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "shown": ["Installed and verified pixelcartridge 0.4.0, not the newest: 0.5.0 needs glibc 2.43 or later, and this system has 2.41"]
+      }
+    },
     "json": {
       "expect": {
         "exit": 0,
         "stdout": [
           "\"id\":\"pixelcartridge\"",
-          "\"passed_over\":\"pixelcartridge 0.5.0, the newest, needs glibc 2.43 and this system has 2.41; installing 0.4.0, the newest that runs here\"",
-          "\"state\":\"installed\""
+          "\"reason\":\"0.5.0 needs glibc 2.43 or later, and this system has 2.41\"",
+          "\"version\":\"0.5.0\"",
+          "\"version\":\"0.4.0\""
         ]
       }
     }

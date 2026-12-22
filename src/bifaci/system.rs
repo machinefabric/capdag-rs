@@ -99,12 +99,15 @@ pub struct HostSystem {
     /// `{os}-{arch}`, as a registry names it
     /// ([`crate::bifaci::cartridge_repo::host_platform`]).
     pub platform: String,
-    /// Its glibc; `None` where it has none.
+    /// Its glibc; `None` for a system that is not Linux.
     pub glibc: Option<GlibcVersion>,
 }
 
 impl HostSystem {
-    /// The system this process runs on.
+    /// The system this process runs on. Its glibc is asked of the C library
+    /// the process runs on. A Linux process that runs on another one has no
+    /// answer to give, and says so: whether a cartridge starts here is never
+    /// guessed.
     pub fn current() -> Self {
         Self { platform: crate::bifaci::cartridge_repo::host_platform(), glibc: system_glibc() }
     }
@@ -112,14 +115,6 @@ impl HostSystem {
     /// Whether this system runs a build that asks for `needs`.
     pub fn runs(&self, needs: Option<GlibcVersion>) -> bool {
         model::runs(needs.map(GlibcVersion::modelled), self.glibc.map(GlibcVersion::modelled))
-    }
-
-    /// What this system has of the glibc a build asks for, to follow "and".
-    pub fn has_glibc(&self) -> String {
-        match self.glibc {
-            Some(glibc) => format!("this system has {glibc}"),
-            None => "this system has no glibc".to_string(),
-        }
     }
 
     /// Why this system cannot start the cartridge installed in `version_dir`
@@ -136,7 +131,7 @@ impl HostSystem {
         let arch = self.platform.trim_start_matches("linux-");
         if let Some(built_for) = program.architecture.filter(|built_for| *built_for != arch) {
             return Some(format!(
-                "{name} {version} is a program for {built_for}, and this system is {arch}, so it cannot start here"
+                "{name} {version} is a program for {built_for}, and this system is {arch}"
             ));
         }
         let beside = std::fs::read_dir(version_dir)
@@ -148,9 +143,9 @@ impl HostSystem {
         let needs = program.glibc.into_iter().chain(beside).max();
         (!self.runs(needs)).then(|| {
             format!(
-                "{name} {version} needs glibc {} and {}, so it cannot start here",
+                "{name} {version} needs glibc {} or later, and this system has {}",
                 needs.expect("a build that asks for none runs"),
-                self.has_glibc()
+                self.glibc.expect("a Linux system's glibc")
             )
         })
     }
@@ -165,7 +160,15 @@ fn system_glibc() -> Option<GlibcVersion> {
     Some(version.parse().unwrap_or_else(|e| panic!("glibc says its version is one it is not: {e}")))
 }
 
-#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+#[cfg(all(target_os = "linux", not(target_env = "gnu")))]
+fn system_glibc() -> Option<GlibcVersion> {
+    panic!(
+        "this program is built for a Linux C library other than glibc, and cannot say which glibc the cartridges it \
+         starts would run on"
+    )
+}
+
+#[cfg(not(target_os = "linux"))]
 fn system_glibc() -> Option<GlibcVersion> {
     None
 }

@@ -33,11 +33,11 @@ fn test8571_what_a_program_needs_is_read_without_starting_it() {
     assert_eq!(refused(&here), None, "this system runs this program");
     let old = HostSystem { glibc: Some(GlibcVersion::new(2, 1)), ..here.clone() };
     let said = refused(&old).expect("glibc 2.1 is older than any this program was linked against");
-    assert!(said.starts_with("cart 1.0.0 needs glibc 2.") && said.contains("and this system has 2.1"), "{said}");
+    assert!(said.starts_with("cart 1.0.0 needs glibc 2.") && said.contains("or later, and this system has 2.1"), "{said}");
 
     std::fs::write(dir.path().join("libcarried.so"), program_needing("GLIBC_2.2.5", "GLIBC_9.2.5")).unwrap();
     let said = refused(&here).expect("a library beside it needs glibc 9.2.5");
-    assert!(said.starts_with("cart 1.0.0 needs glibc 9.2.5 and this system has "), "{said}");
+    assert!(said.starts_with("cart 1.0.0 needs glibc 9.2.5 or later, and this system has "), "{said}");
     std::fs::remove_file(dir.path().join("libcarried.so")).unwrap();
 
     let other = if here.platform == "linux-arm64" { "x86_64" } else { "arm64" };

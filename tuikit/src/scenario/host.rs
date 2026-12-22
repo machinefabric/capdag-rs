@@ -505,7 +505,10 @@ impl CartridgeStore for ScenarioStore {
         Ok(InstalledCartridge {
             version_dir: entry.parent().expect("an entry point is in its version's folder").to_path_buf(),
             entry_point: entry.clone(),
-            passed_over: cartridge.passed_over.clone(),
+            id: cartridge.id.clone(),
+            version: cartridge.version.clone(),
+            just_installed: true,
+            newest: cartridge.newest.clone(),
         })
     }
 }

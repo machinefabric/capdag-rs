@@ -524,6 +524,23 @@ pub(crate) unsafe fn l_CapDAG_dRegistry_dRuns_dinstReprGlibc_drepr_d__redArg_d__
     C_l_CapDAG_dRegistry_dRuns_dinstReprGlibc_drepr_d__redArg_d__closed__9.get(l_CapDAG_dRegistry_dRuns_dinstReprGlibc_drepr_d__redArg_d__closed__9__init)
 }
 
+// Lean: CapDAG.Registry.Runs.oldest
+// Source: CapDAG/Registry/Runs.lean:38:1
+pub(crate) unsafe extern "C" fn l_CapDAG_dRegistry_dRuns_doldest(x_1: Obj, x_2: Obj) -> Obj {
+    let x_3: Obj = l_List_dfoldl_d__at___dCapDAG_dRegistry_dRuns_doldest_dspec__0(x_1, x_2);
+    return x_3;
+}
+
+// Lean: CapDAG.Registry.Runs.oldest._boxed
+// Compiled from: CapDAG.Registry.Runs.oldest
+// Source: CapDAG/Registry/Runs.lean:38:1
+pub(crate) unsafe extern "C" fn l_CapDAG_dRegistry_dRuns_doldest_d__boxed(x_1: Obj, x_2: Obj) -> Obj {
+    let x_3: Obj = l_CapDAG_dRegistry_dRuns_doldest(x_1, x_2);
+    rt::lean_dec(x_2);
+    rt::lean_dec_ref(x_1);
+    return x_3;
+}
+
 // Lean: CapDAG.Registry.Runs.runs
 // Source: CapDAG/Registry/Runs.lean:29:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dRegistry_dRuns_druns(x_1: Obj, x_2: Obj) -> u8 {
@@ -558,5 +575,50 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dRegistry_dRuns_druns_d__boxed(x_1: Obj
     rt::lean_dec(x_1);
     let x_4: Obj = rt::lean_box(x_3 as usize);
     return x_4;
+}
+
+// Lean: List.foldl._at_.CapDAG.Registry.Runs.oldest.spec_0
+// Compiled from: List.foldl
+// Source: <lean>/Init/Prelude.lean:3102:1
+pub(crate) unsafe extern "C" fn l_List_dfoldl_d__at___dCapDAG_dRegistry_dRuns_doldest_dspec__0(mut x_1: Obj, mut x_2: Obj) -> Obj {
+    'tail: loop {
+        match rt::lean_obj_tag(x_2) {
+            0 => {
+                rt::lean_inc_ref(x_1);
+                return x_1;
+            }
+            _ => {
+                let x_3: Obj = rt::lean_ctor_get(x_2, 0);
+                let x_4: Obj = rt::lean_ctor_get(x_2, 1);
+                let x_5: u8 = l_CapDAG_dRegistry_dRuns_dGlibc_datMost(x_1, x_3);
+                match x_5 {
+                    0 => {
+                        let t_0: Obj = x_3;
+                        let t_1: Obj = x_4;
+                        x_1 = t_0;
+                        x_2 = t_1;
+                        continue 'tail;
+                    }
+                    _ => {
+                        let t_0: Obj = x_1;
+                        let t_1: Obj = x_4;
+                        x_1 = t_0;
+                        x_2 = t_1;
+                        continue 'tail;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Lean: List.foldl._at_.CapDAG.Registry.Runs.oldest.spec_0._boxed
+// Compiled from: List.foldl
+// Source: <lean>/Init/Prelude.lean:3102:1
+pub(crate) unsafe extern "C" fn l_List_dfoldl_d__at___dCapDAG_dRegistry_dRuns_doldest_dspec__0_d__boxed(x_1: Obj, x_2: Obj) -> Obj {
+    let x_3: Obj = l_List_dfoldl_d__at___dCapDAG_dRegistry_dRuns_doldest_dspec__0(x_1, x_2);
+    rt::lean_dec(x_2);
+    rt::lean_dec_ref(x_1);
+    return x_3;
 }
 

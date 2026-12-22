@@ -152,10 +152,10 @@ pub struct WorldCartridge {
     /// A dev cartridge (`capdag dev install`), not the registry's.
     #[serde(default)]
     pub dev: bool,
-    /// Why this is not the registry's newest version, when it is not: what
-    /// installing it says.
+    /// The registry's newest version and why this is not it, when it is not:
+    /// what installing it says.
     #[serde(default)]
-    pub passed_over: Option<String>,
+    pub newest: Option<capdag::PassedOver>,
     /// How long installing it takes, in milliseconds at speed 1.
     #[serde(default)]
     pub install_ms: u64,

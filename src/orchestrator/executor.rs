@@ -226,6 +226,13 @@ pub enum ExecutionError {
     #[error("several cartridges provide {cap_urn} ({}), and none of them is installed: install the one to use", providers.join(", "))]
     CartridgeNotChosen { cap_urn: String, providers: Vec<String> },
 
+    /// The installed version of a cartridge does not declare the cap it was
+    /// brought for: a registry lists the caps of a cartridge's newest version,
+    /// and an older one may lack a cap the newest added. `why` is why the
+    /// newest is not the one installed, or how to install it.
+    #[error("{cartridge_id} {version} does not provide {cap_urn}, which the registry lists for {newest}: {why}")]
+    CapNotInInstalledVersion { cartridge_id: String, version: String, cap_urn: String, newest: String, why: String },
+
     #[error("Cartridge download failed: {0}")]
     CartridgeDownloadFailed(String),
 
@@ -399,6 +406,7 @@ impl ExecutionError {
             ExecutionError::CartridgeNotFound { .. }
             | ExecutionError::CartridgeDownloadFailed(_)
             | ExecutionError::CartridgeNotChosen { .. }
+            | ExecutionError::CapNotInInstalledVersion { .. }
             | ExecutionError::CartridgeRefused { .. }
             | ExecutionError::CartridgeOffline { .. }
             | ExecutionError::CartridgeUnavailable { .. }
@@ -821,11 +829,27 @@ pub enum PeerSource {
 /// `cartridge.json` is in, and the entry point that file names under it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstalledCartridge {
+    pub id: String,
+    pub version: String,
     pub version_dir: PathBuf,
     pub entry_point: PathBuf,
-    /// Why this is not the registry's newest version, when it was just
-    /// installed and is not. An install already there says nothing of it.
-    pub passed_over: Option<String>,
+    /// Whether it was installed now, and not found installed. Only then is
+    /// anything said of which version it is.
+    pub just_installed: bool,
+    /// The registry's newest version and why this is not it, when this was
+    /// installed now and is not.
+    pub newest: Option<crate::PassedOver>,
+}
+
+impl InstalledCartridge {
+    /// What is said of it when it is installed: which version it is, and, when
+    /// the registry lists a newer one, that one and why it is not installed.
+    pub fn says(&self) -> String {
+        match &self.newest {
+            Some(newest) => format!("{} {}, not the newest: {}", self.id, self.version, newest.reason),
+            None => format!("{} {}", self.id, self.version),
+        }
+    }
 }
 
 /// A cartridge a [`CartridgeManager`] hosts: a dev cartridge it was given, by
@@ -1274,9 +1298,22 @@ impl CartridgeManager {
         // order they are attached, and the router takes the first attached
         // of equal providers.
         let mut cartridges: BTreeMap<PathBuf, CartridgeRef> = BTreeMap::new();
+        // The registry's cartridges each cap was brought for.
+        let mut brought: Vec<(&str, Vec<InstalledCartridge>)> = Vec::new();
 
         for &cap_urn in cap_urns {
-            for cartridge in self.find_cartridges(cap_urn).await? {
+            let found = self.find_cartridges(cap_urn).await?;
+            let installed: Vec<InstalledCartridge> = found
+                .iter()
+                .filter_map(|cartridge| match cartridge {
+                    CartridgeRef::Installed(installed) => Some(installed.clone()),
+                    CartridgeRef::Dev(_) => None,
+                })
+                .collect();
+            if !installed.is_empty() {
+                brought.push((cap_urn, installed));
+            }
+            for cartridge in found {
                 cartridges.insert(cartridge.entry_point().to_path_buf(), cartridge);
             }
         }
@@ -1307,7 +1344,49 @@ impl CartridgeManager {
             result.push(self.hostable(cartridge).await?);
         }
 
+        // What each declares is known now, before a step starts: a cap none of
+        // the installed versions it was brought for declares would otherwise be
+        // waited for until the switch gave up on it.
+        for (cap_urn, installed) in brought {
+            let cap = CapUrn::from_string(cap_urn)
+                .map_err(|e| ExecutionError::CartridgeNotFound { cap_urn: format!("Invalid URN: {cap_urn}: {e}") })?;
+            let provided = result
+                .iter()
+                .filter(|hosted| installed.iter().any(|cartridge| cartridge.entry_point == hosted.entry_point))
+                .any(|hosted| hosted.declares(|declared| declared.is_equivalent(&cap)));
+            if !provided {
+                return Err(self.not_in_installed_version(&installed[0], cap_urn).await);
+            }
+        }
+
         Ok(result)
+    }
+
+    /// That the installed version of `installed` does not declare `cap_urn`,
+    /// which the registry lists for the cartridge: its newest version's caps.
+    pub async fn not_in_installed_version(&self, installed: &InstalledCartridge, cap_urn: &str) -> ExecutionError {
+        use crate::bifaci::cartridge_repo::InstallFrom;
+        let id = &installed.id;
+        let Some(info) = self.registry_cartridge(id).await else {
+            return ExecutionError::CartridgeNotFound { cap_urn: cap_urn.to_string() };
+        };
+        let newest = info.available_versions.first().cloned().unwrap_or_else(|| info.version.clone());
+        let resolution =
+            info.resolve_for_host(&crate::HostSystem::current(), self.fabric_manifest_version, InstallFrom::Binary);
+        let why = match (resolution.newest, resolution.reason) {
+            (Some(passed_over), _) => passed_over.reason,
+            (None, Some(nothing)) => nothing,
+            (None, None) => format!(
+                "replace it with the registry's: capdag cartridge remove {id} && capdag cartridge install {id}"
+            ),
+        };
+        ExecutionError::CapNotInInstalledVersion {
+            cartridge_id: id.clone(),
+            version: installed.version.clone(),
+            cap_urn: cap_urn.to_string(),
+            newest,
+            why,
+        }
     }
 
     /// `cartridge` — a dev cartridge this manager was given, or a version
@@ -1477,14 +1556,14 @@ impl CartridgeManager {
                 cap_urn: cap_urn.to_string(),
             }),
             [only] => Ok(vec![CartridgeRef::Installed(
-                self.installed_cartridge(&only.cartridge_id).await?,
+                self.brought_cartridge(&only.cartridge_id).await?,
             )]),
             several => {
                 let mut installed = Vec::new();
                 for suggestion in several {
                     if self.installed_path(&suggestion.cartridge_id).await?.is_some() {
                         installed.push(CartridgeRef::Installed(
-                            self.installed_cartridge(&suggestion.cartridge_id).await?,
+                            self.brought_cartridge(&suggestion.cartridge_id).await?,
                         ));
                     }
                 }
@@ -1515,6 +1594,19 @@ impl CartridgeManager {
             return Ok(None);
         }
         self.installed_version(cartridge_id, &name_dir, &folder, &registry_url)
+    }
+
+    /// [`Self::installed_cartridge`] for a run, which says once what it
+    /// installed: that a version is not the newest, as a warning.
+    pub async fn brought_cartridge(&self, cartridge_id: &str) -> Result<InstalledCartridge, ExecutionError> {
+        let installed = self.installed_cartridge(cartridge_id).await?;
+        if installed.just_installed {
+            match &installed.newest {
+                Some(_) => tracing::warn!("installed and verified {}", installed.says()),
+                None => tracing::info!("installed and verified {}", installed.says()),
+            }
+        }
+        Ok(installed)
     }
 
     /// The entry point of cartridge `cartridge_id`'s installed version
@@ -1733,7 +1825,14 @@ impl CartridgeManager {
         if let Some(reason) = crate::HostSystem::current().refuses(&cj.name, &cj.version, version_dir, &entry_point) {
             return Err(refused(reason));
         }
-        Ok(Some(InstalledCartridge { entry_point, version_dir: version_dir.clone(), passed_over: None }))
+        Ok(Some(InstalledCartridge {
+            id: cartridge_id.to_string(),
+            version: cj.version,
+            entry_point,
+            version_dir: version_dir.clone(),
+            just_installed: false,
+            newest: None,
+        }))
     }
 
     /// The build of a cartridge this host installs, and its signed
@@ -1767,7 +1866,7 @@ impl CartridgeManager {
         let host = crate::HostSystem::current();
         let platform = &host.platform;
         let resolution = cartridge_info.resolve_for_host(&host, self.fabric_manifest_version, InstallFrom::Binary);
-        let passed_over = resolution.passed_over;
+        let newest = resolution.newest;
         let (Some(version), Some(build)) = (resolution.resolved_version, resolution.resolved_build) else {
             // A build for this host that ships only installer packages is
             // named as such: this path installs the signed pure binary alone.
@@ -1810,7 +1909,7 @@ impl CartridgeManager {
             ))
         })?;
         let artifacts = Artifact::of_build(cartridge_id, binary, &build.libraries);
-        Ok((RegistryBuild { version, fabric_manifest_version: built_for, passed_over }, artifacts))
+        Ok((RegistryBuild { version, fabric_manifest_version: built_for, newest }, artifacts))
     }
 
     /// The release keys a download from `registry_url` is verified under:
@@ -1895,13 +1994,6 @@ impl CartridgeManager {
         let registry_url = self.registry_url_required(cartridge_id)?.to_string();
         let release_keys = self.release_keys(&registry_url, cartridge_id).await?;
         let (resolved, artifacts) = self.registry_artifacts(&registry_url, cartridge_id).await?;
-        // Whoever installs it, a command or a run that needs it, is told that
-        // it is not the newest, and why.
-        let passed_over =
-            resolved.passed_over.map(|why| format!("{why}; installing {}, the newest that runs here", resolved.version));
-        if let Some(said) = &passed_over {
-            tracing::warn!("{said}");
-        }
 
         // A hidden folder at the top of the cartridges root, named for this
         // process: no host scans it (each scans `{slug}/v{N}/{channel}`), and
@@ -1970,7 +2062,14 @@ impl CartridgeManager {
         let version_dir = name_dir.join(&resolved.version);
         let entry_point = version_dir.join(&binary.installed_as);
         staging.place(&version_dir)?;
-        Ok(InstalledCartridge { version_dir, entry_point, passed_over })
+        Ok(InstalledCartridge {
+            id: cartridge_id.to_string(),
+            version: resolved.version,
+            version_dir,
+            entry_point,
+            just_installed: true,
+            newest: resolved.newest,
+        })
     }
 }
 
@@ -1980,8 +2079,8 @@ impl CartridgeManager {
 struct RegistryBuild {
     version: String,
     fabric_manifest_version: u32,
-    /// Why the cartridge's newest version is not this one, when it is not.
-    passed_over: Option<String>,
+    /// The cartridge's newest version and why this is not it, when it is not.
+    newest: Option<crate::PassedOver>,
 }
 
 /// One signed artifact of a registry build, as its manifest describes it: the
@@ -4822,6 +4921,13 @@ pub struct HostableCartridge {
     )>,
     pub cap_groups: Vec<crate::bifaci::manifest::CapGroup>,
     pub bundle_sha256: Option<String>,
+}
+
+impl HostableCartridge {
+    /// Whether it declares a cap that is `wanted`.
+    pub fn declares(&self, wanted: impl Fn(&CapUrn) -> bool) -> bool {
+        self.cap_groups.iter().any(|group| group.caps.iter().any(|cap| wanted(&cap.urn)))
+    }
 }
 
 /// Discover the host's BUNDLED cartridges (shipped beside the executor, e.g. the capdag
