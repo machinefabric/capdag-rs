@@ -226,7 +226,7 @@ def build_manifest() -> CapManifest:
 
     return CapManifest(
         name="__CARTRIDGE_NAME__",
-        version="1.262.2861",
+        version="1.263.2873",
         channel="nightly",          # 'nightly' or 'release'; nightly for dev.
         registry_url=None,           # None => dev cartridge (installed locally).
         description="Classify a piece of text as positive, neutral, or negative.",
@@ -534,7 +534,7 @@ async fn main() -> Result<()> {
                 dest: r#"Cargo.toml"#,
                 contents: r#"[package]
 name = "__CARTRIDGE_NAME__"
-version = "1.262.2861"
+version = "1.263.2873"
 edition = "2021"
 
 [dependencies]
@@ -543,7 +543,7 @@ anyhow = "1.0"
 # which is unpublishable, and cargo requires a version requirement on every
 # dependency. The tag is stamped from capdag's own version.txt, so it tracks
 # what capdag's next release tags instead of drifting until someone notices.
-capdag = { git = "https://github.com/machinefabric/capdag-rs", tag = "v1.1210.225" }
+capdag = { git = "https://github.com/machinefabric/capdag-rs", tag = "v1.1221.190" }
 ciborium = "0.2"
 serde_json = "1.0"
 tokio = { version = "1.0", features = ["full"] }
@@ -640,7 +640,7 @@ cartridge.json
         entry: r#"__CARTRIDGE_NAME__"#,
         setup_unix: &[],
         setup_windows: &[],
-        build: &[r#"go mod tidy"#, r#"go build -buildvcs=false -o __CARTRIDGE_NAME__ ."#],
+        build: &[r#"go mod tidy"#, r#"go build -buildvcs=false ."#],
         runtime_package: r#"github.com/machinefabric/capdag-go"#,
         runtime_registry: r#"git tag"#,
         files: &[
@@ -660,7 +660,7 @@ cartridge.json
 //
 // Develop it with:
 //
-//	go build -buildvcs=false -o __CARTRIDGE_NAME__ .   # the entry the host launches
+//	go build -buildvcs=false .         # the entry the host launches
 //	capdag dev install                 # install/update under the local `dev` slug
 //	echo "I love this" | capdag run '[in -> __CARTRIDGE_NAME__ -> out]' -
 //	# edit the labels or the peer cap, then rebuild + re-install to update
@@ -830,7 +830,7 @@ func buildManifest() *bifaci.CapManifest {
 
 	return capdag.NewCapManifest(
 		"__CARTRIDGE_NAME__",
-		"1.262.2861",
+		"1.263.2873",
 		"nightly", // 'nightly' or 'release'; nightly for dev.
 		nil,       // nil => dev cartridge (installed locally).
 		"Classify a piece of text as positive, neutral, or negative.",
@@ -866,7 +866,7 @@ go 1.21
 // always ahead of the newest tag -- asked for one no tag satisfies and
 // resolved whatever older one it could, so every fix to the mirror stayed
 // invisible to the stub suite until a release happened to catch up.
-require github.com/machinefabric/capdag-go v1.717.44
+require github.com/machinefabric/capdag-go v1.723.72
 "#,
                 executable: false,
             },
@@ -882,7 +882,7 @@ stdin and emits `positive`, `neutral`, or `negative`.
 ```bash
 # 1. Build the entry the host launches:
 go mod tidy
-go build -buildvcs=false -o __CARTRIDGE_NAME__ .
+go build -buildvcs=false .
 
 # 2. Install this cartridge under the local `dev` slug:
 capdag dev install
@@ -892,7 +892,7 @@ echo "I love this" | capdag run '[in -> __CARTRIDGE_NAME__ -> out]' -
 # => positive
 
 # 4. Edit the labels or the peer cap in cartridge.go, then re-run steps 1-2:
-go build -buildvcs=false -o __CARTRIDGE_NAME__ . && capdag dev install
+go build -buildvcs=false . && capdag dev install
 ```
 
 Unlike the Python cartridge, the entry here is a COMPILED binary, so an edit
@@ -921,6 +921,7 @@ with a published cap.
             StubFile {
                 dest: r#".gitignore"#,
                 contents: r#"__CARTRIDGE_NAME__
+__CARTRIDGE_NAME__.exe
 cartridge.json
 "#,
                 executable: false,
@@ -1103,7 +1104,7 @@ func buildManifest() -> Manifest {
 
     return Manifest(
         name: "__CARTRIDGE_NAME__",
-        version: "1.262.2861",
+        version: "1.263.2873",
         channel: "nightly",   // 'nightly' or 'release'; nightly for dev.
         registryURL: nil,     // nil => dev cartridge (installed locally).
         description: "Classify a piece of text as positive, neutral, or negative.",
@@ -1137,7 +1138,7 @@ let package = Package(
         .macOS(.v13)
     ],
     dependencies: [
-        .package(url: "https://github.com/machinefabric/capdag-objc.git", from: "1.797.49"),
+        .package(url: "https://github.com/machinefabric/capdag-objc.git", from: "1.806.90"),
         .package(url: "https://github.com/jowharshamshiri/ops-objc.git", from: "2.0.0"),
     ],
     targets: [
