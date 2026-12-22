@@ -64,7 +64,7 @@ use crate::planner::live_cap_fab::{LiveCapFab, ReachableTargetInfo, Strand};
 use crate::planner::plan_space::PlanError;
 use crate::urn::media_urn::MediaUrn;
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 use tokio::io::{BufReader, BufWriter};
@@ -1140,34 +1140,6 @@ pub struct RelaySwitch {
     live_cap_fab: Arc<LiveCapFabKeeper>,
     /// Unified registry, which the LiveCapFab is rebuilt from.
     fabric_registry: Arc<FabricRegistry>,
-    /// Number of masters this engine intends to register at startup.
-    /// `all_masters_ready` only returns true once `masters.len() >=
-    /// expected_master_count` AND every connected master is ready —
-    /// this prevents a premature "ready" signal during boot when the
-    /// external-cartridges master is still spawning cartridges (and, in
-    /// Website, before the XPC-service relay has connected).
-    ///
-    /// Counts the cardinality slots the engine wires up at startup. The
-    /// engine hosts no in-process cartridges, so there is no internal slot:
-    ///   - MAS edition (1 slot):
-    ///     * `MASTER_ID_EXTERNAL` — engine-spawned external cartridges
-    ///       (every cartridge ships embedded as an external cartridge
-    ///       in MAS; there is no XPC-service slot)
-    ///   - Website edition (2 slots):
-    ///     * `MASTER_ID_EXTERNAL`
-    ///     * `MASTER_ID_XPC_SERVICE` — the host XPC service
-    ///       managing installed cartridges
-    ///
-    /// Reattach via [`add_master`]'s id-keyed lookup keeps the slot
-    /// COUNT stable across reconnects — a dead slot is reattached
-    /// in place, never accumulating zombies.
-    ///
-    /// Set once via `set_expected_master_count` shortly after
-    /// construction (RelaySwitch ctor doesn't take it because the
-    /// caller decides the count from edition + cartridge discovery).
-    /// Atomic so reads from the readiness predicate don't need to
-    /// take the masters lock.
-    expected_master_count: AtomicUsize,
     /// Stop flag for the persistent background drain pump and the
     /// runtime identity-probe driver. Set by `Drop` so both tasks
     /// exit on their next iteration.
@@ -1490,13 +1462,6 @@ impl RelaySwitch {
             xid_counter,
             live_cap_fab,
             fabric_registry,
-            // Default 0 — readiness predicate returns false until
-            // the engine calls `set_expected_master_count` after
-            // it knows how many masters it intends to register.
-            // Without that explicit declaration we'd have no way to
-            // distinguish "still booting, more masters coming" from
-            // "no more masters expected; ready".
-            expected_master_count: AtomicUsize::new(0),
             background_pump_stop: Arc::new(AtomicBool::new(false)),
             background_pump_handle: std::sync::Mutex::new(Vec::new()),
             pending_identity_probes_tx: probes_tx,
@@ -2000,21 +1965,6 @@ impl RelaySwitch {
             .count()
     }
 
-    /// Declare how many RelayMasters this engine intends to register
-    /// at startup. The readiness predicate (`all_masters_ready`) only
-    /// returns true once `masters.len() >= expected` AND every
-    /// connected master is ready. Without this an engine that has
-    /// only finished registering its internal master would falsely
-    /// report ready before the external-cartridges master finished
-    /// spawning + HELLO + cap-probing its cartridges.
-    ///
-    /// Both editions expect 2 masters (internal + external/XPC).
-    /// Set once at engine boot from the same call site that registers
-    /// the cartridges.
-    pub fn set_expected_master_count(&self, expected: usize) {
-        self.expected_master_count.store(expected, Ordering::SeqCst);
-    }
-
     /// Wait until a master advertises a cap that is dispatchable for
     /// the given request URN, or until `timeout` elapses. Returns the
     /// master index on success, or `None` on timeout.
@@ -2075,54 +2025,6 @@ impl RelaySwitch {
             }
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
-    }
-
-    /// True when:
-    ///   1. The number of connected masters is at least
-    ///      `expected_master_count` (declared via
-    ///      `set_expected_master_count`), AND
-    ///   2. Every connected master is healthy.
-    ///
-    /// **Cap-set non-emptiness is intentionally NOT required.** A
-    /// master can be healthy and connected with zero caps while its
-    /// cartridges are still inspecting / verifying — see
-    /// `macfloom/docs/cartridge state machine.md`. Tying readiness
-    /// to caps would mean the splash screen waits for every cartridge
-    /// to clear inspection + verification, which can take many seconds
-    /// for large model cartridges + slow registry fetches. Caps
-    /// register incrementally as cartridges progress to `Operational`;
-    /// the dispatch table grows under the engine over time.
-    ///
-    /// Editions differ only in the expected master count (see
-    /// `set_expected_master_count`). The engine hosts no in-process
-    /// cartridges, so there is no internal-cartridges slot:
-    ///   - WEBSITE: 2 (engine external-cartridges, XPC service).
-    ///   - MAS: 1 (engine external-cartridges — no XPC service).
-    ///
-    /// The host app polls this through the engine's
-    /// `HealthStatus.cartridges_ready` field to flip its own
-    /// readiness gate from `.configuring` to `.ready`. The name of
-    /// that field is historical — what it actually signals is "all
-    /// expected masters connected and healthy", which is decoupled
-    /// from any specific cartridge's lifecycle.
-    pub async fn all_masters_ready(&self) -> bool {
-        let expected = self.expected_master_count.load(Ordering::SeqCst);
-        if expected == 0 {
-            // Engine never declared an expected count — treat as
-            // not-yet-configured rather than guess. Caller bug.
-            return false;
-        }
-        let masters = self.masters.read().await;
-        if masters.len() < expected {
-            return false;
-        }
-        for master in masters.iter() {
-            // An unhealthy master is by definition not ready.
-            if !master.healthy.load(Ordering::SeqCst) {
-                return false;
-            }
-        }
-        true
     }
 
     /// Execute a cap and return a receiver for streaming response frames.
@@ -9249,161 +9151,6 @@ mod tests {
         drop(ht_exact);
         drop(st_extra);
         drop(ht_extra);
-    }
-
-    // =========================================================================
-    // all_masters_ready / set_expected_master_count
-    // =========================================================================
-    //
-    // The host's `.configuring → .ready` advance is gated on this
-    // predicate returning true, so its corner cases matter:
-    //
-    //   - Returns false when expected count is unset (default 0).
-    //     This catches the "engine forgot to declare its expected
-    //     count at boot" case — better to hang at .configuring than
-    //     to advance prematurely.
-    //
-    //   - Returns false when only some of the expected masters have
-    //     connected. This is the bug we hit live: with the internal
-    //     master alone connected (4 caps from t=0), the host saw
-    //     ready immediately, before external cartridges had spawned.
-    //
-    //   - Returns true exactly once the expected count is met AND
-    //     every connected master is healthy with non-empty caps.
-
-    /// Helper: build a switch whose constructor reads RelayNotify from
-    /// `n` slaves, each registering one cap. Returns the switch ready
-    /// for `set_expected_master_count` / `all_masters_ready` calls.
-    async fn build_switch_with_n_masters(n: usize) -> Arc<RelaySwitch> {
-        let mut engine_socks = Vec::with_capacity(n);
-        for i in 0..n {
-            let (engine_sock, slave_sock) = UnixStream::pair().unwrap();
-            engine_socks.push(engine_sock);
-            let cap = format!("cap:in=\"media:t{}\";noop;out=\"media:t{}\"", i, i);
-            tokio::spawn(async move {
-                slave_notify_with_identity(
-                    slave_sock,
-                    &serde_json::json!(["cap:effect=none", cap]),
-                    &Limits::default(),
-                )
-                .await;
-            });
-        }
-        Arc::new(
-            RelaySwitch::new(wrap_with_test_ids(engine_socks), test_fabric_registry(), test_policy())
-                .await
-                .unwrap(),
-        )
-    }
-
-    // TEST0136: All masters ready false when expected count unset
-    #[tokio::test]
-    async fn test0136_all_masters_ready_false_when_expected_count_unset() {
-        // Even with a connected, fully-RelayNotify'd master, the
-        // predicate must return false until the engine explicitly
-        // declares its expected master count via
-        // set_expected_master_count. The default-zero policy is the
-        // safety net that makes "engine boot forgot to declare its
-        // expected count" surface as a hung readiness gate rather
-        // than a false-positive ready signal.
-        let switch = build_switch_with_n_masters(1).await;
-        assert_eq!(
-            switch.all_masters_ready().await,
-            false,
-            "all_masters_ready must return false when expected_master_count is 0"
-        );
-    }
-
-    // TEST0137: All masters ready false when partially connected
-    #[tokio::test]
-    async fn test0137_all_masters_ready_false_when_partially_connected() {
-        // 1 master connected, 2 expected. This is the live regression
-        // we shipped: the internal master had caps from t=0 but the
-        // external-cartridges master was still spawning cartridges.
-        // The host saw ready immediately and the bidi never started.
-        let switch = build_switch_with_n_masters(1).await;
-        switch.set_expected_master_count(2);
-        assert_eq!(
-            switch.all_masters_ready().await,
-            false,
-            "all_masters_ready must return false until masters.len() reaches expected_master_count"
-        );
-    }
-
-    // TEST6746: All masters ready true when expectation met
-    #[tokio::test]
-    async fn test6746_all_masters_ready_true_when_expectation_met() {
-        // 2 masters connected, 2 expected, both healthy with caps —
-        // the only state where readiness should fire.
-        let switch = build_switch_with_n_masters(2).await;
-        switch.set_expected_master_count(2);
-        assert_eq!(
-            switch.all_masters_ready().await,
-            true,
-            "all_masters_ready must return true when expected count is met and every master has caps"
-        );
-    }
-
-    /// Helper: build a switch whose masters connect but RelayNotify
-    /// an EMPTY cap set. Mirrors the real-world "cartridges still
-    /// inspecting / verifying" state where the XPC master has
-    /// connected but no cartridge has reached `Operational` yet.
-    async fn build_switch_with_n_capless_masters(n: usize) -> Arc<RelaySwitch> {
-        let mut engine_socks = Vec::with_capacity(n);
-        for _ in 0..n {
-            let (engine_sock, slave_sock) = UnixStream::pair().unwrap();
-            engine_socks.push(engine_sock);
-            tokio::spawn(async move {
-                slave_notify_with_identity(slave_sock, &serde_json::json!([]), &Limits::default())
-                    .await;
-            });
-        }
-        Arc::new(
-            RelaySwitch::new(wrap_with_test_ids(engine_socks), test_fabric_registry(), test_policy())
-                .await
-                .unwrap(),
-        )
-    }
-
-    // TEST0139: All masters ready true when masters connected but capless
-    #[tokio::test]
-    async fn test0139_all_masters_ready_true_when_masters_connected_but_capless() {
-        // Cartridges in `.discovered` / `.inspecting` / `.verifying`
-        // contribute zero caps to their master's RelayNotify. The
-        // engine readiness gate must still fire so the splash screen
-        // can unblock — caps register incrementally as cartridges
-        // progress to `.operational`. See
-        // `macfloom/docs/cartridge state machine.md` and the
-        // `all_masters_ready` doc comment for the rationale. A
-        // regression that re-coupled readiness to cap-set
-        // non-emptiness would make this test fail (and would hang
-        // the splash screen on every cold start with slow
-        // cartridges).
-        let switch = build_switch_with_n_capless_masters(2).await;
-        switch.set_expected_master_count(2);
-        assert_eq!(
-            switch.all_masters_ready().await,
-            true,
-            "all_masters_ready must NOT require master.caps to be non-empty — caps register asynchronously as cartridges progress to Operational"
-        );
-    }
-
-    // TEST0140: All masters ready does not overshoot
-    #[tokio::test]
-    async fn test0140_all_masters_ready_does_not_overshoot() {
-        // 2 masters connected, 1 expected. The predicate should
-        // still report ready — the engine got more masters than it
-        // declared, which is fine; "at least expected" is the
-        // semantic. (A regression that used `==` instead of `>=`
-        // would make this case false and break edition setups where
-        // an extra master arrives later.)
-        let switch = build_switch_with_n_masters(2).await;
-        switch.set_expected_master_count(1);
-        assert_eq!(
-            switch.all_masters_ready().await,
-            true,
-            "all_masters_ready uses >= not == against expected_master_count"
-        );
     }
 
     // ============================================================
