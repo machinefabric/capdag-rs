@@ -115,6 +115,11 @@ impl StubRegistry {
         self.requests.lock().unwrap().get(path).copied().unwrap_or(0)
     }
 
+    /// Every path a request was made for.
+    pub(crate) fn requested(&self) -> Vec<String> {
+        self.requests.lock().unwrap().keys().cloned().collect()
+    }
+
     /// How many requests were made in all.
     pub(crate) fn total_requests(&self) -> usize {
         self.total.load(Ordering::SeqCst)

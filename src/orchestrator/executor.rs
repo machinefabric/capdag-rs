@@ -823,6 +823,9 @@ pub enum PeerSource {
 pub struct InstalledCartridge {
     pub version_dir: PathBuf,
     pub entry_point: PathBuf,
+    /// Why this is not the registry's newest version, when it was just
+    /// installed and is not. An install already there says nothing of it.
+    pub passed_over: Option<String>,
 }
 
 /// A cartridge a [`CartridgeManager`] hosts: a dev cartridge it was given, by
@@ -1331,7 +1334,7 @@ impl CartridgeManager {
                     bundle_sha256: None,
                 })
             }
-            CartridgeRef::Installed(InstalledCartridge { version_dir, entry_point }) => {
+            CartridgeRef::Installed(InstalledCartridge { version_dir, entry_point, .. }) => {
                 // A registry install records no interpreter: its entry is a program.
                 let manifest = self.discover_manifest(&entry_point, None).await?;
                 Ok(HostableCartridge {
@@ -1726,10 +1729,11 @@ impl CartridgeManager {
                 cj.registry_url
             )));
         }
-        Ok(Some(InstalledCartridge {
-            entry_point: cj.resolve_entry_point(version_dir),
-            version_dir: version_dir.clone(),
-        }))
+        let entry_point = cj.resolve_entry_point(version_dir);
+        if let Some(reason) = crate::HostSystem::current().refuses(&cj.name, &cj.version, version_dir, &entry_point) {
+            return Err(refused(reason));
+        }
+        Ok(Some(InstalledCartridge { entry_point, version_dir: version_dir.clone(), passed_over: None }))
     }
 
     /// The build of a cartridge this host installs, and its signed
@@ -1760,14 +1764,15 @@ impl CartridgeManager {
                 ),
             })?;
 
-        let platform = detect_platform();
-        let resolution =
-            cartridge_info.resolve_for_host(&platform, self.fabric_manifest_version, InstallFrom::Binary);
+        let host = crate::HostSystem::current();
+        let platform = &host.platform;
+        let resolution = cartridge_info.resolve_for_host(&host, self.fabric_manifest_version, InstallFrom::Binary);
+        let passed_over = resolution.passed_over;
         let (Some(version), Some(build)) = (resolution.resolved_version, resolution.resolved_build) else {
             // A build for this host that ships only installer packages is
             // named as such: this path installs the signed pure binary alone.
             let packaged = cartridge_info.resolve_for_host(
-                &platform,
+                &host,
                 self.fabric_manifest_version,
                 InstallFrom::Package,
             );
@@ -1805,7 +1810,7 @@ impl CartridgeManager {
             ))
         })?;
         let artifacts = Artifact::of_build(cartridge_id, binary, &build.libraries);
-        Ok((RegistryBuild { version, fabric_manifest_version: built_for }, artifacts))
+        Ok((RegistryBuild { version, fabric_manifest_version: built_for, passed_over }, artifacts))
     }
 
     /// The release keys a download from `registry_url` is verified under:
@@ -1890,6 +1895,13 @@ impl CartridgeManager {
         let registry_url = self.registry_url_required(cartridge_id)?.to_string();
         let release_keys = self.release_keys(&registry_url, cartridge_id).await?;
         let (resolved, artifacts) = self.registry_artifacts(&registry_url, cartridge_id).await?;
+        // Whoever installs it, a command or a run that needs it, is told that
+        // it is not the newest, and why.
+        let passed_over =
+            resolved.passed_over.map(|why| format!("{why}; installing {}, the newest that runs here", resolved.version));
+        if let Some(said) = &passed_over {
+            tracing::warn!("{said}");
+        }
 
         // A hidden folder at the top of the cartridges root, named for this
         // process: no host scans it (each scans `{slug}/v{N}/{channel}`), and
@@ -1958,7 +1970,7 @@ impl CartridgeManager {
         let version_dir = name_dir.join(&resolved.version);
         let entry_point = version_dir.join(&binary.installed_as);
         staging.place(&version_dir)?;
-        Ok(InstalledCartridge { version_dir, entry_point })
+        Ok(InstalledCartridge { version_dir, entry_point, passed_over })
     }
 }
 
@@ -1968,6 +1980,8 @@ impl CartridgeManager {
 struct RegistryBuild {
     version: String,
     fabric_manifest_version: u32,
+    /// Why the cartridge's newest version is not this one, when it is not.
+    passed_over: Option<String>,
 }
 
 /// One signed artifact of a registry build, as its manifest describes it: the

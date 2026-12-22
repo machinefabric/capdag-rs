@@ -21,7 +21,7 @@ use capdag::bifaci::live_feed::{StopInputsError, StopInputsOutcome};
 use capdag::cartridge_discovery::DiscoveredCartridge;
 use capdag::fabric::registry::{FabricRegistry, FabricRegistryError};
 use capdag::orchestrator::cli_session::{EmitTarget, PlannedStrand, StrandHandle, StrandReport};
-use capdag::orchestrator::executor::{BundledProvider, CartridgeAdapterGroups, HostableCartridge};
+use capdag::orchestrator::executor::{BundledProvider, CartridgeAdapterGroups, HostableCartridge, InstalledCartridge};
 use capdag::orchestrator::machine_plan::StrandPlan;
 use capdag::orchestrator::observe::{RunKey, RunObserver};
 use capdag::orchestrator::run_control::RunControl;
@@ -187,8 +187,9 @@ pub trait CartridgeStore: Send + Sync {
     /// The registry's cartridges that provide `cap_urn`, the likeliest first.
     async fn providers_of(&self, cap_urn: &str) -> Vec<String>;
 
-    /// Download, verify and install cartridge `id`: answers its entry point.
-    async fn install(&self, id: &str) -> Result<PathBuf, ExecutionError>;
+    /// Download, verify and install cartridge `id`: answers where it is, and
+    /// why it is not the registry's newest version when it is not.
+    async fn install(&self, id: &str) -> Result<InstalledCartridge, ExecutionError>;
 }
 
 /// The host of one command's runs: their cartridges started, the strands run

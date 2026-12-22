@@ -246,6 +246,18 @@
     "renamed": false
   },
   {
+    "lean_name": "CapDAG.Registry.Install.Passed",
+    "kind": "type",
+    "rust_path": "registry::install::Passed",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Runs.Glibc",
+    "kind": "type",
+    "rust_path": "registry::runs::Glibc",
+    "renamed": false
+  },
+  {
     "lean_name": "CapDAG.RouteKey",
     "kind": "type",
     "rust_path": "RouteKey",
@@ -843,6 +855,12 @@
     "lean_name": "CapDAG.Registry.Install.resolve",
     "kind": "function",
     "rust_path": "registry::install::resolve",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Runs.runs",
+    "kind": "function",
+    "rust_path": "registry::runs::runs",
     "renamed": false
   },
   {
@@ -2010,6 +2028,12 @@
     "renamed": false
   },
   {
+    "lean_name": "CapDAG.Registry.Install.Build.needs",
+    "kind": "field",
+    "rust_path": "registry::install::Build.needs",
+    "renamed": false
+  },
+  {
     "lean_name": "CapDAG.Registry.Install.Choice.current",
     "kind": "constructor",
     "rust_path": "registry::install::Choice::Current",
@@ -2031,6 +2055,30 @@
     "lean_name": "CapDAG.Registry.Install.Choice.outdated.version",
     "kind": "field",
     "rust_path": "registry::install::Choice::Outdated.version",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.Choice.outdated.why",
+    "kind": "field",
+    "rust_path": "registry::install::Choice::Outdated.why",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.Choice.needsNewer",
+    "kind": "constructor",
+    "rust_path": "registry::install::Choice::NeedsNewer",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.Choice.needsNewer.version",
+    "kind": "field",
+    "rust_path": "registry::install::Choice::NeedsNewer.version",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.Choice.needsNewer.glibc",
+    "kind": "field",
+    "rust_path": "registry::install::Choice::NeedsNewer.glibc",
     "renamed": false
   },
   {
@@ -2067,6 +2115,48 @@
     "lean_name": "CapDAG.Registry.Install.Listed.builds",
     "kind": "field",
     "rust_path": "registry::install::Listed.builds",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.Passed.noBuild",
+    "kind": "constructor",
+    "rust_path": "registry::install::Passed::NoBuild",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.Passed.needs",
+    "kind": "constructor",
+    "rust_path": "registry::install::Passed::Needs",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Install.Passed.needs.glibc",
+    "kind": "field",
+    "rust_path": "registry::install::Passed::Needs.glibc",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Runs.Glibc.mk",
+    "kind": "constructor",
+    "rust_path": "registry::runs::Glibc",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Runs.Glibc.major",
+    "kind": "field",
+    "rust_path": "registry::runs::Glibc.major",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Runs.Glibc.minor",
+    "kind": "field",
+    "rust_path": "registry::runs::Glibc.minor",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Runs.Glibc.patch",
+    "kind": "field",
+    "rust_path": "registry::runs::Glibc.patch",
     "renamed": false
   },
   {

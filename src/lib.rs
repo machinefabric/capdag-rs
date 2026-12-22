@@ -214,6 +214,7 @@ pub use bifaci::cartridge_repo::{
     CartridgeRepoError, CartridgeSuggestion, CartridgeVersionData, CompatStatus, InstallFrom,
     CARTRIDGE_REGISTRY_SCHEMA_VERSION,
 };
+pub use bifaci::system::{GlibcVersion, HostSystem};
 pub use ops_rs::{DryContext, Op, OpError, OpMetadata, OpResult, WetContext};
 
 // CartridgeHost is the primary API for host-side cartridge communication (async/tokio-native)

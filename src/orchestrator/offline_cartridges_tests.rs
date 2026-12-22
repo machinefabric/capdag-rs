@@ -43,6 +43,11 @@ struct Published {
 
 impl Published {
     async fn start() -> Published {
+        Self::start_with(|_| ()).await
+    }
+
+    /// A registry whose entry for [`ID`] `change` has made what it is.
+    async fn start_with(change: impl FnOnce(&mut CartridgeRegistryEntry)) -> Published {
         let line = Line::current();
         let served: Arc<Mutex<HashMap<String, Vec<u8>>>> = Arc::new(Mutex::new(HashMap::new()));
         let down = Arc::new(AtomicBool::new(false));
@@ -74,7 +79,7 @@ impl Published {
             "not_after": null,
         }));
         let binary = b"#!/bin/sh\necho testcart\n".to_vec();
-        let manifest = manifest(&line, &anchor, &format!("{}/bin", stub.anchor), &binary);
+        let manifest = manifest(&line, &anchor, &format!("{}/bin", stub.anchor), &binary, change);
         let signature = line.sign(&manifest);
         {
             let mut table = served.lock().unwrap();
@@ -123,12 +128,19 @@ impl Published {
 }
 
 /// The registry's manifest: [`ID`] at [`VERSION`], its binary at `binary_url`.
-fn manifest(line: &Line, anchor: &str, binary_url: &str, binary: &[u8]) -> Vec<u8> {
+fn manifest(
+    line: &Line,
+    anchor: &str,
+    binary_url: &str,
+    binary: &[u8],
+    change: impl FnOnce(&mut CartridgeRegistryEntry),
+) -> Vec<u8> {
     use sha2::{Digest, Sha256};
     let sha256 = format!("{:x}", Sha256::digest(binary));
     let build = CartridgeBuild {
         platform: detect_platform(),
         fabric_manifest_version: Some(crate::FABRIC_MANIFEST_VERSION),
+        glibc: cfg!(target_os = "linux").then(|| crate::GlibcVersion::new(2, 2)),
         packages: Some(vec![CartridgeDistributionInfo {
             name: format!("{ID}-{VERSION}.tar.gz"),
             sha256: sha256.clone(),
@@ -145,7 +157,7 @@ fn manifest(line: &Line, anchor: &str, binary_url: &str, binary: &[u8]) -> Vec<u
         }),
         libraries: Vec::new(),
     };
-    let entry = CartridgeRegistryEntry {
+    let mut entry = CartridgeRegistryEntry {
         name: ID.to_string(),
         description: "A cartridge of the test registry".to_string(),
         author: "Tests".to_string(),
@@ -167,6 +179,7 @@ fn manifest(line: &Line, anchor: &str, binary_url: &str, binary: &[u8]) -> Vec<u
             },
         )]),
     };
+    change(&mut entry);
     let registry = CartridgeRegistry {
         schema_version: crate::CARTRIDGE_REGISTRY_SCHEMA_VERSION.to_string(),
         registry_version: crate::CARTRIDGE_REGISTRY_VERSION,
@@ -338,4 +351,106 @@ async fn test8538_a_kept_manifest_its_signature_does_not_sign_is_refused() {
     let error = manager.init().await.unwrap_err();
     assert!(error.to_string().contains("kept on this machine cannot be used"), "{error}");
     assert!(error.to_string().contains("signature chain verification FAILED"), "{error}");
+}
+
+/// A newer version than [`VERSION`], whose build asks for a glibc no system
+/// has, listed as the latest.
+#[cfg(target_os = "linux")]
+fn a_newer_version_no_system_runs(entry: &mut CartridgeRegistryEntry) {
+    let mut newer = entry.versions[VERSION].clone();
+    newer.builds[0].glibc = Some("99.1".parse().unwrap());
+    entry.versions.insert("2.0.0".to_string(), newer);
+    entry.latest_version = "2.0.0".to_string();
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn this_glibc() -> crate::GlibcVersion {
+    crate::HostSystem::current().glibc.expect("this system's glibc")
+}
+
+// TEST8572: a cartridge whose binary needs a newer glibc than this system has
+// is refused before anything of it is downloaded, naming the cartridge, the
+// glibc it needs and the one the system has, and leaves nothing installed for
+// a later command to find
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[tokio::test]
+async fn test8572_a_cartridge_needing_a_newer_glibc_is_refused_before_it_is_downloaded() {
+    let published = Published::start_with(|entry| {
+        a_newer_version_no_system_runs(entry);
+        entry.versions.remove(VERSION);
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut manager = published.manager(dir.path());
+    manager.init().await.expect("the signed registry syncs");
+    let error = manager.get_cartridge_path(ID).await.expect_err("no system runs it").to_string();
+    assert!(
+        error.contains(&format!("{ID} 2.0.0 needs glibc 99.1 and this system has {}", this_glibc())),
+        "{error}"
+    );
+    let asked = published.stub.requested();
+    assert!(!asked.iter().any(|path| path.starts_with("/bin")), "the binary was asked for: {asked:?}");
+    assert!(!published.version_dir(dir.path(), "2.0.0").parent().unwrap().exists(), "something was installed");
+}
+
+// TEST8573: when the newest version needs a newer glibc than this system has,
+// the newest that runs is installed, and what installed it is told why it is
+// not the newest; an install already there says nothing of it again
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[tokio::test]
+async fn test8573_an_older_version_that_runs_is_installed_and_said() {
+    let published = Published::start_with(a_newer_version_no_system_runs).await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut manager = published.manager(dir.path());
+    manager.init().await.expect("the signed registry syncs");
+    let first = manager.installed_cartridge(ID).await.expect("the older version installs");
+    assert_eq!(first.version_dir, published.version_dir(dir.path(), VERSION));
+    assert_eq!(
+        first.passed_over,
+        Some(format!(
+            "{ID} 2.0.0, the newest, needs glibc 99.1 and this system has {}; installing {VERSION}, the newest that \
+             runs here",
+            this_glibc()
+        ))
+    );
+    let again = manager.installed_cartridge(ID).await.expect("the installed version runs");
+    assert_eq!((again.version_dir, again.passed_over), (first.version_dir, None));
+}
+
+// TEST8574: an installed cartridge this system cannot start is refused from its
+// own files, by a run and by the roster alike, naming the glibc it needs, and
+// is never started to find that out: the roster's refusal is not a failed
+// handshake, and carries nothing the loader said
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[tokio::test]
+async fn test8574_an_installed_cartridge_this_system_cannot_start_is_not_started() {
+    use crate::cartridge_discovery::{discover_cartridges, DiscoveredCartridge, DiscoveryIdentity};
+    let published = Published::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = installed(&published, dir.path()).await;
+    fs::write(&path, crate::bifaci::system::tests::program_needing("GLIBC_2.2.5", "GLIBC_9.2.5")).unwrap();
+    let needs = format!("{ID} {VERSION} needs glibc 9.2.5 and this system has {}", this_glibc());
+
+    let mut manager = published.manager(dir.path());
+    manager.init().await.expect("the signed registry syncs");
+    let error = manager.get_cartridge_path(ID).await.expect_err("it cannot start");
+    assert_eq!(error.refused_cartridge().map(|(id, _)| id), Some(ID), "{error}");
+    assert!(error.to_string().contains(&needs), "{error}");
+
+    let identity = DiscoveryIdentity {
+        channel: CartridgeChannel::Release,
+        registry_url: Some(published.anchor.clone()),
+        fabric_manifest_version: crate::FABRIC_MANIFEST_VERSION,
+        cartridge_registry_version: crate::CARTRIDGE_REGISTRY_VERSION,
+        signing_environment: Some("prod".to_string()),
+        charter_trust: published.line.charter_trust(),
+        now_unix: mg_srel::unix_now(),
+        bundle: crate::bifaci::bundle_manifest::BundleProof::none("no bundle"),
+    };
+    let roster = discover_cartridges(dir.path(), &identity).await.unwrap();
+    let [DiscoveredCartridge::Incompatible { id, error, .. }] = roster.as_slice() else {
+        panic!("the one installed cartridge, refused: {roster:?}");
+    };
+    assert_eq!((id.as_str(), error.kind), (ID, crate::bifaci::relay_switch::CartridgeAttachmentErrorKind::Incompatible));
+    assert!(error.message.starts_with(&needs) && !error.message.contains("GLIBC_"), "{}", error.message);
 }

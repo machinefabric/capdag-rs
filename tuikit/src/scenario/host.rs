@@ -17,7 +17,7 @@ use capdag::bifaci::live_feed::{StopInputsError, StopInputsOutcome};
 use capdag::bifaci::relay_switch::{CartridgeAttachmentError, CartridgeAttachmentErrorKind};
 use capdag::cartridge_discovery::DiscoveredCartridge;
 use capdag::orchestrator::cli_session::{emit_strand, EmitTarget, PlannedStrand, StrandHandle, StrandReport};
-use capdag::orchestrator::executor::{BundledProvider, CartridgeAdapterGroups, HostableCartridge};
+use capdag::orchestrator::executor::{BundledProvider, CartridgeAdapterGroups, HostableCartridge, InstalledCartridge};
 use capdag::orchestrator::machine_plan::StrandPlan;
 use capdag::orchestrator::observe::{RunKey, RunObserver};
 use capdag::orchestrator::run_control::RunControl;
@@ -495,14 +495,18 @@ impl CartridgeStore for ScenarioStore {
             .collect()
     }
 
-    async fn install(&self, id: &str) -> Result<PathBuf, ExecutionError> {
+    async fn install(&self, id: &str) -> Result<InstalledCartridge, ExecutionError> {
         let (cartridge, _, entry) = self
             .cartridges
             .iter()
             .find(|(cartridge, _, _)| cartridge.id == id)
             .ok_or_else(|| ExecutionError::CartridgeDownloadFailed(format!("the registry has no cartridge {id}")))?;
         tokio::time::sleep(Duration::from_secs_f64(cartridge.install_ms as f64 / 1000.0 / self.speed)).await;
-        Ok(entry.clone())
+        Ok(InstalledCartridge {
+            version_dir: entry.parent().expect("an entry point is in its version's folder").to_path_buf(),
+            entry_point: entry.clone(),
+            passed_over: cartridge.passed_over.clone(),
+        })
     }
 }
 

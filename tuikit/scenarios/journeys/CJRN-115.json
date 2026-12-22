@@ -1,0 +1,17 @@
+{
+  "title": "Installing a version that is not the newest records why",
+  "world": "ordinary",
+  "args": ["cartridge", "install", "pixelcartridge"],
+  "modes": {
+    "json": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "\"id\":\"pixelcartridge\"",
+          "\"passed_over\":\"pixelcartridge 0.5.0, the newest, needs glibc 2.43 and this system has 2.41; installing 0.4.0, the newest that runs here\"",
+          "\"state\":\"installed\""
+        ]
+      }
+    }
+  }
+}

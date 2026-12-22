@@ -159,7 +159,9 @@ pub struct MasterHealthStatus {
 #[serde(rename_all = "snake_case")]
 pub enum CartridgeAttachmentErrorKind {
     /// Manifest parsed but violates the cartridge schema (missing required
-    /// CAP_IDENTITY, min_app_version not met, old-format cap_groups, etc.).
+    /// CAP_IDENTITY, min_app_version not met, old-format cap_groups, etc.),
+    /// or the cartridge needs more than this system has (a newer glibc,
+    /// another architecture).
     Incompatible,
     /// cartridge.json or HELLO manifest failed to parse as JSON, or lacked
     /// required top-level fields.

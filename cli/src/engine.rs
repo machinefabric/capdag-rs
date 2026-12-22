@@ -14,7 +14,7 @@ use capdag::fabric::registry::{FabricRegistry, FabricRegistryError, RegistryConf
 use capdag::input_resolver::{CartridgeAdapterInvoker, RelaySwitchAdapterInvoker};
 use capdag::orchestrator::cli_runtime::{CliRuntime, RegistryReach};
 use capdag::orchestrator::cli_session::{finish_strand, spawn_strand, EmitTarget, PlannedStrand, StrandHandle, StrandReport};
-use capdag::orchestrator::executor::{BundledProvider, CartridgeAdapterGroups, CartridgeManager, HostableCartridge};
+use capdag::orchestrator::executor::{BundledProvider, CartridgeAdapterGroups, CartridgeManager, HostableCartridge, InstalledCartridge};
 use capdag::orchestrator::machine_plan::StrandPlan;
 use capdag::orchestrator::observe::{RunKey, RunObserver};
 use capdag::orchestrator::run_control::RunControl;
@@ -431,8 +431,8 @@ impl CartridgeStore for EngineStore {
             .collect()
     }
 
-    async fn install(&self, id: &str) -> Result<PathBuf, ExecutionError> {
-        self.manager.get_cartridge_path(id).await
+    async fn install(&self, id: &str) -> Result<InstalledCartridge, ExecutionError> {
+        self.manager.installed_cartridge(id).await
     }
 }
 

@@ -28,7 +28,7 @@ use crate::bifaci::manifest::CapManifest;
 use crate::bifaci::relay_switch::{CartridgeAttachmentError, CartridgeAttachmentErrorKind};
 use crate::CapGroup;
 use std::path::{Path, PathBuf};
-use tracing::{error, warn};
+use tracing::{error, info, warn};
 
 /// The identity a host accepts cartridges for. A cartridge whose `cartridge.json`
 /// diverges from this on channel, registry URL, registry scheme, or fabric
@@ -596,6 +596,25 @@ async fn scan_channel_root(
 
         let entry_point = cj.resolve_entry_point(version_dir);
         let interpreter = cj.interpreter_path();
+        // One this system cannot start is not started to find that out: its
+        // loader would say so on every scan. The roster says it, and what
+        // reads the roster shows it.
+        if let Some(message) = crate::HostSystem::current().refuses(&cj.name, &cj.version, version_dir, &entry_point) {
+            info!(cartridge = %version_dir.display(), reason = %message, "this system cannot start the cartridge — surfacing as incompatible");
+            discovered.push(DiscoveredCartridge::Incompatible {
+                version_dir: version_dir.clone(),
+                id: cj.name,
+                channel: cj.channel,
+                registry_url: cj.registry_url,
+                version: cj.version,
+                error: CartridgeAttachmentError {
+                    kind: CartridgeAttachmentErrorKind::Incompatible,
+                    message,
+                    detected_at_unix_seconds: detected_at,
+                },
+            });
+            continue;
+        }
         match probe_cartridge_cap_groups(&entry_point, interpreter.as_deref()).await {
             Ok(cap_groups) => {
                 discovered.push(DiscoveredCartridge::Directory {

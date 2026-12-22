@@ -13,6 +13,7 @@ use super::host::CartridgeStore;
 use super::names;
 use super::term::{emit_record, outln};
 use capdag::cartridge_discovery::DiscoveredCartridge;
+use capdag::orchestrator::executor::InstalledCartridge;
 use capdag::CapUrn;
 
 #[derive(Debug, clap::Subcommand)]
@@ -165,6 +166,9 @@ async fn list(ctx: &Ctx) -> CliResult<Exit> {
         for warning in row["warnings"].as_array().into_iter().flatten() {
             outln!("  {} {}", style.warning("warning:"), warning.as_str().unwrap_or(""));
         }
+        if state == "refused" {
+            outln!("  remove it with: capdag cartridge remove {}", row["id"].as_str().unwrap_or(""));
+        }
     }
     Ok(Exit::Ok)
 }
@@ -255,13 +259,19 @@ async fn install(ctx: &Ctx, name: &str) -> CliResult<Exit> {
         }
         (other, _) => return Err(super::ends(other).expect("a verdict other than answers ends the command")),
     };
-    let path = install_cartridge(ctx, &cartridge_id).await?;
+    let installed = install_cartridge(ctx, &cartridge_id).await?;
+    let path = installed.entry_point.display().to_string();
     if ctx.term.json {
-        emit_record(&serde_json::json!({
-            "type": "cartridge", "id": cartridge_id, "state": "installed", "path": path.display().to_string(),
-        }));
+        let mut record = serde_json::json!({
+            "type": "cartridge", "id": cartridge_id, "state": "installed", "path": path,
+        });
+        // The older version a system that cannot run the newest is given.
+        if let Some(why) = installed.passed_over {
+            record["passed_over"] = why.into();
+        }
+        emit_record(&record);
     } else {
-        outln!("{}", path.display());
+        outln!("{path}");
     }
     Ok(Exit::Ok)
 }
@@ -307,13 +317,13 @@ fn provider_choices(alias: &str, providers: &[String]) -> Vec<Choice> {
 }
 
 /// Download, verify and install cartridge `id` from the registry: answers
-/// its entry point.
-pub async fn install_cartridge(ctx: &Ctx, id: &str) -> CliResult<std::path::PathBuf> {
+/// where it is.
+pub async fn install_cartridge(ctx: &Ctx, id: &str) -> CliResult<InstalledCartridge> {
     let store = manager(ctx).await?;
     if !ctx.term.json {
         eprintln!("Installing {id}…");
     }
-    let path = store.install(id).await.map_err(|e| match e.refused_cartridge() {
+    let installed = store.install(id).await.map_err(|e| match e.refused_cartridge() {
         // An install this capdag does not use is replaced only when the
         // person removes it: installing never overwrites one silently.
         Some((refused, dir)) => super::run::refused_cartridge(refused, dir, &e),
@@ -322,7 +332,7 @@ pub async fn install_cartridge(ctx: &Ctx, id: &str) -> CliResult<std::path::Path
     if !ctx.term.json {
         eprintln!("Installed and verified {id}");
     }
-    Ok(path)
+    Ok(installed)
 }
 
 async fn remove(ctx: &Ctx, id: &str) -> CliResult<Exit> {
