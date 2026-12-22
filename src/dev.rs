@@ -288,11 +288,16 @@ pub fn stub_entry(language: &stubs_generated::StubLanguage, name: &str) -> Strin
 /// found nothing on Windows: a project that had built perfectly reported that
 /// it had no entry at all.
 pub fn stub_entry_file(language: &stubs_generated::StubLanguage, name: &str) -> String {
+    stub_entry_spelled(language, name, crate::bifaci::launch::executable_suffix())
+}
+
+/// The same entry, where a compiled one ends in `suffix`.
+fn stub_entry_spelled(language: &stubs_generated::StubLanguage, name: &str, suffix: &str) -> String {
     let entry = stub_entry(language, name);
     if Path::new(&entry).extension().is_some() {
         return entry;
     }
-    format!("{entry}{}", crate::bifaci::launch::executable_suffix())
+    format!("{entry}{suffix}")
 }
 
 /// Scaffold a new cartridge project named `name` under `parent_dir`, in
@@ -432,9 +437,15 @@ fn stub_entry_candidates_description(project_dir: &Path) -> String {
     let Ok(name) = project_name(project_dir) else {
         return "the entry of each supported language".to_string();
     };
+    entry_candidates(&name, crate::bifaci::launch::executable_suffix())
+}
+
+/// Each language's entry for a project named `name`, spelled as it is looked
+/// for where a compiled program ends in `suffix`.
+fn entry_candidates(name: &str, suffix: &str) -> String {
     stub_languages()
         .iter()
-        .map(|l| format!("{} ({})", stub_entry(l, &name), l.display))
+        .map(|l| format!("{} ({})", stub_entry_spelled(l, name, suffix), l.display))
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -1190,9 +1201,26 @@ mod tests {
         let text = err.to_string();
         assert!(text.contains(&project.display().to_string()), "{text}");
         for language in stub_languages() {
-            assert!(text.contains(&stub_entry(language, "tagger")), "{} is not named: {text}", language.display);
+            let named = format!("{} ({})", stub_entry_file(language, "tagger"), language.display);
+            assert!(text.contains(&named), "{named} is not named: {text}");
         }
         assert!(text.contains("`capdag dev new`"), "{text}");
+    }
+
+    // TEST7456: the entries a refusal names are the files that are looked for.
+    // On Windows a compiled entry is `<name>.exe`: naming `<name>` there sent a
+    // developer to a file that was in the folder all along. A script's entry
+    // is the same everywhere.
+    #[test]
+    fn test7456_the_entries_named_on_windows_are_the_exe_files_looked_for() {
+        assert_eq!(
+            entry_candidates("tagger", ".exe"),
+            "cartridge.py (Python), target/release/tagger.exe (Rust), tagger.exe (Go), .build/release/tagger.exe (Swift)"
+        );
+        assert_eq!(
+            entry_candidates("tagger", ""),
+            "cartridge.py (Python), target/release/tagger (Rust), tagger (Go), .build/release/tagger (Swift)"
+        );
     }
 
     /// The `cartridge.json` a dev install wrote into `version_dir`.
