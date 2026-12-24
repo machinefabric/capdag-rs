@@ -61,7 +61,7 @@ fn hostable(entry: PathBuf, declared_too: Option<&str>) -> HostableCartridge {
     if let Some(urn) = declared_too {
         cap_groups.push(CapGroup {
             name: "declared-only".to_string(),
-            caps: vec![Cap::new(cap(urn), "Declared only".to_string(), Vec::new())],
+            caps: vec![Cap::new(cap(urn), "Declared only".to_string(), vec!["declared-only".to_string()])],
             adapter_urns: Vec::new(),
         });
     }

@@ -492,6 +492,21 @@ pub(crate) const IDENTITY_PROBE_TIMEOUT: std::time::Duration = std::time::Durati
     crate::bifaci::host_runtime::CARTRIDGE_START_TIMEOUT.as_secs() + IDENTITY_PROBE_ANSWER_TIMEOUT.as_secs(),
 );
 
+/// What a master's host has said of what it holds since its connection
+/// attached: the RelayNotify the switch last read from it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum HostSaid {
+    /// No RelayNotify yet: the switch knows only what the connection's
+    /// opening said, which for a host that has just been given its
+    /// cartridges is nothing yet.
+    Nothing,
+    /// A RelayNotify the switch applied.
+    Holdings,
+    /// A RelayNotify the switch refused, and why: the host is routed to no
+    /// more until it says what it holds in a form the switch reads.
+    Refused(String),
+}
+
 /// Why a wait for a cartridge, or for a cap, ended without it being ready to
 /// take a request ([`RelaySwitch::wait_for_cartridge`],
 /// [`RelaySwitch::wait_for_cap`]). Each is known as soon as it holds, except
@@ -855,11 +870,9 @@ struct MasterConnection {
     /// been written to `healthy` and `last_error`, so a waiter that sees it
     /// clear sees that outcome.
     probe_pending: AtomicBool,
-    /// Whether a RelayNotify has come from this connection's host since it
-    /// attached: until one has, the switch knows only what the connection's
-    /// opening said, which for a host that has just been given its cartridges
-    /// is nothing yet.
-    heard_from_host: AtomicBool,
+    /// What this connection's host has said of what it holds since it
+    /// attached ([`HostSaid`]).
+    host_said: std::sync::Mutex<HostSaid>,
     /// The caps each cartridge of this master has declared, by its identity,
     /// kept when a later RelayNotify reports it failed (a failed cartridge's
     /// record carries no cap groups): what lets a wait for a cap name the
@@ -1489,7 +1502,7 @@ impl RelaySwitch {
                 host_protocol_stats: RwLock::new(payload.host_protocol_stats),
                 healthy: AtomicBool::new(true),
                 probe_pending: AtomicBool::new(false),
-                heard_from_host: AtomicBool::new(false),
+                host_said: std::sync::Mutex::new(HostSaid::Nothing),
                 reader_handle: Mutex::new(None), // Spawned in phase 2
                 connected_at: std::sync::Mutex::new(Instant::now()),
                 last_error: RwLock::new(None),
@@ -2058,12 +2071,15 @@ impl RelaySwitch {
     }
 
     /// Wait until the host behind master `master_idx` has said what it holds:
-    /// a RelayNotify of its own has been applied, or its connection has ended.
-    /// A host given its cartridges as it is attached says so in its first
-    /// RelayNotify, which comes after the connection's opening; until it has,
-    /// no question about its cartridges or caps has an answer. Both outcomes
-    /// are certain to come — the host sends its RelayNotify as it starts, and
-    /// a host that ends closes its connection — so this has no clock.
+    /// a RelayNotify of its own has been applied, or refused, or its
+    /// connection has ended. A host given its cartridges as it is attached
+    /// says so in its first RelayNotify, which comes after the connection's
+    /// opening; until it has, no question about its cartridges or caps has an
+    /// answer. One of these is certain to come — the host sends its
+    /// RelayNotify as it starts, the switch applies or refuses each it reads,
+    /// and a host that ends closes its connection — so this has no clock. A
+    /// refused RelayNotify ends the wait with
+    /// [`HostFailed`](NotReady::HostFailed) and the switch's reason.
     pub async fn wait_for_host(&self, master_idx: usize) -> Result<(), NotReady> {
         loop {
             {
@@ -2072,8 +2088,13 @@ impl RelaySwitch {
                     host: format!("#{master_idx}"),
                     reason: format!("the switch has no master {master_idx}"),
                 })?;
-                if master.heard_from_host.load(Ordering::SeqCst) {
-                    return Ok(());
+                let said = master.host_said.lock().expect("host_said is never poisoned").clone();
+                match said {
+                    HostSaid::Nothing => {}
+                    HostSaid::Holdings => return Ok(()),
+                    HostSaid::Refused(reason) => {
+                        return Err(NotReady::HostFailed { host: master.id.clone(), reason });
+                    }
                 }
                 let ended = master.reader_handle.lock().await.as_ref().is_none_or(|h| h.is_finished());
                 if ended {
@@ -3623,7 +3644,7 @@ impl RelaySwitch {
                     host_protocol_stats: RwLock::new(payload.host_protocol_stats),
                     healthy: AtomicBool::new(healthy_at_register),
                     probe_pending: AtomicBool::new(false),
-                    heard_from_host: AtomicBool::new(false),
+                    host_said: std::sync::Mutex::new(HostSaid::Nothing),
                     reader_handle: Mutex::new(Some(reader_handle)),
                     connected_at: std::sync::Mutex::new(Instant::now()),
                     last_error: RwLock::new(identity_failure.clone()),
@@ -3660,7 +3681,7 @@ impl RelaySwitch {
                 *slot.host_protocol_stats.write().await = payload.host_protocol_stats;
                 slot.healthy.store(healthy_at_register, Ordering::SeqCst);
                 slot.probe_pending.store(false, Ordering::SeqCst);
-                slot.heard_from_host.store(false, Ordering::SeqCst);
+                *slot.host_said.lock().expect("host_said is never poisoned") = HostSaid::Nothing;
                 *slot.last_error.write().await = identity_failure.clone();
                 *slot.retirement.lock().expect("retirement mutex poisoned") = retirement;
                 {
@@ -4713,6 +4734,8 @@ impl RelaySwitch {
                                     let refused = notify_refused(&format!("master '{}'", master.id), malformed);
                                     master.healthy.store(false, Ordering::SeqCst);
                                     *master.last_error.write().await = Some(refused.to_string());
+                                    *master.host_said.lock().expect("host_said is never poisoned") =
+                                        HostSaid::Refused(refused.to_string());
                                     refused
                                 }
                                 None => notify_refused(&format!("master {source_idx}"), malformed),
@@ -4772,7 +4795,7 @@ impl RelaySwitch {
                                     .to_string(),
                             );
                         }
-                        master.heard_from_host.store(true, Ordering::SeqCst);
+                        *master.host_said.lock().expect("host_said is never poisoned") = HostSaid::Holdings;
                     }
                 }
 
@@ -8042,6 +8065,46 @@ mod tests {
             masters[0].healthy.load(Ordering::SeqCst),
             "master must be marked healthy after a successful runtime identity probe"
         );
+    }
+
+    // TEST8178: A host whose RelayNotify the switch refuses has said what it
+    // holds, in a form the switch cannot read: a wait for the host ends with
+    // the host failed and the switch's reason, at once, rather than waiting
+    // on a RelayNotify the switch would apply.
+    #[tokio::test]
+    async fn test8178_a_wait_for_a_host_ends_when_its_relay_notify_is_refused() {
+        use crate::standard::caps::CAP_IDENTITY;
+        const SERVED: &str = "cap:in=\"media:void\";served;out=\"media:void\"";
+        let (engine_sock, slave_sock) = UnixStream::pair().unwrap();
+        // The host stays connected: its connection ending would end the wait
+        // on its own.
+        tokio::spawn(async move {
+            let _connection =
+                slave_notify_with_identity(slave_sock, &serde_json::json!([CAP_IDENTITY, SERVED]), &Limits::default())
+                    .await;
+            std::future::pending::<()>().await;
+        });
+        let switch = RelaySwitch::new(wrap_with_test_ids(vec![engine_sock]), test_fabric_registry(), test_policy())
+            .await
+            .unwrap();
+
+        // A cap without an alias, which a RelayNotify must give every cap.
+        let mut refused = one_cartridge_notify_payload(&serde_json::json!([CAP_IDENTITY, SERVED]));
+        refused["installed_cartridges"][0]["cap_groups"][0]["caps"][1]["aliases"] = serde_json::json!([]);
+        switch
+            .handle_master_frame(0, Frame::relay_notify(&serde_json::to_vec(&refused).unwrap(), &Limits::default()))
+            .await
+            .expect_err("a RelayNotify with a cap that has no alias is refused");
+
+        let waited = tokio::time::timeout(std::time::Duration::from_secs(5), switch.wait_for_host(0))
+            .await
+            .expect("the wait ends once the host's RelayNotify is refused");
+        match waited {
+            Err(NotReady::HostFailed { reason, .. }) => {
+                assert!(reason.contains("must declare at least one alias"), "the switch's reason is given: {reason}")
+            }
+            other => panic!("a host whose RelayNotify is refused has failed, not {other:?}"),
+        }
     }
 
     // TEST1715: a runtime identity probe whose answer comes after longer than
