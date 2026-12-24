@@ -114,11 +114,15 @@ pub async fn dev(ctx: &Ctx, command: Command) -> CliResult<Exit> {
             let hash = capdag::hash_cartridge_directory(&dir).map_err(|e| {
                 CliError::failed(format!("{} could not be hashed", dir.display())).context(e.to_string())
             })?;
-            outln!("{hash}");
+            if ctx.term.json {
+                emit_record(&serde_json::json!({ "type": "hash", "dir": dir.display().to_string(), "hash": hash }));
+            } else {
+                outln!("{hash}");
+            }
             Ok(Exit::Ok)
         }
         Command::BundleManifest { root, environment } => bundle_manifest(ctx, &root, &environment).await,
-        Command::BundleRehash { root, environment } => bundle_rehash(&root, &environment),
+        Command::BundleRehash { root, environment } => bundle_rehash(ctx, &root, &environment),
     }
 }
 
@@ -258,8 +262,10 @@ async fn bundle_manifest(ctx: &Ctx, root: &std::path::Path, environment: &str) -
     }
     let manifest = capdag::bundle_manifest_for(environment, &asked)
         .map_err(|e| CliError::failed("the bundle manifest could not be made").context(e.to_string()))?;
-    write_bundle_manifest(root, &manifest, "recorded")?;
-    eprintln!("next: sign the cartridges for their platform, then run `capdag dev bundle-rehash` and sign what it writes");
+    write_bundle_manifest(ctx, root, &manifest, "recorded")?;
+    if !ctx.term.json {
+        eprintln!("next: sign the cartridges for their platform, then run `capdag dev bundle-rehash` and sign what it writes");
+    }
     Ok(Exit::Ok)
 }
 
@@ -267,7 +273,7 @@ async fn bundle_manifest(ctx: &Ctx, root: &std::path::Path, environment: &str) -
 /// after a step that rewrote their bytes, keeping the caps the record asked of
 /// them. Starts nothing: a cartridge signed for its platform may not start
 /// outside its app. The staged tree must be the set the record lists.
-fn bundle_rehash(root: &std::path::Path, environment: &str) -> CliResult<Exit> {
+fn bundle_rehash(ctx: &Ctx, root: &std::path::Path, environment: &str) -> CliResult<Exit> {
     let mut staged = std::collections::BTreeMap::new();
     for (key, dir) in staged_dirs(root)? {
         let record = cartridge_record(&dir)?;
@@ -290,14 +296,17 @@ fn bundle_rehash(root: &std::path::Path, environment: &str) -> CliResult<Exit> {
     }
     let manifest = capdag::bundle_manifest_rehashed(&recorded, environment, &staged)
         .map_err(|e| CliError::failed("the bundle manifest could not be hashed again").context(e.to_string()))?;
-    write_bundle_manifest(root, &manifest, "rehashed")?;
-    eprintln!("next: sign it, and put the envelope at {}", capdag::bundle_manifest_paths(root).1.display());
+    write_bundle_manifest(ctx, root, &manifest, "rehashed")?;
+    if !ctx.term.json {
+        eprintln!("next: sign it, and put the envelope at {}", capdag::bundle_manifest_paths(root).1.display());
+    }
     Ok(Exit::Ok)
 }
 
 /// Write `manifest` as `root`'s bundle manifest, say what it lists, and put its
-/// path alone on stdout, for the build to capture what to sign.
-fn write_bundle_manifest(root: &std::path::Path, manifest: &capdag::BundleManifest, done: &str) -> CliResult<()> {
+/// path alone on stdout, for the build to capture what to sign; under `--json`
+/// a `bundle_manifest` record says both.
+fn write_bundle_manifest(ctx: &Ctx, root: &std::path::Path, manifest: &capdag::BundleManifest, done: &str) -> CliResult<()> {
     let bytes = manifest
         .to_bytes()
         .map_err(|e| CliError::failed("the bundle manifest could not be written").context(e.to_string()))?;
@@ -307,6 +316,18 @@ fn write_bundle_manifest(root: &std::path::Path, manifest: &capdag::BundleManife
     // A signature of earlier bytes describes bytes that are gone: left, it
     // would be found, fail verification and read as tampering.
     let _ = std::fs::remove_file(&signature);
+    if ctx.term.json {
+        emit_record(&serde_json::json!({
+            "type": "bundle_manifest",
+            "state": done,
+            "path": path.display().to_string(),
+            "environment": manifest.environment,
+            "cartridges": manifest.cartridges.iter().map(|one| serde_json::json!({
+                "name": one.name, "version": one.version, "channel": one.channel, "sha256": one.sha256,
+            })).collect::<Vec<_>>(),
+        }));
+        return Ok(());
+    }
     eprintln!(
         "{done} {} — {} cartridge(s), environment {}",
         path.display(),

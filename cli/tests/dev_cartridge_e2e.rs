@@ -565,3 +565,66 @@ fn test8056_a_bundle_signed_for_its_platform_is_hashed_again_without_starting_a_
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+// TEST22306: under --json, `capdag dev bundle-rehash` says the manifest it
+// wrote as one `bundle_manifest` record (its state, path, environment, and
+// each cartridge with the hash of its directory as staged now) and nothing
+// else on stdout, where without --json it prints the manifest's path alone
+// for a build to capture. `bundle-manifest` writes and says its manifest the
+// same way. Nothing is started: the record is taken through the library.
+#[test]
+fn test22306_bundle_rehash_under_json_is_one_bundle_manifest_record() {
+    let tmp = tempfile::TempDir::new().expect("a scratch directory");
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let root = tmp.path().join("bundled-cartridges");
+    let fabric = capdag::FABRIC_MANIFEST_VERSION;
+    let dir = root.join(format!("dev/v{fabric}/nightly/stamper/0.1.0"));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("stamper"), "#!/bin/sh\nexit 1\n").unwrap();
+    let record = serde_json::json!({
+        "name": "stamper", "version": "0.1.0", "channel": "nightly", "registry_url": null,
+        "entry": "stamper", "installed_at": "2026-12-19T00:00:00Z", "installed_from": "bundle",
+        "fabric_manifest_version": fabric,
+    });
+    std::fs::write(dir.join("cartridge.json"), serde_json::to_vec_pretty(&record).unwrap()).unwrap();
+    let mut asked = std::collections::BTreeMap::new();
+    asked.insert(
+        ("stamper".to_string(), "0.1.0".to_string(), "nightly".to_string()),
+        capdag::AskedCartridge {
+            staged: capdag::StagedCartridge { dir: dir.clone(), fabric_manifest_version: fabric },
+            cap_groups: Vec::new(),
+        },
+    );
+    let recorded = capdag::bundle_manifest_for("dev", &asked).expect("the staged bundle is recorded");
+    let (path, _) = capdag::bundle_manifest_paths(&root);
+    std::fs::write(&path, recorded.to_bytes().unwrap()).unwrap();
+    // Signed for its platform: its bytes change.
+    std::fs::write(dir.join("stamper"), "#!/bin/sh\nexit 2\n").unwrap();
+
+    let root_arg = root.to_str().unwrap();
+    let (stdout, ok, err) =
+        run_capdag(&home, &["--json", "dev", "bundle-rehash", "--root", root_arg, "--environment", "dev"], None);
+    assert!(ok, "hashing the bundle again failed: {err}");
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.len(), 1, "one record and nothing else: {stdout}");
+    let said: serde_json::Value = serde_json::from_str(lines[0]).expect("the line is a JSON record");
+    let hash = capdag::hash_cartridge_directory(&dir).unwrap();
+    assert_ne!(recorded.cartridges[0].sha256, hash, "the staged bytes changed after the record");
+    assert_eq!(
+        said,
+        serde_json::json!({
+            "type": "bundle_manifest",
+            "state": "rehashed",
+            "path": path.display().to_string(),
+            "environment": "dev",
+            "cartridges": [{ "name": "stamper", "version": "0.1.0", "channel": "nightly", "sha256": hash }],
+        })
+    );
+    let (stdout, ok, err) = run_capdag(&home, &["--json", "dev", "hash-dir", dir.to_str().unwrap()], None);
+    assert!(ok, "{err}");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&stdout).expect("one JSON record"),
+        serde_json::json!({ "type": "hash", "dir": dir.display().to_string(), "hash": hash })
+    );
+}

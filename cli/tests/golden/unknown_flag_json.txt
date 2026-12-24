@@ -1,0 +1,12 @@
+$ capdag caps --nope --json
+exit: 2
+--- stdout ---
+{"context":["tip: a similar argument exists: '--no-input'","Usage: capdag caps --no-input [QUERY]..."],"exit":2,"hint":"try '--help'","problem":"unexpected argument '--nope' found","type":"error"}
+--- stderr ---
+error: unexpected argument '--nope' found
+
+  tip: a similar argument exists: '--no-input'
+
+Usage: capdag caps --no-input [QUERY]...
+
+For more information, try '--help'.
