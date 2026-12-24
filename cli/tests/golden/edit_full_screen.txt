@@ -1,12 +1,78 @@
-$ capdag edit say.machine
+$ capdag edit loud.machine
 exit: 0
 --- stdout ---
 --- screen: the machine ---
- capdag edit ▸ say.machine                                                       resolves · 2 steps
-╭────────────────────────╮      ╭────────────╮      ╭────────────────────────╮      ╭────────────╮
-│ ◇ Test DAG (test-dag-… ├─────▸│ ≡ s        ├─────▸│ ◇ Test DAG (test-dag-… ├─────▸│ ≡ w        │
-╰────────────────────────╯      ╰────────────╯      ╰────────────────────────╯      ╰────────────╯
+ capdag edit ▸ loud.machine                                                      resolves · 2 steps
+   ╭──────────────────╮      ╭───────────────────────────────╮      ╭───────────────────╮
+   │ ≡ doc            ├─────▸│ ◇ Test DAG (test-dag-words)   ├─────▸│ ≡ w               ├──╮
+   │ enc=utf8 · Input │      │ words                         │      │ dag-word;enc=utf8 │  │
+   ╰──────────────────╯      ╰───────────────────────────────╯      ╰───────────────────╯  │
+                                                                                           │
+ ╭─────────────────────────────────────────────────────────────────────────────────────────╯
+ │
+ │ ╭───────────────────────────────╮      ╭─────────────────────────────╮
+ ╰▸│ ◇ Test DAG (test-dag-shout)   ├─────▸│ ≡ loud                      │
+   │ shout                         │      │ dag-shout;enc=utf8 · Output │
+   ╰───────────────────────────────╯      ╰─────────────────────────────╯
 
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ 2 steps
+ Inputs: doc
+ Outputs: loud
+
+ Focus a node or a step to inspect it.
+
+
+
+
+
+
+
+ ←↑↓→ move · A new step · e source · - detail · : commands · ? keys · q quit
+--- screen: its last step focused ---
+ capdag edit ▸ loud.machine                                                      resolves · 2 steps
+   ╭──────────────────╮      ╭───────────────────────────────╮      ╭───────────────────╮
+   │ ≡ doc            ├─────▸│ ◇ Test DAG (test-dag-words)   ├─────▸│ ≡ w               ├──╮
+   │ enc=utf8 · Input │      │ words                         │      │ dag-word;enc=utf8 │  │
+   ╰──────────────────╯      ╰───────────────────────────────╯      ╰───────────────────╯  │
+                                                                                           │
+ ╭─────────────────────────────────────────────────────────────────────────────────────────╯
+ │
+ │ ╭───────────────────────────────╮      ╭─────────────────────────────╮
+ ╰▸│ ◇ Test DAG (test-dag-shout)   ├─────▸│ ≡ loud                      │
+   │ shout                         │      │ dag-shout;enc=utf8 · Output │
+   ╰───────────────────────────────╯      ╰─────────────────────────────╯
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ Test DAG (test-dag-shout)
+ shout
+ cap:in="media:enc=utf8";out="media:dag-shout;enc=utf8";test-dag-shout
+
+ Sources
+ › w
+
+ Outputs
+   loud
+
+
+
+ ←↑→ move · A new step · d delete · r replace · i insert · s/o rewire · e source · ? keys · q quit
+--- screen: the step deleted ---
+ capdag edit ▸ loud.machine ●                                                    resolves · 1 steps
+╭──────────────────╮      ╭───────────────────────────────╮      ╭────────────────────────────╮
+│ ≡ doc            ├─────▸│ ◇ Test DAG (test-dag-words)   ├─────▸│ ≡ w                        │
+│ enc=utf8 · Input │      │ words                         │      │ dag-word;enc=utf8 · Output │
+╰──────────────────╯      ╰───────────────────────────────╯      ╰────────────────────────────╯
 
 
 
@@ -21,8 +87,8 @@ exit: 0
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────
- 2 steps
- Inputs: none
+ 1 steps
+ Inputs: doc
  Outputs: w
 
  Focus a node or a step to inspect it.
@@ -33,6 +99,6 @@ exit: 0
 
 
 
- a add · A new step · d delete · r replace · i insert · s/o rewire · u/U undo · ^S save · x run · …
+ ←↑↓→ move · A new step · u undo · ^S save · e source · - detail · : commands · ? keys · q quit
 --- screen: at the end ---
-Saved say.machine
+Saved loud.machine

@@ -411,12 +411,17 @@ static CASES: &[Case] = &[
         name: "edit_full_screen",
         mode: Mode::FullScreen,
         bound: None,
-        args: &["edit", "say.machine"],
+        args: &["edit", "loud.machine"],
         stdin: None,
         steps: &[
             Step::Wait("resolves · 2 steps"),
             Step::Look("the machine"),
-            Step::Press("u"),
+            Step::Press(RIGHT),
+            Step::Press(RIGHT),
+            Step::Look("its last step focused"),
+            Step::Press("d"),
+            Step::Wait("resolves · 1 step"),
+            Step::Look("the step deleted"),
             Step::Press(CTRL_S),
             Step::Press("q"),
         ],
@@ -1296,7 +1301,8 @@ fn test22236_edit_without_terminal() { golden("test22236_edit_without_terminal",
 #[test]
 fn test22237_view_full_screen() { golden("test22237_view_full_screen", "view_full_screen") }
 
-// TEST22238: `edit` on a terminal shows the machine, saves with Ctrl-S and quits with q.
+// TEST22238: `edit` on a terminal shows the machine, deletes its last step, saves with Ctrl-S,
+// quits with q and says what it saved.
 #[test]
 fn test22238_edit_full_screen() { golden("test22238_edit_full_screen", "edit_full_screen") }
 

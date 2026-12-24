@@ -33,7 +33,7 @@ exit: 0
 
 
 
- ←↑↓→ move · . , sources · e source · +/- detail · f fit · : commands · ? keys · q quit
+ ←↑↓→ move · e source · - detail · : commands · ? keys · q quit
 --- screen: a node focused ---
  capdag view ▸ loud.machine                                                      resolves · 2 steps
    ╭──────────────────╮      ╭───────────────────────────────╮      ╭───────────────────╮
@@ -66,7 +66,7 @@ exit: 0
 
 
 
- ←↑↓→ move · . , sources · e source · +/- detail · f fit · : commands · ? keys · q quit
+ ↓→ move · e source · - detail · : commands · ? keys · q quit
 --- screen: the next one focused ---
  capdag view ▸ loud.machine                                                      resolves · 2 steps
    ╭──────────────────╮      ╭───────────────────────────────╮      ╭───────────────────╮
@@ -99,6 +99,6 @@ exit: 0
 
 
 
- ←↑↓→ move · . , sources · e source · +/- detail · f fit · : commands · ? keys · q quit
+ ←↑→ move · e source · - detail · : commands · ? keys · q quit
 --- screen: at the end ---
 
