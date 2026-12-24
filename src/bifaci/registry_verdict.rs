@@ -250,6 +250,38 @@ impl RegistryVerdictState {
     }
 }
 
+/// A registry's host, as a person names it: its URL without the scheme.
+pub fn registry_host(url: &str) -> &str {
+    url.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/')
+}
+
+impl RegistryVerdictState {
+    /// What is wrong with the registry at `registry_url` in this state, as
+    /// one plain sentence a person reads above the state's hint
+    /// ([`RegistryRemedy::hint`]): the registry's manifest is "the list" it
+    /// gives, as the command-line documentation calls it. The wire name
+    /// stays where machines read it (`--json`, and the failure's code).
+    /// `detail` is the verdict's own detail; only an HTTP error is said with
+    /// it, since it names the address that answered and the status
+    /// ("<url> answered HTTP 404").
+    pub fn cause(self, registry_url: &str, detail: &str) -> String {
+        let host = registry_host(registry_url);
+        match self {
+            Self::Verified => format!("the list from {host} is verified"),
+            Self::Unenforced => format!("the list from {host} is used without checking its signature"),
+            Self::Pending => format!("{host} has not answered yet"),
+            Self::Offline => format!("{host} is not asked: --offline was given"),
+            Self::Unreachable => format!("{host} cannot be reached"),
+            Self::HttpError => detail.to_string(),
+            Self::Malformed => format!("the list from {host} is not one this capdag can read"),
+            Self::Unchartered => format!("{host} is not a cartridge registry capdag recognizes"),
+            Self::Unsigned => format!("the list from {host} is not signed"),
+            Self::Untrusted => format!("the list from {host} is not signed by a key capdag trusts"),
+            Self::Unverifiable => format!("the list from {host} is signed in a form this capdag cannot read"),
+        }
+    }
+}
+
 impl RegistryRemedy {
     /// The next step a command line gives for a registry with this remedy, as
     /// one clause: `None` when there is nothing to do. Every capdag command
@@ -999,6 +1031,39 @@ mod tests {
         assert_eq!(
             RegistryVerdictState::Unsigned.remedy().hint(),
             Some("run it with --offline to use only the cartridges installed before")
+        );
+    }
+
+    /// TEST24405: what is wrong with a registry is said as one plain sentence
+    /// naming its host once, never by the state's wire name, which stays for
+    /// machines; an HTTP error is said as the address that answered and its
+    /// status.
+    #[test]
+    fn test24405_each_registry_state_is_said_plainly() {
+        let url = "https://cartridges.machinefabric.com";
+        for state in RegistryVerdictState::ALL {
+            let cause = state.cause(url, "https://cartridges.machinefabric.com/v6/manifest answered HTTP 404");
+            assert!(!cause.contains('_'), "{state:?}: {cause}");
+            if state != RegistryVerdictState::Verified {
+                assert!(!cause.contains(&format!("is {}", state.wire_name())), "{state:?}: {cause}");
+            }
+            assert_eq!(cause.matches("cartridges.machinefabric.com").count(), 1, "{state:?}: {cause}");
+            assert!(!cause.contains("https://") || state == RegistryVerdictState::HttpError, "{state:?}: {cause}");
+        }
+        let said = |state: RegistryVerdictState| state.cause(url, "");
+        assert_eq!(said(RegistryVerdictState::Unreachable), "cartridges.machinefabric.com cannot be reached");
+        assert_eq!(said(RegistryVerdictState::Unsigned), "the list from cartridges.machinefabric.com is not signed");
+        assert_eq!(
+            said(RegistryVerdictState::Untrusted),
+            "the list from cartridges.machinefabric.com is not signed by a key capdag trusts"
+        );
+        assert_eq!(
+            said(RegistryVerdictState::Malformed),
+            "the list from cartridges.machinefabric.com is not one this capdag can read"
+        );
+        assert_eq!(
+            RegistryVerdictState::HttpError.cause(url, "https://cartridges.machinefabric.com/v6/manifest answered HTTP 404"),
+            "https://cartridges.machinefabric.com/v6/manifest answered HTTP 404"
         );
     }
 

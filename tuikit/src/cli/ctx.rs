@@ -268,13 +268,34 @@ pub fn host_failure(what: impl Into<String>, error: HostError) -> CliError {
         }
         HostError::Engine(detail) => CliError::failed(what).context(detail),
         HostError::Execution(error) => {
-            let said = CliError::failed(what).context(error.to_string());
+            let mut said = CliError::failed(what).context(error.to_string());
+            // Under --json the record carries the failure as the engine
+            // declared it, a registry's state by its wire name.
+            let mut failure = serde_json::json!({
+                "class": error.attribution_class().to_string(),
+                "code": error.failure_code(),
+                "message": error.failure_reason(),
+                "hint": error.failure_hint(),
+            });
+            if let Some(registry) = registry_record(&error) {
+                failure["registry"] = registry;
+            }
+            said.failure = Some(failure);
             match error.failure_hint() {
                 Some(hint) => said.hint(hint),
                 None => said,
             }
         }
     }
+}
+
+/// The cartridge registry a failure is about, for a `--json` record: its
+/// URL, its state by its wire name, and what was wrong with its answer.
+/// `None` for a failure that is not about a registry's answer.
+pub fn registry_record(error: &capdag::ExecutionError) -> Option<serde_json::Value> {
+    error
+        .failure_registry()
+        .map(|(url, state, detail)| serde_json::json!({ "url": url, "state": state.wire_name(), "detail": detail }))
 }
 
 /// Point this process at a fabric: `--fabric` first, then the environment,

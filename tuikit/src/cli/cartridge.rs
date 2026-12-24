@@ -403,10 +403,15 @@ mod tests {
             answered.render(&style),
             format!(
                 "error: the cartridge registry could not be read\n  \
-                 cartridge registry '{REGISTRY}' is http_error: {REGISTRY}/v6/manifest answered HTTP 404\n\
+                 {REGISTRY}/v6/manifest answered HTTP 404\n\
                  hint: run it again later, or with --offline to use the installed cartridges\n"
             )
         );
+        // Machines read the state by its wire name, and the failure's code.
+        let record = answered.record();
+        assert_eq!(record["failure"]["code"], "CARTRIDGE_REGISTRY_UNAVAILABLE");
+        assert_eq!(record["failure"]["registry"]["state"], "http_error");
+        assert_eq!(record["failure"]["registry"]["url"], REGISTRY);
         let blocked = install_failed(
             "pdfcartridge",
             ExecutionError::CartridgeOffline {

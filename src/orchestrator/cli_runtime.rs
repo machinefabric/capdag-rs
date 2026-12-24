@@ -1005,7 +1005,8 @@ mod registry_refusal_tests {
             let refused = registry_unreadable(CAP, &not_verified(state, detail));
             assert_eq!(refused.code, crate::EngineCode::CartridgeRegistryUnavailable.as_str());
             assert_eq!(refused.class, crate::failure::AttributionClass::Environment);
-            assert!(refused.message.contains(detail), "{state:?}: {}", refused.message);
+            let cause = state.cause("https://cartridges.example", detail);
+            assert!(refused.message.ends_with(&format!("could not be read to find one: {cause}")), "{state:?}: {}", refused.message);
             assert_eq!(refused.hint.as_deref(), Some(hint), "{state:?}");
             assert!(!hint.contains("connect"), "{state:?}: {hint}");
         }

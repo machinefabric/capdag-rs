@@ -252,11 +252,13 @@ pub enum ExecutionError {
     /// The cartridge registry this host depends on gave an answer it could
     /// not verify, or none it could read: an HTTP error, a manifest that is
     /// malformed or unsigned, a charter or signature refused. `state` says
-    /// which, and decides what a person does next
-    /// ([`RegistryRemedy::hint`](crate::bifaci::registry_verdict::RegistryRemedy::hint));
-    /// `detail` is what was wrong with the answer. A registry that gave no
-    /// answer is not this: the host goes on without the network.
-    #[error("cartridge registry '{registry_url}' is {}: {detail}", state.wire_name())]
+    /// which, and decides what is said of it and what a person does next
+    /// ([`RegistryVerdictState::cause`](crate::bifaci::registry_verdict::RegistryVerdictState::cause),
+    /// [`RegistryRemedy::hint`](crate::bifaci::registry_verdict::RegistryRemedy::hint));
+    /// `detail` is what was wrong with the answer, for machines and logs. A
+    /// registry that gave no answer is not this: the host goes on without
+    /// the network.
+    #[error("{}", state.cause(registry_url, detail))]
     RegistryNotVerified {
         registry_url: String,
         state: crate::bifaci::registry_verdict::RegistryVerdictState,
@@ -451,6 +453,21 @@ impl ExecutionError {
             ExecutionError::CartridgeOffline { .. } => Some(crate::EngineCode::CartridgeOffline.as_str()),
             ExecutionError::RegistryNotVerified { .. } => {
                 Some(crate::EngineCode::CartridgeRegistryUnavailable.as_str())
+            }
+            _ => None,
+        }
+    }
+
+    /// The cartridge registry this failure is about, when it is one whose
+    /// answer could not be used: its URL, its state and the verdict's detail,
+    /// which a `--json` record carries as the state's wire name.
+    pub fn failure_registry(
+        &self,
+    ) -> Option<(&str, crate::bifaci::registry_verdict::RegistryVerdictState, &str)> {
+        match self {
+            ExecutionError::StepFailed { source, .. } => source.failure_registry(),
+            ExecutionError::RegistryNotVerified { registry_url, state, detail } => {
+                Some((registry_url, *state, detail))
             }
             _ => None,
         }
@@ -889,11 +906,7 @@ struct DevCartridge {
     manifest: CapManifest,
 }
 
-/// A registry's host, as a person names it: its URL without the scheme or a
-/// trailing slash.
-fn registry_host(url: &str) -> &str {
-    url.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/')
-}
+use crate::bifaci::registry_verdict::registry_host;
 
 /// Manages cartridge discovery, download, and caching.
 pub struct CartridgeManager {

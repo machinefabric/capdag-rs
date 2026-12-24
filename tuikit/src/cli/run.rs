@@ -1681,6 +1681,9 @@ pub fn explain(registry: &FabricRegistry, strand: &StrandPlan, error: &Execution
         "arg_urn": error.failure_arg_urn(),
         "hint": error.failure_hint(),
     }));
+    if let (Some(failure), Some(registry)) = (cli.failure.as_mut(), super::ctx::registry_record(error)) {
+        failure["registry"] = registry;
+    }
     if let Some(arg) = error.failure_arg_urn() {
         cli = cli.context(format!("about its argument {}", unnamed.name(names::media_urn(registry, arg), arg)));
         if verbose {
