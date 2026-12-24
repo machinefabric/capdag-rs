@@ -31,7 +31,7 @@
 //! AVFoundation the same question ffmpeg asks for `default`, and record the
 //! answer's name in the stream meta.
 
-use super::devices::CameraMode;
+use super::devices::{refusal_words, CameraMode, CaptureAccess};
 use crate::bifaci::cartridge_runtime::RuntimeError;
 use std::ffi::{c_void, CStr};
 use std::os::raw::c_char;
@@ -404,14 +404,53 @@ unsafe fn capture_name_in_pool(media: DeviceMedia, wanted: &str) -> Result<Strin
             }
         )));
     }
-    input_given(class(b"AVCaptureDeviceInput\0")?, media, device, &chosen)?;
+    input_given(class(b"AVCaptureDeviceInput\0")?, media, device, &chosen, access(media)?)?;
     Ok(chosen)
+}
+
+/// What macOS answers when asked whether this app may use devices of `media`
+/// (AVAuthorizationStatus: 0 not determined, 1 restricted, 2 denied, 3
+/// authorized).
+unsafe fn access(media: DeviceMedia) -> Result<CaptureAccess, RuntimeError> {
+    type Status = unsafe extern "C" fn(Id, *mut c_void, *const c_void) -> isize;
+    let status: Status = std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+    match status(
+        class(b"AVCaptureDevice\0")?,
+        sel(b"authorizationStatusForMediaType:\0"),
+        media_type(media),
+    ) {
+        0 => Ok(CaptureAccess::NotAsked),
+        1 | 2 => Ok(CaptureAccess::Denied),
+        3 => Ok(CaptureAccess::Granted),
+        other => Err(RuntimeError::Handler(format!(
+            "macOS answered {other} when asked whether this app may use the {}, which is no answer it documents",
+            media.noun()
+        ))),
+    }
 }
 
 /// Ask `inputs` (AVFoundation's AVCaptureDeviceInput) for an input of
 /// `device`, as ffmpeg does when it opens it: a refusal is an error with
-/// macOS's own words.
-unsafe fn input_given(inputs: Id, media: DeviceMedia, device: Id, device_name: &str) -> Result<(), RuntimeError> {
+/// macOS's own words, and names permission only when `access`, what macOS
+/// answered about it, is what stands in the way. A device macOS denies is
+/// refused before it is asked for: it would give silence, or nothing.
+unsafe fn input_given(
+    inputs: Id,
+    media: DeviceMedia,
+    device: Id,
+    device_name: &str,
+    access: CaptureAccess,
+) -> Result<(), RuntimeError> {
+    let pane = match media {
+        DeviceMedia::Audio => "Microphone",
+        DeviceMedia::Video => "Camera",
+    };
+    let refused = |said: Option<&str>| {
+        super::device_unavailable(refusal_words(media.noun(), device_name, pane, access, said))
+    };
+    if access == CaptureAccess::Denied {
+        return Err(refused(None));
+    }
     type Input = unsafe extern "C" fn(Id, *mut c_void, Id, *mut Id) -> Id;
     let input_with: Input = std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
     let mut error: Id = std::ptr::null_mut();
@@ -425,17 +464,7 @@ unsafe fn input_given(inputs: Id, media: DeviceMedia, device: Id, device_name: &
         return Ok(());
     }
     let said = if error.is_null() { None } else { string(send(error, b"localizedDescription\0")) };
-    Err(super::device_unavailable(format!(
-        "macOS refused the {} '{}': {}; allow this app under System Settings › Privacy & Security › {}, \
-         or free the device if another app holds it",
-        media.noun(),
-        device_name,
-        said.unwrap_or_else(|| "it gave no reason".to_string()),
-        match media {
-            DeviceMedia::Audio => "Microphone",
-            DeviceMedia::Video => "Camera",
-        }
-    )))
+    Err(refused(said.as_deref()))
 }
 
 unsafe fn default_device_name_in_pool(media: DeviceMedia) -> Result<String, RuntimeError> {
@@ -453,7 +482,7 @@ unsafe fn default_device_name_in_pool(media: DeviceMedia) -> Result<String, Runt
     let device_name = name(device).map_err(|_| {
         RuntimeError::Handler(format!("the default {} has no name", media.noun()))
     })?;
-    input_given(class(b"AVCaptureDeviceInput\0")?, media, device, &device_name)?;
+    input_given(class(b"AVCaptureDeviceInput\0")?, media, device, &device_name, access(media)?)?;
     Ok(device_name)
 }
 
@@ -516,8 +545,8 @@ mod tests {
     }
 
     // TEST8170: a device macOS refuses this process is an error at the open,
-    // naming the device, macOS's own reason and where it is allowed; one macOS
-    // gives is opened. ffmpeg only logs a refusal and then waits without end
+    // naming the device and macOS's own reason, and naming permission only when
+    // macOS answered that access is denied; one macOS gives is opened. ffmpeg only logs a refusal and then waits without end
     // for the device's first frame.
     #[test]
     fn test8170_a_device_macos_refuses_fails_the_open_with_its_reason() {
@@ -532,7 +561,8 @@ mod tests {
             for (media, noun, pane) in
                 [(DeviceMedia::Audio, "audio input", "Microphone"), (DeviceMedia::Video, "camera", "Camera")]
             {
-                let refused = input_given(refusing, media, device, "Desk Microphone").unwrap_err();
+                let refused =
+                    input_given(refusing, media, device, "Desk Microphone", CaptureAccess::Granted).unwrap_err();
                 assert!(
                     matches!(&refused, RuntimeError::Classified { code, class: crate::failure::AttributionClass::Input, .. }
                         if code == crate::EngineCode::LiveDeviceUnavailable.as_str()),
@@ -540,13 +570,18 @@ mod tests {
                 );
                 let refused = refused.to_string();
                 assert!(
-                    refused.contains(&format!(
-                        "macOS refused the {noun} 'Desk Microphone': Cannot use Desk Microphone; \
-                         allow this app under System Settings › Privacy & Security › {pane}"
-                    )),
-                    "{refused}"
+                    refused.contains(&format!("macOS did not give the {noun} 'Desk Microphone': Cannot use Desk Microphone"))
+                        && !refused.contains("Privacy"),
+                    "access was granted, so permission is not named: {refused}"
                 );
-                input_given(giving, media, device, "Desk Microphone").expect("a device macOS gives is opened");
+                for answered in [CaptureAccess::Granted, CaptureAccess::NotAsked] {
+                    input_given(giving, media, device, "Desk Microphone", answered)
+                        .expect("a device macOS gives is opened; one it has not asked about, it asks about now");
+                }
+                let denied = input_given(giving, media, device, "Desk Microphone", CaptureAccess::Denied)
+                    .unwrap_err()
+                    .to_string();
+                assert!(denied.contains(&format!("System Settings › Privacy & Security › {pane}")), "{denied}");
             }
             objc_autoreleasePoolPop(pool);
         }

@@ -341,9 +341,65 @@ pub fn camera_settings(modes: &[CameraMode]) -> Vec<CaptureSetting> {
     settings
 }
 
+/// What the system answers when asked whether this app may use a kind of
+/// device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptureAccess {
+    Granted,
+    /// Denied by its person, or by a policy of the machine.
+    Denied,
+    /// Nobody has been asked yet.
+    NotAsked,
+}
+
+/// Why macOS did not give the `noun` called `device`, in a person's words.
+/// `said` is macOS's own reason, when it gave one. Permission, and the `pane`
+/// of its settings, are named only when macOS answered that it is what is
+/// missing.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn refusal_words(
+    noun: &str,
+    device: &str,
+    pane: &str,
+    access: CaptureAccess,
+    said: Option<&str>,
+) -> String {
+    let why = said.map(|said| format!(": {said}")).unwrap_or_default();
+    match access {
+        CaptureAccess::Denied => format!(
+            "this app is not allowed to use the {noun} '{device}': allow it under System Settings › Privacy & \
+             Security › {pane}, and run again"
+        ),
+        CaptureAccess::NotAsked => format!(
+            "macOS did not give the {noun} '{device}'{why}. It has not been asked yet whether this app may use \
+             it: run again and answer its question"
+        ),
+        CaptureAccess::Granted => format!(
+            "macOS did not give the {noun} '{device}'{why}. This app is allowed to use it: another app may hold \
+             it, or it was disconnected"
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // TEST7478: a device macOS does not give is reported for what macOS
+    // answered about access, each of its three answers: permission is named as
+    // what is missing only when it was denied or not yet asked for, and the
+    // settings page only when it was denied.
+    #[test]
+    fn test7478_permission_is_named_only_when_it_is_what_is_missing() {
+        let words = |access| refusal_words("microphone", "Jabra", "Microphone", access, Some("Cannot use Jabra"));
+        let granted = words(CaptureAccess::Granted);
+        assert!(granted.contains("Jabra") && granted.contains("Cannot use Jabra"), "{granted}");
+        assert!(granted.contains("is allowed") && !granted.contains("Privacy"), "{granted}");
+        let denied = words(CaptureAccess::Denied);
+        assert!(denied.contains("not allowed") && denied.contains("Privacy & Security › Microphone"), "{denied}");
+        let not_asked = words(CaptureAccess::NotAsked);
+        assert!(not_asked.contains("has not been asked") && !not_asked.contains("Privacy"), "{not_asked}");
+    }
 
     fn device(id: &str, name: &str, is_default: bool) -> LiveDevice {
         LiveDevice {
