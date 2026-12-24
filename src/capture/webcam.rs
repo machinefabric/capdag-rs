@@ -98,7 +98,7 @@ fn resolve_device(selector: &LiveFeedSelector) -> Result<(String, String), Runti
                 .into_iter()
                 .find(|device| device.is_default)
                 .map(|device| device.id)
-                .ok_or_else(|| RuntimeError::Handler("this machine has no camera".to_string()))?,
+                .ok_or_else(|| super::device_unavailable("this machine has no camera".to_string()))?,
         };
         Ok((path.clone(), path))
     }
@@ -496,7 +496,7 @@ fn open_capture(
                 _ => "the device's own size".to_string(),
             };
             let rate = framerate.map_or("the device's own rate".to_string(), |r| format!("{r} fps"));
-            return Err(RuntimeError::Handler(format!(
+            return Err(super::device_unavailable(format!(
                 "webcam '{device}': open failed: {} (asked for {size} at {rate}; a device \
                  that does not offer that mode is refused — set the width, height and \
                  framerate params to one it does)",

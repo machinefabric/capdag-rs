@@ -97,6 +97,21 @@ pub fn content_urn_for(reference: &MediaUrn) -> Option<&'static str> {
     }
 }
 
+/// A device a live reference names that cannot be used until a person acts: it
+/// is not there, the system does not allow it, or another app holds it. The
+/// device is what the run was given, so the failure is the input's
+/// (docs/failure-taxonomy.md): trying again changes nothing.
+#[cfg(feature = "capture")]
+pub(crate) fn device_unavailable(message: String) -> RuntimeError {
+    RuntimeError::Classified {
+        code: crate::EngineCode::LiveDeviceUnavailable.as_str().to_string(),
+        class: crate::failure::AttributionClass::Input,
+        message,
+        arg_urn: None,
+        hint: None,
+    }
+}
+
 /// Open the device a live reference names: dispatch to the family's
 /// backend and bridge capture → bounded delivery (ring, overrun policy,
 /// stop conditions — see [`bridge_feed`]). `overruns_total` is the opening

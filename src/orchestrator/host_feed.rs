@@ -365,13 +365,22 @@ impl HostFeed {
         let device = selector.device.clone();
         let mut opened = crate::capture::open(reference_urn, selector, Arc::new(std::sync::atomic::AtomicU64::new(0)))
             .map_err(|e| {
-                ExecutionError::HostError(format!(
-                    "the host could not open live source '{reference_urn}'{}: {e}",
-                    match &device {
-                        Some(device) => format!(" on device '{device}'"),
-                        None => " on its default device".to_string(),
-                    }
-                ))
+                use crate::bifaci::cartridge_runtime::RuntimeError;
+                let (code, class, reason) = match e {
+                    RuntimeError::Classified { code, class, message, .. } => (Some(code), class, message),
+                    other => (None, crate::failure::AttributionClass::Internal, other.to_string()),
+                };
+                ExecutionError::LiveInputNotOpened {
+                    code,
+                    class,
+                    details: format!(
+                        "the host could not open live source '{reference_urn}'{}: {reason}",
+                        match &device {
+                            Some(device) => format!(" on device '{device}'"),
+                            None => " on its default device".to_string(),
+                        }
+                    ),
+                }
             })?;
         opened.handle = opened.handle.clone().of_source(reference_urn, opened.stream_meta.as_ref());
         let end = FeedEnd {
@@ -533,4 +542,27 @@ pub(crate) fn feed_arg<'a>(
         )));
     }
     Ok((stream_urn, arg))
+}
+
+#[cfg(all(test, feature = "capture", any(target_os = "linux", target_os = "macos")))]
+mod tests {
+    use super::*;
+
+    // TEST7476: a device the host cannot open for a run is the input's
+    // failure, with its own code: only a person can put it right, so nothing
+    // that reads the class tries it again. The error names the reference, the
+    // device and the system's reason.
+    #[test]
+    fn test7476_a_device_that_cannot_be_opened_is_the_inputs_failure() {
+        let error = HostFeed::open(
+            crate::capture::MICROPHONE_REFERENCE,
+            br#"{"device":"no-such-microphone"}"#,
+            Box::new(|_| panic!("a feed that never opened has no end")),
+        )
+        .expect_err("a microphone no device has must not open");
+        assert_eq!(error.attribution_class(), crate::failure::AttributionClass::Input, "{error}");
+        assert_eq!(error.failure_code(), Some(crate::EngineCode::LiveDeviceUnavailable.as_str()));
+        let said = error.failure_reason();
+        assert!(said.contains(crate::capture::MICROPHONE_REFERENCE) && said.contains("no-such-microphone"), "{said}");
+    }
 }

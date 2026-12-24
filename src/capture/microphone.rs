@@ -436,7 +436,10 @@ fn open_capture(
         );
         av_dict_free(&mut opts);
         if rc < 0 {
-            return Err(err("open", rc));
+            return Err(super::device_unavailable(format!(
+                "microphone '{device}': open failed: {}",
+                ff::av_strerror_owned(rc)
+            )));
         }
         let rc = ff::avformat_find_stream_info(fmt, std::ptr::null_mut());
         if rc < 0 {

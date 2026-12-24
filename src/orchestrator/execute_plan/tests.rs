@@ -1819,6 +1819,39 @@ async fn test12782_retry_attempts_a_retryable_failure_again() {
     }
 }
 
+// TEST7475: a step fed a live source is attempted once, whatever `retry=N`
+// asks and whatever its failure's class: what the source gave cannot be had
+// again, and it is not opened again without someone asking. That holds for a
+// device feed the host opened and for a cartridge's own live source alike.
+#[tokio::test]
+async fn test7475_a_step_fed_a_live_source_is_attempted_once() {
+    for reference_urn in ["media:live;synthetic", "media:live;probe"] {
+        let built = build("[feed -> listen{retry=3} -> out]", &["feed"]).await;
+        let runtime = Scripted::new();
+        runtime.on("listen", |_| failure(AttributionClass::Environment, "E_FLAKY", "the reader broke"));
+        let slot = built.slot("feed");
+        let error = execute_plan(
+            &built.plan,
+            runtime.clone() as Arc<dyn EngineRuntime>,
+            HashMap::from([(
+                slot.clone(),
+                PlanInput::LiveReference {
+                    reference_urn: reference_urn.to_string(),
+                    selector: br#"{"params":{"items":1,"interval_ms":0,"item_bytes":8}}"#.to_vec(),
+                },
+            )]),
+            HashMap::from([(slot, true)]),
+            Arc::new(RunArgumentLedger::new(&built.plan, HashMap::new()).unwrap()),
+            RunCallbacks::default(),
+            Arc::new(RunControl::new()),
+        )
+        .await
+        .expect_err("the step fails on its first attempt");
+        assert_eq!(error.failure_code(), Some("E_FLAKY"), "{reference_urn}: {error}");
+        assert_eq!(runtime.runs_of("listen").len(), 1, "{reference_urn} is fed once");
+    }
+}
+
 // TEST12783: `on_error=absent` tolerates a step that has failed for good: its
 // outputs are absent, what needs them is skipped, the run goes on and ends
 // COMPLETED WITH TOLERATED FAILURES — never plain completed — with the

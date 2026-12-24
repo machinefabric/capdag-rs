@@ -379,7 +379,7 @@ unsafe fn capture_name_in_pool(media: DeviceMedia, wanted: &str) -> Result<Strin
     }
     let Some((device, chosen)) = found else {
         let connected: Vec<String> = names.iter().map(|(id, name)| format!("{name} ({id})")).collect();
-        return Err(RuntimeError::Handler(format!(
+        return Err(super::device_unavailable(format!(
             "no {} with id '{}' is connected to this Mac; connected: {}",
             media.noun(),
             wanted,
@@ -390,7 +390,7 @@ unsafe fn capture_name_in_pool(media: DeviceMedia, wanted: &str) -> Result<Strin
         .iter()
         .find(|(id, name)| id != wanted && name.starts_with(chosen.as_str()))
     {
-        return Err(RuntimeError::Handler(format!(
+        return Err(super::device_unavailable(format!(
             "the {} '{}' ({}) cannot be opened on its own: capture opens a device by its \
              name, and '{}' ({}) is named the same or begins with that name — {}",
             media.noun(),
@@ -425,7 +425,7 @@ unsafe fn input_given(inputs: Id, media: DeviceMedia, device: Id, device_name: &
         return Ok(());
     }
     let said = if error.is_null() { None } else { string(send(error, b"localizedDescription\0")) };
-    Err(RuntimeError::Handler(format!(
+    Err(super::device_unavailable(format!(
         "macOS refused the {} '{}': {}; allow this app under System Settings › Privacy & Security › {}, \
          or free the device if another app holds it",
         media.noun(),
@@ -445,7 +445,7 @@ unsafe fn default_device_name_in_pool(media: DeviceMedia) -> Result<String, Runt
         media_type(media),
     );
     if device.is_null() {
-        return Err(RuntimeError::Handler(format!(
+        return Err(super::device_unavailable(format!(
             "this Mac has no default {}: macOS names none in System Settings",
             media.noun()
         )));
@@ -532,7 +532,13 @@ mod tests {
             for (media, noun, pane) in
                 [(DeviceMedia::Audio, "audio input", "Microphone"), (DeviceMedia::Video, "camera", "Camera")]
             {
-                let refused = input_given(refusing, media, device, "Desk Microphone").unwrap_err().to_string();
+                let refused = input_given(refusing, media, device, "Desk Microphone").unwrap_err();
+                assert!(
+                    matches!(&refused, RuntimeError::Classified { code, class: crate::failure::AttributionClass::Input, .. }
+                        if code == crate::EngineCode::LiveDeviceUnavailable.as_str()),
+                    "a refusal is a person's to put right: {refused:?}"
+                );
+                let refused = refused.to_string();
                 assert!(
                     refused.contains(&format!(
                         "macOS refused the {noun} 'Desk Microphone': Cannot use Desk Microphone; \
