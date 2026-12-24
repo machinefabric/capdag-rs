@@ -299,6 +299,8 @@ pub use planner::{
     PlannerError,
     PlannerResult,
     ReachableTargetInfo,
+    ReachableTargets,
+    StepTypes,
     ResolvedArgument,
     ShapeCompatibility,
     SourceEntityType,

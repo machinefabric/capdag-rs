@@ -60,7 +60,7 @@ use crate::bifaci::peer_hold::{
     Arrived, Holds, PeerHoldBound, PeerProvider, PeerRefusal, Released, Settlement,
 };
 use crate::cap::registry::FabricRegistry;
-use crate::planner::live_cap_fab::{LiveCapFab, ReachableTargetInfo, Strand};
+use crate::planner::live_cap_fab::{LiveCapFab, ReachableTargets, Strand};
 use crate::planner::plan_space::PlanError;
 use crate::urn::media_urn::MediaUrn;
 use std::collections::HashSet;
@@ -1717,13 +1717,15 @@ impl RelaySwitch {
     ///
     /// Uses the prebuilt LiveCapFab for efficient BFS traversal.
     /// Results are sorted by (min_path_length, display_name). A source that
-    /// is no file type is refused (`LiveCapFab::admits_source`).
+    /// is no file type is refused (`LiveCapFab::admits_source`). The graph
+    /// takes no step to a type the fabric publishes no definition for, and
+    /// says which targets that left out (`ReachableTargets::excluded`).
     pub async fn get_reachable_targets(
         &self,
         source: &MediaUrn,
         is_sequence: bool,
         max_depth: usize,
-    ) -> Result<Vec<ReachableTargetInfo>, PlanError> {
+    ) -> Result<ReachableTargets, PlanError> {
         let graph = self.live_cap_fab.graph().await.map_err(PlanError::Internal)?;
         graph.get_reachable_targets(source, is_sequence, max_depth)
     }
@@ -5424,9 +5426,9 @@ mod tests {
             .await
             .expect("a file type the registry publishes is a file type, cached or not");
         assert!(
-            targets.iter().any(|t| t.media_def == output),
+            targets.targets.iter().any(|t| t.media_def == output),
             "{:?}",
-            targets.iter().map(|t| t.media_def.to_string()).collect::<Vec<_>>()
+            targets.targets.iter().map(|t| t.media_def.to_string()).collect::<Vec<_>>()
         );
         let paths = switch
             .find_paths_to_exact_target(&notes, &output, false, 2, 8)

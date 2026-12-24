@@ -4,7 +4,7 @@ description = "The capdag command's terminal interface: its surfaces, flags and 
 edition = "2021"
 license = "MIT"
 name = "capdag-tuikit"
-version = "1.1245.142"
+version = "1.1246.164"
 
 [dependencies]
 # The library the commands work with: its own types, notation, planning and

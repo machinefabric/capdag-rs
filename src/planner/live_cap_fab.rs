@@ -205,6 +205,44 @@ pub struct LiveCapFab {
     /// route whose node is wholly inside one output's content, arriving as a
     /// sequence, ends there (decision 24, 36).
     live_outputs: Vec<(MediaUrn, MediaUrn)>,
+    /// Which types a step may give ([`StepTypes`]): every type, as the
+    /// model plans, or only the types a host can name.
+    step_types: StepTypes,
+}
+
+/// Which types a step of the graph may give.
+///
+/// The model plans over types: a node is whatever a step gives, named by a
+/// definition or not, and an `effect=patch` cap gives a type no cap
+/// declares (JSON filing content, re-serialized as YAML, is
+/// `media:enc=utf8;!ext;filing-content;fmt=yaml;record`). A host that shows
+/// every node of a route by its definition's title cannot show a route
+/// through a type the fabric publishes no definition for, so it restricts
+/// its graph to the types it can name, as it restricts it to the caps its
+/// cartridges advertise.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StepTypes {
+    /// A step may give any type: the whole model's graph.
+    Every,
+    /// A step may give only a type every shape of whose reference base is
+    /// one of these published definitions
+    /// ([`MediaUrn::reference_base`], [`MediaUrn::splits`]).
+    Named(HashSet<MediaUrn>),
+}
+
+/// The targets a source reaches, and what a graph restricted to the types
+/// it can name ([`StepTypes::Named`]) left out.
+#[derive(Debug, Clone)]
+pub struct ReachableTargets {
+    /// The targets, nearest first, then by display name.
+    pub targets: Vec<ReachableTargetInfo>,
+    /// Each target that only routes through a type the graph cannot name
+    /// reach, in structural order: reachable over every type, and not over
+    /// the types it can name. Empty for an unrestricted graph.
+    pub excluded: Vec<MediaUrn>,
+    /// Each type a step would have given and the graph cannot name, in
+    /// structural order: why the excluded targets are excluded.
+    pub unnamed: Vec<MediaUrn>,
 }
 
 /// Information about a reachable target from a source media type: a node a
@@ -633,6 +671,7 @@ impl LiveCapFab {
             bookends: Ok(Vec::new()),
             live_contents: Ok(Vec::new()),
             live_outputs: Vec::new(),
+            step_types: StepTypes::Every,
         }
     }
 
@@ -647,6 +686,36 @@ impl LiveCapFab {
         self.bookends = Ok(Vec::new());
         self.live_contents = Ok(Vec::new());
         self.live_outputs.clear();
+        self.step_types = StepTypes::Every;
+    }
+
+    /// Restrict the graph to the types `published` names: a step that would
+    /// give a type any shape of which is no published definition is not
+    /// taken ([`StepTypes::Named`]). `published` is every media definition
+    /// the host can title, such as its registry's manifest
+    /// ([`FabricRegistry::manifest_media_urns`]).
+    pub fn restrict_to_named(&mut self, published: impl IntoIterator<Item = MediaUrn>) {
+        self.step_types = StepTypes::Named(published.into_iter().map(|urn| urn.reference_base()).collect());
+    }
+
+    /// Which types a step of this graph may give.
+    pub fn step_types(&self) -> &StepTypes {
+        &self.step_types
+    }
+
+    /// Whether a step may give `media` in this graph: always in an
+    /// unrestricted graph; in a restricted one, when each shape of its
+    /// reference base resolves to a published definition, as a title is
+    /// looked up ([`FabricRegistry::get_cached_shape_defs`]).
+    pub fn names(&self, media: &MediaUrn) -> bool {
+        match &self.step_types {
+            StepTypes::Every => true,
+            StepTypes::Named(published) => media
+                .reference_base()
+                .splits()
+                .iter()
+                .all(|shape| published.contains(&shape.reference_base())),
+        }
     }
 
     /// Returns `true` if the given node ends on bookends: every shape it may
@@ -1009,6 +1078,21 @@ impl LiveCapFab {
             matched_count += 1;
         }
 
+        // A host shows every node of a route by its definition's title, so
+        // its graph takes no step to a type the fabric publishes no
+        // definition for (`StepTypes::Named`).
+        match registry.manifest_media_urns() {
+            Ok(published) => self.restrict_to_named(published),
+            Err(e) => {
+                tracing::error!(
+                    error = %e,
+                    "[LiveCapFab] the fabric's published media could not be read, so the graph is left empty"
+                );
+                self.clear();
+                return SyncOutcome { advertised: cap_urns.len(), ..SyncOutcome::default() };
+            }
+        }
+
         let file_types_unavailable = match self.bookends_in(registry).await {
             Ok(bookends) => {
                 self.refresh_bookends(&bookends);
@@ -1288,10 +1372,25 @@ impl LiveCapFab {
     ///   The media URN does not change — ForEach is a shape transition, not a type transition.
     /// - **Collect** (is_sequence=false → true): gather items into a sequence.
     ///   The media URN does not change — Collect is a shape transition, not a type transition.
+    ///
+    /// A step that gives a type the graph cannot name
+    /// ([`names`](Self::names)) is not taken.
     pub(crate) fn get_outgoing_edges(
         &self,
         source: &MediaUrn,
         is_sequence: bool,
+    ) -> Vec<(LiveMachinePlanEdge, bool)> {
+        self.outgoing_steps(source, is_sequence, true)
+    }
+
+    /// The steps from `source`, as [`get_outgoing_edges`](Self::get_outgoing_edges)
+    /// gives them; with `restricted` false, also those that give a type the
+    /// graph cannot name, as the model's graph takes them.
+    fn outgoing_steps(
+        &self,
+        source: &MediaUrn,
+        is_sequence: bool,
+        restricted: bool,
     ) -> Vec<(LiveMachinePlanEdge, bool)> {
         let mut result: Vec<(LiveMachinePlanEdge, bool)> = self
             .edges
@@ -1341,6 +1440,9 @@ impl LiveCapFab {
                             Some(output_urn) => output_urn.clone(),
                             None => cap_urn.apply_to_runtime_input_media(source).ok()?,
                         };
+                        if restricted && !self.names(&runtime_out) {
+                            return None;
+                        }
                         Some((
                             LiveMachinePlanEdge {
                                 from_spec: source.clone(),
@@ -1500,14 +1602,41 @@ impl LiveCapFab {
     /// Returns targets sorted by fewer steps, then the structural order of what
     /// their routes give (`media_def`). A source a
     /// plan may not begin on is refused ([`admits_source`](Self::admits_source)).
+    ///
+    /// A graph restricted to the types it can name ([`StepTypes::Named`])
+    /// also says which targets it left out because every route to them
+    /// passes through a type it cannot name, and which types those are; the
+    /// log says so too.
     pub fn get_reachable_targets(
         &self,
         source: &MediaUrn,
         is_sequence: bool,
         max_depth: usize,
-    ) -> Result<Vec<ReachableTargetInfo>, PlanError> {
+    ) -> Result<ReachableTargets, PlanError> {
         let is_sequence = self.admits_source(source, is_sequence)?;
-        Ok(self.reachable_targets(source, is_sequence, max_depth))
+        let targets = self.reachable_targets(source, is_sequence, max_depth);
+        if self.step_types == StepTypes::Every {
+            return Ok(ReachableTargets { targets, excluded: Vec::new(), unnamed: Vec::new() });
+        }
+        let mut unnamed = Vec::new();
+        let mut excluded: Vec<MediaUrn> = self
+            .reach(source, is_sequence, max_depth, false, &mut unnamed)
+            .into_iter()
+            .map(|reached| reached.info.media_def)
+            .filter(|every| !targets.iter().any(|kept| kept.media_def.is_equivalent(every)))
+            .collect();
+        excluded.sort();
+        unnamed.sort();
+        unnamed.dedup();
+        if !excluded.is_empty() {
+            tracing::info!(
+                source = %source,
+                excluded = ?excluded.iter().map(MediaUrn::to_string).collect::<Vec<_>>(),
+                unnamed = ?unnamed.iter().map(MediaUrn::to_string).collect::<Vec<_>>(),
+                "[LiveCapFab] targets left out: every route to them passes through a type the fabric publishes no definition for"
+            );
+        }
+        Ok(ReachableTargets { targets, excluded, unnamed })
     }
 
     /// [`get_reachable_targets`](Self::get_reachable_targets) from any node,
@@ -1536,6 +1665,20 @@ impl LiveCapFab {
         is_sequence: bool,
         max_depth: usize,
     ) -> Vec<ReachableTargetCardinality> {
+        self.reach(source, is_sequence, max_depth, true, &mut Vec::new())
+    }
+
+    /// The targets [`get_reachable_targets_with_cardinality`](Self::get_reachable_targets_with_cardinality)
+    /// finds; with `restricted` false, over every type, adding to `unnamed`
+    /// each type a step gives that the graph cannot name.
+    fn reach(
+        &self,
+        source: &MediaUrn,
+        is_sequence: bool,
+        max_depth: usize,
+        restricted: bool,
+        unnamed: &mut Vec<MediaUrn>,
+    ) -> Vec<ReachableTargetCardinality> {
         // `results` and `visited` are keyed on `MediaUrn`
         // directly — their derived `Hash`/`Eq` go through
         // `TaggedUrn`'s structural tag-set identity.
@@ -1554,9 +1697,12 @@ impl LiveCapFab {
                 continue;
             }
 
-            for (edge, next_is_seq) in self.get_outgoing_edges(&current, current_is_seq) {
+            for (edge, next_is_seq) in self.outgoing_steps(&current, current_is_seq, restricted) {
                 if pending_foreach && !Self::can_follow_foreach(&edge) {
                     continue;
+                }
+                if !restricted && !self.names(&edge.to_spec) {
+                    unnamed.push(edge.to_spec.clone());
                 }
                 let new_depth = depth + 1;
 
@@ -2347,7 +2493,7 @@ mod tests {
         assert_eq!(graph.nodes.len(), 2);
 
         let source = MediaUrn::from_string("media:document;ext=pdf").unwrap();
-        let targets = graph.get_reachable_targets(&source, false, 5).expect("the source is a file type");
+        let targets = graph.get_reachable_targets(&source, false, 5).expect("the source is a file type").targets;
 
         // Reachable targets include only media:digitized
         // (via the cap, depth 1). Collect is not synthesized
@@ -2384,7 +2530,7 @@ mod tests {
         let input = MediaUrn::from_string("media:enc=utf8;fmt=json;record;!list").unwrap();
         assert!(!record.conforms_to(&input), "as a type the file may be a list");
 
-        let targets = graph.get_reachable_targets(&record, false, 5).expect("the source is a file type");
+        let targets = graph.get_reachable_targets(&record, false, 5).expect("the source is a file type").targets;
         let reached = targets
             .iter()
             .find(|t| t.media_def.is_equivalent(&yaml))
@@ -2394,7 +2540,7 @@ mod tests {
 
         assert!(
             graph
-                .get_reachable_targets(&list, false, 5).expect("the source is a file type")
+                .get_reachable_targets(&list, false, 5).expect("the source is a file type").targets
                 .iter()
                 .all(|t| !t.media_def.is_equivalent(&yaml)),
             "a list does not take an edge that refuses lists"
@@ -2692,7 +2838,7 @@ mod tests {
         graph.set_bookends(&all_bookends(&[cap1.clone(), cap2.clone()]));
 
         let source = MediaUrn::from_string("media:a").unwrap();
-        let targets = graph.get_reachable_targets(&source, false, 5).expect("the source is a file type");
+        let targets = graph.get_reachable_targets(&source, false, 5).expect("the source is a file type").targets;
 
         let media_b = MediaUrn::from_string("media:b").unwrap();
         let media_d = MediaUrn::from_string("media:d").unwrap();
@@ -2793,7 +2939,7 @@ mod tests {
 
         // PNG should reach thumbnail (cap target) but NOT text (PDF-only cap)
         let png_source = MediaUrn::from_string("media:ext=png;image").unwrap();
-        let png_targets = graph.get_reachable_targets(&png_source, false, 5).expect("the source is a file type");
+        let png_targets = graph.get_reachable_targets(&png_source, false, 5).expect("the source is a file type").targets;
         let media_thumbnail = MediaUrn::from_string("media:thumbnail").unwrap();
         let media_textable = MediaUrn::from_string("media:enc=utf8").unwrap();
         assert!(
@@ -2811,7 +2957,7 @@ mod tests {
 
         // PDF should reach text (cap target) but NOT thumbnail (PNG-only cap)
         let pdf_source = MediaUrn::from_string("media:document;ext=pdf").unwrap();
-        let pdf_targets = graph.get_reachable_targets(&pdf_source, false, 5).expect("the source is a file type");
+        let pdf_targets = graph.get_reachable_targets(&pdf_source, false, 5).expect("the source is a file type").targets;
         assert!(
             pdf_targets
                 .iter()
@@ -3100,7 +3246,7 @@ mod tests {
         let socket = MediaUrn::from_string("media:live;socket").unwrap();
         graph.set_live_outputs(&[(socket.clone(), MediaUrn::from_string(RECORD).unwrap())]);
 
-        let targets = graph.get_reachable_targets(&csv, false, 4).expect("a CSV file is a source");
+        let targets = graph.get_reachable_targets(&csv, false, 4).expect("a CSV file is a source").targets;
         let fed: Vec<(String, Option<String>, usize)> = targets
             .iter()
             .map(|t| (t.media_def.to_string(), t.output.as_ref().map(|o| o.to_string()), t.bookends.len()))
@@ -3966,7 +4112,7 @@ mod tests {
         graph.set_bookends(&all_bookends(&[cap1, cap2]));
 
         let source = MediaUrn::from_string("media:enc=utf8").unwrap();
-        let targets = graph.get_reachable_targets(&source, false, 5).expect("the source is a file type");
+        let targets = graph.get_reachable_targets(&source, false, 5).expect("the source is a file type").targets;
         let listed: Vec<String> = targets.iter().map(|t| t.media_def.to_string()).collect();
         assert!(
             !targets.iter().any(|t| t.media_def.is_equivalent(&source)),
@@ -4055,7 +4201,7 @@ mod tests {
         let source = urn("media:a");
         let mut listed: Vec<MediaUrn> = graph
             .get_reachable_targets(&source, false, 5)
-            .expect("the source is a file type")
+            .expect("the source is a file type").targets
             .into_iter()
             .map(|t| t.media_def)
             .collect();
@@ -4101,7 +4247,7 @@ mod tests {
         assert!(graph.is_bookend(&urn(SAVED)));
         assert_eq!(graph.ends_on(&urn(SAVED)), files.as_slice(), "one bookend for each shape");
 
-        let targets = graph.get_reachable_targets(&source, false, 3).expect("the source is a file type");
+        let targets = graph.get_reachable_targets(&source, false, 3).expect("the source is a file type").targets;
         assert_eq!(targets.len(), 1, "the save's result is one target, however many file types it may be");
         assert!(targets[0].media_def.is_equivalent(&urn(SAVED)), "the target is what the save gives");
         assert_eq!(targets[0].min_path_length, 1, "one save away");
@@ -4122,7 +4268,7 @@ mod tests {
         graph.set_bookends(&FILES[1..].iter().map(|f| urn(f)).chain([source.clone()]).collect());
         assert!(!graph.is_bookend(&urn(SAVED)));
         assert!(graph.ends_on(&urn(SAVED)).is_empty());
-        assert!(graph.get_reachable_targets(&source, false, 3).expect("the source is a file type").is_empty());
+        assert!(graph.get_reachable_targets(&source, false, 3).expect("the source is a file type").targets.is_empty());
     }
 
     /// The graph a YAML record is planned to a JSON file in
@@ -4234,7 +4380,7 @@ mod tests {
         use crate::machine::test_fixtures::media;
         let fab = json_saves_graph();
         let source = media("media:enc=utf8;ext=yaml;fmt=yaml;record");
-        let targets = fab.get_reachable_targets(&source, false, 4).expect("the source is a file type");
+        let targets = fab.get_reachable_targets(&source, false, 4).expect("the source is a file type").targets;
 
         let saved = media("media:enc=utf8;ext=json;fmt=json;?list;?record");
         let generic: Vec<_> = targets.iter().filter(|t| t.media_def.is_equivalent(&saved)).collect();
@@ -4533,10 +4679,10 @@ mod tests {
         fab.set_live_contents(&[quote.clone()]);
         assert_eq!(fab.admits_source(&quote, false).unwrap(), true, "one quote is planned as a sequence");
         assert_eq!(fab.admits_source(&record_file, false).unwrap(), false, "a file is planned as asked");
-        let as_a_sequence = fab.get_reachable_targets(&quote, true, 4).expect("a live feed's content");
+        let as_a_sequence = fab.get_reachable_targets(&quote, true, 4).expect("a live feed's content").targets;
         let reached: Vec<String> = as_a_sequence.iter().map(|target| target.media_def.to_string()).collect();
         assert_eq!(reached, vec![record_file.to_string()], "each quote saved as a JSON record file");
-        let as_one = fab.get_reachable_targets(&quote, false, 4).expect("a live feed's content");
+        let as_one = fab.get_reachable_targets(&quote, false, 4).expect("a live feed's content").targets;
         assert_eq!(format!("{as_one:?}"), format!("{as_a_sequence:?}"), "one quote is planned as a sequence");
 
         let routes = fab
@@ -4648,7 +4794,7 @@ mod tests {
         let models = MediaUrn::from_string("media:enc=utf8;fmt=json;model-list;record").unwrap();
         let reached: Vec<String> = fab
             .get_reachable_targets(&text_file, false, 4)
-            .expect("a text file is a file type")
+            .expect("a text file is a file type").targets
             .into_iter()
             .map(|target| target.media_def.to_string())
             .collect();
@@ -4732,7 +4878,7 @@ mod tests {
         );
         let reached: Vec<String> = graph
             .get_reachable_targets(&draft, false, 4)
-            .expect("a file type the registry publishes, cached or not")
+            .expect("a file type the registry publishes, cached or not").targets
             .into_iter()
             .map(|target| target.media_def.to_string())
             .collect();
@@ -5046,5 +5192,111 @@ mod tests {
             middle.is_equivalent(&media("media:enc=utf8;!ext;fmt=yaml;list;record")),
             "{notation}: the node between the steps is {middle}"
         );
+    }
+
+    /// A PDF filing read into JSON filing content, a patch that re-serializes
+    /// any JSON as YAML, and a save of a YAML record as a file: the only route
+    /// from the PDF to the YAML record file passes through YAML filing
+    /// content, a type no cap declares.
+    fn filing_through_a_patch() -> (Vec<Cap>, MediaUrn, MediaUrn, MediaUrn) {
+        use crate::machine::test_fixtures::{build_cap, media};
+        let caps = vec![
+            build_cap(
+                r#"cap:in="media:document;ext=pdf";out="media:enc=utf8;filing-content;fmt=json;record";read-filing-pdf"#,
+                "read filing",
+                &["media:document;ext=pdf"],
+                "media:enc=utf8;filing-content;fmt=json;record",
+            ),
+            build_cap(
+                r#"cap:convert-format;effect=patch;in="media:enc=utf8;fmt=json";json-to-yaml;out="media:enc=utf8;fmt=yaml;!ext""#,
+                "json to yaml",
+                &["media:enc=utf8;fmt=json"],
+                "media:enc=utf8;fmt=yaml;!ext",
+            ),
+            build_cap(
+                r#"cap:in="media:enc=utf8;fmt=yaml;record";out="media:enc=utf8;ext=yaml;fmt=yaml;record";save-as-yaml"#,
+                "save as yaml record",
+                &["media:enc=utf8;fmt=yaml;record"],
+                "media:enc=utf8;ext=yaml;fmt=yaml;record",
+            ),
+        ];
+        (
+            caps,
+            media("media:document;ext=pdf"),
+            media("media:enc=utf8;ext=yaml;fmt=yaml;record"),
+            media("media:enc=utf8;!ext;filing-content;fmt=yaml;record"),
+        )
+    }
+
+    /// Every type a cap of `caps` declares: what a registry holding them
+    /// publishes, since a cap is held only with each type it names.
+    fn declared_types(caps: &[Cap]) -> Vec<MediaUrn> {
+        caps.iter()
+            .flat_map(|cap| [cap.urn.in_spec().to_string(), cap.urn.out_spec().to_string()])
+            .map(|urn| MediaUrn::from_string(&urn).expect("a cap side is a media URN"))
+            .collect()
+    }
+
+    // TEST8580: a host's graph restricted to the types it can name takes no
+    // step to a type the fabric publishes no definition for. A PDF filing
+    // whose only route to a YAML record file passes through YAML filing
+    // content reaches that file over every type, and not over the named
+    // ones: the target is not offered, no route to it is found, and the
+    // answer names it as left out and the YAML filing content as why. Once
+    // YAML filing content is published, the target is offered again.
+    #[test]
+    fn test8580_a_named_graph_takes_no_step_to_an_unnamed_type() {
+        let (caps, pdf, yaml_file, yaml_filing) = filing_through_a_patch();
+        let mut fab = LiveCapFab::new();
+        fab.sync_from_caps(&caps, &[pdf.clone(), yaml_file.clone()].into_iter().collect());
+
+        let every = fab.get_reachable_targets(&pdf, false, 4).expect("a PDF is a file type");
+        assert!(every.targets.iter().any(|t| t.media_def.is_equivalent(&yaml_file)), "the model's graph reaches the YAML record file");
+        assert!(every.excluded.is_empty() && every.unnamed.is_empty(), "an unrestricted graph leaves nothing out");
+
+        fab.restrict_to_named(declared_types(&caps));
+        assert!(!fab.names(&yaml_filing), "no cap declares YAML filing content");
+        let named = fab.get_reachable_targets(&pdf, false, 4).expect("a PDF is a file type");
+        assert!(
+            !named.targets.iter().any(|t| t.media_def.is_equivalent(&yaml_file)),
+            "a target reached only through an unnamed type is not offered: {:?}",
+            named.targets.iter().map(|t| t.media_def.to_string()).collect::<Vec<_>>()
+        );
+        assert_eq!(named.excluded.len(), 1, "{:?}", named.excluded);
+        assert!(named.excluded[0].is_equivalent(&yaml_file), "{:?}", named.excluded);
+        assert!(named.unnamed.iter().any(|u| u.is_equivalent(&yaml_filing)), "{:?}", named.unnamed);
+        let routes = fab.find_paths_to_exact_target(&pdf, &yaml_file, false, 4, 10).expect("a PDF is a file type");
+        assert!(routes.is_empty(), "no route passes through an unnamed node: {routes:?}");
+
+        let mut published = declared_types(&caps);
+        published.push(yaml_filing.clone());
+        fab.restrict_to_named(published);
+        let named = fab.get_reachable_targets(&pdf, false, 4).expect("a PDF is a file type");
+        assert!(named.targets.iter().any(|t| t.media_def.is_equivalent(&yaml_file)), "a published type is a step like any other");
+        assert!(named.excluded.is_empty(), "{:?}", named.excluded);
+    }
+
+    // TEST8581: a host's rebuild restricts its graph to the media its
+    // registry's manifest publishes: the types the manifest lists are named,
+    // and YAML filing content, which it does not list, is not.
+    #[tokio::test]
+    async fn test8581_a_rebuild_names_the_types_the_manifest_publishes() {
+        use crate::machine::test_fixtures::registry_with;
+        let (caps, _pdf, _yaml_file, yaml_filing) = filing_through_a_patch();
+        let registry = registry_with(caps.clone());
+        for urn in declared_types(&caps) {
+            registry
+                .list_media_in_manifest_for_test(&urn.reference_base().to_string(), 1)
+                .expect("the test manifest lists the media");
+        }
+        let advertised: Vec<String> = caps.iter().map(|cap| cap.urn.to_string()).collect();
+        let mut graph = LiveCapFab::new();
+        let outcome = graph.sync_from_cap_urns(&advertised, &Arc::new(registry)).await;
+        assert_eq!(outcome.in_the_graph, caps.len(), "{outcome:?}");
+        assert!(matches!(graph.step_types(), StepTypes::Named(_)), "a host's graph is restricted to what it can name");
+        for urn in declared_types(&caps) {
+            assert!(graph.names(&urn), "the manifest publishes {urn}");
+        }
+        assert!(!graph.names(&yaml_filing), "the manifest publishes no YAML filing content");
     }
 }
