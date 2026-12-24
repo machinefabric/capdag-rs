@@ -619,13 +619,13 @@ mod tests {
         assert!(said.contains("media:live;x") && said.contains("the resampler broke"), "{said}");
     }
 
-    // TEST7476: a device the host cannot open for a run is the input's
+    // TEST24722: a device the host cannot open for a run is the input's
     // failure, with its own code: only a person can put it right, so nothing
     // that reads the class tries it again. The error names the reference, the
     // device and the system's reason.
     #[cfg(all(feature = "capture", any(target_os = "linux", target_os = "macos")))]
     #[test]
-    fn test7476_a_device_that_cannot_be_opened_is_the_inputs_failure() {
+    fn test24722_a_device_that_cannot_be_opened_is_the_inputs_failure() {
         let error = HostFeed::open(
             crate::capture::MICROPHONE_REFERENCE,
             br#"{"device":"no-such-microphone"}"#,

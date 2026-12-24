@@ -1819,12 +1819,12 @@ async fn test12782_retry_attempts_a_retryable_failure_again() {
     }
 }
 
-// TEST7475: a step fed a live source is attempted once, whatever `retry=N`
+// TEST24721: a step fed a live source is attempted once, whatever `retry=N`
 // asks and whatever its failure's class: what the source gave cannot be had
 // again, and it is not opened again without someone asking. That holds for a
 // device feed the host opened and for a cartridge's own live source alike.
 #[tokio::test]
-async fn test7475_a_step_fed_a_live_source_is_attempted_once() {
+async fn test24721_a_step_fed_a_live_source_is_attempted_once() {
     for reference_urn in ["media:live;synthetic", "media:live;probe"] {
         let built = build("[feed -> listen{retry=3} -> out]", &["feed"]).await;
         let runtime = Scripted::new();
