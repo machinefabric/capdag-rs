@@ -640,9 +640,9 @@ impl CliRuntime {
     /// input is the one that later runs on it. A cartridge already hosted is not
     /// hosted again.
     ///
-    /// A cartridge the switch has not made ready within the dispatch timeout —
-    /// reported by a master that passed its identity probe — is an error
-    /// naming it, with its attachment error when it has one.
+    /// The cartridge is waited for while it is being started; one that could
+    /// not be started, or whose host failed, is an error naming it and why
+    /// (`NotReady`), said as soon as it is known.
     pub async fn host_inspector(
         &self,
         id: &str,
@@ -657,25 +657,10 @@ impl CliRuntime {
                 .switch()
                 .clone()
         };
-        if switch.wait_for_cartridge(id, CAP_DISPATCH_READY_TIMEOUT).await.is_some() {
-            return Ok(switch);
+        match switch.wait_for_cartridge(id, CAP_DISPATCH_READY_TIMEOUT).await {
+            Ok(_) => Ok(switch),
+            Err(not_ready) => Err(ExecutionError::HostError(not_ready.to_string())),
         }
-        let attachment_error = switch
-            .installed_cartridges()
-            .await
-            .into_iter()
-            .find(|c| c.id == id)
-            .and_then(|c| c.attachment_error);
-        Err(ExecutionError::HostError(match attachment_error {
-            Some(error) => format!(
-                "the cartridge '{id}' could not be attached to inspect files: {}",
-                error.message
-            ),
-            None => format!(
-                "the cartridge host did not make the cartridge '{id}' ready within {} s",
-                CAP_DISPATCH_READY_TIMEOUT.as_secs()
-            ),
-        }))
     }
 }
 

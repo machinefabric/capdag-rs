@@ -54,13 +54,16 @@ const DEFAULT_ACTIVITY_TIMEOUT_SECS: u64 = 120;
 /// Cap metadata key for per-cap activity timeout override.
 const ACTIVITY_TIMEOUT_METADATA_KEY: &str = "activity_timeout_secs";
 
-/// How long the segment executor polls for a cap to become dispatchable before
-/// failing hard. Cap registration is asynchronous — a freshly attached cartridge
-/// host's RelayNotify (carrying its real cap_groups) lands some time after
-/// `add_master` returns. On a long-lived switch (the engine) the cap is already
-/// registered and the first probe succeeds, so this bound only ever elapses for a
-/// genuinely unprovided cap.
-pub(crate) const CAP_DISPATCH_READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+/// How long a run waits for a cartridge that is being started to become
+/// ready to take a request: a cap to become dispatchable, or a cartridge to
+/// inspect a file. Only a start is waited on ([`RelaySwitch::wait_for_cap`]):
+/// a cartridge that could not be started, a host that failed, and a cap
+/// nothing provides end the wait at once. It is the identity probe's own
+/// bound, which holds the host's start bound, and a little more, so the
+/// switch's verdict on a start always comes before this runs out.
+pub(crate) const CAP_DISPATCH_READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
+    crate::bifaci::relay_switch::IDENTITY_PROBE_TIMEOUT.as_secs() + 5,
+);
 use crate::bifaci::local_socket::UnixStream;
 use crate::bifaci::relay_switch::MasterRetirement;
 use crate::planner::StepToken;
@@ -2606,9 +2609,15 @@ impl ExecutionContext {
         };
         let master_idx = self
             .switch
-            .add_master(host_id, switch_sock)
+            .add_master(host_id.clone(), switch_sock)
             .await
             .map_err(|e| ExecutionError::HostError(format!("add_master: {}", e)))?;
+
+        // Its cartridges are known once the host has said so, in a
+        // RelayNotify of its own: nothing waits on them before that.
+        self.switch.wait_for_host(master_idx).await.map_err(|not_ready| {
+            ExecutionError::HostError(format!("the cartridge host of {host_id}: {not_ready}"))
+        })?;
 
         // Store cleanup handles
         let master_retirement = self
@@ -2891,17 +2900,10 @@ pub async fn run_dag_on_context(
         let admission_chain = if let Some(cached) = cap_admission.get(&step.cap_urn) {
             cached.clone()
         } else {
-            if ctx
-                .switch()
-                .wait_for_cap(&step.cap.urn, CAP_DISPATCH_READY_TIMEOUT)
-                .await
-                .is_none()
-            {
+            if let Err(not_ready) = ctx.switch().wait_for_cap(&step.cap.urn, CAP_DISPATCH_READY_TIMEOUT).await {
                 return Err(ExecutionError::HostError(format!(
-                    "resolve admission capacity for cap '{}': no master advertised a cap \
-                     dispatchable for this request within {}s",
+                    "resolve admission capacity for cap '{}': {not_ready}",
                     step.cap_urn,
-                    CAP_DISPATCH_READY_TIMEOUT.as_secs(),
                 )));
             }
             let target = ctx
@@ -3535,27 +3537,16 @@ async fn run_step_chain(
     let mut credit_routers: Vec<crate::bifaci::credit::CreditRouter> = Vec::with_capacity(n);
     for step in chain {
         let cap_urn = &step.cap_urn;
-        // Cap registration is async: a freshly attached cartridge host's
-        // RelayNotify (its real cap_groups) arrives some time after `add_master`
-        // returns. Poll until some master advertises a cap this request CONFORMS
-        // to (`find_master_for_cap` matches by tagged-URN dispatchability, never
-        // string equality) — the synchronization point that lets dispatch route
-        // correctly. On the engine's long-lived switch the cap is already present
-        // and this returns on the first probe; bounded so a genuinely unprovided
-        // cap surfaces as a typed error rather than hanging on execute_cap.
-        if switch
-            .wait_for_cap(&step.cap.urn, CAP_DISPATCH_READY_TIMEOUT)
-            .await
-            .is_none()
-        {
-            return Err(ExecutionError::HostError(format!(
-                "execute_cap '{}': no master advertised a cap dispatchable for \
-                 this request within {}s — RelayNotify never arrived, the \
-                 identity probe failed, or no candidate conforms to this cap",
-                cap_urn,
-                CAP_DISPATCH_READY_TIMEOUT.as_secs(),
-            ))
-            .at_step(&step.token_id));
+        // A freshly attached cartridge host's cartridge is started and checked
+        // by the switch's identity probe before its caps route. Wait while
+        // that is under way, until some master advertises a cap this request
+        // is dispatchable to (`find_master_for_cap` matches by tagged-URN
+        // dispatchability, never string equality). On the engine's long-lived
+        // switch the cap is already present and this returns at once; a
+        // cartridge that could not be started, and a cap nothing provides,
+        // are said at once too.
+        if let Err(not_ready) = switch.wait_for_cap(&step.cap.urn, CAP_DISPATCH_READY_TIMEOUT).await {
+            return Err(ExecutionError::HostError(format!("execute_cap '{cap_urn}': {not_ready}")).at_step(&step.token_id));
         }
         let (rid, rx) = switch
             .execute_cap(cap_urn, vec![], "application/cbor")
