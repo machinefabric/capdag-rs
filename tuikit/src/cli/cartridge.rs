@@ -94,11 +94,13 @@ pub async fn manager(ctx: &Ctx) -> CliResult<Box<dyn CartridgeStore>> {
             .context("it runs bundled and dev cartridges only")
             .hint("install a release of capdag, or `capdag dev install <project>` a cartridge you build"));
     }
-    ctx.host.cartridge_store().await.map_err(|e| match e {
-        e @ super::host::HostError::Engine(_) => ctx::host_failure("the cartridge registry could not be read", e)
-            .hint("check the connection; bundled and installed cartridges run without one (--offline)"),
-        e => ctx::host_failure("the cartridge registry could not be read", e),
-    })
+    ctx.host.cartridge_store().await.map_err(registry_unreadable)
+}
+
+/// The cartridge registry could not be read: what it answered, or why it
+/// could not be asked, and the next step its state warrants.
+fn registry_unreadable(error: super::host::HostError) -> CliError {
+    ctx::host_failure("the cartridge registry could not be read", error)
 }
 
 async fn list(ctx: &Ctx) -> CliResult<Exit> {
@@ -317,16 +319,28 @@ pub async fn install_cartridge(ctx: &Ctx, id: &str) -> CliResult<std::path::Path
     if !ctx.term.json {
         eprintln!("Installing {id}…");
     }
-    let path = store.install(id).await.map_err(|e| match e.refused_cartridge() {
-        // An install this capdag does not use is replaced only when the
-        // person removes it: installing never overwrites one silently.
-        Some((refused, dir)) => super::run::refused_cartridge(refused, dir, &e),
-        None => CliError::failed(format!("{id} could not be installed")).context(e.to_string()),
-    })?;
+    let path = store.install(id).await.map_err(|e| install_failed(id, e))?;
     if !ctx.term.json {
         eprintln!("Installed and verified {id}");
     }
     Ok(path)
+}
+
+/// Installing cartridge `id` failed: why, and the next step the failure
+/// gives — for one the registry could not bring, what its state warrants.
+fn install_failed(id: &str, error: capdag::ExecutionError) -> CliError {
+    match error.refused_cartridge() {
+        // An install this capdag does not use is replaced only when the
+        // person removes it: installing never overwrites one silently.
+        Some((refused, dir)) => super::run::refused_cartridge(refused, dir, &error),
+        None => {
+            let said = CliError::failed(format!("{id} could not be installed")).context(error.to_string());
+            match error.failure_hint() {
+                Some(hint) => said.hint(hint),
+                None => said,
+            }
+        }
+    }
 }
 
 async fn remove(ctx: &Ctx, id: &str) -> CliResult<Exit> {
@@ -360,4 +374,54 @@ async fn remove(ctx: &Ctx, id: &str) -> CliResult<Exit> {
         }
     }
     Ok(Exit::Ok)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use capdag::bifaci::registry_verdict::RegistryVerdictState;
+    use capdag::ExecutionError;
+
+    const REGISTRY: &str = "https://cartridges.machinefabric.com";
+
+    // TEST24404: what `capdag cartridge` says when the cartridge registry
+    // answered its manifest with HTTP 404, and when it could not be reached
+    // and the cartridge to install is not on this machine: each its own next
+    // step, from the registry's state. The 404 is never told to check the
+    // connection; the blocked connection is told to connect.
+    #[test]
+    fn test24404_a_404_and_a_blocked_connection_are_said_with_their_own_hints() {
+        let style = super::super::term::Style::plain();
+        let answered = registry_unreadable(super::super::host::HostError::Execution(
+            ExecutionError::RegistryNotVerified {
+                registry_url: REGISTRY.to_string(),
+                state: RegistryVerdictState::HttpError,
+                detail: format!("{REGISTRY}/v6/manifest answered HTTP 404"),
+            },
+        ));
+        assert_eq!(
+            answered.render(&style),
+            format!(
+                "error: the cartridge registry could not be read\n  \
+                 cartridge registry '{REGISTRY}' is http_error: {REGISTRY}/v6/manifest answered HTTP 404\n\
+                 hint: run it again later, or with --offline to use the installed cartridges\n"
+            )
+        );
+        let blocked = install_failed(
+            "pdfcartridge",
+            ExecutionError::CartridgeOffline {
+                reason: format!(
+                    "pdfcartridge cannot be verified: no manifest of {REGISTRY} is kept on this machine, and \
+                     cartridges.machinefabric.com cannot be reached"
+                ),
+                hint: RegistryVerdictState::Unreachable
+                    .remedy()
+                    .hint_bringing("capdag cartridge install pdfcartridge")
+                    .unwrap(),
+            },
+        );
+        assert_eq!(blocked.hint.as_deref(), Some("connect, then run `capdag cartridge install pdfcartridge`"));
+        assert!(blocked.render(&style).starts_with("error: pdfcartridge could not be installed\n"));
+        assert!(!answered.hint.unwrap().contains("connect"));
+    }
 }

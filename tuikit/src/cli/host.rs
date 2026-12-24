@@ -42,6 +42,10 @@ pub enum HostError {
     /// The engine failed, and said why.
     #[error("{0}")]
     Engine(String),
+    /// The engine refused, as itself: what it says to do next
+    /// ([`ExecutionError::failure_hint`]) is the command's hint.
+    #[error("{0}")]
+    Execution(ExecutionError),
 }
 
 impl HostError {

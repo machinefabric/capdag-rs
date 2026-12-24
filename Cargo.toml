@@ -113,7 +113,7 @@ description = "Core capability URN and definition system for CapDAG"
 edition = "2021"
 license = "MIT"
 name = "capdag"
-version = "1.1251.232"
+version = "1.1252.253"
 # The command and its terminal interface are crates of their own, beside the
 # library in this repository's workspace.
 exclude = ["tuikit", "cli"]

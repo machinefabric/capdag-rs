@@ -267,6 +267,13 @@ pub fn host_failure(what: impl Into<String>, error: HostError) -> CliError {
             CliError::failed(format!("{} could not be {done}", path.display())).context(detail)
         }
         HostError::Engine(detail) => CliError::failed(what).context(detail),
+        HostError::Execution(error) => {
+            let said = CliError::failed(what).context(error.to_string());
+            match error.failure_hint() {
+                Some(hint) => said.hint(hint),
+                None => said,
+            }
+        }
     }
 }
 
