@@ -329,12 +329,13 @@ pub enum ExecutionError {
     #[error("Host error: {0}")]
     HostError(String),
 
-    /// The host could not open a live input of the run. `code` and `class`
-    /// are what the capture declared: a device that is not there, not allowed
-    /// or held by another app is the input's, and only a person can put it
-    /// right; a failure the capture did not classify is the host's own.
+    /// A live input the host opens could not be opened, or failed while it
+    /// was read. `code` and `class` are what the capture declared: a device
+    /// that is not there, not allowed, held by another app or taken away is
+    /// the input's, and only a person can put it right; a failure the capture
+    /// did not classify is the host's own.
     #[error("{details}")]
-    LiveInputNotOpened {
+    LiveInputFailed {
         code: Option<String>,
         class: crate::failure::AttributionClass,
         details: String,
@@ -395,7 +396,7 @@ fn zip_length_mismatch_message(foreach_token_id: &StepToken, sources: &[(String,
 
 impl ExecutionError {
     /// The failure class this error DECLARES (docs/failure-taxonomy.md).
-    /// `CartridgeExecutionFailed` and `LiveInputNotOpened` carry the class the
+    /// `CartridgeExecutionFailed` and `LiveInputFailed` carry the class the
     /// emit source declared;
     /// every other variant declares its class here, at its definition:
     /// missing/undownloadable cartridges and registry failures are deployment
@@ -405,7 +406,7 @@ impl ExecutionError {
         match self {
             ExecutionError::StepFailed { source, .. } => source.attribution_class(),
             ExecutionError::CartridgeExecutionFailed { class, .. } => *class,
-            ExecutionError::LiveInputNotOpened { class, .. } => *class,
+            ExecutionError::LiveInputFailed { class, .. } => *class,
             ExecutionError::Collateral { class, .. } => *class,
             ExecutionError::ZipLengthMismatch { .. }
             | ExecutionError::AbstractCapNotNarrowed { .. } => AttributionClass::Input,
@@ -431,7 +432,7 @@ impl ExecutionError {
         match self {
             ExecutionError::StepFailed { source, .. } => source.failure_code(),
             ExecutionError::CartridgeExecutionFailed { code, .. }
-            | ExecutionError::LiveInputNotOpened { code, .. } => code.as_deref(),
+            | ExecutionError::LiveInputFailed { code, .. } => code.as_deref(),
             ExecutionError::CartridgeOffline { .. } => Some(crate::EngineCode::CartridgeOffline.as_str()),
             _ => None,
         }
@@ -4136,7 +4137,12 @@ async fn send_step_input(
                     credit,
                 )
                 .await
-                .map_err(|e| ExecutionError::HostError(e.to_string()))?;
+                .map_err(|e| match e {
+                    super::stream_io::StreamIoError::LiveInput { code, class, details } => {
+                        ExecutionError::LiveInputFailed { code, class, details }
+                    }
+                    other => ExecutionError::HostError(other.to_string()),
+                })?;
             }
             StepSource::Node(node) => {
                 let (data, is_sequence) = held(node)?;

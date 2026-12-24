@@ -102,7 +102,7 @@ fn resolve_device(selector: &LiveFeedSelector) -> Result<(String, String), Runti
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let _ = selector;
-        Err(RuntimeError::Handler(
+        Err(super::device_unavailable(
             "this platform has no microphone capture".to_string(),
         ))
     }
@@ -152,7 +152,7 @@ pub fn open(
     let mut channels = DEFAULT_CHANNELS;
     for (key, value) in &selector.params {
         let as_count = value.as_u64().ok_or_else(|| {
-            RuntimeError::Handler(format!(
+            super::setting_refused(format!(
                 "microphone param '{key}' must be a positive integer, got {value}"
             ))
         });
@@ -164,7 +164,7 @@ pub fn open(
                 as_count?;
             }
             other => {
-                return Err(RuntimeError::Handler(format!(
+                return Err(super::setting_refused(format!(
                     "microphone capture knows no param '{other}' — known params: \
                      sample_rate, channels, ring"
                 )));
@@ -172,13 +172,13 @@ pub fn open(
         }
     }
     if sample_rate == 0 || channels == 0 {
-        return Err(RuntimeError::Handler(
+        return Err(super::setting_refused(
             "microphone sample_rate and channels must be positive".to_string(),
         ));
     }
     let format_name = input_format_name();
     if format_name.is_empty() {
-        return Err(RuntimeError::Handler(
+        return Err(super::device_unavailable(
             "this platform has no microphone capture".to_string(),
         ));
     }
@@ -266,10 +266,10 @@ impl OpenCapture {
                     // Device gone / read error mid-capture: fail the feed
                     // loudly (unless the feed was already closed by a stop).
                     if !sink.is_closed() {
-                        sink.fail(format!(
-                            "microphone capture read failed: {}",
+                        sink.fail_with(super::device_unavailable(format!(
+                            "the microphone stopped giving anything while it was recorded: {}",
                             ff::av_strerror_owned(rc)
-                        ));
+                        )));
                     }
                     break;
                 }

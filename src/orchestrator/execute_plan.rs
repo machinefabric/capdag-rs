@@ -2574,7 +2574,7 @@ impl Run {
                     } else {
                         None
                     };
-                    region_source_from_live(reader.feed, Some(reader.end), keep)
+                    region_source_from_live(feed.reference_urn().to_string(), reader.feed, Some(reader.end), keep)
                 }
                 // A LIVE reference of a cartridge's own family feeding a map
                 // directly is resolved by the HOST (13.2 §Reference Media, host
@@ -2626,7 +2626,7 @@ impl Run {
                     } else {
                         None
                     };
-                    region_source_from_live(opened, None, keep)
+                    region_source_from_live(reference_urn.clone(), opened, None, keep)
                 }
                 Held::Persisted { .. } => {
                     return Err(at_step(ExecutionError::HostError(format!(
@@ -3410,6 +3410,7 @@ fn region_source_from_spool(path: std::path::PathBuf, index: SpoolItemIndex) -> 
 /// spool, in the spool's byte form, before the map is given it: the feed
 /// whole, for the scope's other readers, once it ends.
 fn region_source_from_live(
+    reference_urn: String,
     opened: crate::bifaci::live_feed::OpenedFeed,
     end: Option<crate::orchestrator::host_feed::FeedEndGuard>,
     keep: Option<std::path::PathBuf>,
@@ -3450,9 +3451,10 @@ fn region_source_from_live(
                          capture contract delivers raw payload bytes"
                     ))),
                 },
-                Err(e) => Err(ExecutionError::HostError(format!(
-                    "live feed failed while driving the ForEach region: {e}"
-                ))),
+                Err(e) => {
+                    let (code, class, details) = crate::orchestrator::host_feed::feed_failure(&reference_urn, e);
+                    Err(ExecutionError::LiveInputFailed { code, class, details })
+                }
             };
             let delivery = match (delivery, spool.as_mut()) {
                 (Ok(item), Some((path, file))) => {

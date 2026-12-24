@@ -112,6 +112,19 @@ pub(crate) fn device_unavailable(message: String) -> RuntimeError {
     }
 }
 
+/// A capture setting the device's family does not take: the run's
+/// configuration is what is wrong, so the failure is the input's.
+#[cfg(feature = "capture")]
+pub(crate) fn setting_refused(message: String) -> RuntimeError {
+    RuntimeError::Classified {
+        code: crate::EngineCode::InvalidRequest.as_str().to_string(),
+        class: crate::failure::AttributionClass::Input,
+        message,
+        arg_urn: None,
+        hint: None,
+    }
+}
+
 /// Open the device a live reference names: dispatch to the family's
 /// backend and bridge capture → bounded delivery (ring, overrun policy,
 /// stop conditions — see [`bridge_feed`]). `overruns_total` is the opening

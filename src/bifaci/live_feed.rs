@@ -140,7 +140,7 @@ struct FeedState {
     producer_done: bool,
     /// Set by `on_overrun = fail` with the failure message; the feeder
     /// surfaces it as the stream's terminal error.
-    failed: Option<String>,
+    failed: Option<crate::bifaci::cartridge_runtime::StreamError>,
 }
 
 struct FeedShared {
@@ -209,11 +209,17 @@ impl LiveFeedSink {
                     // that ends the feed: it is counted like any other.
                     self.shared.overruns.fetch_add(1, Ordering::Relaxed);
                     self.shared.runtime_overruns.fetch_add(1, Ordering::Relaxed);
-                    state.failed = Some(format!(
-                        "FEED_OVERRUN: capture ring full at item seq={} — the consumer's \
-                         window lagged reality and the feed declared on_overrun=fail",
-                        seq
-                    ));
+                    state.failed = Some(crate::bifaci::cartridge_runtime::StreamError::RemoteError {
+                        code: "FEED_OVERRUN".to_string(),
+                        class: crate::failure::AttributionClass::Resource,
+                        message: format!(
+                            "FEED_OVERRUN: capture ring full at item seq={} — the consumer's \
+                             window lagged reality and the feed declared on_overrun=fail",
+                            seq
+                        ),
+                        arg_urn: None,
+                        hint: None,
+                    });
                     drop(state);
                     self.shared.close();
                     return false;
@@ -240,8 +246,25 @@ impl LiveFeedSink {
     /// clean end-of-feed, or a 3-second recording quietly becomes 3
     /// milliseconds of data.
     pub fn fail(&self, message: String) {
+        self.end_with(crate::bifaci::cartridge_runtime::StreamError::Protocol(message));
+    }
+
+    /// The producer failed with an error that declares its own identity: the
+    /// stream ends with that code and class (docs/failure-taxonomy.md). One
+    /// that declares none ends it as [`LiveFeedSink::fail`] does.
+    pub fn fail_with(&self, error: RuntimeError) {
+        use crate::bifaci::cartridge_runtime::StreamError;
+        self.end_with(match error {
+            RuntimeError::Classified { code, class, message, arg_urn, hint } => {
+                StreamError::RemoteError { code, class, message, arg_urn, hint }
+            }
+            other => StreamError::Protocol(other.to_string()),
+        });
+    }
+
+    fn end_with(&self, error: crate::bifaci::cartridge_runtime::StreamError) {
         let mut state = self.shared.state.lock().unwrap();
-        state.failed = Some(message);
+        state.failed = Some(error);
         self.shared.cond.notify_all();
         drop(state);
         self.shared.close();
@@ -374,8 +397,6 @@ pub fn bridge_feed(
     overruns_total: Arc<AtomicU64>,
     open_device: impl FnOnce(&LiveFeedSelector, LiveFeedSink) -> Result<Option<StreamMeta>, RuntimeError>,
 ) -> Result<OpenedFeed, RuntimeError> {
-    use crate::bifaci::cartridge_runtime::StreamError;
-
     let ring_cap = selector
         .params
         .get("ring")
@@ -432,9 +453,9 @@ pub fn bridge_feed(
                     // An overrun failure preempts remaining ring items: the
                     // feed declared on_overrun=fail, so the loss IS the
                     // outcome — surface it as the stream's terminal error.
-                    if let Some(msg) = state.failed.take() {
+                    if let Some(error) = state.failed.take() {
                         drop(state);
-                        let _ = tx.blocking_send(Err(StreamError::Protocol(msg)));
+                        let _ = tx.blocking_send(Err(error));
                         return;
                     }
                     // Closed: no item more is taken; what the ring still
@@ -919,12 +940,17 @@ pub enum StopInputsError {
     NothingToStop,
     /// A stopped request did not END within the drain timeout. The stop was
     /// sent; the evidence that the input ended did not arrive.
-    #[error("live input request {rid} did not end within {timeout_ms} ms of the stop")]
+    #[error("the input was stopped, but what reads it has not finished after {} s: it may still be working; Abort ends the run now", timeout_ms / 1000)]
     FeedDidNotEnd { rid: String, timeout_ms: u64 },
-    /// A stopped request ended, but not with END: the stop was not the
-    /// input ending cleanly.
-    #[error("live input request {rid} ended with {kind} after the stop, not END")]
-    FeedFailed { rid: String, kind: String },
+    /// A stopped request ended, but not with END: what read the input failed.
+    /// `failure` is the error it ended with, and what a person is told;
+    /// None when it ended without one (its run was cancelled, its host died).
+    #[error("{}", failure.as_ref().map_or("the run ended before its input had: the run says why", |failure| failure.message.as_str()))]
+    FeedFailed {
+        rid: String,
+        kind: String,
+        failure: Option<crate::bifaci::request_state::RequestFailure>,
+    },
     /// The switch that carried the request is gone (no host was ever built,
     /// or it was torn down): the stop cannot be delivered.
     #[error("no running host carries the live input")]
@@ -969,6 +995,7 @@ pub async fn stop_feed_requests(
             return Err(StopInputsError::FeedFailed {
                 rid: rid.to_string(),
                 kind: summary.kind.as_str().to_string(),
+                failure: summary.failure,
             });
         }
         Ok(())
@@ -1007,6 +1034,7 @@ pub async fn stop_feed_requests(
                 return Err(StopInputsError::FeedFailed {
                     rid: rid.to_string(),
                     kind: summary.kind.as_str().to_string(),
+                    failure: summary.failure,
                 });
             }
             Err(()) => {
