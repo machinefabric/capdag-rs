@@ -7,6 +7,7 @@
 //! step was sent to what it emits, how long it takes, and whether it fails.
 
 use super::*;
+use crate::orchestrator::run_control::{RunAct, RunAsk, RunOutcome};
 use crate::cap::definition::{ArgSource, Cap, CapArg, CapOutput};
 use crate::machine::{parse_machine_with_node_names_async, NodeId};
 use crate::planner::{InputCardinality, MachinePlanBuilder};
@@ -83,6 +84,22 @@ const DISBIND_PROSE: &str = r#"cap:disbind;in="media:enc=utf8;text=prose";out="m
 /// streams, and its other argument is the output's reference.
 const SOCKET: &str = "media:live;socket";
 const SEND: &str = r#"cap:in="media:enc=utf8";send-to-socket;out="media:void""#;
+
+/// What the synthetic device feed delivers, and caps that take it: `listen`
+/// streams it, `record` reads it whole, `single` takes one value of it.
+const FRAMES: &str = "media:feed-frames";
+const LISTEN: &str = r#"cap:in="media:feed-frames";listen;out="media:enc=utf8;listen-out""#;
+const RECORD: &str = r#"cap:in="media:feed-frames";record;out="media:enc=utf8;record-out""#;
+const SINGLE: &str = r#"cap:in="media:feed-frames";single;out="media:enc=utf8;single-out""#;
+
+/// A cap of `urn` named `op` that takes the feed's frames at its main input:
+/// a sequence when `sequence`, streamed when `streaming`.
+fn frames_cap(urn: &str, op: &str, sequence: bool, streaming: bool) -> Cap {
+    let mut cap = stdin_cap(urn, op);
+    cap.args[0].is_sequence = sequence;
+    cap.args[0].streaming = streaming;
+    cap
+}
 
 /// A cap of `urn` named `op`, taking its input on stdin.
 fn stdin_cap(urn: &str, op: &str) -> Cap {
@@ -183,6 +200,9 @@ fn registry() -> Arc<FabricRegistry> {
         stdin_cap(DISBIND_CSV, "disbind-csv"),
         stdin_cap(DISBIND_PROSE, "disbind-prose"),
         stdin_cap(TAG, "tag"),
+        frames_cap(LISTEN, "listen", true, true),
+        frames_cap(RECORD, "record", true, false),
+        frames_cap(SINGLE, "single", false, false),
     ]).expect("the registry cache holds the test caps");
     // A constant is held to its arg's media definition.
     registry.insert_cached_media_def_for_test(crate::fabric::registry::StoredMediaDef {
@@ -220,6 +240,7 @@ fn headers() -> String {
         headers.push_str(&format!("[{op} {}]", urn(op)));
     }
     headers.push_str(&format!("[now {NOW}][say {SAY}][sink {SINK}][disbind {DISBIND}][tag {TAG}]"));
+    headers.push_str(&format!("[listen {LISTEN}][record {RECORD}][single {SINGLE}]"));
     headers
 }
 
@@ -333,6 +354,8 @@ struct Scripted {
     /// How many times each step has run, per run of its body.
     attempts: Mutex<HashMap<(String, Option<Vec<MapRun>>), usize>>,
     taps: std::sync::atomic::AtomicUsize,
+    /// Each host feed a segment was streamed: `(node, stream label, live)`.
+    feeds: Mutex<Vec<(String, String, bool)>>,
 }
 
 impl Scripted {
@@ -358,7 +381,16 @@ impl Scripted {
             cancelled: Mutex::new(Vec::new()),
             attempts: Mutex::new(HashMap::new()),
             taps: std::sync::atomic::AtomicUsize::new(0),
+            feeds: Mutex::new(Vec::new()),
         });
+        // The feed caps say what they were given: each item as `<first byte>x<length>`.
+        let frames = |call: &Call| {
+            let (_, items, _) = &call.inputs[0];
+            value(items.iter().map(|item| format!("{}x{}", item[0], item.len())).collect::<Vec<_>>().join("+"))
+        };
+        runtime.on("listen", frames);
+        runtime.on("record", frames);
+        runtime.on("single", frames);
         runtime.on("upper", |call| value(call.main().to_uppercase()));
         runtime.on("exclaim", |call| value(format!("{}!", call.main())));
         runtime.on("slow", |call| after(Duration::from_secs(10), value(format!("{}~", call.main()))));
@@ -548,6 +580,28 @@ impl EngineRuntime for Scripted {
                     "live",
                     vec![format!("{reference_urn} {}", String::from_utf8_lossy(selector)).into_bytes()],
                 ),
+                // A host feed is read as the real sender reads it: to its end,
+                // kept where it is to be kept.
+                PlanInput::Feed(input) => {
+                    let mut reader = input.feed.take("the scripted segment")?;
+                    let mut items = Vec::new();
+                    while let Some(item) = reader.recv().await {
+                        match item.expect("the feed delivers cleanly").0 {
+                            ciborium::Value::Bytes(bytes) => items.push(bytes),
+                            other => panic!("a feed's items are bytes, got {other:?}"),
+                        }
+                    }
+                    drop(reader);
+                    if let Some(path) = &input.keep {
+                        std::fs::write(
+                            path,
+                            crate::orchestrator::cbor_util::wrap_raw_items_as_cbor_sequence(&items).unwrap(),
+                        )
+                        .unwrap();
+                    }
+                    self.feeds.lock().unwrap().push((node.clone(), input.stream_urn.clone(), input.live));
+                    (if input.live { "feed-live" } else { "feed-whole" }, items)
+                }
             };
             self.given.lock().unwrap().push((node.clone(), kind.to_string()));
             held.insert(node.clone(), Value::Items(items, is_sequence));
@@ -2075,15 +2129,18 @@ async fn test12787_an_argument_update_lands_between_dispatches() {
 // What a segment is given, and what it gives back
 // ---------------------------------------------------------------------------
 
-// TEST1449: a live source enters the executor as PlanInput::LiveReference and
-// reaches the segment that reads it intact — reference URN and selector —
-// when it feeds a step that runs once: the cartridge resolves the capture.
-#[tokio::test]
-async fn test1449_live_reference_reaches_segment_intact() {
-    let built = build("[feed -> upper -> out]", &[]).await;
-    let runtime = Scripted::new();
-    runtime.on("upper", |call| value(call.main()));
-    let slot = built.slot("feed");
+/// Run `built` given the synthetic device feed at `feed`, with `selector`,
+/// collecting the run's notes.
+async fn run_feed(
+    built: &Built,
+    runtime: &Arc<Scripted>,
+    feed: &str,
+    selector: &[u8],
+    control: Arc<RunControl>,
+) -> (Result<PipelineResult, ExecutionError>, Vec<RunNote>) {
+    let notes: Arc<Mutex<Vec<RunNote>>> = Arc::default();
+    let said = notes.clone();
+    let slot = built.slot(feed);
     let ledger = Arc::new(RunArgumentLedger::new(&built.plan, HashMap::new()).unwrap());
     let result = execute_plan(
         &built.plan,
@@ -2092,22 +2149,179 @@ async fn test1449_live_reference_reaches_segment_intact() {
             slot.clone(),
             PlanInput::LiveReference {
                 reference_urn: "media:live;synthetic".to_string(),
-                selector: b"{\"params\":{}}".to_vec(),
+                selector: selector.to_vec(),
             },
         )]),
-        HashMap::from([(slot.clone(), false)]),
+        HashMap::from([(slot, true)]),
         ledger,
-        RunCallbacks::default(),
+        RunCallbacks {
+            note: Some(Arc::new(move |note| said.lock().unwrap().push(note))),
+            ..Default::default()
+        },
+        control,
+    )
+    .await;
+    let notes = notes.lock().unwrap().clone();
+    (result, notes)
+}
+
+/// The tallies the run noted, by the input each feed was given at.
+fn feed_ends(notes: &[RunNote]) -> Vec<(String, crate::bifaci::live_feed::LiveFeedTally)> {
+    notes
+        .iter()
+        .filter_map(|note| match note {
+            RunNote::LiveFeedEnded { input, tally } => Some((input.clone(), tally.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+// TEST1449: a device feed heading a chain is opened by the HOST when the run
+// starts (13.2 §Live feeds), once, its tap registered so a stop closes it,
+// and the cap that reads it is streamed its items live as an ordinary input
+// stream labelled with what they are — never sent the reference to open
+// itself. When the feed ends the run notes how, on the input it was given at.
+#[tokio::test]
+async fn test1449_a_device_feed_heading_a_chain_is_opened_by_the_host_and_streamed_live() {
+    let built = build("[feed -> listen -> out]", &["feed"]).await;
+    let runtime = Scripted::new();
+    let (result, notes) = run_feed(
+        &built,
+        &runtime,
+        "feed",
+        br#"{"params":{"items":3,"interval_ms":0,"item_bytes":8}}"#,
         Arc::new(RunControl::new()),
     )
-    .await
-    .unwrap();
-    assert_eq!(*runtime.given.lock().unwrap(), vec![(slot, "live".to_string())]);
+    .await;
+    let result = result.expect("the host feeds the chain head");
+    let slot = built.slot("feed");
+    assert_eq!(*runtime.given.lock().unwrap(), vec![(slot.clone(), "feed-live".to_string())]);
     assert_eq!(
-        produced(&result, &built, "out").0,
-        texts(&["media:live;synthetic {\"params\":{}}"])
+        *runtime.feeds.lock().unwrap(),
+        vec![(slot.clone(), FRAMES.to_string(), true)],
+        "streamed live, labelled with the feed's content"
     );
-    assert_eq!(runtime.taps.load(Ordering::SeqCst), 0, "the host opened nothing");
+    assert_eq!(produced(&result, &built, "out").0, texts(&["0x8+1x8+2x8"]), "every item, in order");
+    assert_eq!(runtime.taps.load(Ordering::SeqCst), 1, "the host opened the feed, once, and a stop can close it");
+    let ends = feed_ends(&notes);
+    assert_eq!(ends.len(), 1, "how the feed ended is said once: {notes:?}");
+    assert_eq!(ends[0].0, slot, "on the input it was given at");
+    assert_eq!(ends[0].1.reference_urn, "media:live;synthetic");
+    assert_eq!((ends[0].1.items, ends[0].1.bytes, ends[0].1.overruns), (3, 24, 0));
+}
+
+// TEST7464: a cap that takes the feed as a sequence without streaming is given
+// it whole: the host reads the feed as it runs, and the cap is given every
+// item once the feed has ended, as one bounded sequence.
+#[tokio::test]
+async fn test7464_a_sequence_that_does_not_stream_is_given_the_host_feed_whole() {
+    let built = build("[feed -> record -> out]", &["feed"]).await;
+    let runtime = Scripted::new();
+    let (result, notes) = run_feed(
+        &built,
+        &runtime,
+        "feed",
+        br#"{"params":{"items":4,"interval_ms":0,"item_bytes":2}}"#,
+        Arc::new(RunControl::new()),
+    )
+    .await;
+    let result = result.expect("the host gives the feed whole");
+    let slot = built.slot("feed");
+    assert_eq!(*runtime.feeds.lock().unwrap(), vec![(slot.clone(), FRAMES.to_string(), false)], "read whole");
+    assert_eq!(produced(&result, &built, "out").0, texts(&["0x2+1x2+2x2+3x2"]));
+    assert_eq!(runtime.taps.load(Ordering::SeqCst), 1);
+    assert_eq!(feed_ends(&notes).len(), 1);
+}
+
+// TEST7465: a cap whose input is not a sequence cannot take a device feed,
+// and a cap whose input the feed's content does not fit cannot either: the
+// run is refused before it starts, naming the input, the step and the rule,
+// and no device is opened.
+#[tokio::test]
+async fn test7465_a_cap_that_cannot_take_a_device_feed_is_refused_before_any_device_opens() {
+    for (wiring, rule) in [
+        ("[feed -> single -> out]", "must declare is_sequence=true"),
+        ("[feed -> upper -> out]", "does not fit its main input"),
+    ] {
+        let built = build(wiring, &[]).await;
+        let runtime = Scripted::new();
+        let slot = built.slot("feed");
+        let ledger = Arc::new(RunArgumentLedger::new(&built.plan, HashMap::new()).unwrap());
+        let refused = execute_plan(
+            &built.plan,
+            runtime.clone() as Arc<dyn EngineRuntime>,
+            HashMap::from([(
+                slot.clone(),
+                PlanInput::LiveReference {
+                    reference_urn: "media:live;synthetic".to_string(),
+                    selector: Vec::new(),
+                },
+            )]),
+            HashMap::from([(slot.clone(), false)]),
+            ledger,
+            RunCallbacks::default(),
+            Arc::new(RunControl::new()),
+        )
+        .await
+        .expect_err("the cap cannot take the feed");
+        let said = refused.to_string();
+        assert!(said.contains(&format!("input '{slot}'")) && said.contains(rule), "{wiring}: {said}");
+        assert_eq!(runtime.taps.load(Ordering::SeqCst), 0, "{wiring}: no device was opened");
+        assert!(runtime.calls.lock().unwrap().is_empty(), "{wiring}: no step ran");
+    }
+}
+
+// TEST7466: a stop that comes while the run is still starting closes each
+// device feed the moment it is opened: the feed delivers nothing, the cap that
+// reads it is given an empty stream and ends, and the run ends stopped, with
+// the feed's end said.
+#[tokio::test]
+async fn test7466_a_stop_while_the_run_starts_closes_the_feed_as_it_opens() {
+    let built = build("[feed -> listen -> out]", &["feed"]).await;
+    let runtime = Scripted::new();
+    let control = Arc::new(RunControl::new());
+    assert_eq!(control.ask(RunAsk::Stop), RunAct::Stop);
+    let (result, notes) = run_feed(
+        &built,
+        &runtime,
+        "feed",
+        br#"{"params":{"interval_ms":5,"item_bytes":8}}"#,
+        control.clone(),
+    )
+    .await;
+    let result = result.expect("a stopped run completes with what it has");
+    assert_eq!(produced(&result, &built, "out").0, texts(&[""]), "the feed delivered nothing");
+    assert_eq!(runtime.taps.load(Ordering::SeqCst), 1);
+    let ends = feed_ends(&notes);
+    assert_eq!(ends.len(), 1);
+    assert_eq!(ends[0].1.items, 0);
+    assert_eq!(control.outcome(false, false), RunOutcome::Stopped);
+}
+
+// TEST7467: a device feed two chains read is opened once: the first chain is
+// streamed it and keeps its items as they are sent, and the other, waiting on
+// it, is given them whole — the same items, in the same order.
+#[tokio::test]
+async fn test7467_a_device_feed_two_chains_read_is_one_feed() {
+    let built = build("[feed -> listen -> heard][feed -> record -> kept]", &["feed"]).await;
+    let runtime = Scripted::new();
+    let (result, notes) = run_feed(
+        &built,
+        &runtime,
+        "feed",
+        br#"{"params":{"items":3,"interval_ms":0,"item_bytes":4}}"#,
+        Arc::new(RunControl::new()),
+    )
+    .await;
+    let result = result.expect("one feed reaches both readers");
+    assert_eq!(produced(&result, &built, "heard").0, texts(&["0x4+1x4+2x4"]));
+    assert_eq!(produced(&result, &built, "kept").0, texts(&["0x4+1x4+2x4"]), "the same items, in order");
+    assert_eq!(runtime.taps.load(Ordering::SeqCst), 1, "opened once");
+    let slot = built.slot("feed");
+    assert_eq!(runtime.feeds.lock().unwrap().len(), 1, "streamed to one reader");
+    let given = runtime.given.lock().unwrap().clone();
+    assert!(given.contains(&(slot.clone(), "spool".to_string())), "the other is given it kept: {given:?}");
+    assert_eq!(feed_ends(&notes).len(), 1);
 }
 
 // TEST1454: a live source mapped DIRECTLY is resolved BY THE HOST (13.2
@@ -2784,4 +2998,266 @@ fn test8088_a_feed_gap_is_said_once_where_it_opened() {
         vec![("camera".to_string(), 1), ("mic".to_string(), 4)],
         "each input's new gap, by its own count"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Device feeds on the wire: a run on an in-process handler
+// ---------------------------------------------------------------------------
+
+/// What a handler of a feed cap was sent, frame by frame.
+#[derive(Debug, Default, Clone)]
+struct Heard {
+    /// The stream's label, whether it was unbounded, and its STREAM_START meta.
+    start: Option<(String, bool, Option<crate::StreamMeta>)>,
+    /// Each CHUNK's meta, in order.
+    chunks: Vec<Option<crate::StreamMeta>>,
+    /// Whether the stream ended, and the request.
+    stream_ended: bool,
+    ended: bool,
+}
+
+/// Answers how many items it was sent, once its input ends.
+#[derive(Debug)]
+struct Counting(Arc<Mutex<Heard>>);
+
+#[async_trait]
+impl crate::bifaci::in_process_host::FrameHandler for Counting {
+    async fn handle_request(
+        &self,
+        _cap_urn: &str,
+        mut input: tokio::sync::mpsc::UnboundedReceiver<crate::Frame>,
+        output: crate::bifaci::in_process_host::ResponseWriter,
+        _peer: Arc<dyn crate::PeerInvoker>,
+        _network: crate::bifaci::policy::NetworkAccess,
+    ) {
+        use crate::bifaci::frame::FrameType;
+        while let Some(frame) = input.recv().await {
+            let mut heard = self.0.lock().unwrap();
+            match frame.frame_type {
+                FrameType::StreamStart => {
+                    heard.start = Some((frame.media_urn.clone().unwrap_or_default(), frame.is_unbounded(), frame.meta.clone()))
+                }
+                FrameType::Chunk => heard.chunks.push(frame.meta.clone()),
+                FrameType::StreamEnd => heard.stream_ended = true,
+                FrameType::End => {
+                    heard.ended = true;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let count = self.0.lock().unwrap().chunks.len();
+        output.emit_response(None, format!("{count} items").as_bytes());
+    }
+}
+
+/// A runtime whose one switch hosts `listen` and `record` in process, keeping
+/// the taps the host opens and the requests live inputs reach.
+struct Fed {
+    registry: Arc<FabricRegistry>,
+    switch: Arc<crate::bifaci::relay_switch::RelaySwitch>,
+    flows: Arc<crate::orchestrator::run_flow::RunFlowRegistry>,
+    recorder: crate::orchestrator::run_flow::FlowRecorder,
+    taps: Mutex<Vec<crate::bifaci::live_feed::LiveFeedHandle>>,
+}
+
+impl Fed {
+    async fn new(heard: Arc<Mutex<Heard>>) -> Arc<Self> {
+        use crate::bifaci::io::{FrameReader, FrameWriter};
+        use crate::bifaci::local_socket::UnixStream;
+        use tokio::io::{BufReader, BufWriter};
+        let caps = vec![frames_cap(LISTEN, "listen", true, true), frames_cap(RECORD, "record", true, false)];
+        let registry = FabricRegistry::new_for_test();
+        registry.add_caps_to_cache(caps.clone()).expect("the registry cache holds the feed caps");
+        let registry = Arc::new(registry);
+        let host = crate::bifaci::in_process_host::InProcessCartridgeHost::new(
+            crate::bifaci::in_process_host::InProcessHostIdentity::for_test("feeds"),
+            vec![
+                ("listen".to_string(), vec![caps[0].clone()], Arc::new(Counting(heard.clone())) as _),
+                ("record".to_string(), vec![caps[1].clone()], Arc::new(Counting(heard)) as _),
+            ],
+        );
+        let (host_sock, slave_local_sock) = UnixStream::pair().unwrap();
+        let (slave_sock, switch_sock) = UnixStream::pair().unwrap();
+        let (host_read, host_write) = host_sock.into_split();
+        tokio::spawn(async move { host.run(host_read, host_write).await });
+        let (slave_local_read, slave_local_write) = slave_local_sock.into_split();
+        let slave = crate::bifaci::relay::RelaySlave::new(slave_local_read, slave_local_write);
+        let (slave_read, slave_write) = slave_sock.into_split();
+        tokio::spawn(async move {
+            let reader = FrameReader::new(BufReader::new(slave_read));
+            let writer = FrameWriter::new(BufWriter::new(slave_write));
+            slave.run(reader, writer, None).await
+        });
+        let switch = Arc::new(
+            crate::bifaci::relay_switch::RelaySwitch::new(
+                vec![("feeds".to_string(), switch_sock)],
+                registry.clone(),
+                crate::bifaci::policy::HostPolicy::new(crate::bifaci::policy::NetworkPolicy::Full),
+            )
+            .await
+            .unwrap(),
+        );
+        switch.start_background_pump();
+        let flows = Arc::new(crate::orchestrator::run_flow::RunFlowRegistry::new());
+        let recorder = crate::orchestrator::run_flow::FlowRecorder::new("feeds".to_string(), flows.clone());
+        Arc::new(Self { registry, switch, flows, recorder, taps: Mutex::new(Vec::new()) })
+    }
+
+    /// A stop, as a host makes one: close every tap it opened, then await
+    /// the requests the run's live inputs reach.
+    async fn stop(&self) -> Result<crate::bifaci::live_feed::StopInputsOutcome, crate::bifaci::live_feed::StopInputsError> {
+        let closed = {
+            let mut taps = self.taps.lock().unwrap();
+            taps.iter().for_each(|tap| tap.close());
+            let closed = taps.len() as u64;
+            taps.clear();
+            closed
+        };
+        let requests = self.flows.take_live_inputs();
+        crate::bifaci::live_feed::stop_feed_requests(&self.switch, &requests, closed, Duration::from_secs(10)).await
+    }
+}
+
+#[async_trait]
+impl EngineRuntime for Fed {
+    async fn segment_switch(
+        &self,
+        _graph: &ResolvedGraph,
+    ) -> Result<Arc<crate::bifaci::relay_switch::RelaySwitch>, ExecutionError> {
+        Ok(self.switch.clone())
+    }
+
+    async fn activity_timeout_secs(&self, _graph: &ResolvedGraph) -> Result<u64, ExecutionError> {
+        Ok(30)
+    }
+
+    fn flow_observer(&self) -> Option<&dyn crate::orchestrator::stream_io::FlowObserver> {
+        Some(&self.recorder)
+    }
+
+    fn on_host_feed_open(&self, handle: &crate::bifaci::live_feed::LiveFeedHandle) {
+        self.taps.lock().unwrap().push(handle.clone());
+    }
+
+    fn fabric_registry(&self) -> Arc<FabricRegistry> {
+        self.registry.clone()
+    }
+
+    async fn map_failure_policy(&self) -> Result<MapFailurePolicy, ExecutionError> {
+        Ok(MapFailurePolicy::Fail)
+    }
+}
+
+/// Run `[feed -> <op> -> out]` on `runtime`, given the synthetic device feed
+/// with `selector`: the run's result and the node its output is at.
+async fn run_fed(runtime: Arc<Fed>, op: &str, selector: &str) -> (Result<PipelineResult, ExecutionError>, String) {
+    let notation = format!("[listen {LISTEN}][record {RECORD}][feed -> {op} -> out]");
+    let (machine, names) = parse_machine_with_node_names_async(&notation, &runtime.registry).await.unwrap();
+    let strand = &machine.strands()[0];
+    let names: HashMap<String, NodeId> = names[0].clone();
+    let feed = names["feed"];
+    let inputs: HashMap<NodeId, crate::planner::AnchorInput> = [(
+        feed,
+        crate::planner::AnchorInput { cardinality: InputCardinality::Sequence, media: strand.node_urn(feed).clone() },
+    )]
+    .into();
+    let plan = MachinePlanBuilder::new(runtime.registry.clone())
+        .build_plan_from_machine_strand_for_run("feeds", strand, &inputs)
+        .await
+        .unwrap();
+    let ledger = Arc::new(RunArgumentLedger::new(&plan, HashMap::new()).expect("ledger"));
+    let slot = format!("input_slot_{feed}");
+    let result = execute_plan(
+        &plan,
+        runtime as Arc<dyn EngineRuntime>,
+        [(
+            slot.clone(),
+            PlanInput::LiveReference { reference_urn: "media:live;synthetic".to_string(), selector: selector.as_bytes().to_vec() },
+        )]
+        .into(),
+        [(slot, true)].into(),
+        ledger,
+        RunCallbacks::default(),
+        Arc::new(RunControl::new()),
+    )
+    .await;
+    (result, format!("output_{}", names["out"]))
+}
+
+fn meta_count(meta: &crate::StreamMeta, key: &str) -> Option<u64> {
+    match meta.get(key) {
+        Some(ciborium::Value::Integer(n)) => u64::try_from(*n).ok(),
+        _ => None,
+    }
+}
+
+// TEST7454: on the wire, a cap that streams its main input is sent a host
+// feed as one UNBOUNDED stream labelled with the feed's content, the device's
+// stream meta on STREAM_START and each item's own meta (seq, pts_us,
+// capture_ts_us) on its chunk; the stream ends when the feed does, and the
+// request is recorded as host-fed, never as feed-bearing. One that does not
+// stream is sent the same items as one bounded sequence.
+#[tokio::test]
+async fn test7454_a_host_feed_is_an_ordinary_input_stream_on_the_wire() {
+    for (op, unbounded) in [("listen", true), ("record", false)] {
+        let heard = Arc::new(Mutex::new(Heard::default()));
+        let runtime = Fed::new(heard.clone()).await;
+        let (result, out) =
+            run_fed(runtime.clone(), op, r#"{"params":{"items":3,"interval_ms":1,"item_bytes":8}}"#).await;
+        let result = result.unwrap_or_else(|e| panic!("{op}: {e}"));
+        let terminal = result.terminal(&out).and_then(|t| t.produced()).expect("the output is produced");
+        assert_eq!(terminal.items[0].data, b"3 items", "{op}");
+        let heard = heard.lock().unwrap().clone();
+        let (label, was_unbounded, meta) = heard.start.clone().expect("the stream started");
+        assert!(same_media(&label, FRAMES), "{op}: labelled with the feed's content, got {label}");
+        assert_eq!(was_unbounded, unbounded, "{op}");
+        assert_eq!(
+            meta.as_ref().and_then(|m| m.get("feed")).and_then(|v| v.as_text()),
+            Some("synthetic"),
+            "{op}: the device's stream meta rides STREAM_START"
+        );
+        let seqs: Vec<u64> = heard
+            .chunks
+            .iter()
+            .map(|meta| {
+                let meta = meta.as_ref().expect("every item carries its meta");
+                assert!(meta_count(meta, "pts_us").is_some() && meta_count(meta, "capture_ts_us").is_some());
+                meta_count(meta, "seq").expect("every item carries its seq")
+            })
+            .collect();
+        assert_eq!(seqs, vec![0, 1, 2], "{op}");
+        assert!(heard.stream_ended && heard.ended, "{op}");
+        let requests = runtime.flows.take_live_inputs();
+        assert_eq!((requests.host_fed.len(), requests.feed_bearing.len()), (1, 0), "{op}");
+        assert_eq!(runtime.taps.lock().unwrap().len(), 1, "{op}: the host opened the feed and registered its tap");
+    }
+}
+
+// TEST7472: Stop input on a host-opened feed: the host closes its tap, the
+// feed ends at once, the host ends the stream, and the request that read it
+// ends with END and its complete output — the verdict counts the tap and the
+// request, awaited as the evidence.
+#[tokio::test]
+async fn test7472_stop_input_ends_a_host_fed_request_with_end() {
+    let heard = Arc::new(Mutex::new(Heard::default()));
+    let runtime = Fed::new(heard.clone()).await;
+    let running = tokio::spawn(run_fed(runtime.clone(), "listen", r#"{"params":{"items":1000000,"interval_ms":5,"item_bytes":8}}"#));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while heard.lock().unwrap().chunks.len() < 3 {
+        assert!(Instant::now() < deadline, "the feed reaches the cap");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let verdict = runtime.stop().await.expect("the stop ends the input cleanly");
+    assert_eq!(
+        (verdict.host_taps_closed, verdict.feed_requests_stopped, verdict.feeds_ended),
+        (1, 1, 1),
+        "{verdict:?}"
+    );
+    let (result, out) = running.await.unwrap();
+    let result = result.expect("the run completes with what was captured");
+    let heard = heard.lock().unwrap().clone();
+    assert!(heard.stream_ended && heard.ended, "the host ended the stream and the request");
+    let terminal = result.terminal(&out).and_then(|t| t.produced()).expect("the output is produced");
+    assert_eq!(terminal.items[0].data, format!("{} items", heard.chunks.len()).into_bytes(), "complete output");
 }

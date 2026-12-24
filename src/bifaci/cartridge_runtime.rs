@@ -4006,16 +4006,17 @@ impl FilePathContext {
 /// Media, live family) — the live sibling of [`FilePathContext`]. An
 /// incoming stream whose media URN carries the `live` marker is a
 /// reference: the demux accumulates its selector value, opens the feed
-/// through the cartridge's own live families or the built-in device
-/// dispatch, and delivers an UNBOUNDED SEQUENCE `InputStream` labeled with
-/// the arg's stdin content URN. Opened feeds register their handles so a
-/// stop (a CloseStream to the feed-bearing request) can close the tap and
-/// let the run drain (15.2 §Runs Stop).
+/// through the cartridge's own live families, and delivers an UNBOUNDED
+/// SEQUENCE `InputStream` labeled with the arg's stdin content URN. A device
+/// reference is refused: the host that runs the plan opens every device feed
+/// and streams its items to the cap as an ordinary input stream (13.2 §Live
+/// feeds). Opened feeds register their handles so a stop (a CloseStream to
+/// the feed-bearing request) can close the tap and let the run drain (15.2
+/// §Runs Stop).
 pub(crate) struct LiveFeedContext {
     cap_urn: String,
     manifest: CapManifest,
-    /// The families this runtime resolves: the cartridge's own, then the
-    /// built-in devices.
+    /// The families this runtime resolves: the cartridge's own.
     families: Arc<crate::bifaci::live_feed::LiveFamilies>,
     /// The runtime-wide overrun aggregate the opened feeds count into
     /// (rides heartbeat meta as `overruns_total`).
@@ -4104,11 +4105,12 @@ impl LiveFeedContext {
     ///    declared urn. The delivered stream is labeled with the provider's
     ///    content urn (the more specific side of that conformance).
     ///
-    /// Hard errors on: no matching arg, an arg without a stdin source (a
-    /// live reference MUST resolve to piped content), an arg not declared
-    /// `is_sequence` (a feed is a sequence of items), a provider whose
-    /// content does not conform to the main input, an unparseable
-    /// selector, or a provider/device failure.
+    /// Hard errors on: a device reference (the host that runs the plan opens
+    /// every device feed, never a cartridge), no matching arg, an arg without
+    /// a stdin source (a live reference MUST resolve to piped content), an
+    /// arg not declared `is_sequence` (a feed is a sequence of items), a
+    /// family whose content does not conform to the main input, an
+    /// unparseable selector, or an opener failure.
     fn resolve(
         &self,
         stream_id: &str,
@@ -4119,6 +4121,9 @@ impl LiveFeedContext {
 
         let incoming = MediaUrn::from_string(reference_urn)
             .map_err(|e| StreamError::Protocol(format!("invalid live-feed reference URN: {e}")))?;
+        if crate::capture::content_urn_for(&incoming).is_some() {
+            return Err(StreamError::Protocol(crate::bifaci::live_feed::device_feed_refused(reference_urn)));
+        }
 
         // Which arg consumes this reference, and what content label the
         // delivered stream carries.
@@ -4151,9 +4156,8 @@ impl LiveFeedContext {
                 let provider_content =
                     self.families.content_urn_for(&incoming).ok_or_else(|| {
                         StreamError::Protocol(format!(
-                            "live reference '{}' is in no family this cartridge resolves: \
-                             not one it registered, and not a built-in device \
-                             (13.2 §Reference Media)",
+                            "live reference '{}' is in no live family this cartridge \
+                             registered (13.2 §Reference Media)",
                             reference_urn
                         ))
                     })?;
@@ -4174,7 +4178,7 @@ impl LiveFeedContext {
                 if !content.satisfies(&main_urn) {
                     return Err(StreamError::Protocol(format!(
                         "live-feed reference '{}' delivers '{}' which does not fit \
-                         cap '{}' main input '{}' — this machine cannot consume that device",
+                         cap '{}' main input '{}' — this machine cannot consume that feed",
                         reference_urn, provider_content, self.cap_urn, main.media_urn
                     )));
                 }
@@ -4607,8 +4611,8 @@ fn demux_multi_stream(
                 FrameType::StreamEnd => {
                     let stream_id = frame.stream_id.as_ref().cloned().unwrap_or_default();
 
-                    // Live-feed reference ended — resolve: open the device
-                    // through the registered provider and deliver the
+                    // Live-feed reference ended — resolve: open the feed
+                    // through the registered family and deliver the
                     // unbounded sequence stream (13.2 §Reference Media).
                     if let Some((reference_urn, chunks)) = lf_accumulators.remove(&stream_id) {
                         let ctx = match live_feed_ctx.as_ref() {
@@ -5574,8 +5578,8 @@ pub struct CartridgeRuntime {
     live_feed_overruns: Arc<std::sync::atomic::AtomicU64>,
 
     /// The live families this cartridge resolves itself
-    /// ([`register_live_family`](Self::register_live_family)), consulted
-    /// before the built-in device dispatch in `crate::capture`.
+    /// ([`register_live_family`](Self::register_live_family)). A device
+    /// reference is never one: the host opens it.
     live_families: Arc<crate::bifaci::live_feed::LiveFamilies>,
 
     /// The host's latest policy (12.2 §Policy): empty until the first Policy
@@ -6275,7 +6279,8 @@ impl CartridgeRuntime {
     /// Register a live family this cartridge resolves itself (13.2 §Reference
     /// Media): a reference `pattern` accepts — a live reference, carrying the
     /// `live` marker — is opened by `opener`, and its feed delivers
-    /// `content_urn`. The feed is bridged exactly as a device's: the
+    /// `content_urn`. The feed is bridged exactly as a host bridges a
+    /// device's: the
     /// selector's ring, overrun policy and stop conditions apply, its handle
     /// is registered under the request, and a CloseStream to that request
     /// closes it. `opener` produces into the sink until a push returns false
@@ -9378,11 +9383,24 @@ mod tests {
 
     // ── Live-feed transport resolution (13.2 §Reference Media, live family) ──
 
+    /// The live family the test cartridge registers: the synthetic clock's
+    /// frames, opened by the cartridge as its own family. A device family is
+    /// never a cartridge's: the host opens it (13.2 §Live feeds).
+    const TEST_FRAMES: &str = "media:live;test-frames";
+
+    fn test_frames_family() -> Arc<crate::bifaci::live_feed::LiveFamilies> {
+        let mut families = crate::bifaci::live_feed::LiveFamilies::default();
+        families
+            .register(TEST_FRAMES, crate::capture::MEDIA_FEED_FRAMES, Arc::new(crate::capture::synthetic::open))
+            .expect("the test frames family registers");
+        Arc::new(families)
+    }
+
     /// A manifest whose test cap consumes a live feed: the arg is declared
-    /// with the SYNTHETIC reference URN, is_sequence (a feed is a sequence
-    /// of items), and a stdin source carrying the CONTENT urn — the exact
-    /// file-path reference shape, unbounded.
-    const LIVE_FEED_MANIFEST: &str = r#"{"name":"FeedCartridge","version":"1.0.0","channel":"release","registry_url":null,"description":"Live feed test cartridge","cap_groups":[{"name":"default","caps":[{"urn":"cap:effect=none","title":"Identity","aliases":["identity"],"args":[{"media_urn":"media:","name":"input","required":true,"sources":[{"stdin":"media:"}]}],"outputs":[{"media_urn":"media:","name":"output","output_description":"The output"}]},{"urn":"cap:drain;in=\"media:feed-frames\";out=\"media:enc=utf8;fmt=json;record\"","title":"Drain","aliases":["drain"],"args":[{"media_urn":"media:live;synthetic","name":"input","required":true,"is_sequence":true,"streaming":true,"sources":[{"stdin":"media:feed-frames"}]}],"outputs":[{"media_urn":"media:enc=utf8;fmt=json;record","name":"output","output_description":"The output"}]}]}]}"#;
+    /// with the test family's reference URN, is_sequence (a feed is a
+    /// sequence of items), and a stdin source carrying the CONTENT urn — the
+    /// exact file-path reference shape, unbounded.
+    const LIVE_FEED_MANIFEST: &str = r#"{"name":"FeedCartridge","version":"1.0.0","channel":"release","registry_url":null,"description":"Live feed test cartridge","cap_groups":[{"name":"default","caps":[{"urn":"cap:effect=none","title":"Identity","aliases":["identity"],"args":[{"media_urn":"media:","name":"input","required":true,"sources":[{"stdin":"media:"}]}],"outputs":[{"media_urn":"media:","name":"output","output_description":"The output"}]},{"urn":"cap:drain;in=\"media:feed-frames\";out=\"media:enc=utf8;fmt=json;record\"","title":"Drain","aliases":["drain"],"args":[{"media_urn":"media:live;test-frames","name":"input","required":true,"is_sequence":true,"streaming":true,"sources":[{"stdin":"media:feed-frames"}]}],"outputs":[{"media_urn":"media:enc=utf8;fmt=json;record","name":"output","output_description":"The output"}]}]}]}"#;
 
     fn live_feed_ctx(
         selector_arg_is_sequence: bool,
@@ -9414,7 +9432,7 @@ mod tests {
         let ctx = LiveFeedContext::new(
             "cap:drain;in=\"media:feed-frames\";out=\"media:enc=utf8;fmt=json;record\"",
             manifest,
-            Arc::new(crate::bifaci::live_feed::LiveFamilies::default()),
+            test_frames_family(),
             Arc::clone(&overruns),
             Arc::clone(&handles),
         )
@@ -9422,8 +9440,9 @@ mod tests {
         (ctx, overruns, handles)
     }
 
-    /// Feed a live-feed reference through the demux: STREAM_START with the
-    /// reference URN, one CHUNK carrying the selector JSON, STREAM_END, END.
+    /// Feed a live-feed reference of the test family through the demux:
+    /// STREAM_START with the reference URN, one CHUNK carrying the selector
+    /// JSON, STREAM_END, END.
     fn send_live_reference(raw_tx: &crossbeam_channel::Sender<Frame>, rid: &MessageId, selector: &str) {
         let mut payload = Vec::new();
         ciborium::into_writer(
@@ -9436,7 +9455,7 @@ mod tests {
             .send(Frame::stream_start(
                 rid.clone(),
                 "ref".to_string(),
-                "media:live;synthetic".to_string(),
+                TEST_FRAMES.to_string(),
                 None,
             ))
             .unwrap();
@@ -9517,7 +9536,7 @@ mod tests {
         let ctx = LiveFeedContext::new(
             &cap_urn,
             manifest,
-            Arc::new(crate::bifaci::live_feed::LiveFamilies::default()),
+            test_frames_family(),
             Arc::clone(&overruns),
             Arc::clone(&handles),
         )
@@ -9526,11 +9545,11 @@ mod tests {
     }
 
     // TEST8137: main-input fallback — a cap with NO explicit reference arg
-    // consumes a live source through its MAIN INPUT when the registered
-    // provider's content urn conforms to it. This is what makes generic
-    // machines (planned over the CONTENT type) valid live-source machines:
-    // the engine forwards the reference, the capture cartridge resolves it,
-    // and the op stays transport-blind.
+    // consumes a live source of the cartridge's own family through its MAIN
+    // INPUT when the family's content urn conforms to it. This is what makes
+    // generic machines (planned over the CONTENT type) valid live-source
+    // machines: the engine forwards the reference, the cartridge that
+    // registered the family resolves it, and the op stays transport-blind.
     #[tokio::test]
     async fn test8137_main_input_fallback_resolves_live_reference() {
         let (ctx, _overruns, handles) = blind_live_feed_ctx("media:feed-frames");
@@ -9939,7 +9958,7 @@ mod tests {
     }
 
     /// Every frame a handler of the drain cap sends for one request: given the
-    /// synthetic feed under `selector`, or no input at all.
+    /// test family's feed under `selector`, or no input at all.
     async fn drain_request_frames(selector: Option<&str>) -> Vec<Frame> {
         const DRAIN: &str = "cap:drain;in=\"media:feed-frames\";out=\"media:enc=utf8;fmt=json;record\"";
         let manifest: CapManifest = serde_json::from_str(LIVE_FEED_MANIFEST).expect("live-feed manifest must parse");
@@ -9963,7 +9982,7 @@ mod tests {
             &output_tx,
             &Arc::new(Mutex::new(HashMap::new())),
             &manifest,
-            &Arc::new(crate::bifaci::live_feed::LiveFamilies::default()),
+            &test_frames_family(),
             Limits::default().max_chunk,
             &done_tx,
             &Arc::new(crate::bifaci::stats::DropCounters::new()),
@@ -10011,7 +10030,7 @@ mod tests {
         assert_eq!(
             reported.iter().map(|(_, tally)| tally.clone()).collect::<Vec<_>>(),
             vec![LiveFeedTally {
-                reference_urn: "media:live;synthetic".to_string(),
+                reference_urn: TEST_FRAMES.to_string(),
                 device: None,
                 items: 5,
                 bytes: 20,
@@ -10046,7 +10065,7 @@ mod tests {
     }
 
     // TEST7433: a cap that takes a sequence without streaming reads a live
-    // feed whole: given the synthetic feed with max_items = 3, it receives the
+    // feed whole: given the test family's feed with max_items = 3, it receives the
     // three items as one bounded sequence once the feed has ended; given a
     // feed a stop ends, it receives the items taken before the stop, in order.
     #[tokio::test]
@@ -10102,6 +10121,37 @@ mod tests {
         let taken = seqs(&items);
         assert!(!taken.is_empty() && taken.len() < 100000, "the items taken before the stop: {}", taken.len());
         assert_eq!(taken, (0..taken.len() as u64).collect::<Vec<_>>(), "in order, nothing skipped");
+    }
+
+    // TEST7469: a cartridge runtime given a DEVICE reference refuses it,
+    // naming the rule: the host that runs the plan opens every device feed
+    // and streams its items to the cap (13.2 §Live feeds). A cap that declares
+    // the device's reference and one that takes its content at its main
+    // input are refused alike, and nothing is opened.
+    #[tokio::test]
+    async fn test7469_a_device_reference_is_refused_by_a_cartridge() {
+        for reference in ["media:live;synthetic", crate::capture::MICROPHONE_REFERENCE, crate::capture::WEBCAM_REFERENCE] {
+            for (ctx, _, handles) in [
+                live_feed_ctx_of(LIVE_FEED_MANIFEST.replace(TEST_FRAMES, reference)),
+                blind_live_feed_ctx(crate::capture::MEDIA_FEED_FRAMES),
+            ] {
+                let (raw_tx, raw_rx) = crossbeam_channel::unbounded();
+                send_reference(&raw_tx, &MessageId::new_uuid(), reference, "{}");
+                drop(raw_tx);
+                let mut package = demux_multi_stream(raw_rx, None, Some(ctx), None);
+                let refused = match package.recv().await.expect("the refusal is delivered") {
+                    Err(e) => e.to_string(),
+                    Ok(_) => panic!("a cartridge never opens device '{reference}'"),
+                };
+                assert!(
+                    refused.contains(&format!(
+                        "a device feed ('{reference}') is opened by the host that runs the plan, never by a cartridge (13.2 §Live feeds)"
+                    )),
+                    "{refused}"
+                );
+                assert!(handles.lock().unwrap().is_empty(), "nothing was opened");
+            }
+        }
     }
 
     // TEST8133: a live-feed arg declared is_sequence=false is a contract
@@ -16956,7 +17006,7 @@ mod tests {
             vec!["drain_feed".to_string()],
         );
         cap.args = vec![crate::CapArg {
-            media_urn: "media:live;synthetic".to_string(),
+            media_urn: "media:live;test-frames".to_string(),
             name: "input".to_string(),
             accepts: None,
             required: true,
@@ -16985,7 +17035,7 @@ mod tests {
             ciborium::into_writer(&args, &mut bytes).unwrap();
             bytes
         };
-        extract_effective_payload(&payload("media:live;synthetic"), Some("application/cbor"), &cap, true)
+        extract_effective_payload(&payload("media:live;test-frames"), Some("application/cbor"), &cap, true)
             .expect("a feed selector in the reference slot is the cap's input");
         let refused =
             extract_effective_payload(&payload("media:txt;textable"), Some("application/cbor"), &cap, true)

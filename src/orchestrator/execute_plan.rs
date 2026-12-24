@@ -259,12 +259,15 @@ pub struct WriterResult {
 /// `Bytes` is materialized content: one value's raw bytes, or, for a
 /// sequence, an RFC 8742 CBOR sequence of byte-string items. A `Spool` is an
 /// ended unbounded stream on disk in that same byte form, sent from the file
-/// and never loaded. A `LiveReference` is a live-capture SOURCE (13.2
-/// §Reference Media, live family): the selector bytes travel to the first
-/// consuming cap labeled with the REFERENCE urn, and that cap's cartridge
-/// resolves capture — the engine never touches a device. The machine then
-/// stops per 15.2 §Runs Stop (stop condition, operator stop → drain, or
-/// abort).
+/// and never loaded. A `LiveReference` is a live SOURCE (13.2 §Reference
+/// Media, live family), as a host gives it to a run: a device reference the
+/// executor opens on the host when the run starts, and streams to the caps
+/// that read it (13.2 §Live feeds); a reference of a cartridge's own family
+/// travels to the first consuming cap labeled with the REFERENCE urn, and
+/// that cap's cartridge opens it. The machine then stops per 15.2 §Runs Stop
+/// (stop condition, operator stop → drain, or abort). A `Feed` is what a
+/// segment is given of a device feed the executor opened: never given to a
+/// run by its host.
 #[derive(Debug, Clone)]
 pub enum PlanInput {
     Bytes(Vec<u8>),
@@ -280,6 +283,7 @@ pub enum PlanInput {
         reference_urn: String,
         selector: Vec<u8>,
     },
+    Feed(crate::orchestrator::host_feed::FeedInput),
 }
 
 impl PlanInput {
@@ -435,13 +439,13 @@ pub trait EngineRuntime: Send + Sync {
         None
     }
 
-    /// A live feed was opened BY THE HOST (13.2 §Reference Media, host
-    /// resolution — a live source driving engine-side per-item dispatch).
-    /// The engine registers the tap so a run stop closes it (close-tap →
-    /// the feed ends → in-flight bodies drain → the run completes as a
-    /// valid stopped run, 15.2 §Runs Stop). The CLI's contract is the
-    /// default no-op: its runs end with the process, and teardown releases
-    /// the devices.
+    /// A live feed was opened BY THE HOST (13.2 §Live feeds): a device feed
+    /// of the run, opened when it starts, or a cartridge's family a map
+    /// iterates. The runtime registers the tap so a run stop closes it
+    /// (close-tap → the feed ends → the host ends the stream it fed, and
+    /// in-flight bodies drain → the run completes as a valid stopped run,
+    /// 15.2 §Runs Stop). A runtime that never stops a run's input keeps the
+    /// default no-op.
     fn on_host_feed_open(&self, _handle: &crate::bifaci::live_feed::LiveFeedHandle) {}
 
     /// Root directory for TRANSIENT run artifacts (the engine: the run's
@@ -590,6 +594,8 @@ pub trait EngineRuntime: Send + Sync {
                     ctx.set_node_live_reference(node.clone(), reference_urn);
                     ctx.set_node_data(node, selector);
                 }
+                // A device feed the host opened: its items are streamed.
+                PlanInput::Feed(feed) => ctx.set_node_feed(node, feed),
             }
         }
 
@@ -705,11 +711,18 @@ enum Held {
         is_sequence: bool,
         label: crate::MediaUrn,
     },
-    /// A live reference the run was given at an input of the machine.
+    /// A live reference of a cartridge's own family the run was given at an
+    /// input of the machine.
     Live {
         reference_urn: String,
         selector: Vec<u8>,
         is_sequence: bool,
+        label: crate::MediaUrn,
+    },
+    /// A device feed the host opened for an input of the machine, when the
+    /// run started (13.2 §Live feeds).
+    Feed {
+        feed: crate::orchestrator::host_feed::HostFeed,
         label: crate::MediaUrn,
     },
     /// A plan terminal the runtime persisted: its data is where the writers
@@ -763,6 +776,7 @@ impl Held {
             Held::Memory { label, .. }
             | Held::Spooled { label, .. }
             | Held::Live { label, .. }
+            | Held::Feed { label, .. }
             | Held::Persisted { label, .. } => Some(label),
             Held::Absent => None,
         }
@@ -808,6 +822,10 @@ impl Held {
                 *is_sequence,
                 label.clone(),
             )),
+            Held::Feed { .. } => Err(ExecutionError::HostError(format!(
+                "node '{node}' is a device feed: it is streamed to the step that reads it, as that \
+                 step takes it"
+            ))),
             Held::Persisted { .. } => Err(ExecutionError::HostError(format!(
                 "node '{node}' is a plan terminal persisted by the runtime; a step cannot read it"
             ))),
@@ -871,6 +889,12 @@ fn held_from_input(
             is_sequence,
             label,
         },
+        PlanInput::Feed(_) => {
+            return Err(ExecutionError::HostError(format!(
+                "input '{node}' is given a host feed: a run is given a live source as its \
+                 reference, and the executor opens a device feed itself"
+            )))
+        }
     })
 }
 
@@ -913,6 +937,9 @@ struct Unit {
     produces: Vec<String>,
     /// How many steps it is: its share of the scope's progress.
     steps: usize,
+    /// The device feeds a chain keeps for the scope's other readers: it is
+    /// streamed the feed, and the feed's items are kept as they are sent.
+    keeps: Vec<String>,
 }
 
 struct ScopeUnits {
@@ -935,17 +962,20 @@ struct PlanShape {
     /// the map iterates, opened by the host, that something else of the same
     /// scope also reads. The map spools the feed's items as it takes them, and
     /// the other readers, waiting on the map, are given that spool whole: one
-    /// feed, the same items for every reader.
+    /// feed, the same items for every reader. A device feed no map iterates is
+    /// kept the same way by the first chain that reads it ([`Unit::keeps`]).
     keeps_feed: HashMap<String, Vec<String>>,
 }
 
 impl PlanShape {
     /// The shape of `plan`, given the inputs the run binds to a live
-    /// reference (`live`).
+    /// reference (`live`), and those of them that are device feeds the host
+    /// opens (`devices`).
     fn of(
         plan: &MachinePlan,
         registry: &FabricRegistry,
         live: &HashSet<String>,
+        devices: &HashSet<String>,
     ) -> Result<Self, ExecutionError> {
         let invalid = |message: String| ExecutionError::HostError(format!("plan '{}': {message}", plan.name));
         let enclosing = plan.enclosing_maps();
@@ -1096,6 +1126,7 @@ impl PlanShape {
                     reads,
                     produces: last.produced_nodes().cloned().collect(),
                     steps: chain.len(),
+                    keeps: Vec::new(),
                     kind: UnitKind::Chain(chain),
                 });
             }
@@ -1120,12 +1151,15 @@ impl PlanShape {
                         .map(|nodes| nodes.iter().cloned().collect())
                         .unwrap_or_default(),
                     steps: map_steps[*map].len(),
+                    keeps: Vec::new(),
                     kind: UnitKind::Map(map.to_string()),
                 });
             }
 
             // A live input a map of this scope iterates and something else of
-            // it reads: the first such map keeps the feed for the others.
+            // it reads: the first such map keeps the feed for the others. A
+            // device feed is opened once, so one no map iterates is kept by
+            // the first chain that reads it, when another unit reads it too.
             let mut kept: Vec<&String> = live.iter().collect();
             kept.sort();
             for node in kept {
@@ -1138,8 +1172,14 @@ impl PlanShape {
                     },
                     UnitKind::Chain(_) => false,
                 };
-                let Some(keeper) = units.iter().position(|unit| iterates(unit)) else {
-                    continue;
+                let chain_reads = |unit: &Unit| matches!(unit.kind, UnitKind::Chain(_)) && unit.reads.contains(node);
+                let keeper = match units.iter().position(|unit| iterates(unit)) {
+                    Some(map) => map,
+                    None if devices.contains(node) => match units.iter().position(chain_reads) {
+                        Some(chain) => chain,
+                        None => continue,
+                    },
+                    None => continue,
                 };
                 let read_elsewhere = units
                     .iter()
@@ -1149,8 +1189,9 @@ impl PlanShape {
                     continue;
                 }
                 units[keeper].produces.push(node.clone());
-                if let UnitKind::Map(map) = &units[keeper].kind {
-                    keeps_feed.entry(map.clone()).or_default().push(node.clone());
+                match &units[keeper].kind {
+                    UnitKind::Map(map) => keeps_feed.entry(map.clone()).or_default().push(node.clone()),
+                    UnitKind::Chain(_) => units[keeper].keeps.push(node.clone()),
                 }
             }
 
@@ -1195,6 +1236,98 @@ impl PlanShape {
                 .collect(),
             keeps_feed,
         })
+    }
+}
+
+impl PlanShape {
+    /// Whether every reader of the device feed the run is given at `node`
+    /// can take it (13.2 §Live feeds), checked before the feed is opened: the
+    /// step it is streamed to, at the arg a cartridge resolved a live
+    /// reference at, which is a sequence; a map of the machine itself, which
+    /// iterates it. A reader waiting on the unit that keeps the feed is given
+    /// the kept items as any value. A feed is opened once, so nothing inside a
+    /// map's body reads it, and nothing gathers it. Each refusal names the
+    /// input, the reader and the rule.
+    fn check_feed_readers(&self, plan: &MachinePlan, node: &str, reference_urn: &str) -> Result<(), ExecutionError> {
+        let reference = crate::MediaUrn::from_string(reference_urn).map_err(|e| {
+            ExecutionError::HostError(format!("input '{node}' is given live source '{reference_urn}', which is no media URN: {e}"))
+        })?;
+        let content = crate::MediaUrn::from_string(
+            crate::capture::content_urn_for(&reference).expect("check_feed_readers is asked of device feeds"),
+        )
+        .expect("BUG: a device family's content constant is an invalid media URN");
+        let refused = |reader: String, rule: String| {
+            ExecutionError::HostError(format!(
+                "input '{node}' is given device feed '{reference_urn}', and {reader} cannot take it: {rule}"
+            ))
+        };
+        let mut scopes: Vec<(&ScopeKey, &Arc<ScopeUnits>)> = self.scopes.iter().collect();
+        scopes.sort_by(|a, b| a.0.cmp(b.0));
+        for (scope, units) in scopes {
+            // The steps it is streamed to: the head of the unit that keeps it,
+            // else of every chain that reads it.
+            let keeper = units.units.iter().position(|unit| unit.produces.iter().any(|produced| produced == node));
+            let streamed_to: Vec<usize> = units
+                .units
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| keeper.map_or(true, |keeper| keeper == *index))
+                .filter_map(|(_, unit)| match &unit.kind {
+                    UnitKind::Chain(chain) => Some(chain[0]),
+                    UnitKind::Map(_) => None,
+                })
+                .collect();
+            for (index, step) in units.graph.steps.iter().enumerate() {
+                for input in &step.inputs {
+                    let reads = match &input.source {
+                        StepSource::Node(source) => source == node,
+                        StepSource::Gather(members) => {
+                            if members.iter().any(|member| member == node) {
+                                return Err(refused(
+                                    format!("step '{}'", step.node),
+                                    "it gathers it, and a device feed is streamed to the one cap that reads it".to_string(),
+                                ));
+                            }
+                            false
+                        }
+                    };
+                    if !reads {
+                        continue;
+                    }
+                    if let Some(map) = scope {
+                        return Err(refused(
+                            format!("step '{}'", step.node),
+                            format!(
+                                "it is inside the body of map '{map}', and a device feed is opened once: \
+                                 every run of a body cannot be given it"
+                            ),
+                        ));
+                    }
+                    if streamed_to.contains(&index) {
+                        crate::orchestrator::host_feed::feed_arg(&step.cap, &reference, &content)
+                            .map_err(|e| refused(format!("step '{}'", step.node), e.to_string()))?;
+                    }
+                }
+            }
+        }
+        let enclosing = plan.enclosing_maps();
+        let mut maps: Vec<&String> = self.map_steps.keys().collect();
+        maps.sort();
+        for map in maps {
+            let ExecutionNodeType::ForEach { sources, .. } = &plan.nodes[map].node_type else {
+                continue;
+            };
+            let iterates = sources.iter().any(|source| source.node == node);
+            if iterates && enclosing.contains_key(map.as_str()) {
+                return Err(refused(
+                    format!("map '{map}'"),
+                    "it is inside the body of another map, and a device feed is opened once: every \
+                     run of a body cannot be given it"
+                        .to_string(),
+                ));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -1369,12 +1502,58 @@ pub async fn execute_plan(
             "a value or a sequence flag was given for {stray:?}, which the plan has no input for"
         )));
     }
-    let live: HashSet<String> = given
-        .iter()
-        .filter(|(_, held)| matches!(held, Held::Live { .. }))
-        .map(|(node, _)| node.clone())
-        .collect();
-    let shape = PlanShape::of(plan, &registry, &live)?;
+    // The device feeds among the run's live inputs: the host opens them
+    // (13.2 §Live feeds). A reference of a cartridge's own family is its
+    // cartridge's to open.
+    let mut live: HashSet<String> = HashSet::new();
+    let mut devices: Vec<String> = Vec::new();
+    for (node, held) in &given {
+        let Held::Live { reference_urn, .. } = held else { continue };
+        let reference = crate::MediaUrn::from_string(reference_urn).map_err(|e| {
+            ExecutionError::HostError(format!(
+                "input '{node}' is given live source '{reference_urn}', which is no media URN: {e}"
+            ))
+        })?;
+        live.insert(node.clone());
+        if crate::capture::content_urn_for(&reference).is_some() {
+            devices.push(node.clone());
+        }
+    }
+    devices.sort();
+    let shape = PlanShape::of(plan, &registry, &live, &devices.iter().cloned().collect())?;
+
+    // Every device feed is opened now, before any step is dispatched: once
+    // each, and held as the run's live input. What reads it is checked first,
+    // so a run that cannot take a feed opens no device.
+    for node in &devices {
+        let Some(Held::Live { reference_urn, .. }) = given.get(node) else {
+            unreachable!("devices holds live inputs of the run");
+        };
+        shape.check_feed_readers(plan, node, reference_urn)?;
+    }
+    for node in devices {
+        let Some(Held::Live { reference_urn, selector, label, .. }) = given.remove(&node) else {
+            unreachable!("devices holds live inputs of the run");
+        };
+        let note = callbacks.note.clone();
+        let input = node.clone();
+        let feed = crate::orchestrator::host_feed::HostFeed::open(
+            &reference_urn,
+            &selector,
+            Box::new(move |tally| {
+                if let Some(note) = &note {
+                    note(RunNote::LiveFeedEnded { input, tally });
+                }
+            }),
+        )?;
+        // Registered so a stop closes it; a stop that came while the run was
+        // starting closes it at once, and the feed delivers nothing.
+        runtime.on_host_feed_open(feed.handle());
+        if !control.admits() {
+            feed.stop_unread();
+        }
+        given.insert(node, Held::Feed { feed, label });
+    }
 
     // Terminals: (Output node id, the node it is of), deterministically ordered.
     let mut outputs: Vec<(String, String)> = plan
@@ -1493,7 +1672,7 @@ pub async fn execute_plan(
                 media_urn,
                 writer_results: Vec::new(),
             }),
-            Held::Spooled { .. } | Held::Live { .. } => {
+            Held::Spooled { .. } | Held::Live { .. } | Held::Feed { .. } => {
                 return Err(ExecutionError::HostError(format!(
                     "terminal '{out_id}' is of '{source}', which holds an unbounded stream that \
                      was not persisted — an unbounded machine output needs a runtime that \
@@ -1816,7 +1995,8 @@ impl Run {
                         running.spawn(async move {
                             let result = match &units.units[index].kind {
                                 UnitKind::Chain(chain) => {
-                                    run.run_chain(units.clone(), chain.clone(), inputs, body, part, cancel)
+                                    let keeps = units.units[index].keeps.clone();
+                                    run.run_chain(units.clone(), chain.clone(), keeps, inputs, body, part, cancel)
                                         .await
                                 }
                                 UnitKind::Map(map) => {
@@ -1955,14 +2135,19 @@ impl Run {
 
     /// Run one pipelined chain, given the values its head reads.
     ///
-    /// Returns the value of every node its last step produces. A step that
+    /// Returns the value of every node its last step produces, and of each
+    /// device feed it `keeps` for the scope's other readers. A step that
     /// cannot be given a required value is skipped, and the chain goes on
     /// from the next; a step with a policy (always a chain of its own) is
-    /// attempted again and tolerated as that policy says.
+    /// attempted again and tolerated as that policy says — except one
+    /// streamed a device feed, which is attempted once: the feed's items are
+    /// given once.
+    #[allow(clippy::too_many_arguments)]
     async fn run_chain(
         self: Arc<Self>,
         units: Arc<ScopeUnits>,
         chain: Vec<usize>,
+        keeps: Vec<String>,
         inputs: Values,
         body: Option<BodyCtx>,
         progress: Option<CapProgressFn>,
@@ -1999,8 +2184,11 @@ impl Run {
             }
             first += 1;
             if first == total {
+                // Nothing of it ran: neither what it produces nor a feed it
+                // keeps for others is there.
                 return Ok(steps[total - 1]
                     .produced_nodes()
+                    .chain(keeps.iter())
                     .map(|node| (node.clone(), Held::Absent))
                     .collect());
             }
@@ -2013,10 +2201,12 @@ impl Run {
         let head = &steps[0];
         let last = steps.last().expect("a chain has a step");
 
-        // What the head is sent.
+        // What the head is sent. A device feed is streamed to it as its arg
+        // takes it, and kept as it is sent when the chain keeps it.
         let mut initial_inputs: HashMap<String, PlanInput> = HashMap::new();
         let mut initial_is_sequence: HashMap<String, bool> = HashMap::new();
         let mut initial_labels: HashMap<String, crate::MediaUrn> = HashMap::new();
+        let mut kept: Vec<(String, std::path::PathBuf, crate::MediaUrn)> = Vec::new();
         for node in head.source_nodes() {
             if initial_inputs.contains_key(node) {
                 continue;
@@ -2027,11 +2217,25 @@ impl Run {
                     head.node
                 ))
             })?;
-            let (input, is_sequence, label) = held.as_plan_input(node)?;
+            let (input, is_sequence, label) = match held {
+                Held::Feed { feed, label } => {
+                    let mut input = crate::orchestrator::host_feed::FeedInput::for_cap(&head.cap, feed)
+                        .map_err(|e| e.at_step(&head.token_id))?;
+                    if keeps.contains(node) {
+                        let path = std::env::temp_dir().join(format!("capdag-feed-spool-{}", uuid::Uuid::new_v4()));
+                        self.spools.lock().expect("run spools").push(path.clone());
+                        kept.push((node.clone(), path.clone(), label.clone()));
+                        input.keep = Some(path);
+                    }
+                    (PlanInput::Feed(input), true, label.clone())
+                }
+                other => other.as_plan_input(node)?,
+            };
             initial_inputs.insert(node.clone(), input);
             initial_is_sequence.insert(node.clone(), is_sequence);
             initial_labels.insert(node.clone(), label);
         }
+        let fed_a_device = initial_inputs.values().any(|input| matches!(input, PlanInput::Feed(_)));
         let graph = ResolvedGraph {
             nodes: units.graph.nodes.clone(),
             steps: steps.clone(),
@@ -2116,10 +2320,11 @@ impl Run {
             if error.is_collateral() || class == AttributionClass::User {
                 return Err(error);
             }
-            let retryable = matches!(
-                class,
-                AttributionClass::Resource | AttributionClass::Environment | AttributionClass::Internal
-            );
+            let retryable = !fed_a_device
+                && matches!(
+                    class,
+                    AttributionClass::Resource | AttributionClass::Environment | AttributionClass::Internal
+                );
             if retryable && (failed_attempts.len() as u32) < policy.retry {
                 let wait = backoff.delay_before_retry(failed_attempts.len() as u32);
                 // The failed attempt is the step's failure, said once: on its
@@ -2149,8 +2354,11 @@ impl Run {
                         failed_attempts,
                     },
                 });
+                // A feed it kept for others was cut short with it: not the
+                // feed's items, and so not there.
                 return Ok(head
                     .produced_nodes()
+                    .chain(keeps.iter())
                     .map(|node| (node.clone(), Held::Absent))
                     .collect());
             }
@@ -2242,6 +2450,15 @@ impl Run {
                 continue;
             };
             produced.insert(node.clone(), held);
+        }
+        // The device feeds it kept for the scope's other readers: each the
+        // spool of the items it was streamed, whole now the feed has ended.
+        for (node, path, label) in kept {
+            produced.insert(node, Held::Spooled { path, is_sequence: true, label });
+        }
+        // One its first steps were skipped past was never streamed to it.
+        for node in &keeps {
+            produced.entry(node.clone()).or_insert(Held::Absent);
         }
         Ok(produced)
     }
@@ -2338,13 +2555,28 @@ impl Run {
                     let index = scan_spooled_sequence(path).await.map_err(&at_step)?;
                     region_source_from_spool(path.clone(), index)
                 }
-                // A LIVE reference feeding a map directly is resolved by the
-                // HOST (13.2 §Reference Media, host resolution): this is the
-                // runtime that iterates the items, so it holds the feed and
+                // A device feed the host opened when the run started: this is
+                // the runtime that iterates its items, so it takes the feed and
                 // dispatches one body per delivered item WHILE the feed runs.
-                // A device it opens itself; a cartridge's family it asks that
-                // cartridge to open, through the cap the family's fabric
-                // definition names.
+                Held::Feed { feed, label } => {
+                    let reader = feed.take(&format!("map '{map}'")).map_err(&at_step)?;
+                    let keep = if keeps.contains(&source.node) {
+                        let path = std::env::temp_dir()
+                            .join(format!("capdag-feed-spool-{}", uuid::Uuid::new_v4()));
+                        self.spools.lock().expect("run spools").push(path.clone());
+                        kept.push((source.node.clone(), path.clone(), label.clone()));
+                        Some(path)
+                    } else {
+                        None
+                    };
+                    region_source_from_live(reader.feed, Some(reader.end), keep)
+                }
+                // A LIVE reference of a cartridge's own family feeding a map
+                // directly is resolved by the HOST (13.2 §Reference Media, host
+                // resolution): this is the runtime that iterates the items, so
+                // it holds the feed and dispatches one body per delivered item
+                // WHILE the feed runs. The cartridge opens it, asked through the
+                // cap the family's fabric definition names.
                 Held::Live {
                     reference_urn,
                     selector,
@@ -2356,46 +2588,27 @@ impl Run {
                             "live source '{reference_urn}' feeding map '{map}' is no media URN: {e}"
                         )))
                     })?;
-                    let opened = if crate::capture::content_urn_for(&reference).is_some() {
-                        let selector = crate::bifaci::live_feed::LiveFeedSelector::parse(selector)
-                            .map_err(|e| {
-                                at_step(ExecutionError::HostError(format!(
-                                    "live source '{reference_urn}' feeding map '{map}': {e}"
-                                )))
-                            })?;
-                        crate::capture::open(
-                            reference_urn,
-                            selector,
-                            Arc::new(std::sync::atomic::AtomicU64::new(0)),
-                        )
-                        .map_err(|e| {
+                    let opener = self
+                        .runtime
+                        .fabric_registry()
+                        .live_source_opened_by(&reference)
+                        .await
+                        .map_err(|e| at_step(ExecutionError::HostError(e.to_string())))?
+                        .ok_or_else(|| {
                             at_step(ExecutionError::HostError(format!(
-                                "host capture for map '{map}': {e}"
+                                "live source '{reference_urn}' feeds map '{map}', and it is no \
+                                 device family and its fabric definition names no cap that \
+                                 opens it (metadata.opened_by)"
                             )))
-                        })?
-                    } else {
-                        let opener = self
-                            .runtime
-                            .fabric_registry()
-                            .live_source_opened_by(&reference)
-                            .await
-                            .map_err(|e| at_step(ExecutionError::HostError(e.to_string())))?
-                            .ok_or_else(|| {
-                                at_step(ExecutionError::HostError(format!(
-                                    "live source '{reference_urn}' feeds map '{map}', and it is no \
-                                     device family and its fabric definition names no cap that \
-                                     opens it (metadata.opened_by)"
-                                )))
-                            })?;
-                        crate::orchestrator::host_feed::open_through_cartridge(
-                            self.runtime.clone(),
-                            reference_urn,
-                            selector.clone(),
-                            opener,
-                            cancel.clone(),
-                        )
-                        .map_err(&at_step)?
-                    };
+                        })?;
+                    let opened = crate::orchestrator::host_feed::open_through_cartridge(
+                        self.runtime.clone(),
+                        reference_urn,
+                        selector.clone(),
+                        opener,
+                        cancel.clone(),
+                    )
+                    .map_err(&at_step)?;
                     // Register the tap so a run stop closes it (drain
                     // semantics, 15.2 §Runs Stop).
                     self.runtime.on_host_feed_open(&opened.handle);
@@ -2408,7 +2621,7 @@ impl Run {
                     } else {
                         None
                     };
-                    region_source_from_live(opened, keep)
+                    region_source_from_live(opened, None, keep)
                 }
                 Held::Persisted { .. } => {
                     return Err(at_step(ExecutionError::HostError(format!(
@@ -2814,7 +3027,7 @@ impl Run {
                         labels.push(label.clone());
                     }
                     Some(Held::Absent) | None => {}
-                    Some(Held::Spooled { .. }) | Some(Held::Live { .. }) => {
+                    Some(Held::Spooled { .. }) | Some(Held::Live { .. }) | Some(Held::Feed { .. }) => {
                         return Err(at_step(ExecutionError::HostError(format!(
                             "'{node}' is an unbounded stream inside map '{map}' and is read \
                              outside it — an unbounded value cannot be collected over a map's \
@@ -3193,12 +3406,15 @@ fn region_source_from_spool(path: std::path::PathBuf, index: SpoolItemIndex) -> 
 /// whole, for the scope's other readers, once it ends.
 fn region_source_from_live(
     opened: crate::bifaci::live_feed::OpenedFeed,
+    end: Option<crate::orchestrator::host_feed::FeedEndGuard>,
     keep: Option<std::path::PathBuf>,
 ) -> RegionItemSource {
     let handle = opened.handle.clone();
     let mut feed_rx = opened.rx;
     let (tx, rx) = tokio::sync::mpsc::channel(REGION_SOURCE_CHANNEL_CAP);
     tokio::spawn(async move {
+        // A host-opened device feed says how it ended once this lets it go.
+        let _end = end;
         use tokio::io::AsyncWriteExt;
         let mut spool = match &keep {
             None => None,

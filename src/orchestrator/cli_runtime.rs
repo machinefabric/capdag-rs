@@ -80,9 +80,10 @@ pub struct CliRuntime {
     /// need, by a weak reference: the runtime owns it.
     host: Arc<Mutex<CliHost>>,
     /// Taps of HOST-opened live feeds, for the stop-input control (15.2 §Runs
-    /// Stop). The rids of FEED-BEARING requests (cartridge-side taps) are in
-    /// `run_flows`. First Ctrl-C in `capdag run` closes both and the machine
-    /// drains to complete outputs; a second Ctrl-C aborts.
+    /// Stop). The rids of the requests live inputs reach (FEED-BEARING ones,
+    /// whose taps are their cartridges', and HOST-FED ones) are in
+    /// `run_flows`. First Ctrl-C in `capdag run` closes the taps and the
+    /// machine drains to complete outputs; a second Ctrl-C aborts.
     host_taps: std::sync::Mutex<Vec<crate::bifaci::live_feed::LiveFeedHandle>>,
     /// rid → step correlation of every invocation, by run scope; fed by the
     /// switch's terminations once the switch exists.
@@ -296,11 +297,14 @@ impl CliRuntime {
     /// STOP INPUT (15.2 §Runs Stop): close every open live tap — host-opened
     /// feeds directly, cartridge-resolved feeds via a CloseStream frame to
     /// their feed-bearing requests — then AWAIT the evidence that each
-    /// stopped request drained and ENDED, and return the verdict. The
-    /// machine drains: in-flight items flow through, terminals end, writers
-    /// finalize, and the run completes with its outputs. This is the tap-off
-    /// control, distinct from aborting the machine. Nothing open to stop is
-    /// an error, never a silent success.
+    /// request a live input reaches drained and ENDED (the host ends the
+    /// stream of each request a closed host feed fed), and return the
+    /// verdict. The machine drains: in-flight items flow through, terminals
+    /// end, writers finalize, and the run completes with its outputs. This is
+    /// the tap-off control, distinct from aborting the machine. The caller
+    /// asks the run's control to stop first, so a feed opened while the run
+    /// is still starting is closed the moment it is opened. Nothing open to
+    /// stop is an error, never a silent success.
     pub async fn stop_live_inputs(
         &self,
     ) -> Result<
@@ -319,8 +323,8 @@ impl CliRuntime {
             taps.clear();
             n
         };
-        let rids: Vec<crate::bifaci::frame::MessageId> = self.run_flows.take_feed_bearing();
-        if rids.is_empty() && host_taps_closed == 0 {
+        let requests = self.run_flows.take_live_inputs();
+        if requests.is_empty() && host_taps_closed == 0 {
             return Err(crate::bifaci::live_feed::StopInputsError::NothingToStop);
         }
         let switch = {
@@ -328,7 +332,7 @@ impl CliRuntime {
             host.ctx.as_ref().map(|ctx| ctx.switch().clone())
         };
         let Some(switch) = switch else {
-            if rids.is_empty() {
+            if requests.is_empty() {
                 return Ok(crate::bifaci::live_feed::StopInputsOutcome {
                     host_taps_closed,
                     feed_requests_stopped: 0,
@@ -339,7 +343,7 @@ impl CliRuntime {
         };
         crate::bifaci::live_feed::stop_feed_requests(
             &switch,
-            &rids,
+            &requests,
             host_taps_closed,
             crate::bifaci::live_feed::STOP_INPUT_DRAIN_TIMEOUT,
         )

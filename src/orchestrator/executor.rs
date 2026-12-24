@@ -2226,6 +2226,10 @@ pub struct ExecutionContext {
     /// consuming edge's in_media) so the receiving cartridge's demux
     /// intercepts and resolves capture — the op stays transport-blind.
     node_live_reference: HashMap<String, String>,
+    /// Nodes holding a DEVICE FEED the host opened (13.2 §Live feeds): the
+    /// send path streams the feed's items to the step that reads the node,
+    /// as that step's ordinary input stream.
+    node_feed: HashMap<String, crate::orchestrator::host_feed::FeedInput>,
     /// Nodes whose data lives in a DISK SPOOL, not in `node_data`: an
     /// UNBOUNDED intermediate at a mandatory chain-split boundary streams to
     /// a temp file (L16 — never unbounded memory) and downstream chain heads
@@ -2282,6 +2286,7 @@ impl ExecutionContext {
             switch,
             node_data: HashMap::new(),
             node_live_reference: HashMap::new(),
+            node_feed: HashMap::new(),
             node_meta: HashMap::new(),
             node_is_sequence: HashMap::new(),
             node_spool: HashMap::new(),
@@ -2307,6 +2312,7 @@ impl ExecutionContext {
             switch,
             node_data: HashMap::new(),
             node_live_reference: HashMap::new(),
+            node_feed: HashMap::new(),
             node_meta: HashMap::new(),
             node_is_sequence: HashMap::new(),
             node_spool: HashMap::new(),
@@ -2599,6 +2605,16 @@ impl ExecutionContext {
     /// Get the full node → live-reference-urn map.
     pub fn node_live_reference(&self) -> &HashMap<String, String> {
         &self.node_live_reference
+    }
+
+    /// Give a node a host-opened device feed (see `node_feed`).
+    pub fn set_node_feed(&mut self, node: String, feed: crate::orchestrator::host_feed::FeedInput) {
+        self.node_feed.insert(node, feed);
+    }
+
+    /// Get the full node → host feed map.
+    pub fn node_feed(&self) -> &HashMap<String, crate::orchestrator::host_feed::FeedInput> {
+        &self.node_feed
     }
 
     /// Mark a node's data as living in a disk spool (unbounded intermediate
@@ -3506,16 +3522,21 @@ async fn run_step_chain(
     }
 
     // The chain HEAD is FEED-BEARING when any of its inputs is a live
-    // reference: the selector we send it resolves into an open device tap in
-    // the receiving cartridge. Recorded so the stop-input control can close
-    // exactly these taps (non-force Cancel → close-tap → drain, 15.2 §Runs
-    // Stop) without touching other requests.
+    // reference: the selector we send it resolves into a tap of the receiving
+    // cartridge's own family. It is HOST-FED when any of its inputs is a
+    // device feed the host opened: the host holds that tap. Recorded so the
+    // stop-input control (15.2 §Runs Stop) sends a CloseStream to exactly the
+    // feed-bearing requests, closes the host's taps, and awaits both kinds'
+    // terminals, without touching other requests.
     if let Some(obs) = observer {
         if chain[0]
             .source_nodes()
             .any(|node| ctx.node_live_reference().contains_key(node))
         {
             obs.record_feed_bearing(&invocations[0].0);
+        }
+        if chain[0].source_nodes().any(|node| ctx.node_feed().contains_key(node)) {
+            obs.record_host_fed(&invocations[0].0);
         }
     }
 
@@ -3545,6 +3566,7 @@ async fn run_step_chain(
         let node_meta = ctx.node_meta().clone();
         let node_is_sequence = ctx.node_is_sequence().clone();
         let node_live_reference = ctx.node_live_reference().clone();
+        let node_feed = ctx.node_feed().clone();
         let node_spool = ctx.node_spool().clone();
         let router = credit_routers[0].clone();
         tokio::spawn(async move {
@@ -3557,6 +3579,7 @@ async fn run_step_chain(
                 &node_meta,
                 &node_is_sequence,
                 &node_live_reference,
+                &node_feed,
                 &node_spool,
                 max_chunk,
                 Some((&router, initial_credit)),
@@ -4000,6 +4023,7 @@ async fn send_step_input(
     node_meta: &HashMap<String, crate::StreamMeta>,
     node_is_sequence: &HashMap<String, bool>,
     node_live_reference: &HashMap<String, String>,
+    node_feed: &HashMap<String, crate::orchestrator::host_feed::FeedInput>,
     node_spool: &HashMap<String, std::path::PathBuf>,
     max_chunk: usize,
     credit: Option<(&crate::bifaci::credit::CreditRouter, u64)>,
@@ -4067,15 +4091,37 @@ async fn send_step_input(
 
     for input in &step.inputs {
         match &input.source {
+            // A device feed the host opened: its items are streamed to the
+            // step as its ordinary input stream, labelled with what they are
+            // (13.2 §Live feeds).
+            StepSource::Node(node) if node_feed.contains_key(node) => {
+                let input = &node_feed[node];
+                claim(&input.stream_urn, "input stream")?;
+                let reader = input.feed.take(&format!("step '{}'", step.node))?;
+                super::stream_io::send_feed_stream(
+                    switch,
+                    rid,
+                    &input.stream_urn,
+                    reader,
+                    input.feed.reference_urn(),
+                    input.live,
+                    input.keep.as_deref(),
+                    max_chunk,
+                    credit,
+                )
+                .await
+                .map_err(|e| ExecutionError::HostError(e.to_string()))?;
+            }
             StepSource::Node(node) => {
                 let (data, is_sequence) = held(node)?;
                 let meta = node_meta.get(node);
-                // A live-feed reference node sends its selector labeled with
-                // the REFERENCE urn — never relabeled to the input's stream
-                // URN — so the receiving cartridge's demux intercepts it and
-                // resolves capture (13.2 §Reference Media). The reference is
-                // ONE record: wire is_sequence=false regardless of the node's
-                // content cardinality.
+                // A live-feed reference node of a cartridge's own family sends
+                // its selector labeled with the REFERENCE urn — never
+                // relabeled to the input's stream URN — so the receiving
+                // cartridge's demux intercepts it and resolves its family
+                // (13.2 §Reference Media). The reference is ONE record: wire
+                // is_sequence=false regardless of the node's content
+                // cardinality.
                 let (stream_urn, is_sequence) = match node_live_reference.get(node) {
                     Some(reference_urn) => (reference_urn.as_str(), false),
                     None => (input.stream_urn.as_str(), is_sequence),
@@ -4117,6 +4163,13 @@ async fn send_step_input(
                 let mut members: Vec<super::stream_io::GatherMember> =
                     Vec::with_capacity(nodes.len());
                 for node in nodes {
+                    if node_feed.contains_key(node) {
+                        return Err(ExecutionError::HostError(format!(
+                            "cap '{}' gathers live source '{}' — a device feed is streamed to \
+                             the one cap that reads it, never gathered",
+                            step.cap_urn, node
+                        )));
+                    }
                     if node_live_reference.contains_key(node) {
                         return Err(ExecutionError::HostError(format!(
                             "cap '{}' gathers live-feed reference '{}' — a device capture \
