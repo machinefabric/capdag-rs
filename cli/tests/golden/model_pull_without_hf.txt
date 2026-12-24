@@ -1,0 +1,6 @@
+$ capdag model pull owner/repo
+exit: 2
+--- stdout ---
+--- stderr ---
+error: 'owner/repo': not a model spec: it is hf:<owner>/<repo>[?include=<file>]
+hint: the spec it reads as: capdag model pull hf:owner/repo

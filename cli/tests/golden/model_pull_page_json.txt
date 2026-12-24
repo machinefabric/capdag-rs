@@ -1,0 +1,7 @@
+$ capdag --json model pull https://huggingface.co/owner/repo
+exit: 2
+--- stdout ---
+{"context":[],"exit":2,"hint":"the spec it reads as: capdag --json model pull hf:owner/repo","problem":"'https://huggingface.co/owner/repo': not a model spec: it is hf:<owner>/<repo>[?include=<file>]","type":"error"}
+--- stderr ---
+error: 'https://huggingface.co/owner/repo': not a model spec: it is hf:<owner>/<repo>[?include=<file>]
+hint: the spec it reads as: capdag --json model pull hf:owner/repo

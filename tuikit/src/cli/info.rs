@@ -49,16 +49,15 @@ pub async fn info(ctx: &Ctx, args: Args) -> CliResult<Exit> {
         });
     }
     let all_known = !named.iter().any(|n| matches!(n, Named::Nothing));
-    let verdict = ctx.decide(f::Command::Info { all_known, no_cache: args.no_cache }, false);
-    if let f::CliVerdict::Refused { r: f::CliRefusal::NoSuchName } = verdict {
-        let name = args
-            .names
-            .iter()
-            .zip(&named)
-            .find(|(_, n)| matches!(n, Named::Nothing))
-            .map(|(name, _)| name.clone())
-            .expect("a name nothing has was found above");
-        return Err(super::say::with_exit(unknown_name(&registry, &name).await, &verdict));
+    let unknown = args.names.iter().zip(&named).find(|(_, n)| matches!(n, Named::Nothing)).map(|(name, _)| name.clone());
+    let (near, cues) = match &unknown {
+        Some(name) => name_clues(&registry, name)?,
+        None => (Vec::new(), Vec::new()),
+    };
+    let verdict = ctx.decide(f::Command::Info { all_known, no_cache: args.no_cache, cues: f::list(cues) }, false);
+    if let f::CliVerdict::Refused { r: r @ f::CliRefusal::NoSuchName { cues } } = &verdict {
+        let name = unknown.expect("a name nothing has was found above");
+        return Err(super::say::with_exit(unknown_name(ctx, &name, &near, &cues.0, &f::says(r)), &verdict));
     }
     if let Some(error) = super::ends(&verdict) {
         return Err(error);
@@ -76,29 +75,45 @@ pub async fn info(ctx: &Ctx, args: Args) -> CliResult<Exit> {
     Ok(Exit::Ok)
 }
 
-/// No capability or media type has this name: say which capabilities are
-/// near it.
-async fn unknown_name(registry: &capdag::FabricRegistry, token: &str) -> CliError {
-    let mut error = CliError::usage(format!("'{token}': {}", f::says(&f::CliRefusal::NoSuchName)));
-    let aliases: Vec<String> = match registry.manifest_caps().await {
-        Ok(caps) => caps.iter().flat_map(|c| c.aliases.clone()).collect(),
-        Err(e) => {
-            return error
-                .context(format!("names near it cannot be offered: {e}"))
-                .hint(format!("find capabilities with: capdag caps {token}"))
-        }
-    };
-    let mut near: Vec<(f64, &String)> = aliases
-        .iter()
-        .map(|a| (strsim::jaro_winkler(token, a), a))
-        .filter(|(score, _)| *score > 0.75)
-        .collect();
-    near.sort_by(|a, b| b.0.total_cmp(&a.0));
+/// What a name nothing has may be instead: the capability and media type
+/// names a typo away, and a file that is there.
+fn name_clues(registry: &capdag::FabricRegistry, token: &str) -> CliResult<(Vec<String>, Vec<f::InfoCue>)> {
+    let names = registry.alias_names().map_err(super::ctx::registry_failure)?;
+    let near = super::line::typos_of(token, names.iter().map(String::as_str));
+    let mut cues = Vec::new();
     if !near.is_empty() {
-        let names: Vec<&str> = near.iter().take(3).map(|(_, a)| a.as_str()).collect();
-        error = error.context(format!("did you mean {}?", names.join(", ")));
+        cues.push(f::InfoCue::Near);
     }
-    error.hint(format!("find capabilities with: capdag caps {token}"))
+    if std::path::Path::new(token).is_file() {
+        cues.push(f::InfoCue::File);
+    }
+    Ok((near, cues))
+}
+
+/// No capability or media type has this name: said with what it may be
+/// instead, each with the line that does what was meant.
+fn unknown_name(ctx: &Ctx, token: &str, near: &[String], cues: &[f::InfoCue], says: &str) -> CliError {
+    let mut error = CliError::usage(format!("'{token}': {says}"));
+    let typed = super::Retyped::of(&ctx.argv);
+    let mut fixes: Vec<String> = Vec::new();
+    for cue in cues {
+        match cue {
+            f::InfoCue::Near => {
+                for name in near {
+                    fixes.push(format!("did you mean {name}: {}", typed.clone().replacing(token, name).line()));
+                }
+            }
+            f::InfoCue::File => {
+                error = error.context(format!("{token} is a file: info names capabilities and media types"));
+                fixes.push(format!("what it can become: capdag run {} --dry-run", super::shell_word(token)));
+            }
+        }
+    }
+    if fixes.is_empty() {
+        error.hint(format!("find capabilities with: capdag caps {}", super::shell_word(token)))
+    } else {
+        error.hint(fixes.join("; or "))
+    }
 }
 
 /// The media type `name` names, `None` when the registry has none by that
