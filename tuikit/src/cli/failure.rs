@@ -142,6 +142,11 @@ fn engine_said(code: EngineCode, class: AttributionClass, step: Option<&str>) ->
             _ => said(format!("{who} was stopped by the host"), "run it again".to_string()),
         },
         EngineCode::AbortedCollateral => said(format!("{who} was stopped because another step failed"), None),
+        EngineCode::LiveDeviceUnavailable => said(
+            format!("the device {who} listens to could not be opened"),
+            "connect it, allow it in the system's privacy settings or free it from the app that holds it, and run it again"
+                .to_string(),
+        ),
     }
 }
 

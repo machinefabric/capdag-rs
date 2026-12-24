@@ -71,6 +71,9 @@ pub enum EngineCode {
     Aborted,
     /// The request was stopped because another step of its run failed.
     AbortedCollateral,
+    /// The device a live input names cannot be used until a person acts: it
+    /// is not there, the system does not allow it, or another app holds it.
+    LiveDeviceUnavailable,
 }
 
 impl EngineCode {
@@ -101,6 +104,7 @@ impl EngineCode {
         EngineCode::Cancelled,
         EngineCode::Aborted,
         EngineCode::AbortedCollateral,
+        EngineCode::LiveDeviceUnavailable,
     ];
 
     /// The code as frames carry it.
@@ -131,6 +135,7 @@ impl EngineCode {
             EngineCode::Cancelled => "CANCELLED",
             EngineCode::Aborted => "ABORTED",
             EngineCode::AbortedCollateral => "ABORTED_COLLATERAL",
+            EngineCode::LiveDeviceUnavailable => "LIVE_DEVICE_UNAVAILABLE",
         }
     }
 

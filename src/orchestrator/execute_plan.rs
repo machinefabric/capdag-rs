@@ -2235,7 +2235,12 @@ impl Run {
             initial_is_sequence.insert(node.clone(), is_sequence);
             initial_labels.insert(node.clone(), label);
         }
-        let fed_a_device = initial_inputs.values().any(|input| matches!(input, PlanInput::Feed(_)));
+        // A step fed a live source, by the host or by its own cartridge, is
+        // not attempted again: what the source gave cannot be had again, and
+        // it is not opened again without someone asking.
+        let fed_live = initial_inputs
+            .values()
+            .any(|input| matches!(input, PlanInput::Feed(_) | PlanInput::LiveReference { .. }));
         let graph = ResolvedGraph {
             nodes: units.graph.nodes.clone(),
             steps: steps.clone(),
@@ -2320,7 +2325,7 @@ impl Run {
             if error.is_collateral() || class == AttributionClass::User {
                 return Err(error);
             }
-            let retryable = !fed_a_device
+            let retryable = !fed_live
                 && matches!(
                     class,
                     AttributionClass::Resource | AttributionClass::Environment | AttributionClass::Internal
