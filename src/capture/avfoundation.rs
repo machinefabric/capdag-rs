@@ -21,6 +21,12 @@
 //! built-in); and external muxed devices. The prefix check also counts the
 //! device types only newer builds list.
 //!
+//! A device macOS refuses this process — its permission denied, or the device
+//! held by another — does not fail ffmpeg's open: it logs the refusal, starts
+//! a session with no input, and waits without end for a first frame. So the
+//! device's input is asked of macOS here first, as ffmpeg asks for it, and a
+//! refusal is the open's error.
+//!
 //! ffmpeg does not say which device it opened, so the backends ask
 //! AVFoundation the same question ffmpeg asks for `default`, and record the
 //! answer's name in the stream meta.
@@ -97,8 +103,8 @@ pub(crate) fn list(media: DeviceMedia) -> Result<(Vec<Device>, Option<String>), 
 }
 
 /// The name ffmpeg's avfoundation input opens the device `unique_id` by. A
-/// device that is not connected, or whose name another device's begins with,
-/// is an error saying so.
+/// device that is not connected, that macOS refuses, or whose name another
+/// device's begins with, is an error saying so.
 pub(crate) fn capture_name(media: DeviceMedia, unique_id: &str) -> Result<String, RuntimeError> {
     // SAFETY: as in `default_device_name`.
     unsafe {
@@ -111,7 +117,7 @@ pub(crate) fn capture_name(media: DeviceMedia, unique_id: &str) -> Result<String
 
 /// The name of the device macOS gives as its default `media` device — the one
 /// ffmpeg's avfoundation input opens for `default`. A Mac with no such device
-/// is an error naming what is missing.
+/// is an error naming what is missing, and one macOS refuses an error saying so.
 pub(crate) fn default_device_name(media: DeviceMedia) -> Result<String, RuntimeError> {
     // SAFETY: the messages sent are AVFoundation's, CoreMedia's, NSArray's and
     // NSString's documented class and instance methods, each called through
@@ -359,19 +365,19 @@ unsafe fn list_in_pool(media: DeviceMedia) -> Result<(Vec<Device>, Option<String
 }
 
 unsafe fn capture_name_in_pool(media: DeviceMedia, wanted: &str) -> Result<String, RuntimeError> {
-    let mut found: Option<String> = None;
+    let mut found: Option<(Id, String)> = None;
     let mut names: Vec<(String, String)> = Vec::new();
     for device in every(media)? {
         let id = unique_id(device)?;
         let device_name = name(device)?;
         if id == wanted && found.is_none() {
-            found = Some(device_name.clone());
+            found = Some((device, device_name.clone()));
         }
         if !names.iter().any(|(known, _)| *known == id) {
             names.push((id, device_name));
         }
     }
-    let Some(chosen) = found else {
+    let Some((device, chosen)) = found else {
         let connected: Vec<String> = names.iter().map(|(id, name)| format!("{name} ({id})")).collect();
         return Err(RuntimeError::Handler(format!(
             "no {} with id '{}' is connected to this Mac; connected: {}",
@@ -398,7 +404,38 @@ unsafe fn capture_name_in_pool(media: DeviceMedia, wanted: &str) -> Result<Strin
             }
         )));
     }
+    input_given(class(b"AVCaptureDeviceInput\0")?, media, device, &chosen)?;
     Ok(chosen)
+}
+
+/// Ask `inputs` (AVFoundation's AVCaptureDeviceInput) for an input of
+/// `device`, as ffmpeg does when it opens it: a refusal is an error with
+/// macOS's own words.
+unsafe fn input_given(inputs: Id, media: DeviceMedia, device: Id, device_name: &str) -> Result<(), RuntimeError> {
+    type Input = unsafe extern "C" fn(Id, *mut c_void, Id, *mut Id) -> Id;
+    let input_with: Input = std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+    let mut error: Id = std::ptr::null_mut();
+    let input = input_with(
+        inputs,
+        sel(b"deviceInputWithDevice:error:\0"),
+        device,
+        &mut error,
+    );
+    if !input.is_null() {
+        return Ok(());
+    }
+    let said = if error.is_null() { None } else { string(send(error, b"localizedDescription\0")) };
+    Err(RuntimeError::Handler(format!(
+        "macOS refused the {} '{}': {}; allow this app under System Settings › Privacy & Security › {}, \
+         or free the device if another app holds it",
+        media.noun(),
+        device_name,
+        said.unwrap_or_else(|| "it gave no reason".to_string()),
+        match media {
+            DeviceMedia::Audio => "Microphone",
+            DeviceMedia::Video => "Camera",
+        }
+    )))
 }
 
 unsafe fn default_device_name_in_pool(media: DeviceMedia) -> Result<String, RuntimeError> {
@@ -413,8 +450,99 @@ unsafe fn default_device_name_in_pool(media: DeviceMedia) -> Result<String, Runt
             media.noun()
         )));
     }
-    name(device).map_err(|_| {
+    let device_name = name(device).map_err(|_| {
         RuntimeError::Handler(format!("the default {} has no name", media.noun()))
-    })
+    })?;
+    input_given(class(b"AVCaptureDeviceInput\0")?, media, device, &device_name)?;
+    Ok(device_name)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    extern "C" {
+        fn objc_allocateClassPair(superclass: Id, name: *const c_char, extra: usize) -> Id;
+        fn objc_registerClassPair(class: Id);
+        fn object_getClass(object: Id) -> Id;
+        fn class_addMethod(class: Id, selector: *mut c_void, imp: *const c_void, types: *const c_char) -> bool;
+    }
+
+    /// macOS's answer for a device this process may not use: no input, and an
+    /// NSError in its own words.
+    unsafe extern "C" fn refuses(_: Id, _: *mut c_void, _: Id, error: *mut Id) -> Id {
+        type Text = unsafe extern "C" fn(Id, *mut c_void, *const c_char) -> Id;
+        let text: Text = std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+        let ns = |s: &'static [u8]| text(class(b"NSString\0").unwrap(), sel(b"stringWithUTF8String:\0"), s.as_ptr().cast());
+        type Info = unsafe extern "C" fn(Id, *mut c_void, Id, Id) -> Id;
+        let info: Info = std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+        let info = info(
+            class(b"NSDictionary\0").unwrap(),
+            sel(b"dictionaryWithObject:forKey:\0"),
+            ns(b"Cannot use Desk Microphone\0"),
+            ns(b"NSLocalizedDescription\0"),
+        );
+        type Error = unsafe extern "C" fn(Id, *mut c_void, Id, isize, Id) -> Id;
+        let make: Error = std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+        *error = make(
+            class(b"NSError\0").unwrap(),
+            sel(b"errorWithDomain:code:userInfo:\0"),
+            ns(b"AVFoundationErrorDomain\0"),
+            -11852,
+            info,
+        );
+        std::ptr::null_mut()
+    }
+
+    /// macOS's answer for a device it gives: an input.
+    unsafe extern "C" fn gives(inputs: Id, _: *mut c_void, _: Id, _: *mut Id) -> Id {
+        inputs
+    }
+
+    type Answer = unsafe extern "C" fn(Id, *mut c_void, Id, *mut Id) -> Id;
+
+    /// A class that answers `deviceInputWithDevice:error:` with `answer`.
+    unsafe fn inputs_that(name: &[u8], answer: Answer) -> Id {
+        let made = objc_allocateClassPair(class(b"NSObject\0").unwrap(), name.as_ptr().cast(), 0);
+        assert!(!made.is_null());
+        assert!(class_addMethod(
+            object_getClass(made),
+            sel(b"deviceInputWithDevice:error:\0"),
+            answer as *const c_void,
+            b"@@:@^@\0".as_ptr().cast(),
+        ));
+        objc_registerClassPair(made);
+        made
+    }
+
+    // TEST8170: a device macOS refuses this process is an error at the open,
+    // naming the device, macOS's own reason and where it is allowed; one macOS
+    // gives is opened. ffmpeg only logs a refusal and then waits without end
+    // for the device's first frame.
+    #[test]
+    fn test8170_a_device_macos_refuses_fails_the_open_with_its_reason() {
+        // SAFETY: the classes are made here with the one method sent to them,
+        // of the signature it is sent with; every object is autoreleased into
+        // the pool pushed here.
+        unsafe {
+            let pool = objc_autoreleasePoolPush();
+            let refusing = inputs_that(b"CapdagTestRefusingInputs\0", refuses);
+            let giving = inputs_that(b"CapdagTestGivingInputs\0", gives);
+            let device = std::ptr::null_mut();
+            for (media, noun, pane) in
+                [(DeviceMedia::Audio, "audio input", "Microphone"), (DeviceMedia::Video, "camera", "Camera")]
+            {
+                let refused = input_given(refusing, media, device, "Desk Microphone").unwrap_err().to_string();
+                assert!(
+                    refused.contains(&format!(
+                        "macOS refused the {noun} 'Desk Microphone': Cannot use Desk Microphone; \
+                         allow this app under System Settings › Privacy & Security › {pane}"
+                    )),
+                    "{refused}"
+                );
+                input_given(giving, media, device, "Desk Microphone").expect("a device macOS gives is opened");
+            }
+            objc_autoreleasePoolPop(pool);
+        }
+    }
+}
