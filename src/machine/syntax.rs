@@ -360,6 +360,66 @@ fn wiring(pair: Pair<'_, Rule>, position: usize) -> Result<SyntaxWiring, Machine
     })
 }
 
+/// The line and column of the byte `offset` of `text`, both counted from 1,
+/// the column in characters. `\r\n`, `\n` and `\r` each end a line.
+fn line_column(text: &str, offset: usize) -> (usize, usize) {
+    let before = &text[..offset];
+    let line_start = before.rfind(['\n', '\r']).map_or(0, |at| at + 1);
+    let lines = before.matches('\n').count() + before.matches('\r').count() - before.matches("\r\n").count();
+    (lines + 1, before[line_start..].chars().count() + 1)
+}
+
+/// What is wrong with the quoted value the grammar gave up in, at the byte
+/// `position`, or `None` when it gave up outside every quoted value.
+///
+/// Every quote in machine notation opens a quoted value, a JSON string or a
+/// cap URN's quoted value, which ends at the next quote no backslash escapes.
+/// A value still open where the text ends is never closed. A closed one the
+/// grammar gave up in holds what a JSON string cannot: a raw control
+/// character, a line break the likeliest. The grammar's own error says only
+/// which token it expected there, so a refusal says this instead.
+fn quoted_fault(text: &str, position: usize) -> Option<String> {
+    let mut opened: Option<usize> = None;
+    let mut escaped = false;
+    for (offset, c) in text.char_indices() {
+        match opened {
+            None if c == '"' => opened = Some(offset),
+            None => {}
+            Some(_) if escaped => escaped = false,
+            Some(_) if c == '\\' => escaped = true,
+            Some(start) if c == '"' => {
+                if (start..=offset).contains(&position) {
+                    return control_fault(text, start, offset);
+                }
+                opened = None;
+            }
+            Some(_) => {}
+        }
+    }
+    let start = opened.filter(|start| position >= *start)?;
+    let (line, column) = line_column(text, start);
+    Some(format!("the quote opened at line {line}, column {column} is not closed"))
+}
+
+/// What the quoted value from the quote at byte `opened` to the one at byte
+/// `closed` holds that a quoted value writes as an escape, or `None` when it
+/// holds none.
+fn control_fault(text: &str, opened: usize, closed: usize) -> Option<String> {
+    let c = text[opened + 1..closed].chars().find(|c| (*c as u32) < 0x20)?;
+    let (held, escape) = match c {
+        '\n' | '\r' => ("a line break".to_string(), "\\n".to_string()),
+        '\t' => ("a tab".to_string(), "\\t".to_string()),
+        other => (
+            format!("the control character U+{:04X}", other as u32),
+            format!("\\u{:04x}", other as u32),
+        ),
+    };
+    let (line, column) = line_column(text, opened);
+    Some(format!(
+        "the quoted value opened at line {line}, column {column} holds {held}, which a quoted value writes as {escape}"
+    ))
+}
+
 /// Read `input` into its statements, in the order written.
 ///
 /// Fails on text the grammar does not accept (`ParseError`) and on the rules
@@ -368,8 +428,14 @@ fn wiring(pair: Pair<'_, Rule>, position: usize) -> Result<SyntaxWiring, Machine
 /// caller's question.
 pub fn parse_syntax(input: &str) -> Result<Vec<SyntaxStatement>, MachineSyntaxError> {
     let program = MachineParser::parse(Rule::program, input)
-        .map_err(|e| MachineSyntaxError::ParseError {
-            details: format!("{}", e),
+        .map_err(|e| {
+            let position = match e.location {
+                pest::error::InputLocation::Pos(position) => position,
+                pest::error::InputLocation::Span((start, _)) => start,
+            };
+            MachineSyntaxError::ParseError {
+                details: quoted_fault(input, position).unwrap_or_else(|| format!("{}", e)),
+            }
         })?
         .next()
         .expect("pest produces a program rule");
@@ -803,5 +869,73 @@ mod tests {
             assert_ne!(constant(left), constant(right), "{left} and {right}");
         }
         assert_eq!(constant(r#"{"a":1,"b":[2,"x"]}"#), constant(r#"{"b":[2,"x"],"a":1}"#));
+    }
+
+    // TEST7472: a quote that is never closed is refused saying so, and where
+    // it was opened, whatever the quote was opening: a constant, a key in
+    // one, or a machine reference. Quotes before it that do close, and an
+    // escaped quote inside them, do not move it.
+    #[test]
+    fn test7472_an_unclosed_quote_is_named() {
+        for (input, line, column) in [
+            ("(a=\"x) -> f -> b", 1, 4),
+            ("[(image, prompt=\"Alt text) -> describe -> alt]", 1, 17),
+            ("[a -> f -> b]\n[(k=\"done\", p=\"say \\\"hi\\\" and) -> g -> c]", 2, 15),
+            ("(a={\"k: 1}) -> f -> b", 1, 5),
+            ("x machine \"ref", 1, 11),
+        ] {
+            match refused(input) {
+                MachineSyntaxError::ParseError { details } => assert_eq!(
+                    details,
+                    format!("the quote opened at line {line}, column {column} is not closed"),
+                    "{input:?}"
+                ),
+                other => panic!("{input:?}: {other:?}"),
+            }
+        }
+    }
+
+    // TEST7473: a quoted value is a JSON string, which holds no raw control
+    // character, so one holding a line break is refused saying so, where the
+    // quote opened, and how the break is written; so is a tab, and any other
+    // control character, whatever the value is: a constant, a key in one, a
+    // machine reference. A line break between tokens is no fault.
+    #[test]
+    fn test7473_a_raw_line_break_in_a_quoted_value_is_named() {
+        let holds = |line: usize, column: usize, held: &str, escape: &str| {
+            format!("the quoted value opened at line {line}, column {column} holds {held}, which a quoted value writes as {escape}")
+        };
+        for (input, details) in [
+            (
+                "[photo -> jpeg2png -> image]\n[(image, prompt=\"Alt text\nin one sentence\") -> describe -> alt]",
+                holds(2, 17, "a line break", "\\n"),
+            ),
+            ("(a=\"x\r\ny\") -> f -> b", holds(1, 4, "a line break", "\\n")),
+            ("(a=\"x\ry\") -> f -> b", holds(1, 4, "a line break", "\\n")),
+            ("(a=\"x\ty\") -> f -> b", holds(1, 4, "a tab", "\\t")),
+            ("(a=\"x\u{1}y\") -> f -> b", holds(1, 4, "the control character U+0001", "\\u0001")),
+            ("(a={\"k\nx\": 1}) -> f -> b", holds(1, 5, "a line break", "\\n")),
+            ("x machine \"a\nb\"", holds(1, 11, "a line break", "\\n")),
+        ] {
+            match refused(input) {
+                MachineSyntaxError::ParseError { details: given } => assert_eq!(given, details, "{input:?}"),
+                other => panic!("{input:?}: {other:?}"),
+            }
+        }
+        assert_eq!(
+            members(&one("(a=\n\"x\",\n b=\"y\"\n) -> f -> c")),
+            vec![named("a", "=\"x\""), named("b", "=\"y\"")]
+        );
+    }
+
+    // TEST7474: a line break in a quoted value is written `\n`, and the value
+    // holds the break.
+    #[test]
+    fn test7474_an_escaped_line_break_is_kept() {
+        let w = one(r#"[(image, prompt="Alt text\nin one sentence") -> describe -> alt]"#);
+        match &w.sources[1].value {
+            SyntaxValue::Constant(c) => assert_eq!(c.value, json!("Alt text\nin one sentence")),
+            other => panic!("{other:?}"),
+        }
     }
 }
