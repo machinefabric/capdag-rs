@@ -394,7 +394,9 @@ pub async fn view(ctx: &Ctx, args: ViewArgs) -> CliResult<Exit> {
             let shown = if ctx.term.json { Shown::Records } else { Shown::Drawing { format: Format::Text, width: None } };
             return show(ctx, &world.registry, &entry, resolved, shown).await;
         }
-        f::CliVerdict::Refused { r: f::CliRefusal::Line { r } } if !matches!(r, f::Refusal::NoSuchMachine) => {
+        f::CliVerdict::Refused { r: f::CliRefusal::Line { r } }
+            if !matches!(r, f::Refusal::NoSuchMachine | f::Refusal::BracketlessMachine) =>
+        {
             let state = super::explain::showing_state(&m);
             return Err(super::say::line_verdict_error(ctx, &mut world, &state, &inputs, &verdict).await);
         }

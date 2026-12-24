@@ -54,7 +54,9 @@ pub fn no_world(terminal: Terminal) -> World {
     World {
         terminal,
         file_there: lungo::LeanClosure::from_fn(|_: lungo::Nat| false),
+        file_is_notation: lungo::LeanClosure::from_fn(|_: lungo::Nat| false),
         machine_file: lungo::LeanClosure::from_fn(|_: lungo::Nat| false),
+        machine_is_notation: lungo::LeanClosure::from_fn(|_: lungo::Nat| false),
         live_there: lungo::LeanClosure::from_fn(|_: lungo::Nat| false),
         types_known: true,
         from_source: true,

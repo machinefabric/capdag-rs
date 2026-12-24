@@ -284,6 +284,9 @@ const FILES: &[(&str, &str)] = &[
     // that fails to cancel them lets them end.
     ("refuses-last.machine", "[words cap:in=\"media:enc=utf8\";test-dag-words;out=\"media:dag-word;enc=utf8\"]\n[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[doc -> words -> w]\n[(w, fail-on=\"world\", delay-ms=30000) -> shout -> loud]\n"),
     ("brave.txt", "brave"),
+    // A file whose name, wrapped in brackets, is machine notation: an input,
+    // as any file that is there.
+    ("notes -> shout -> loud", "hello brave world\n"),
     ("refuses-one.machine", "[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[(doc, fail-on=\"brave\") -> shout -> loud]\n"),
     ("tolerates.machine", "[words cap:in=\"media:enc=utf8\";test-dag-words;out=\"media:dag-word;enc=utf8\"]\n[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[doc -> words -> w]\n[(w, fail-on=\"brave\") -> shout{on_error=absent} -> loud]\n"),
     ("upper.machine", "[shout cap:in=\"media:enc=utf8\";test-dag-shout;out=\"media:dag-shout;enc=utf8\"]\n[doc -> shout -> loud]\n"),
@@ -363,6 +366,10 @@ static CASES: &[Case] = &[
     Case::pipes("explain_unknown_cap", &["run", "unknown.machine", "--explain"]),
     Case::pipes("explain_missing", &["run", "absent.machine", "--explain"]),
     Case::pipes("explain_with_inputs", &["run", "loud.machine", "in.txt", "--explain"]),
+    Case::pipes("explain_bracketless", &["run", "doc -> shout -> loud", "--explain"]),
+    Case::pipes("graph_bracketless", &["graph", "doc -> shout -> loud", "--format", "dot"]),
+    Case::pipes("graph_bracketless_json", &["--json", "graph", "doc -> shout -> loud"]),
+    Case::pipes("edit_bracketless", &["edit", "doc -> shout -> loud"]),
     Case::pipes("graph", &["graph", "loud.machine"]),
     Case::pipes("graph_width", &["graph", "say.machine", "--width", "60"]),
     Case::pipes("graph_mermaid", &["graph", "loud.machine", "--format", "mermaid"]),
@@ -456,6 +463,17 @@ static CASES: &[Case] = &[
     Case::pipes("run_unknown_flag", &["run", "[doc -> shout -> loud]", "in.txt", "--loudness", "9", DEV, CARTRIDGE]),
     Case::pipes("run_unknown_step", &["run", "[doc -> shuot -> loud]", "in.txt"]),
     Case::pipes("run_missing_machine_file", &["run", "absent.machine", "in.txt"]),
+    // A machine written without its brackets, as a pipe gives it data.
+    Case {
+        name: "run_bracketless",
+        mode: Mode::Pipes,
+        bound: None,
+        args: &["run", "doc -> shout -> loud", "-"],
+        stdin: Some("from a pipe"),
+        steps: &[],
+    },
+    Case::pipes("run_bracketless_json", &["--json", "run", "doc -> shout -> loud", "in.txt", "--arg", "fail-on=x"]),
+    Case::pipes("run_notation_named_file", &["run", "notes -> shout -> loud", "--dry-run"]),
     Case {
         name: "run_stdin",
         mode: Mode::Pipes,
@@ -1264,6 +1282,40 @@ fn test22267_run_planned_named() { golden("test22267_run_planned_named", "run_pl
 // TEST22268: a dry run of a file whose extension no type has says so.
 #[test]
 fn test22268_dry_run_unknown_extension() { golden("test22268_dry_run_unknown_extension", "dry_run_unknown_extension") }
+
+// TEST24016: a machine written without its brackets, given stdin, is refused
+// as that, with the line written with them, where it was refused as no file.
+#[test]
+fn test24016_run_bracketless() { golden("test24016_run_bracketless", "run_bracketless") }
+
+// TEST24017: a machine written without its brackets is said as that under
+// --json too, before what else the line gives it (--arg).
+#[test]
+fn test24017_run_bracketless_json() { golden("test24017_run_bracketless_json", "run_bracketless_json") }
+
+// TEST24018: a file that is there, whose name reads as a machine, is the file
+// it is: detected as any input is, and not refused as a machine.
+#[test]
+fn test24018_run_notation_named_file() { golden("test24018_run_notation_named_file", "run_notation_named_file") }
+
+// TEST24019: `--explain` of a machine written without its brackets says so.
+#[test]
+fn test24019_explain_bracketless() { golden("test24019_explain_bracketless", "explain_bracketless") }
+
+// TEST24020: `graph` of a machine written without its brackets says so, with
+// the line written with them.
+#[test]
+fn test24020_graph_bracketless() { golden("test24020_graph_bracketless", "graph_bracketless") }
+
+// TEST24021: `graph --json` of a machine written without its brackets says so
+// as a record.
+#[test]
+fn test24021_graph_bracketless_json() { golden("test24021_graph_bracketless_json", "graph_bracketless_json") }
+
+// TEST24022: `edit` of a machine written without its brackets is refused, not
+// made a new file of that name.
+#[test]
+fn test24022_edit_bracketless() { golden("test24022_edit_bracketless", "edit_bracketless") }
 
 // TEST22269: `run <file>` on a terminal asks what to make and which machine, then runs it.
 #[test]

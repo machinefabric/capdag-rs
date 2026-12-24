@@ -1,0 +1,7 @@
+$ capdag run 'notes -> shout -> loud' --dry-run
+exit: 1
+--- stdout ---
+--- stderr ---
+error: capdag does not know what kind of file 'notes -> shout -> loud' is
+  the file has no extension to detect its type from
+hint: give the file its usual extension, or --input <name>=@<path>

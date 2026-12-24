@@ -175,6 +175,13 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
             let shown = m.map(|m| world.tables.machines[m].shown()).unwrap_or_default();
             CliError::usage(format!("{shown}: {says}")).hint(super::explain::NO_SUCH_MACHINE_HINT)
         }
+        f::Refusal::Bracketless { p } => {
+            bracketless(world.ctx, &world.tables.files[index(p)].path.display().to_string(), &says)
+        }
+        f::Refusal::BracketlessMachine => {
+            let shown = m.map(|m| world.tables.machines[m].shown()).unwrap_or_default();
+            bracketless(world.ctx, &shown, &says)
+        }
         f::Refusal::NoSuchInput { j } => {
             let known = m
                 .and_then(|m| world.machine(m))
@@ -232,6 +239,25 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
         _ => CliError::usage(says),
     };
     unnamed.said_in(error)
+}
+
+/// A machine written without its brackets, said: the name the line gave, what
+/// it reads as, and the line written with the brackets — or, for `edit`, which
+/// edits a file and not a machine written inline, the view of the machine and
+/// how to edit it.
+pub fn bracketless(ctx: &Ctx, name: &str, says: &str) -> CliError {
+    let error = CliError::usage(format!("{name}: {says}"))
+        .context("a machine on the command line is written in brackets; without them it is a file's name");
+    let Some(line) = super::with_brackets(&ctx.argv, name) else {
+        return CliError::failed(format!("{name} reads as a machine written without its brackets, and is not on the line"))
+            .hint("report it: the name refused is one the line gave");
+    };
+    if super::command_name(&ctx.argv).as_deref() == Some("edit") {
+        let machine = super::shell_word(&format!("[{name}]"));
+        error.hint(format!("view it: capdag view {machine}; to edit it, write it to a .machine file first"))
+    } else {
+        error.hint(format!("write it in brackets: {line}"))
+    }
 }
 
 /// The inputs a line gave by position, as a line that runs a machine on them

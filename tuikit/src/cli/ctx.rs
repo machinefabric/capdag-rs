@@ -25,6 +25,9 @@ pub struct Ctx {
     pub host: Arc<dyn Host>,
     /// `--fabric`, as given: each time it was given.
     pub fabrics: Vec<String>,
+    /// The command line as it was typed, the program's name first: what a hint
+    /// that writes it again starts from.
+    pub argv: Vec<String>,
     registry: OnceCell<Arc<FabricRegistry>>,
     /// Whether the fabric is cached on this machine: known once the command
     /// passed its preflight ([`Ctx::preflight`]).
@@ -32,12 +35,13 @@ pub struct Ctx {
 }
 
 impl Ctx {
-    pub fn new(term: Term, offline: bool, host: Arc<dyn Host>, fabrics: Vec<String>) -> Self {
+    pub fn new(term: Term, offline: bool, host: Arc<dyn Host>, fabrics: Vec<String>, argv: Vec<String>) -> Self {
         Self {
             term,
             offline,
             host,
             fabrics,
+            argv,
             registry: OnceCell::new(),
             fabric_cached: std::sync::OnceLock::new(),
         }

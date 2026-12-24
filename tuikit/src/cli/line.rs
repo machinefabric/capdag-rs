@@ -139,6 +139,20 @@ pub fn spelling(token: &str) -> f::Spelling {
     }
 }
 
+/// Whether a name, wrapped in `[` `]`, is machine notation: what a machine
+/// written without its brackets reads as.
+pub fn reads_as_notation(name: &str) -> bool {
+    capdag::machine::syntax::parse_syntax(&format!("[{name}]")).is_ok_and(|statements| !statements.is_empty())
+}
+
+/// What a machine file a line names is called, as it was given.
+fn machine_file_name(machine: &MachineEntry) -> Option<&str> {
+    match machine {
+        MachineEntry::File(path) => path.to_str(),
+        MachineEntry::Inline(_) => None,
+    }
+}
+
 /// Positional arguments, read: the machine when the first is spelled as one
 /// and no `--` came before them, and every other as an input. A path is the
 /// files it names, each an argument of its own, in the order given.
@@ -1179,6 +1193,18 @@ impl<'a> World<'a> {
         let s = Arc::new(Snapshot {
             machine_count: self.tables.machines.len(),
             files: self.tables.files.iter().map(|file| file.there).collect(),
+            files_notation: self
+                .tables
+                .files
+                .iter()
+                .map(|file| file.path.to_str().is_some_and(reads_as_notation))
+                .collect(),
+            machines_notation: self
+                .tables
+                .machines
+                .iter()
+                .map(|machine| machine_file_name(machine).is_some_and(reads_as_notation))
+                .collect(),
             machine_files: self
                 .tables
                 .machines
@@ -1198,8 +1224,15 @@ impl<'a> World<'a> {
         let file_there =
             lungo::LeanClosure::from_fn(move |p: lungo::Nat| c.files.get(index(&p)).copied().unwrap_or(false));
         let c = s.clone();
+        let file_is_notation =
+            lungo::LeanClosure::from_fn(move |p: lungo::Nat| c.files_notation.get(index(&p)).copied().unwrap_or(false));
+        let c = s.clone();
         let machine_file =
             lungo::LeanClosure::from_fn(move |m: lungo::Nat| c.machine_files.get(index(&m)).copied().unwrap_or(false));
+        let c = s.clone();
+        let machine_is_notation = lungo::LeanClosure::from_fn(move |m: lungo::Nat| {
+            c.machines_notation.get(index(&m)).copied().unwrap_or(false)
+        });
         let c = s.clone();
         let live_there =
             lungo::LeanClosure::from_fn(move |r: lungo::Nat| c.live_defined.get(index(&r)).copied().unwrap_or(false));
@@ -1253,7 +1286,9 @@ impl<'a> World<'a> {
         f::World {
             terminal: self.ctx.term.model(),
             file_there,
+            file_is_notation,
             machine_file,
+            machine_is_notation,
             live_there,
             types_known: self.types_known,
             from_source,
@@ -1288,6 +1323,11 @@ struct Snapshot {
     /// How many machines the tables hold: a place past them names none.
     machine_count: usize,
     files: Vec<bool>,
+    /// Whether each file's name, wrapped in brackets, is machine notation.
+    files_notation: Vec<bool>,
+    /// Whether each machine file's name, wrapped in brackets, is machine
+    /// notation.
+    machines_notation: Vec<bool>,
     machine_files: Vec<bool>,
     live_defined: Vec<bool>,
     machines: HashMap<usize, Arc<MachineFacts>>,

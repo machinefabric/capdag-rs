@@ -1,0 +1,8 @@
+$ capdag --json graph 'doc -> shout -> loud'
+exit: 2
+--- stdout ---
+{"context":["a machine on the command line is written in brackets; without them it is a file's name"],"exit":2,"hint":"write it in brackets: capdag --json graph '[doc -> shout -> loud]'","problem":"doc -> shout -> loud: no machine file has that name, and it reads as a machine written without its brackets","type":"error"}
+--- stderr ---
+error: doc -> shout -> loud: no machine file has that name, and it reads as a machine written without its brackets
+  a machine on the command line is written in brackets; without them it is a file's name
+hint: write it in brackets: capdag --json graph '[doc -> shout -> loud]'
