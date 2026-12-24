@@ -5007,7 +5007,8 @@ mod tests {
         );
     }
 
-    // TEST415: REQ for known cap triggers spawn attempt (verified by expected spawn error for non-existent binary)
+    // TEST415: REQ for known cap triggers spawn attempt (verified by the answer
+    // CARTRIDGE_UNAVAILABLE for an entry point that cannot be run)
     #[tokio::test]
     async fn test415_req_for_known_cap_triggers_spawn() {
         // Production install layout: a versioned cartridge directory
@@ -5037,55 +5038,16 @@ mod tests {
             None,
         );
 
-        // Create relay pipe pair
-        let (runtime_read, engine_write_stream) =
-            crate::bifaci::local_socket::UnixStream::pair().unwrap();
-        let (_engine_read, runtime_write) =
-            crate::bifaci::local_socket::UnixStream::pair().unwrap();
-
-        let (runtime_read_half, _) = runtime_read.into_split();
-        let (_, runtime_write_half) = runtime_write.into_split();
-        let (_, engine_write_half) = engine_write_stream.into_split();
-
-        // Send a REQ through the relay (must have XID since it's from relay)
-        let target_0 = runtime.cartridge_address(0);
-        let send_handle = tokio::spawn(async move {
-            let mut seq = SeqAssigner::new();
-            let mut writer = FrameWriter::new(engine_write_half);
-            let mut req = Frame::req(
-                MessageId::new_uuid(),
-                "cap:in=\"media:void\";test;out=\"media:void\"",
-                vec![],
-                "text/plain",
-            );
-            target_0.stamp(&mut req);
-            req.routing_id = Some(MessageId::Uint(1)); // XID from RelaySwitch
-            seq.assign(&mut req);
-            writer.write(&req).await.unwrap();
-            seq.remove(&FlowKey::from_frame(&req));
-        });
-
-        // Run the runtime — should attempt to spawn, fail (entry-point
-        // file exists but isn't executable)
-        let result = runtime
-            .run(runtime_read_half, runtime_write_half, || vec![])
-            .await;
-
+        // The REQ starts it, which fails: the entry point is a file that is
+        // not executable. The request is told why, and the host goes on.
+        let started = first_request(runtime, "cap:in=\"media:void\";test;out=\"media:void\"").await;
+        let (code, said) = started.answered.expect("the request that started it is answered");
+        assert_eq!(code, "CARTRIDGE_UNAVAILABLE", "{said}");
         assert!(
-            result.is_err(),
-            "Should fail because entry point is not executable"
+            said.to_lowercase().contains("spawn") || said.contains("permission") || said.contains("Exec"),
+            "the answer says the spawn failed: {said}"
         );
-        let err = result.unwrap_err();
-        let err_str = format!("{}", err);
-        assert!(
-            err_str.to_lowercase().contains("spawn")
-                || err_str.contains("permission")
-                || err_str.contains("Exec"),
-            "Error should mention spawn failure, got: {}",
-            err_str
-        );
-
-        send_handle.await.unwrap();
+        assert!(started.run.is_ok(), "the host goes on: {:?}", started.run);
     }
 
     /// What a host did with one REQ for its first cartridge: the ERR it
