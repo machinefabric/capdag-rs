@@ -4302,7 +4302,11 @@ impl RelaySwitch {
                         if is_terminal {
                             let kind = TerminalKind::of_frame(frame.frame_type)
                                 .expect("a terminal frame is an END or an ERR");
-                            match requests.terminate(&key, kind) {
+                            let ended = match kind {
+                                TerminalKind::Err => requests.terminate_failed(&key, &frame),
+                                kind => requests.terminate(&key, kind),
+                            };
+                            match ended {
                                 Some(state) => {
                                     let route = match state.origin {
                                         None => RouteBack::External(state.external_channel),
@@ -10212,8 +10216,8 @@ mod tests {
 
     // TEST1960: the stop verdict is built from evidence — nothing open is
     // NothingToStop (never a success), a stopped request that drains to END
-    // counts as ended, one that ends with ERR is FeedFailed naming the
-    // terminal, and one that never ends is FeedDidNotEnd at the deadline.
+    // counts as ended, one that ends with ERR is FeedFailed carrying that
+    // error and said in its words, and one that never ends is FeedDidNotEnd at the deadline.
     #[tokio::test]
     async fn test1960_stop_feed_requests_verdict_from_evidence() {
         use crate::bifaci::live_feed::{stop_feed_requests, LiveInputRequests, StopInputsError};
@@ -10280,7 +10284,14 @@ mod tests {
                 tokio::time::sleep(std::time::Duration::from_millis(40)).await;
                 let mut requests = switch.requests.write().await;
                 requests.terminate(&ends, TerminalKind::End).unwrap();
-                requests.terminate(&fails, TerminalKind::Err).unwrap();
+                let silent = Frame::err(
+                    fails.1.clone(),
+                    "SILENT_INPUT",
+                    crate::failure::AttributionClass::Input,
+                    "nothing was heard",
+                    None,
+                );
+                requests.terminate_failed(&fails, &silent).unwrap();
             })
         };
 
@@ -10318,9 +10329,13 @@ mod tests {
         .await
         {
             Ok(outcome) => panic!("an ERR-terminated request is not a clean stop: {outcome:?}"),
-            Err(StopInputsError::FeedFailed { rid, kind }) => {
+            Err(error @ StopInputsError::FeedFailed { .. }) => {
+                assert_eq!(error.to_string(), "nothing was heard", "said as the request's own reason, and nothing else");
+                let StopInputsError::FeedFailed { rid, kind, failure } = error else { unreachable!() };
                 assert_eq!(rid, fails.1.to_string());
                 assert_eq!(kind, "err");
+                let failure = failure.expect("the ERR's identity is carried");
+                assert_eq!((failure.code.as_str(), failure.class), ("SILENT_INPUT", crate::failure::AttributionClass::Input));
             }
             Err(other) => panic!("expected FeedFailed, got {other:?}"),
         }
@@ -10334,7 +10349,10 @@ mod tests {
         )
         .await
         {
-            Err(StopInputsError::FeedDidNotEnd { rid, timeout_ms }) => {
+            Err(error @ StopInputsError::FeedDidNotEnd { .. }) => {
+                let said = error.to_string();
+                assert!(said.contains("has not finished") && !said.contains(&hangs.1.to_string()), "{said}");
+                let StopInputsError::FeedDidNotEnd { rid, timeout_ms } = error else { unreachable!() };
                 assert_eq!(rid, hangs.1.to_string());
                 assert_eq!(timeout_ms, 80);
             }
@@ -10402,7 +10420,14 @@ mod tests {
                 tokio::time::sleep(std::time::Duration::from_millis(40)).await;
                 let mut requests = switch.requests.write().await;
                 requests.terminate(&ends, TerminalKind::End).unwrap();
-                requests.terminate(&fails, TerminalKind::Err).unwrap();
+                let silent = Frame::err(
+                    fails.1.clone(),
+                    "SILENT_INPUT",
+                    crate::failure::AttributionClass::Input,
+                    "nothing was heard",
+                    None,
+                );
+                requests.terminate_failed(&fails, &silent).unwrap();
             })
         };
         let verdict = stop_feed_requests(&switch, &fed(&ends.1), 1, std::time::Duration::from_secs(2))
@@ -10414,9 +10439,13 @@ mod tests {
         );
         driver.await.unwrap();
         match stop_feed_requests(&switch, &fed(&fails.1), 0, std::time::Duration::from_millis(50)).await {
-            Err(StopInputsError::FeedFailed { rid, kind }) => {
+            Err(error @ StopInputsError::FeedFailed { .. }) => {
+                assert_eq!(error.to_string(), "nothing was heard", "said as the request's own reason, and nothing else");
+                let StopInputsError::FeedFailed { rid, kind, failure } = error else { unreachable!() };
                 assert_eq!(rid, fails.1.to_string());
                 assert_eq!(kind, "err");
+                let failure = failure.expect("the ERR's identity is carried");
+                assert_eq!((failure.code.as_str(), failure.class), ("SILENT_INPUT", crate::failure::AttributionClass::Input));
             }
             other => panic!("expected FeedFailed, got {other:?}"),
         }

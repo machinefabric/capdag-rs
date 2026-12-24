@@ -63,9 +63,20 @@ pub(crate) fn open_through_cartridge(
         tokio::spawn(async move {
             let failure = sink.clone();
             if let Err(e) = run_opening(runtime, graph, reference_urn.clone(), selector_bytes, sink, cancel).await {
-                failure.fail(format!(
-                    "the cartridge that opens '{reference_urn}' failed while feeding the map: {e}"
-                ));
+                // The cartridge's own error stays what it declared.
+                use crate::bifaci::cartridge_runtime::RuntimeError;
+                failure.fail_with(match e.failure_code() {
+                    Some(code) => RuntimeError::Classified {
+                        code: code.to_string(),
+                        class: e.attribution_class(),
+                        message: e.failure_reason(),
+                        arg_urn: None,
+                        hint: e.failure_hint().map(str::to_string),
+                    },
+                    None => RuntimeError::Handler(format!(
+                        "the cartridge that opens '{reference_urn}' failed while feeding the map: {e}"
+                    )),
+                });
             }
         });
         Ok(None)
@@ -244,6 +255,25 @@ impl IncrementalWriter for FeedWriter {
     }
 }
 
+/// The code, class and words of a feed that failed while the host read it: the
+/// failure's own when its capture declared one, else the host's, naming the
+/// feed.
+pub(crate) fn feed_failure(
+    reference_urn: &str,
+    error: crate::bifaci::cartridge_runtime::StreamError,
+) -> (Option<String>, crate::failure::AttributionClass, String) {
+    match error {
+        crate::bifaci::cartridge_runtime::StreamError::RemoteError { code, class, message, .. } => {
+            (Some(code), class, message)
+        }
+        other => (
+            None,
+            crate::failure::AttributionClass::Internal,
+            format!("live source '{reference_urn}' failed while it was read: {other}"),
+        ),
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Device feeds the host opens for a run (13.2 §Live feeds)
 // ---------------------------------------------------------------------------
@@ -370,7 +400,7 @@ impl HostFeed {
                     RuntimeError::Classified { code, class, message, .. } => (Some(code), class, message),
                     other => (None, crate::failure::AttributionClass::Internal, other.to_string()),
                 };
-                ExecutionError::LiveInputNotOpened {
+                ExecutionError::LiveInputFailed {
                     code,
                     class,
                     details: format!(
@@ -544,14 +574,56 @@ pub(crate) fn feed_arg<'a>(
     Ok((stream_urn, arg))
 }
 
-#[cfg(all(test, feature = "capture", any(target_os = "linux", target_os = "macos")))]
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    // TEST7477: a feed that fails while it is read ends the run with the
+    // failure its capture declared — a device taken away is the input's, with
+    // its own code and words — and never as the host's own error. One that
+    // declares nothing is the host's, naming the feed.
+    #[tokio::test]
+    async fn test7477_a_feed_that_fails_keeps_what_its_capture_declared() {
+        use crate::bifaci::cartridge_runtime::RuntimeError;
+        use crate::failure::AttributionClass;
+        let failing = |error: fn(&LiveFeedSink)| {
+            bridge_feed(LiveFeedSelector::default(), Arc::default(), move |_, sink| {
+                error(&sink);
+                Ok(None)
+            })
+            .expect("the feed opens")
+        };
+        let mut gone = failing(|sink| {
+            sink.fail_with(RuntimeError::Classified {
+                code: "LIVE_DEVICE_UNAVAILABLE".to_string(),
+                class: AttributionClass::Input,
+                message: "the microphone stopped giving anything".to_string(),
+                arg_urn: None,
+                hint: None,
+            })
+        });
+        let error = gone.rx.recv().await.expect("the failure is delivered").unwrap_err();
+        assert_eq!(
+            feed_failure("media:live;x", error),
+            (
+                Some("LIVE_DEVICE_UNAVAILABLE".to_string()),
+                AttributionClass::Input,
+                "the microphone stopped giving anything".to_string()
+            )
+        );
+
+        let mut broke = failing(|sink| sink.fail("the resampler broke".to_string()));
+        let error = broke.rx.recv().await.expect("the failure is delivered").unwrap_err();
+        let (code, class, said) = feed_failure("media:live;x", error);
+        assert_eq!((code, class), (None, AttributionClass::Internal));
+        assert!(said.contains("media:live;x") && said.contains("the resampler broke"), "{said}");
+    }
 
     // TEST7476: a device the host cannot open for a run is the input's
     // failure, with its own code: only a person can put it right, so nothing
     // that reads the class tries it again. The error names the reference, the
     // device and the system's reason.
+    #[cfg(all(feature = "capture", any(target_os = "linux", target_os = "macos")))]
     #[test]
     fn test7476_a_device_that_cannot_be_opened_is_the_inputs_failure() {
         let error = HostFeed::open(

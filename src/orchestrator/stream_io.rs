@@ -61,6 +61,15 @@ pub enum StreamIoError {
         hint: Option<String>,
     },
 
+    /// A live input the host streams failed: what its capture declared, when
+    /// it declared anything (`ExecutionError::LiveInputFailed`).
+    #[error("{details}")]
+    LiveInput {
+        code: Option<String>,
+        class: crate::failure::AttributionClass,
+        details: String,
+    },
+
     /// Writer failure — the `IncrementalWriter` returned an error while
     /// persisting chunk data.
     #[error("Writer error: {0}")]
@@ -1387,7 +1396,10 @@ pub async fn send_feed_stream(
     }
 
     while let Some(delivered) = feed.recv().await {
-        let (value, meta) = delivered.map_err(|e| failed(format!("its feed failed: {e}")))?;
+        let (value, meta) = delivered.map_err(|e| {
+            let (code, class, details) = crate::orchestrator::host_feed::feed_failure(reference_urn, e);
+            StreamIoError::LiveInput { code, class, details }
+        })?;
         if !matches!(value, ciborium::Value::Bytes(_)) {
             return Err(failed(format!(
                 "its feed delivered a non-bytes item ({value:?}) — a feed's items are raw bytes"

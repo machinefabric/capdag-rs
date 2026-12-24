@@ -105,7 +105,7 @@ fn resolve_device(selector: &LiveFeedSelector) -> Result<(String, String), Runti
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let _ = selector;
-        Err(RuntimeError::Handler("this platform has no camera capture".to_string()))
+        Err(super::device_unavailable("this platform has no camera capture".to_string()))
     }
 }
 
@@ -173,7 +173,7 @@ pub fn open(
     let mut framerate: Option<u64> = None;
     for (key, value) in &selector.params {
         let as_count = value.as_u64().ok_or_else(|| {
-            RuntimeError::Handler(format!(
+            super::setting_refused(format!(
                 "webcam param '{key}' must be a positive integer, got {value}"
             ))
         });
@@ -186,7 +186,7 @@ pub fn open(
                 as_count?;
             }
             other => {
-                return Err(RuntimeError::Handler(format!(
+                return Err(super::setting_refused(format!(
                     "webcam capture knows no param '{other}' — known params: \
                      width, height, framerate, ring"
                 )));
@@ -194,13 +194,13 @@ pub fn open(
         }
     }
     if width.is_some() != height.is_some() {
-        return Err(RuntimeError::Handler(
+        return Err(super::setting_refused(
             "webcam width and height must be given together".to_string(),
         ));
     }
     let format_name = input_format_name();
     if format_name.is_empty() {
-        return Err(RuntimeError::Handler(
+        return Err(super::device_unavailable(
             "this platform has no camera capture".to_string(),
         ));
     }
@@ -286,10 +286,10 @@ impl OpenCapture {
                     // Device gone / read error mid-capture: fail the feed
                     // loudly (unless the feed was already closed by a stop).
                     if !sink.is_closed() {
-                        sink.fail(format!(
-                            "webcam capture read failed: {}",
+                        sink.fail_with(super::device_unavailable(format!(
+                            "the webcam stopped giving anything while it was recorded: {}",
                             ff::av_strerror_owned(rc)
-                        ));
+                        )));
                     }
                     break;
                 }

@@ -746,6 +746,27 @@ impl RequestState {
     }
 }
 
+/// The error a request ended with, as its ERR frame declared it
+/// (docs/failure-taxonomy.md).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RequestFailure {
+    pub code: String,
+    pub class: crate::failure::AttributionClass,
+    pub message: String,
+}
+
+impl RequestFailure {
+    /// What `frame` declares, when it is an ERR frame that carries its code,
+    /// class and message; every ERR read off the wire does.
+    pub fn of_frame(frame: &Frame) -> Option<Self> {
+        Some(Self {
+            code: frame.error_code()?.to_string(),
+            class: frame.attribution_class().ok()?,
+            message: frame.error_message()?.to_string(),
+        })
+    }
+}
+
 /// Summary of a finished request, retained in a bounded ring for stats.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TerminatedSummary {
@@ -766,6 +787,11 @@ pub struct TerminatedSummary {
     pub cancel_class: Option<crate::failure::AttributionClass>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cancel_reason: Option<String>,
+    /// WHY an `Err` termination happened: the ERR frame's own identity and
+    /// message. None for any other kind, and for a request the switch itself
+    /// gave up on with no ERR frame (a probe).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<RequestFailure>,
     pub is_peer: bool,
     #[serde(default)]
     pub cap_urn: Option<String>,
@@ -901,7 +927,13 @@ impl RequestTable {
             kind != TerminalKind::Cancelled,
             "RequestTable::terminate: Cancelled terminations carry a cause — use terminate_cancelled"
         );
-        self.terminate_with(key, kind, None, None, None)
+        self.terminate_with(key, kind, None, None, None, None)
+    }
+
+    /// Terminate a request its responder ended with an ERR frame, recording
+    /// the error on its summary.
+    pub fn terminate_failed(&mut self, key: &RequestKey, err: &Frame) -> Option<RequestState> {
+        self.terminate_with(key, TerminalKind::Err, None, None, None, RequestFailure::of_frame(err))
     }
 
     /// Terminate a request as cancelled, recording WHY (the Cancel frame's
@@ -918,6 +950,7 @@ impl RequestTable {
             Some(reason.terminal_code().to_string()),
             reason.class,
             reason.message.clone(),
+            None,
         )
     }
 
@@ -928,6 +961,7 @@ impl RequestTable {
         cancel_code: Option<String>,
         cancel_class: Option<crate::failure::AttributionClass>,
         cancel_reason: Option<String>,
+        failure: Option<RequestFailure>,
     ) -> Option<RequestState> {
         let state = self.entries.remove(key)?;
         // Only remove the rid index if it points at THIS xid — a re-used RID
@@ -958,6 +992,7 @@ impl RequestTable {
             cancel_code,
             cancel_class,
             cancel_reason,
+            failure,
             is_peer: state.is_peer,
             cap_urn: state.cap_urn.clone(),
             lifetime_ms: state.created_at.elapsed().as_millis() as u64,
