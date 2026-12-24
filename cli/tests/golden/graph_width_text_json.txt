@@ -1,7 +1,7 @@
 $ capdag --json graph loud.machine --format dot --width 60
 exit: 2
 --- stdout ---
-{"context":[],"exit":2,"hint":"--width fits the text picture; drawn as asked: capdag --json graph loud.machine --format dot","problem":"--width fits a text picture, and another format was asked for","type":"error"}
+{"context":[],"exit":2,"hint":"the machine as records: capdag --json graph loud.machine; or a drawing: capdag graph loud.machine --format dot","problem":"--json prints the machine as records, and --format or --width asks for a drawing","type":"error"}
 --- stderr ---
-error: --width fits a text picture, and another format was asked for
-hint: --width fits the text picture; drawn as asked: capdag --json graph loud.machine --format dot
+error: --json prints the machine as records, and --format or --width asks for a drawing
+hint: the machine as records: capdag --json graph loud.machine; or a drawing: capdag graph loud.machine --format dot

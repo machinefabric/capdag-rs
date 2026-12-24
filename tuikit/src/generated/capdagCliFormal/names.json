@@ -48,6 +48,12 @@
     "renamed": false
   },
   {
+    "lean_name": "CapdagCli.FileCue",
+    "kind": "type",
+    "rust_path": "FileCue",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.Globals",
     "kind": "type",
     "rust_path": "Globals",
@@ -66,6 +72,12 @@
     "renamed": false
   },
   {
+    "lean_name": "CapdagCli.InfoCue",
+    "kind": "type",
+    "rust_path": "InfoCue",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.InstallTarget",
     "kind": "type",
     "rust_path": "InstallTarget",
@@ -75,6 +87,12 @@
     "lean_name": "CapdagCli.Invocation",
     "kind": "type",
     "rust_path": "Invocation",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.NameCue",
+    "kind": "type",
+    "rust_path": "NameCue",
     "renamed": false
   },
   {
@@ -129,6 +147,12 @@
     "lean_name": "CapdagCli.Terminal",
     "kind": "type",
     "rust_path": "Terminal",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.TypeCue",
+    "kind": "type",
+    "rust_path": "TypeCue",
     "renamed": false
   },
   {
@@ -480,6 +504,12 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.CliRefusal.explainOfInputs",
+    "kind": "constructor",
+    "rust_path": "CliRefusal::ExplainOfInputs",
+    "renamed": true
+  },
+  {
     "lean_name": "CapdagCli.CliRefusal.explainWithLine",
     "kind": "constructor",
     "rust_path": "CliRefusal::ExplainWithLine",
@@ -492,15 +522,33 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.CliRefusal.noSuchType.cues",
+    "kind": "field",
+    "rust_path": "CliRefusal::NoSuchType.cues",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.CliRefusal.noSuchName",
     "kind": "constructor",
     "rust_path": "CliRefusal::NoSuchName",
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.CliRefusal.noSuchName.cues",
+    "kind": "field",
+    "rust_path": "CliRefusal::NoSuchName.cues",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.CliRefusal.widthWithoutText",
     "kind": "constructor",
     "rust_path": "CliRefusal::WidthWithoutText",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.CliRefusal.drawingWithJson",
+    "kind": "constructor",
+    "rust_path": "CliRefusal::DrawingWithJson",
     "renamed": true
   },
   {
@@ -540,10 +588,22 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.CliRefusal.notInstalled.near",
+    "kind": "field",
+    "rust_path": "CliRefusal::NotInstalled.near",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.CliRefusal.notAModelSpec",
     "kind": "constructor",
     "rust_path": "CliRefusal::NotAModelSpec",
     "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.CliRefusal.notAModelSpec.meant",
+    "kind": "field",
+    "rust_path": "CliRefusal::NotAModelSpec.meant",
+    "renamed": false
   },
   {
     "lean_name": "CapdagCli.CliRefusal.notOnMachine",
@@ -597,6 +657,12 @@
     "lean_name": "CapdagCli.CliRefusal.inlineMachineIsNoCommand",
     "kind": "constructor",
     "rust_path": "CliRefusal::InlineMachineIsNoCommand",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.CliRefusal.bracketlessIsNoCommand",
+    "kind": "constructor",
+    "rust_path": "CliRefusal::BracketlessIsNoCommand",
     "renamed": true
   },
   {
@@ -702,6 +768,12 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.Command.caps.typeCues",
+    "kind": "field",
+    "rust_path": "Command::Caps.type_cues",
+    "renamed": true
+  },
+  {
     "lean_name": "CapdagCli.Command.caps.found",
     "kind": "field",
     "rust_path": "Command::Caps.found",
@@ -724,6 +796,12 @@
     "kind": "field",
     "rust_path": "Command::Info.no_cache",
     "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Command.info.cues",
+    "kind": "field",
+    "rust_path": "Command::Info.cues",
+    "renamed": false
   },
   {
     "lean_name": "CapdagCli.Command.run",
@@ -864,6 +942,12 @@
     "renamed": false
   },
   {
+    "lean_name": "CapdagCli.Command.cartridgeRemove.near",
+    "kind": "field",
+    "rust_path": "Command::CartridgeRemove.near",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.Command.modelList",
     "kind": "constructor",
     "rust_path": "Command::ModelList",
@@ -900,6 +984,12 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.Command.modelPull.meant",
+    "kind": "field",
+    "rust_path": "Command::ModelPull.meant",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.Command.modelRemove",
     "kind": "constructor",
     "rust_path": "Command::ModelRemove",
@@ -910,6 +1000,12 @@
     "kind": "field",
     "rust_path": "Command::ModelRemove.spec_valid",
     "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Command.modelRemove.meant",
+    "kind": "field",
+    "rust_path": "Command::ModelRemove.meant",
+    "renamed": false
   },
   {
     "lean_name": "CapdagCli.Command.modelRemove.onMachine",
@@ -1026,6 +1122,36 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.FileCue.capability",
+    "kind": "constructor",
+    "rust_path": "FileCue::Capability",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.FileCue.nearFile",
+    "kind": "constructor",
+    "rust_path": "FileCue::NearFile",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.FileCue.mediaType",
+    "kind": "constructor",
+    "rust_path": "FileCue::MediaType",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.FileCue.home",
+    "kind": "constructor",
+    "rust_path": "FileCue::Home",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.FileCue.url",
+    "kind": "constructor",
+    "rust_path": "FileCue::Url",
+    "renamed": true
+  },
+  {
     "lean_name": "CapdagCli.Globals.mk",
     "kind": "constructor",
     "rust_path": "Globals",
@@ -1089,6 +1215,18 @@
     "lean_name": "CapdagCli.HelpTopic.command",
     "kind": "constructor",
     "rust_path": "HelpTopic::Command",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.InfoCue.near",
+    "kind": "constructor",
+    "rust_path": "InfoCue::Near",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.InfoCue.file",
+    "kind": "constructor",
+    "rust_path": "InfoCue::File",
     "renamed": true
   },
   {
@@ -1206,6 +1344,18 @@
     "renamed": false
   },
   {
+    "lean_name": "CapdagCli.NameCue.near",
+    "kind": "constructor",
+    "rust_path": "NameCue::Near",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.NameCue.onlyOne",
+    "kind": "constructor",
+    "rust_path": "NameCue::OnlyOne",
+    "renamed": true
+  },
+  {
     "lean_name": "CapdagCli.OutputDir.ok",
     "kind": "constructor",
     "rust_path": "OutputDir::Ok",
@@ -1302,6 +1452,24 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.Refusal.liveFor",
+    "kind": "constructor",
+    "rust_path": "Refusal::LiveFor",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Refusal.liveFor.r",
+    "kind": "field",
+    "rust_path": "Refusal::LiveFor.r",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Refusal.liveFor.inputs",
+    "kind": "field",
+    "rust_path": "Refusal::LiveFor.inputs",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.Refusal.liveShared",
     "kind": "constructor",
     "rust_path": "Refusal::LiveShared",
@@ -1332,6 +1500,12 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.Refusal.noSuchType.cues",
+    "kind": "field",
+    "rust_path": "Refusal::NoSuchType.cues",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.Refusal.fromNoSource",
     "kind": "constructor",
     "rust_path": "Refusal::FromNoSource",
@@ -1356,6 +1530,12 @@
     "renamed": false
   },
   {
+    "lean_name": "CapdagCli.Refusal.noSuchInput.cues",
+    "kind": "field",
+    "rust_path": "Refusal::NoSuchInput.cues",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.Refusal.noSuchOption",
     "kind": "constructor",
     "rust_path": "Refusal::NoSuchOption",
@@ -1365,6 +1545,12 @@
     "lean_name": "CapdagCli.Refusal.noSuchOption.j",
     "kind": "field",
     "rust_path": "Refusal::NoSuchOption.j",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Refusal.noSuchOption.cues",
+    "kind": "field",
+    "rust_path": "Refusal::NoSuchOption.cues",
     "renamed": false
   },
   {
@@ -1392,6 +1578,12 @@
     "renamed": false
   },
   {
+    "lean_name": "CapdagCli.Refusal.noSuchFile.cues",
+    "kind": "field",
+    "rust_path": "Refusal::NoSuchFile.cues",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.Refusal.noSuchLive",
     "kind": "constructor",
     "rust_path": "Refusal::NoSuchLive",
@@ -1404,9 +1596,75 @@
     "renamed": false
   },
   {
+    "lean_name": "CapdagCli.Refusal.noSuchLive.near",
+    "kind": "field",
+    "rust_path": "Refusal::NoSuchLive.near",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.Refusal.noSuchMachine",
     "kind": "constructor",
     "rust_path": "Refusal::NoSuchMachine",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Refusal.nearMachine",
+    "kind": "constructor",
+    "rust_path": "Refusal::NearMachine",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Refusal.stdinUnread",
+    "kind": "constructor",
+    "rust_path": "Refusal::StdinUnread",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Refusal.fromForFile",
+    "kind": "constructor",
+    "rust_path": "Refusal::FromForFile",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Refusal.unquotedMachine",
+    "kind": "constructor",
+    "rust_path": "Refusal::UnquotedMachine",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Refusal.unquotedMachine.p",
+    "kind": "field",
+    "rust_path": "Refusal::UnquotedMachine.p",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Refusal.machineInFile",
+    "kind": "constructor",
+    "rust_path": "Refusal::MachineInFile",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Refusal.machineInFile.p",
+    "kind": "field",
+    "rust_path": "Refusal::MachineInFile.p",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Refusal.bracketless",
+    "kind": "constructor",
+    "rust_path": "Refusal::Bracketless",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Refusal.bracketless.p",
+    "kind": "field",
+    "rust_path": "Refusal::Bracketless.p",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Refusal.bracketlessMachine",
+    "kind": "constructor",
+    "rust_path": "Refusal::BracketlessMachine",
     "renamed": true
   },
   {
@@ -1680,6 +1938,24 @@
     "renamed": false
   },
   {
+    "lean_name": "CapdagCli.TypeCue.near",
+    "kind": "constructor",
+    "rust_path": "TypeCue::Near",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.TypeCue.dotted",
+    "kind": "constructor",
+    "rust_path": "TypeCue::Dotted",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.TypeCue.fileName",
+    "kind": "constructor",
+    "rust_path": "TypeCue::FileName",
+    "renamed": true
+  },
+  {
     "lean_name": "CapdagCli.Value.file",
     "kind": "constructor",
     "rust_path": "Value::File",
@@ -1842,6 +2118,12 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.WordKind.bracketlessMachine",
+    "kind": "constructor",
+    "rust_path": "WordKind::BracketlessMachine",
+    "renamed": true
+  },
+  {
     "lean_name": "CapdagCli.WordKind.file",
     "kind": "constructor",
     "rust_path": "WordKind::File",
@@ -1884,9 +2166,93 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.World.fileIsNotation",
+    "kind": "field",
+    "rust_path": "World.file_is_notation",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.World.fileHoldsMachine",
+    "kind": "field",
+    "rust_path": "World.file_holds_machine",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.World.fileIsCapability",
+    "kind": "field",
+    "rust_path": "World.file_is_capability",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.World.fileNear",
+    "kind": "field",
+    "rust_path": "World.file_near",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.World.fileIsType",
+    "kind": "field",
+    "rust_path": "World.file_is_type",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.World.fileAtHome",
+    "kind": "field",
+    "rust_path": "World.file_at_home",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.World.fileIsUrl",
+    "kind": "field",
+    "rust_path": "World.file_is_url",
+    "renamed": true
+  },
+  {
     "lean_name": "CapdagCli.World.machineFile",
     "kind": "field",
     "rust_path": "World.machine_file",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.World.machineIsNotation",
+    "kind": "field",
+    "rust_path": "World.machine_is_notation",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.World.machineNear",
+    "kind": "field",
+    "rust_path": "World.machine_near",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.World.stdinPiped",
+    "kind": "field",
+    "rust_path": "World.stdin_piped",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.World.typeCues",
+    "kind": "field",
+    "rust_path": "World.type_cues",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.World.inputNear",
+    "kind": "field",
+    "rust_path": "World.input_near",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.World.optionNear",
+    "kind": "field",
+    "rust_path": "World.option_near",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.World.liveNear",
+    "kind": "field",
+    "rust_path": "World.live_near",
     "renamed": true
   },
   {

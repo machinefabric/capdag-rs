@@ -92,13 +92,16 @@ pub async fn graph(ctx: &Ctx, args: GraphArgs) -> CliResult<Exit> {
             ))
         }
         f::CliVerdict::Refused { r: r @ f::CliRefusal::DrawingWithJson } => {
+            let typed = super::Retyped::of(&ctx.argv);
+            let records = typed.clone().without("--format").without("--width").line();
+            // --width fits the text picture only: beside another format it
+            // would be refused next, so the line offered leaves it out.
+            let drawing = typed.without_switch("--json");
+            let drawing = if text { drawing } else { drawing.without("--width") }.line();
             return Err(super::say::with_exit(
-                super::say::cli_refusal(r).hint(format!(
-                    "the machine as records: capdag --json graph {}; a drawing: leave out --json",
-                    super::shell_word(&args.machine)
-                )),
+                super::say::cli_refusal(r).hint(format!("the machine as records: {records}; or a drawing: {drawing}")),
                 &verdict,
-            ))
+            ));
         }
         other => return Err(explain::showing_error(&world, &m, other)),
     }

@@ -387,6 +387,7 @@ static CASES: &[Case] = &[
     },
     Case::pipes("graph_json", &["--json", "graph", "loud.machine"]),
     Case::pipes("graph_json_format", &["--json", "graph", "loud.machine", "--format", "dot"]),
+    Case::pipes("graph_json_width", &["--json", "graph", "loud.machine", "--width", "60"]),
     Case::pipes("view_without_terminal", &["view", "loud.machine"]),
     Case::pipes("view_json", &["--json", "view", "say.machine"]),
     Case::pipes("edit_without_terminal", &["edit", "loud.machine"]),
@@ -673,6 +674,9 @@ const OFFERED: &[&str] = &[
     "run_planning_with_machine",
     "explain_of_inputs",
     "graph_width_text",
+    "graph_width_text_json",
+    "graph_json_format",
+    "graph_json_width",
 ];
 
 // =============================================================================
@@ -1575,7 +1579,8 @@ fn test24052_explain_of_inputs_json() { golden("test24052_explain_of_inputs_json
 #[test]
 fn test24053_graph_width_text() { golden("test24053_graph_width_text", "graph_width_text") }
 
-// TEST24054: `--width` with a picture that is not text is answered with the line without it (--json).
+// TEST24054: `graph --json` with a format and a width is answered with the line for the
+// records and the line for the drawing, which leaves out the width that format refuses.
 #[test]
 fn test24054_graph_width_text_json() { golden("test24054_graph_width_text_json", "graph_width_text_json") }
 
@@ -2186,6 +2191,11 @@ fn test22307_graph_json() { golden("test22307_graph_json", "graph_json") }
 #[test]
 fn test22308_graph_json_format() { golden("test22308_graph_json_format", "graph_json_format") }
 
+// TEST22309: `graph --json` with a text picture's width is refused, exit 2,
+// and the drawing offered keeps the width.
+#[test]
+fn test22309_graph_json_width() { golden("test22309_graph_json_width", "graph_json_width") }
+
 // TEST22302: `view --json` with nothing to draw on prints the machine as
 // `graph --json` does: a constant a step's argument is given is its value.
 #[test]
@@ -2251,6 +2261,11 @@ static JSON_LINES: &[JsonLine] = &[
     json_line(&["model", "remove"], &["--json", "model", "remove", "not-a-spec"], Holds::Error),
     json_line(&["cache", "refresh"], &["--json", "--offline", "cache", "refresh"], Holds::Error),
     json_line(&["cache", "clear"], &["--json", "cache", "clear"], Holds::Error),
+    json_line(&["setting", "list"], &["--json", "setting", "list"], Holds::Records(&["setting"])),
+    json_line(&["setting", "set"], &["--json", "setting", "set", "prefix", "Note: "], Holds::Records(&["setting"])),
+    json_line(&["setting", "set"], &["--json", "setting", "set", "nosuch", "value"], Holds::Error),
+    json_line(&["setting", "unset"], &["--json", "setting", "unset", "prefix"], Holds::Records(&["setting"])),
+    json_line(&["setting", "unset"], &["--json", "setting", "unset", "nosuch"], Holds::Error),
     json_line(&["dev", "new"], &["--json", "dev", "new", "made-cartridge", "--lang", "python"], Holds::Records(&["project"])),
     json_line(&["dev", "install"], &["--json", "dev", "install", "absent"], Holds::Error),
     json_line(&["dev", "hash-dir"], &["--json", "dev", "hash-dir", "."], Holds::Records(&["hash"])),
