@@ -1,0 +1,7 @@
+$ capdag --json run upper.machine in.txt -o other.txt --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+{"context":[],"exit":2,"hint":"to keep the one result in other.txt: capdag --json run upper.machine in.txt --dev-bin <cartridge> > other.txt","problem":"other.txt: -o names a file: give a directory, or a path where one can be made","type":"error"}
+--- stderr ---
+error: other.txt: -o names a file: give a directory, or a path where one can be made
+hint: to keep the one result in other.txt: capdag --json run upper.machine in.txt --dev-bin <cartridge> > other.txt

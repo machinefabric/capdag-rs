@@ -1,0 +1,6 @@
+$ capdag run upper.machine in.txt --to txt --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+--- stderr ---
+error: --to plans a machine, and a machine was given: it says what it makes
+hint: the machine says what it makes: capdag run upper.machine in.txt --dev-bin <cartridge>

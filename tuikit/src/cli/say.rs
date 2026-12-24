@@ -18,16 +18,14 @@ pub async fn line_verdict_error(
     verdict: &f::CliVerdict,
 ) -> CliError {
     let error = match verdict {
-        f::CliVerdict::Refused { r: f::CliRefusal::Line { r: f::Refusal::NoSuchFile { p } } } => {
-            let refused = line_refusal(world, state, &f::Refusal::NoSuchFile { p: p.clone() });
-            match missing_file_naming_a_cap(world, index(p)).await {
-                Ok(Some(hint)) => refused.hint(hint),
-                Ok(None) => refused,
+        f::CliVerdict::Refused { r: f::CliRefusal::Line { r: f::Refusal::NoSuchFile { p, cues } } } => {
+            match missing_file(world, index(p), cues).await {
+                Ok(error) => error,
                 Err(error) => error,
             }
         }
         f::CliVerdict::Refused { r: f::CliRefusal::Line { r } } => line_refusal(world, state, r),
-        f::CliVerdict::Refused { r } => cli_refusal(r),
+        f::CliVerdict::Refused { r } => cli_refusal_with_fix(ctx, r),
         f::CliVerdict::Is { v } => match v {
             f::Verdict::Unresolved => unresolved(world, state, positionals),
             f::Verdict::OutputUnwritable => {
@@ -61,6 +59,26 @@ pub fn with_exit(mut error: CliError, verdict: &f::CliVerdict) -> CliError {
 /// A refusal of the whole command: the model's sentence.
 pub fn cli_refusal(refusal: &f::CliRefusal) -> CliError {
     CliError::usage(f::says(refusal))
+}
+
+/// The flags that shape a planned machine, each with its value.
+const PLANNING_FLAGS: &[&str] = &["--converge", "--where", "--mechanism", "--rank", "--depth", "--max-paths"];
+
+/// A refusal of a `run` line's flags, with the line that does what was meant.
+fn cli_refusal_with_fix(ctx: &Ctx, refusal: &f::CliRefusal) -> CliError {
+    let error = cli_refusal(refusal);
+    let typed = super::Retyped::of(&ctx.argv);
+    match refusal {
+        f::CliRefusal::PlanningWithMachine => {
+            let line = PLANNING_FLAGS.iter().fold(typed, |line, flag| line.without(flag)).line();
+            error.hint(format!("the machine is run as written: {line}"))
+        }
+        f::CliRefusal::ExplainWithLine | f::CliRefusal::ExplainOfInputs => {
+            let line = typed.without_switch("--explain").adding(&["--dry-run"]).line();
+            error.hint(format!("see how it comes out, running nothing: {line}"))
+        }
+        _ => error,
+    }
 }
 
 /// The machine a line runs, as far as it is known: the one it writes, or the
@@ -107,38 +125,63 @@ fn options_said(world: &World<'_>, m: usize, unnamed: &names::Unnamed) -> String
     }
 }
 
-/// What a missing file a cap's alias names is told: nothing is looked up to
-/// decide what an argument is, so it is a file that is not there, and the hint
-/// is the machine that runs the cap, on the other files the line gives.
-async fn missing_file_naming_a_cap(world: &World<'_>, p: usize) -> Result<Option<String>, CliError> {
+/// A file that is not there, said with what its name also is (the model's
+/// cues) and, for each, the line that does what was meant. Several are said
+/// together: none is taken for the person.
+async fn missing_file(world: &World<'_>, p: usize, cues: &[f::FileCue]) -> Result<CliError, CliError> {
     let word = world.tables.files[p].path.display().to_string();
-    if !capdag::is_alias_token(&word) {
-        return Ok(None);
-    }
-    let cap = match world.registry.get_cap(&word).await {
-        Ok(cap) => cap,
-        Err(e) => {
-            super::ctx::nothing_by_that_name(e)?;
-            return Ok(None);
+    let clues = world.file_clues.get(p).cloned().unwrap_or_default();
+    let typed = super::Retyped::of(&world.ctx.argv);
+    let mut error = CliError::usage(format!("{word}: {}", f::refusal::says(f::Refusal::NoSuchFile { p: f::nat(p), cues: f::list(cues.to_vec()) })));
+    let mut fixes: Vec<String> = Vec::new();
+    for cue in cues {
+        match cue {
+            f::FileCue::Capability => {
+                let cap = world.registry.get_cap(&word).await.map_err(super::ctx::registry_failure)?;
+                let alias = names::cap(&world.registry, &cap)?;
+                let machine = names::one_step_machine(&world.registry, &cap).map_err(|e| {
+                    CliError::failed(format!("the machine of {alias}'s one step could not be written")).context(e)
+                })?;
+                error = error.context(format!("{alias} is a capability; a capability runs as a machine of one step"));
+                fixes.push(format!("run it as one: {}", typed.clone().removing(&word).first(&machine).line()));
+            }
+            f::FileCue::NearFile => {
+                for near in &clues.near {
+                    let near = near.display().to_string();
+                    error = error.context(format!("{near} is there"));
+                    fixes.push(format!("did you mean {near}: {}", typed.clone().replacing(&word, &near).line()));
+                }
+            }
+            f::FileCue::MediaType => {
+                error = error.context(format!("{word} is a media type, and what to make is said with --to"));
+                fixes.push(format!("make it: {}", typed.clone().removing(&word).adding(&["--to", &word]).line()));
+            }
+            f::FileCue::Home => {
+                let home = clues.home.clone().expect("the model says a home path only of one the world found").display().to_string();
+                error = error.context(format!("the shell did not expand the ~, and {home} is there"));
+                fixes.push(format!("the path: {}", typed.clone().replacing(&word, &home).line()));
+            }
         }
-    };
-    let alias = names::cap(&world.registry, &cap)?;
-    let machine = names::one_step_machine(&world.registry, &cap).map_err(|e| {
-        CliError::failed(format!("the machine of {alias}'s one step could not be written")).context(e)
-    })?;
-    let others: Vec<String> = world
-        .tables
-        .files
-        .iter()
-        .enumerate()
-        .filter(|(at, _)| *at != p)
-        .map(|(_, file)| super::shell_word(&file.path.display().to_string()))
-        .collect();
-    let inputs = if others.is_empty() { "<input>".to_string() } else { others.join(" ") };
-    Ok(Some(format!(
-        "{alias} is a capability; a capability runs as a machine: capdag run {} {inputs}",
-        super::shell_word(&machine)
-    )))
+    }
+    Ok(if fixes.is_empty() {
+        error.hint("check the path; inputs are files, directories or globs")
+    } else {
+        error.hint(fixes.join("; or "))
+    })
+}
+
+/// A machine file that is not there, close in spelling to one that is, said
+/// with the line that names that one.
+pub fn near_machine(world: &World<'_>, m: usize) -> CliError {
+    let shown = world.tables.machines[m].shown();
+    let mut error = CliError::usage(format!("{shown}: {}", f::refusal::says(f::Refusal::NearMachine)));
+    let mut fixes = Vec::new();
+    for near in world.machine_near.get(m).into_iter().flatten() {
+        let near = near.display().to_string();
+        error = error.context(format!("{near} is there"));
+        fixes.push(format!("did you mean {near}: {}", super::Retyped::of(&world.ctx.argv).replacing(&shown, &near).line()));
+    }
+    error.hint(fixes.join("; or "))
 }
 
 fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> CliError {
@@ -161,14 +204,57 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
             let named = world.from_type().expect("a --from that names no source names a type");
             CliError::usage(super::line::from_no_source(&from, named)).hint(super::line::NO_SOURCE_HINT)
         }
-        f::Refusal::OutputIsFile => CliError::usage(format!(
-            "{}: {says}",
-            world.extras.output.as_ref().map(|d| d.display().to_string()).unwrap_or_default()
-        )),
-        f::Refusal::NoSuchFile { p } => {
-            CliError::usage(format!("{}: {says}", world.tables.files[index(p)].path.display()))
-                .hint("check the path; inputs are files, directories or globs")
+        f::Refusal::OutputIsFile => {
+            let file = world.extras.output.as_ref().map(|d| d.display().to_string()).unwrap_or_default();
+            let line = super::Retyped::of(&world.ctx.argv).without("-o").without("--output").line();
+            CliError::usage(format!("{file}: {says}"))
+                .hint(format!("to keep the one result in {file}: {line} > {}", super::shell_word(&file)))
         }
+        f::Refusal::NearMachine => match m {
+            Some(m) => near_machine(world, m),
+            None => CliError::failed("a machine file was said to be close to another, and the line names none").hint("report it"),
+        },
+        f::Refusal::StdinUnread => {
+            CliError::usage(says).hint(format!("read it as -: {}", super::Retyped::of(&world.ctx.argv).first("-").line()))
+        }
+        f::Refusal::FromForFile => match state.line.inputs.0.iter().find_map(|x| match x {
+            f::Positional::Path { p } => Some(world.tables.files[index(p)].path.display().to_string()),
+            _ => None,
+        }) {
+            Some(file) => CliError::usage(says)
+                .context(format!("{file} is given by position, and what it is is detected from it"))
+                .hint(format!(
+                    "to say what {file} is, give it as stdin: {} < {}",
+                    super::Retyped::of(&world.ctx.argv).replacing(&file, "-").line(),
+                    super::shell_word(&file)
+                )),
+            None => CliError::failed("--from was said to be meant for a file, and the line gives none").hint("report it"),
+        },
+        f::Refusal::UnquotedMachine { p } => {
+            let word = world.tables.files[index(p)].path.display().to_string();
+            CliError::usage(format!("- was given twice, and {word} names no file"))
+                .context(format!(
+                    "a machine typed without quotes, {word} -> <step> -> <output>, reaches capdag as {word} - -: the shell reads each > as a redirect, and writes a file named for what follows it"
+                ))
+                .hint(format!(
+                    "quote the machine: capdag run '[{word} -> <step> -> <output>]' <inputs>; or, if - was meant twice: stdin is read once, so give it to one input: --input <name>=-"
+                ))
+        }
+        f::Refusal::MachineInFile { p } => {
+            let file = world.tables.files[index(p)].path.clone();
+            let kept = machine_file_for(&file);
+            let (file, kept) = (file.display().to_string(), kept.display().to_string());
+            CliError::usage(format!("{file}: {says}")).hint(format!(
+                "keep it as a machine file, and run that: cp {} {} && {}",
+                super::shell_word(&file),
+                super::shell_word(&kept),
+                super::Retyped::of(&world.ctx.argv).replacing(&file, &kept).line()
+            ))
+        }
+        f::Refusal::ToWithMachine => CliError::usage(says)
+            .hint(format!("the machine says what it makes: {}", super::Retyped::of(&world.ctx.argv).without("--to").line())),
+        f::Refusal::FromWithMachine => CliError::usage(says)
+            .hint(format!("the machine's input says what - is: {}", super::Retyped::of(&world.ctx.argv).without("--from").line())),
         f::Refusal::NoSuchLive { r } => CliError::usage(format!("{}: {says}", world.tables.lives[index(r)]))
             .hint("`capdag info <type>` shows a media type"),
         f::Refusal::NoSuchMachine => {
@@ -257,6 +343,17 @@ pub fn bracketless(ctx: &Ctx, name: &str, says: &str) -> CliError {
         error.hint(format!("view it: capdag view {machine}; to edit it, write it to a .machine file first"))
     } else {
         error.hint(format!("write it in brackets: {line}"))
+    }
+}
+
+/// The `.machine` file a machine kept in `file` is copied to: its name with
+/// `.machine` for its extension, or added when that file is there already.
+fn machine_file_for(file: &std::path::Path) -> std::path::PathBuf {
+    let renamed = file.with_extension("machine");
+    if renamed.exists() {
+        std::path::PathBuf::from(format!("{}.machine", file.display()))
+    } else {
+        renamed
     }
 }
 

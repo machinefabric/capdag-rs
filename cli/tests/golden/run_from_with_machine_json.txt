@@ -1,0 +1,7 @@
+$ capdag --json run '[doc -> shout -> loud]' - --from txt --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+{"context":[],"exit":2,"hint":"the machine's input says what - is: capdag --json run '[doc -> shout -> loud]' - --dev-bin <cartridge>","problem":"--from says what - holds when planning, and a machine was given: its input says","type":"error"}
+--- stderr ---
+error: --from says what - holds when planning, and a machine was given: its input says
+hint: the machine's input says what - is: capdag --json run '[doc -> shout -> loud]' - --dev-bin <cartridge>

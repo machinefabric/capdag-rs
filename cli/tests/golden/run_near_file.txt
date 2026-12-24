@@ -1,0 +1,7 @@
+$ capdag run upper.machine in.tx --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+--- stderr ---
+error: in.tx: no file has that name
+  in.txt is there
+hint: did you mean in.txt: capdag run upper.machine in.txt --dev-bin <cartridge>

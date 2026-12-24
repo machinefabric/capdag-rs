@@ -1,0 +1,7 @@
+$ capdag run doc - -
+exit: 2
+--- stdout ---
+--- stderr ---
+error: - was given twice, and doc names no file
+  a machine typed without quotes, doc -> <step> -> <output>, reaches capdag as doc - -: the shell reads each > as a redirect, and writes a file named for what follows it
+hint: quote the machine: capdag run '[doc -> <step> -> <output>]' <inputs>; or, if - was meant twice: stdin is read once, so give it to one input: --input <name>=-

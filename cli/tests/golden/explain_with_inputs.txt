@@ -1,5 +1,6 @@
-$ capdag run loud.machine in.txt --explain
+$ capdag run loud.machine in.txt --explain --dev-bin <cartridge>
 exit: 2
 --- stdout ---
 --- stderr ---
 error: --explain shows the machine alone: to see how inputs bind, capdag run <machine> <inputs> --dry-run
+hint: see how it comes out, running nothing: capdag run loud.machine in.txt --dev-bin <cartridge> --dry-run

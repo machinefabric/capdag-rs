@@ -1,0 +1,6 @@
+$ capdag run '[doc -> shout -> loud]' - --from txt --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+--- stderr ---
+error: --from says what - holds when planning, and a machine was given: its input says
+hint: the machine's input says what - is: capdag run '[doc -> shout -> loud]' - --dev-bin <cartridge>

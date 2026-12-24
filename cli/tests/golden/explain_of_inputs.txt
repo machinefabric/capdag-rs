@@ -1,0 +1,6 @@
+$ capdag run in.txt --explain
+exit: 2
+--- stdout ---
+--- stderr ---
+error: --explain shows a machine, and only inputs were given: what they can become is a dry run
+hint: see how it comes out, running nothing: capdag run in.txt --dry-run

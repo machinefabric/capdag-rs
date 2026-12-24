@@ -1,0 +1,6 @@
+$ capdag graph loud.machine --format dot --width 60
+exit: 2
+--- stdout ---
+--- stderr ---
+error: --width fits a text picture, and another format was asked for
+hint: --width fits the text picture; drawn as asked: capdag graph loud.machine --format dot

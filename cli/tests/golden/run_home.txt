@@ -1,0 +1,7 @@
+$ capdag run ~/notes.txt --to 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+--- stderr ---
+error: ~/notes.txt: no file has that name
+  the shell did not expand the ~, and <home>/notes.txt is there
+hint: the path: capdag run <home>/notes.txt --to 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge>

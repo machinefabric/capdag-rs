@@ -31,7 +31,8 @@ pub async fn showing_world<'a>(ctx: &'a Ctx, given: &str) -> CliResult<(World<'a
     let mut tables = Tables::default();
     let m = machine_entry(&mut tables, given);
     let inspection = Inspection::new(ctx, super::run::inspection_runtime(ctx, &registry)?, registry.clone());
-    let world = World::new(ctx, registry, inspection, tables, Extras::default(), PlanningFlags::default());
+    let mut world = World::new(ctx, registry, inspection, tables, Extras::default(), PlanningFlags::default());
+    world.learn_clues().await?;
     Ok((world, m))
 }
 
@@ -53,6 +54,9 @@ pub fn showing_error(world: &World<'_>, m: &f::Written, verdict: &f::CliVerdict)
             .hint(NO_SUCH_MACHINE_HINT),
             verdict,
         ),
+        f::CliVerdict::Refused { r: f::CliRefusal::Line { r: f::Refusal::NearMachine } } => {
+            super::say::with_exit(super::say::near_machine(world, base), verdict)
+        }
         f::CliVerdict::Refused { r: f::CliRefusal::Line { r: f::Refusal::BracketlessMachine } } => super::say::with_exit(
             super::say::bracketless(
                 world.ctx,
@@ -97,7 +101,8 @@ pub async fn explain(ctx: &Ctx, world: &mut World<'_>, state: &RunState, plannin
         }
         (f::CliVerdict::Is { v: f::Verdict::Unresolved }, Some(m))
         | (f::CliVerdict::Refused { r: f::CliRefusal::Line { r: f::Refusal::NoSuchMachine } }, Some(m))
-        | (f::CliVerdict::Refused { r: f::CliRefusal::Line { r: f::Refusal::BracketlessMachine } }, Some(m)) => {
+        | (f::CliVerdict::Refused { r: f::CliRefusal::Line { r: f::Refusal::BracketlessMachine } }, Some(m))
+        | (f::CliVerdict::Refused { r: f::CliRefusal::Line { r: f::Refusal::NearMachine } }, Some(m)) => {
             Err(showing_error(world, m, &verdict))
         }
         _ => Err(super::say::line_verdict_error(ctx, world, state, &[], &verdict).await),

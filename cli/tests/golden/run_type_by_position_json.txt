@@ -1,0 +1,8 @@
+$ capdag --json run in.txt 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+{"context":["media:dag-shout;enc=utf8 is a media type, and what to make is said with --to"],"exit":2,"hint":"make it: capdag --json run in.txt --dry-run --dev-bin <cartridge> --to 'media:dag-shout;enc=utf8'","problem":"media:dag-shout;enc=utf8: no file has that name","type":"error"}
+--- stderr ---
+error: media:dag-shout;enc=utf8: no file has that name
+  media:dag-shout;enc=utf8 is a media type, and what to make is said with --to
+hint: make it: capdag --json run in.txt --dry-run --dev-bin <cartridge> --to 'media:dag-shout;enc=utf8'

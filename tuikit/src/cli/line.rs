@@ -153,6 +153,106 @@ fn machine_file_name(machine: &MachineEntry) -> Option<&str> {
     }
 }
 
+/// What the world shows of a file a line names, beyond whether it is there:
+/// for one that is there, whether it holds a machine; for one that is not,
+/// what its name also is. The model decides which of these a refusal says.
+#[derive(Debug, Clone, Default)]
+pub struct FileClues {
+    /// It is there, and holds machine notation.
+    pub holds_machine: bool,
+    /// Its name is a capability's.
+    pub capability: bool,
+    /// The files that are there closest to its name in spelling, when any is
+    /// a typo away: every one at that distance.
+    pub near: Vec<PathBuf>,
+    /// Its name is a media type's.
+    pub media_type: bool,
+    /// It is written `~/…`, and under the home directory that path is there.
+    pub home: Option<PathBuf>,
+}
+
+/// The size past which a file is not read to see whether it holds a machine:
+/// a machine's notation is text a person writes.
+const MACHINE_TEXT_LIMIT: u64 = 1 << 20;
+
+/// Whether a file holds machine notation.
+fn holds_machine(path: &Path) -> bool {
+    if path.metadata().map_or(true, |meta| meta.len() > MACHINE_TEXT_LIMIT) {
+        return false;
+    }
+    match std::fs::read_to_string(path) {
+        Ok(text) => capdag::machine::syntax::parse_syntax(&text).is_ok_and(|statements| !statements.is_empty()),
+        Err(_) => false,
+    }
+}
+
+/// The most edits a name is from what was meant for it to be a typo of it:
+/// one in a short name, two in a longer one.
+fn typo_edits(name: &str) -> usize {
+    if name.chars().count() <= 6 {
+        1
+    } else {
+        2
+    }
+}
+
+/// The entries of `path`'s directory a typo away from its name, of those
+/// `keep` admits: every one at the fewest edits, by name.
+fn near_entries(path: &Path, keep: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return Vec::new();
+    };
+    let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty());
+    let dir = parent.map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut near: Vec<(usize, String)> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|candidate| keep(candidate))
+        .filter_map(|candidate| candidate.file_name().and_then(|n| n.to_str()).map(str::to_string))
+        .map(|candidate| (strsim::damerau_levenshtein(name, &candidate), candidate))
+        .filter(|(edits, _)| *edits <= typo_edits(name))
+        .collect();
+    let Some(fewest) = near.iter().map(|(edits, _)| *edits).min() else {
+        return Vec::new();
+    };
+    near.retain(|(edits, _)| *edits == fewest);
+    near.sort();
+    near.into_iter()
+        .map(|(_, candidate)| parent.map_or_else(|| PathBuf::from(&candidate), |parent| parent.join(&candidate)))
+        .collect()
+}
+
+/// A path written `~/…`, under the home directory, when it is there.
+fn at_home(given: &str) -> Option<PathBuf> {
+    let rest = given.strip_prefix("~/")?;
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
+    let path = PathBuf::from(home).join(rest);
+    path.exists().then_some(path)
+}
+
+/// Whether stdin is data the shell gave the command: a pipe, or a file
+/// redirected into it. A terminal, or nothing (`/dev/null`), is not.
+#[cfg(unix)]
+pub fn stdin_piped() -> bool {
+    use std::os::fd::AsFd;
+    use std::os::unix::fs::FileTypeExt;
+    let Ok(fd) = std::io::stdin().as_fd().try_clone_to_owned() else {
+        return false;
+    };
+    std::fs::File::from(fd).metadata().is_ok_and(|meta| meta.file_type().is_fifo() || meta.is_file())
+}
+
+/// Whether stdin is data the shell gave the command: on Windows, whatever
+/// is not a console, the null device among them.
+#[cfg(windows)]
+pub fn stdin_piped() -> bool {
+    use std::io::IsTerminal;
+    !std::io::stdin().is_terminal()
+}
+
 /// Positional arguments, read: the machine when the first is spelled as one
 /// and no `--` came before them, and every other as an input. A path is the
 /// files it names, each an argument of its own, in the order given.
@@ -653,6 +753,13 @@ pub struct World<'a> {
     /// plans on, and admits a source by.
     fabric_graph: Option<Arc<p::LiveCapFab>>,
     known: Known,
+    /// What the world shows of each file the line names, by its place.
+    pub file_clues: Vec<FileClues>,
+    /// For each machine file that is not there, a `.machine` file close to
+    /// its name in spelling.
+    pub machine_near: Vec<Vec<PathBuf>>,
+    /// Whether stdin is data the shell gave the command.
+    pub stdin_piped: bool,
 }
 
 impl<'a> World<'a> {
@@ -680,7 +787,51 @@ impl<'a> World<'a> {
             from_source: None,
             fabric_graph: None,
             known: Known::default(),
+            file_clues: Vec::new(),
+            machine_near: Vec::new(),
+            stdin_piped: stdin_piped(),
         }
+    }
+
+    /// What the world shows of the files and machine files the line names:
+    /// what a refusal of them may say they are instead.
+    pub async fn learn_clues(&mut self) -> CliResult<()> {
+        let mut clues = Vec::with_capacity(self.tables.files.len());
+        for file in &self.tables.files {
+            let mut clue = FileClues::default();
+            if file.there {
+                clue.holds_machine = holds_machine(&file.path);
+            } else if let Some(word) = file.path.to_str() {
+                clue.near = near_entries(&file.path, |candidate| candidate.is_file());
+                clue.home = at_home(word);
+                if capdag::is_alias_token(word) {
+                    clue.capability = match self.registry.get_cap(word).await {
+                        Ok(_) => true,
+                        Err(e) => {
+                            ctx::nothing_by_that_name(e)?;
+                            false
+                        }
+                    };
+                }
+                if !word.contains('/') && !word.contains('\\') {
+                    clue.media_type = media_type(&self.registry, word).await?.is_some();
+                }
+            }
+            clues.push(clue);
+        }
+        self.file_clues = clues;
+        self.machine_near = self
+            .tables
+            .machines
+            .iter()
+            .map(|machine| match machine {
+                MachineEntry::File(path) if !path.is_file() => near_entries(path, |candidate| {
+                    candidate.is_file() && candidate.extension().is_some_and(|ext| ext == "machine")
+                }),
+                _ => Vec::new(),
+            })
+            .collect();
+        Ok(())
     }
 
     /// What the line names that is cheap to know: whether its types are
@@ -693,6 +844,7 @@ impl<'a> World<'a> {
             None => f::OutputDir::Ok,
         };
         self.learn_lives().await?;
+        self.learn_clues().await?;
         self.dev_bins.extend(inputs::dev_binaries(dev_bins)?);
         Ok(())
     }
@@ -1199,6 +1351,9 @@ impl<'a> World<'a> {
                 .iter()
                 .map(|file| file.path.to_str().is_some_and(reads_as_notation))
                 .collect(),
+            clues: self.file_clues.clone(),
+            machine_near: self.machine_near.iter().map(|near| !near.is_empty()).collect(),
+            stdin_piped: self.stdin_piped,
             machines_notation: self
                 .tables
                 .machines
@@ -1226,6 +1381,24 @@ impl<'a> World<'a> {
         let c = s.clone();
         let file_is_notation =
             lungo::LeanClosure::from_fn(move |p: lungo::Nat| c.files_notation.get(index(&p)).copied().unwrap_or(false));
+        let c = s.clone();
+        let file_holds_machine =
+            lungo::LeanClosure::from_fn(move |p: lungo::Nat| c.clues.get(index(&p)).is_some_and(|clue| clue.holds_machine));
+        let c = s.clone();
+        let file_is_capability =
+            lungo::LeanClosure::from_fn(move |p: lungo::Nat| c.clues.get(index(&p)).is_some_and(|clue| clue.capability));
+        let c = s.clone();
+        let file_near =
+            lungo::LeanClosure::from_fn(move |p: lungo::Nat| c.clues.get(index(&p)).is_some_and(|clue| !clue.near.is_empty()));
+        let c = s.clone();
+        let file_is_type =
+            lungo::LeanClosure::from_fn(move |p: lungo::Nat| c.clues.get(index(&p)).is_some_and(|clue| clue.media_type));
+        let c = s.clone();
+        let file_at_home =
+            lungo::LeanClosure::from_fn(move |p: lungo::Nat| c.clues.get(index(&p)).is_some_and(|clue| clue.home.is_some()));
+        let c = s.clone();
+        let machine_near =
+            lungo::LeanClosure::from_fn(move |m: lungo::Nat| c.machine_near.get(index(&m)).copied().unwrap_or(false));
         let c = s.clone();
         let machine_file =
             lungo::LeanClosure::from_fn(move |m: lungo::Nat| c.machine_files.get(index(&m)).copied().unwrap_or(false));
@@ -1287,8 +1460,15 @@ impl<'a> World<'a> {
             terminal: self.ctx.term.model(),
             file_there,
             file_is_notation,
+            file_holds_machine,
+            file_is_capability,
+            file_near,
+            file_is_type,
+            file_at_home,
             machine_file,
             machine_is_notation,
+            machine_near,
+            stdin_piped: s.stdin_piped,
             live_there,
             types_known: self.types_known,
             from_source,
@@ -1328,6 +1508,9 @@ struct Snapshot {
     /// Whether each machine file's name, wrapped in brackets, is machine
     /// notation.
     machines_notation: Vec<bool>,
+    clues: Vec<FileClues>,
+    machine_near: Vec<bool>,
+    stdin_piped: bool,
     machine_files: Vec<bool>,
     live_defined: Vec<bool>,
     machines: HashMap<usize, Arc<MachineFacts>>,
