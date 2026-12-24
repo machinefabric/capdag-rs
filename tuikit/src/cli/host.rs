@@ -46,6 +46,10 @@ pub enum HostError {
     /// ([`ExecutionError::failure_hint`]) is the command's hint.
     #[error("{0}")]
     Execution(ExecutionError),
+    /// A cartridge could not be made ready to take a request: still starting
+    /// when the wait ended, not startable, or on a host that failed.
+    #[error("{0}")]
+    NotReady(capdag::NotReady),
 }
 
 impl HostError {

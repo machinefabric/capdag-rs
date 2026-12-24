@@ -290,6 +290,7 @@ pub fn host_failure(what: impl Into<String>, error: HostError) -> CliError {
                 None => said,
             }
         }
+        HostError::NotReady(not_ready) => CliError::failed(what).context(not_ready.to_string()),
     }
 }
 

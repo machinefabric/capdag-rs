@@ -10,7 +10,7 @@
 //! is started on the run's own switch, so a run that needs it then finds it
 //! there.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -20,7 +20,7 @@ use tokio::sync::OnceCell;
 use super::cartridge;
 use super::ctx::{self, Ctx};
 use super::error::{CliError, CliResult};
-use super::host::RunHost;
+use super::host::{HostError, RunHost};
 use capdag::cartridge_discovery::DiscoveredCartridge;
 use capdag::fabric::registry::FabricRegistry;
 use capdag::input_resolver::{AdapterSource, CartridgeAdapterInvoker, InputResolverError, MediaAdapterRegistry};
@@ -51,10 +51,9 @@ struct Inspectors {
     cartridges: HashMap<String, HostableCartridge>,
     refused: Vec<Refused>,
     runs: Arc<dyn RunHost>,
-    /// Why asking a cartridge failed, by cartridge: a cartridge that cannot be
-    /// asked claims nothing, and the file's detection then fails; this is what
-    /// it says why.
-    failures: Mutex<Vec<String>>,
+    /// The cartridges that were still starting when asking them gave up: the
+    /// next step for a file they could not inspect is to ask again.
+    still_starting: Mutex<HashSet<String>>,
 }
 
 impl<'a> Inspection<'a> {
@@ -68,7 +67,7 @@ impl<'a> Inspection<'a> {
         let inspectors = self.known.get_or_try_init(|| self.discover()).await?;
         inspectors.refuse_if_under_refused(file, &self.registry).await?;
         // What went wrong asking about an earlier file is not this one's.
-        inspectors.failures.lock().expect("the inspection failures' lock is poisoned").clear();
+        inspectors.still_starting.lock().expect("the still-starting lock is poisoned").clear();
         capdag::detect_file_media(
             file,
             &self.registry,
@@ -135,7 +134,7 @@ impl<'a> Inspection<'a> {
                 cartridges.insert(id, hostable);
             }
         }
-        Ok(Inspectors { adapters, cartridges, refused, runs: self.runs.clone(), failures: Mutex::new(Vec::new()) })
+        Ok(Inspectors { adapters, cartridges, refused, runs: self.runs.clone(), still_starting: Mutex::new(HashSet::new()) })
     }
 }
 
@@ -166,14 +165,19 @@ impl Inspectors {
         Ok(())
     }
 
-    /// A detection error, with why each cartridge that could not be asked
-    /// could not.
+    /// A detection error as a person is told it. A file a cartridge could
+    /// not inspect because it was still starting is asked about again.
     fn explained(&self, file: &Path, error: InputResolverError) -> CliError {
-        let mut failure = super::inputs::detection_failure(file, error);
-        for reason in self.failures.lock().expect("the inspection failures' lock is poisoned").iter() {
-            failure = failure.context(reason.clone());
+        let starting = matches!(&error, InputResolverError::NotInspected { failures, .. }
+            if failures.iter().any(|failure| {
+                self.still_starting.lock().expect("the still-starting lock is poisoned").contains(&failure.cartridge)
+            }));
+        let failure = super::inputs::detection_failure(file, error);
+        if starting {
+            failure.hint("the machine may be busy: run the command again")
+        } else {
+            failure
         }
-        failure
     }
 }
 
@@ -195,16 +199,22 @@ impl CartridgeAdapterInvoker for Inspectors {
             .get(cartridge_id)
             .cloned()
             .expect("every cartridge an adapter is registered for is known");
-        let failed = |reason: String| {
-            self.failures
-                .lock()
-                .expect("the inspection failures' lock is poisoned")
-                .push(format!("the cartridge '{cartridge_id}' could not inspect it: {reason}"));
+        self.runs.inspect(cartridge_id, hostable, file_path).await.map_err(|e| {
+            // Said after the cartridge's name, so it is not named again.
+            let reason = match e {
+                HostError::NotReady(capdag::NotReady::CartridgeFailed { reason, .. }) => {
+                    format!("it could not be started: {reason}")
+                }
+                HostError::NotReady(capdag::NotReady::StillStarting { waited }) => {
+                    self.still_starting
+                        .lock()
+                        .expect("the still-starting lock is poisoned")
+                        .insert(cartridge_id.to_string());
+                    format!("it was still starting after {} s", waited.as_secs())
+                }
+                other => other.to_string(),
+            };
             InputResolverError::InspectionFailed { path: file_path.to_path_buf(), reason }
-        };
-        self.runs
-            .inspect(cartridge_id, hostable, file_path)
-            .await
-            .map_err(|e| failed(e.to_string()))
+        })
     }
 }

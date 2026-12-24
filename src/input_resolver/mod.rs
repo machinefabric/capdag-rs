@@ -30,7 +30,7 @@ mod types;
 pub mod value_adapter;
 pub mod value_adapter_registry;
 
-pub use types::{ContentStructure, InputItem, InputResolverError, ResolvedFile, ResolvedInputSet};
+pub use types::{ContentStructure, InputItem, InputResolverError, InspectionFailure, ResolvedFile, ResolvedInputSet};
 
 pub use adapter::{CartridgeAdapterInvoker, MAX_CONTENT_INSPECTION_BYTES};
 

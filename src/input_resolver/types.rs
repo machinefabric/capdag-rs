@@ -183,6 +183,13 @@ impl ResolvedInputSet {
     }
 }
 
+/// A cartridge asked what a file is that failed: its id, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InspectionFailure {
+    pub cartridge: String,
+    pub reason: String,
+}
+
 /// Errors that can occur during input resolution
 #[derive(Debug)]
 pub enum InputResolverError {
@@ -201,8 +208,15 @@ pub enum InputResolverError {
         error: std::io::Error,
     },
 
-    /// Content inspection failed
+    /// Content inspection failed: what the file's content and the
+    /// cartridges' answers decided leaves no candidate, or a definition's
+    /// rules could not be applied
     InspectionFailed { path: PathBuf, reason: String },
+
+    /// The file could not be inspected: a cartridge owning one of its
+    /// candidates was asked what it is and failed, so nothing was decided.
+    /// Each failure, in the order the cartridges were asked
+    NotInspected { path: PathBuf, failures: Vec<InspectionFailure> },
 
     /// Empty input (no paths provided)
     EmptyInput,
@@ -259,6 +273,14 @@ impl fmt::Display for InputResolverError {
                     path.display(),
                     reason
                 )
+            }
+            InputResolverError::NotInspected { path, failures } => {
+                write!(f, "{} could not be inspected", path.display())?;
+                for (i, failure) in failures.iter().enumerate() {
+                    let joint = if i == 0 { ":" } else { ";" };
+                    write!(f, "{joint} the cartridge '{}' failed: {}", failure.cartridge, failure.reason)?;
+                }
+                Ok(())
             }
             InputResolverError::EmptyInput => {
                 write!(f, "No input paths provided")

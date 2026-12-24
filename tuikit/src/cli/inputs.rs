@@ -124,6 +124,9 @@ pub fn detection_failure(file: &Path, error: capdag::InputResolverError) -> CliE
                 .context(two.to_string())
                 .hint(format!("say what it is: capdag run - --from <type> … < {}, or --input <name>=@<path>", file.display()))
         }
+        not_inspected @ capdag::InputResolverError::NotInspected { .. } => {
+            CliError::failed(not_inspected.to_string()).hint("run it again with -vv to see what the cartridge wrote")
+        }
         capdag::InputResolverError::FileTypesNotCached { reason, .. } => {
             CliError::failed(format!("the type of '{}' could not be detected", file.display()))
                 .context(reason)
