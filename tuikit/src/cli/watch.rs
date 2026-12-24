@@ -579,11 +579,11 @@ mod tests {
         assert_eq!(heard.last(), Some(&format!("token {}", HEARD - 1).as_str()));
     }
 
-    // TEST8174: how a device feed the host opened ended is said as a
+    // TEST24724: how a device feed the host opened ended is said as a
     // cartridge's report of its own feed is: one info line of the machine,
     // in the same words, said at -v and not below.
     #[test]
-    fn test8174_a_host_feeds_end_is_said_as_a_cartridges_is() {
+    fn test24724_a_host_feeds_end_is_said_as_a_cartridges_is() {
         let registry = FabricRegistry::new_for_test();
         let key = RunKey { run: 0, strand: 0 };
         let strand = StrandPlan { strand: 0, plan: MachinePlan::new("m"), node_names: HashMap::new() };

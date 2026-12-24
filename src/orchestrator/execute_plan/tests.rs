@@ -3293,12 +3293,12 @@ async fn test7454_a_host_feed_is_an_ordinary_input_stream_on_the_wire() {
     }
 }
 
-// TEST7472: Stop input on a host-opened feed: the host closes its tap, the
+// TEST24723: Stop input on a host-opened feed: the host closes its tap, the
 // feed ends at once, the host ends the stream, and the request that read it
 // ends with END and its complete output — the verdict counts the tap and the
 // request, awaited as the evidence.
 #[tokio::test]
-async fn test7472_stop_input_ends_a_host_fed_request_with_end() {
+async fn test24723_stop_input_ends_a_host_fed_request_with_end() {
     let heard = Arc::new(Mutex::new(Heard::default()));
     let runtime = Fed::new(heard.clone()).await;
     let running = tokio::spawn(run_fed(runtime.clone(), "listen", r#"{"params":{"items":1000000,"interval_ms":5,"item_bytes":8}}"#));
