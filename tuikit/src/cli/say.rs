@@ -156,6 +156,9 @@ async fn missing_file(world: &World<'_>, p: usize, cues: &[f::FileCue]) -> Resul
                 error = error.context(format!("{word} is a media type, and what to make is said with --to"));
                 fixes.push(format!("make it: {}", typed.clone().removing(&word).adding(&["--to", &word]).line()));
             }
+            f::FileCue::Url => {
+                error = error.context(format!("{word} is a URL: capdag reads files, so a page is downloaded first and the file given"));
+            }
             f::FileCue::Home => {
                 let home = clues.home.clone().expect("the model says a home path only of one the world found").display().to_string();
                 error = error.context(format!("the shell did not expand the ~, and {home} is there"));
@@ -163,7 +166,9 @@ async fn missing_file(world: &World<'_>, p: usize, cues: &[f::FileCue]) -> Resul
             }
         }
     }
-    Ok(if fixes.is_empty() {
+    Ok(if fixes.is_empty() && cues.contains(&f::FileCue::Url) {
+        error.hint("download it, then give the file it was saved as")
+    } else if fixes.is_empty() {
         error.hint("check the path; inputs are files, directories or globs")
     } else {
         error.hint(fixes.join("; or "))

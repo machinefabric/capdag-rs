@@ -634,6 +634,8 @@ static CASES: &[Case] = &[
     Case::pipes("model_pull_page_json", &["--json", "model", "pull", "https://huggingface.co/owner/repo"]),
     Case { name: "run_input_unread", mode: Mode::Pipes, bound: None, args: &["run", "upper.machine", DEV, CARTRIDGE], stdin: Some("hello brave world"), steps: &[] },
     Case { name: "run_input_unread_json", mode: Mode::Pipes, bound: None, args: &["--json", "run", "upper.machine", DEV, CARTRIDGE], stdin: Some("hello brave world"), steps: &[] },
+    Case::pipes("run_url", &["run", "https://example.com/report.txt", "--to", "media:dag-shout;enc=utf8", "--dry-run"]),
+    Case::pipes("run_url_json", &["--json", "run", "https://example.com/report.txt", "--to", "media:dag-shout;enc=utf8", "--dry-run"]),
 ];
 
 /// The cases whose refusal offers lines that need the network or a model to
@@ -1688,6 +1690,78 @@ fn test24083_run_input_unread() { golden("test24083_run_input_unread", "run_inpu
 // TEST24084: an input given nothing while stdin is piped and unread is answered with the line giving it stdin (--json).
 #[test]
 fn test24084_run_input_unread_json() { golden("test24084_run_input_unread_json", "run_input_unread_json") }
+
+// TEST24087: a URL given where a file goes is said to be one: capdag reads
+// files, and a page is downloaded first.
+#[test]
+fn test24087_run_url() { golden("test24087_run_url", "run_url") }
+
+// TEST24088: a URL given where a file goes is said to be one (--json).
+#[test]
+fn test24088_run_url_json() { golden("test24088_run_url_json", "run_url_json") }
+
+/// A cartridge `capdag dev install` installed from the test cartridge, as a
+/// build leaves a project, in `scratch`'s home: its id.
+fn dev_installed(test: &str, scratch: &Scratch) -> String {
+    let project = scratch.root.join("testcartridge");
+    let built = project.join("target/release/testcartridge");
+    std::fs::create_dir_all(built.parent().unwrap()).unwrap();
+    std::fs::copy(&scratch.cartridge, &built).expect("the test cartridge is copied where a build puts it");
+    let install = scratch.argv(&["dev", "install", project.to_str().unwrap()]);
+    let (code, _, stderr, _) = run_on_pipes(scratch.command(test, &install), None);
+    assert_eq!(code, Some(0), "the test cartridge is dev-installed\n{}", stderr.unwrap_or_default());
+    let list = scratch.argv(&["--json", "cartridge", "list"]);
+    let (code, stdout, stderr, _) = run_on_pipes(scratch.command(test, &list), None);
+    assert_eq!(code, Some(0), "the cartridges are listed\n{}", stderr.unwrap_or_default());
+    stdout
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .find_map(|record| (record["type"] == "cartridge").then(|| record["id"].as_str().map(str::to_string)).flatten())
+        .unwrap_or_else(|| panic!("the dev-installed cartridge is listed\n{stdout}"))
+}
+
+/// `capdag cartridge remove` of a typo of the dev-installed cartridge's id,
+/// plain or with --json: the hint, said and recorded, is the line removing
+/// that cartridge, and it runs.
+fn removes_the_near_one(test: &str, json: bool) {
+    run_child_if_asked();
+    let scratch = Scratch::new();
+    let id = dev_installed(test, &scratch);
+    let typo: String = id.chars().take(id.chars().count() - 1).collect();
+    let mut args = vec!["cartridge", "remove", typo.as_str()];
+    if json {
+        args.insert(0, "--json");
+    }
+    let argv = scratch.argv(&args);
+    let (code, stdout, stderr, _) = run_on_pipes(scratch.command(test, &argv), None);
+    let stderr = stderr.unwrap_or_default();
+    assert_eq!(code, Some(2), "a typo of an installed id is refused\n{stderr}");
+    let line = if json { format!("capdag --json cartridge remove {id}") } else { format!("capdag cartridge remove {id}") };
+    let hint = format!("did you mean {id}: {line}");
+    assert!(stderr.contains(&format!("hint: {hint}")), "the hint is the line removing {id}\n{stderr}");
+    if json {
+        let record: serde_json::Value = serde_json::from_str(stdout.lines().last().unwrap_or_default()).expect("an error record");
+        assert_eq!(record["hint"], hint.as_str(), "the record's hint is the line removing {id}\n{stdout}");
+    }
+    runs_as_printed(test, &scratch, &line, None);
+    let list = scratch.argv(&["--json", "cartridge", "list"]);
+    let (_, listed, _, _) = run_on_pipes(scratch.command(test, &list), None);
+    assert!(!listed.contains(&format!("\"id\":\"{id}\"")), "the line offered removed {id}\n{listed}");
+}
+
+// TEST24085: `cartridge remove` of an id a typo away from an installed
+// cartridge's is said with the line removing that one, which removes it.
+#[test]
+fn test24085_cartridge_remove_near() {
+    removes_the_near_one("test24085_cartridge_remove_near", false)
+}
+
+// TEST24086: `cartridge remove` of an id a typo away from an installed
+// cartridge's is said so under --json, the record's hint the line removing it.
+#[test]
+fn test24086_cartridge_remove_near_json() {
+    removes_the_near_one("test24086_cartridge_remove_near_json", true)
+}
 
 /// The words of a line as a POSIX shell reads them: bare words, and words in
 /// single quotes, `'\\''` putting a quote inside one, as capdag quotes them.

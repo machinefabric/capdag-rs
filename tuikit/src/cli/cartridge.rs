@@ -43,7 +43,7 @@ pub fn placeholder(command: &Command) -> f::Command {
     match command {
         Command::List => f::Command::CartridgeList,
         Command::Install { .. } => f::Command::CartridgeInstall { target: f::InstallTarget::Unknown },
-        Command::Remove { .. } => f::Command::CartridgeRemove { installed: false },
+        Command::Remove { .. } => f::Command::CartridgeRemove { installed: false, near: false },
     }
 }
 
@@ -344,14 +344,26 @@ fn install_failed(id: &str, error: capdag::ExecutionError) -> CliError {
 }
 
 async fn remove(ctx: &Ctx, id: &str) -> CliResult<Exit> {
-    let present = installed(ctx).await?.iter().any(|found| match found {
-        DiscoveredCartridge::Directory { id: have, .. } | DiscoveredCartridge::Incompatible { id: have, .. } => have == id,
-    });
-    let verdict = ctx.decide(f::Command::CartridgeRemove { installed: present }, false);
-    if let f::CliVerdict::Refused { r: f::CliRefusal::NotInstalled } = verdict {
-        let mut error = CliError::usage(format!("'{id}': {}", f::says(&f::CliRefusal::NotInstalled)));
+    let ids: Vec<String> = installed(ctx)
+        .await?
+        .iter()
+        .map(|found| match found {
+            DiscoveredCartridge::Directory { id: have, .. } | DiscoveredCartridge::Incompatible { id: have, .. } => have.clone(),
+        })
+        .collect();
+    let present = ids.iter().any(|have| have == id);
+    let near = super::line::typos_of(id, ids.iter().map(String::as_str));
+    let verdict = ctx.decide(f::Command::CartridgeRemove { installed: present, near: !near.is_empty() }, false);
+    if let f::CliVerdict::Refused { r: r @ f::CliRefusal::NotInstalled { near: typo } } = &verdict {
+        let mut error = CliError::usage(format!("'{id}': {}", f::says(r)));
         if bundled(ctx).await?.iter().any(|b| b.identity.as_ref().is_some_and(|(name, _, _)| name == id)) {
             error = error.context(format!("{id} is bundled with capdag, and a bundled cartridge cannot be removed"));
+        }
+        if *typo {
+            let typed = super::Retyped::of(&ctx.argv);
+            let fixes: Vec<String> =
+                near.iter().map(|have| format!("did you mean {have}: {}", typed.clone().replacing(id, have).line())).collect();
+            error = error.hint(fixes.join("; or "));
         }
         return Err(super::say::with_exit(error, &verdict));
     }
