@@ -220,10 +220,10 @@ fn process_exists(_pid: u32) -> bool {
 mod tests {
     use super::*;
 
-    /// TEST12900: the watch reports a process's end, and reports at once a
+    /// TEST12925: the watch reports a process's end, and reports at once a
     /// process that has already ended.
     #[test]
-    fn test12900_the_watch_reports_the_end_of_the_process() {
+    fn test12925_the_watch_reports_the_end_of_the_process() {
         let mut child = crate::bifaci::launch::command(
             std::path::Path::new(if cfg!(windows) { "cmd" } else { "sleep" }),
             None,
