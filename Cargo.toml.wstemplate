@@ -76,11 +76,11 @@ features = ["full"]
 version = "1.0"
 
 # Device-capture transport resolution (capture/ module): the vendored
-# ffmpeg's avdevice inputs + PNG frame encoding. Optional — only builds
-# that resolve DEVICE references (the CLI, the engine, the capture-capable
-# cartridges) enable the `capture` feature; everything else stays free of
-# the static ffmpeg dist. The synthetic feed needs neither and is always
-# built.
+# ffmpeg's avdevice inputs + PNG frame encoding. Optional — only the hosts
+# that run plans, and so open their device feeds (the CLI, the engine),
+# enable the `capture` feature; a cartridge never opens a device, and
+# everything else stays free of the static ffmpeg dist. The synthetic feed
+# needs neither and is always built.
 [dependencies.ffmpeg-bundle]
 git = "https://github.com/jowharshamshiri/ffmpeg-bundle"
 # 1.51.0: ffmpeg compiled with the target's C flags, so a sysroot build links
