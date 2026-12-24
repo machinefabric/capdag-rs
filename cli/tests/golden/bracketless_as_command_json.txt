@@ -1,0 +1,7 @@
+$ capdag --json 'doc -> shout -> loud' in.txt --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+{"context":[],"exit":2,"hint":"write it in brackets: capdag --json run '[doc -> shout -> loud]' in.txt --dev-bin <cartridge>","problem":"'doc -> shout -> loud': a machine written without its brackets is not a command: capdag run '[<machine>]'","type":"error"}
+--- stderr ---
+error: 'doc -> shout -> loud': a machine written without its brackets is not a command: capdag run '[<machine>]'
+hint: write it in brackets: capdag --json run '[doc -> shout -> loud]' in.txt --dev-bin <cartridge>

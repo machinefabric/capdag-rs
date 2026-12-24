@@ -293,6 +293,8 @@ pub async fn run(ctx: &Ctx, args: Args) -> CliResult<Exit> {
     let ReadLine { tables, mut state, extras } = read;
     let inspection = Inspection::new(ctx, inspection_runtime(ctx, &registry)?, registry.clone());
     let mut world = World::new(ctx, registry.clone(), inspection, tables, extras, args.planning.clone());
+    world.unknown_inputs = state.unknown_inputs.clone();
+    world.unknown_options = state.unknown_options.clone();
     if let (Some(facts), Some(m)) = (machine_facts, &state.line.machine) {
         world.know_machine(index(&m.base), facts);
     }

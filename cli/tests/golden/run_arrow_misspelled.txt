@@ -1,0 +1,12 @@
+$ capdag run '[doc => shout => loud]' in.txt --dev-bin <cartridge>
+exit: 1
+--- stdout ---
+--- stderr ---
+error: the machine is not a machine that can run
+  parse error:  --> 1:6
+    |
+  1 | [doc => shout => loud]
+    |      ^---
+    |
+    = expected machine_kw, arrow, or cap_urn
+hint: an arrow is written ->: capdag run '[doc -> shout -> loud]' in.txt --dev-bin <cartridge>

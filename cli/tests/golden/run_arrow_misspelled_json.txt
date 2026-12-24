@@ -1,0 +1,13 @@
+$ capdag --json run '[doc => shout => loud]' in.txt --dev-bin <cartridge>
+exit: 1
+--- stdout ---
+{"context":["parse error:  --> 1:6\n  |\n1 | [doc => shout => loud]\n  |      ^---\n  |\n  = expected machine_kw, arrow, or cap_urn"],"exit":1,"hint":"an arrow is written ->: capdag --json run '[doc -> shout -> loud]' in.txt --dev-bin <cartridge>","problem":"the machine is not a machine that can run","type":"error"}
+--- stderr ---
+error: the machine is not a machine that can run
+  parse error:  --> 1:6
+    |
+  1 | [doc => shout => loud]
+    |      ^---
+    |
+    = expected machine_kw, arrow, or cap_urn
+hint: an arrow is written ->: capdag --json run '[doc -> shout -> loud]' in.txt --dev-bin <cartridge>

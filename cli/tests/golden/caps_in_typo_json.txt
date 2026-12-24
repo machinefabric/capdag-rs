@@ -1,0 +1,7 @@
+$ capdag --json caps --in tx
+exit: 2
+--- stdout ---
+{"context":[],"exit":2,"hint":"did you mean txt: capdag --json caps --in txt","problem":"'tx': --in or --out names no media type","type":"error"}
+--- stderr ---
+error: 'tx': --in or --out names no media type
+hint: did you mean txt: capdag --json caps --in txt

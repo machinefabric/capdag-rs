@@ -196,6 +196,75 @@ fn typo_edits(name: &str) -> usize {
     }
 }
 
+/// The names of `candidates` a typo away from `name`: every one at the fewest
+/// edits, sorted.
+pub fn typos_of<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut near: Vec<(usize, &str)> = candidates
+        .into_iter()
+        .filter(|candidate| *candidate != name)
+        .map(|candidate| (strsim::damerau_levenshtein(name, candidate), candidate))
+        .filter(|(edits, _)| *edits <= typo_edits(name))
+        .collect();
+    let Some(fewest) = near.iter().map(|(edits, _)| *edits).min() else {
+        return Vec::new();
+    };
+    near.retain(|(edits, _)| *edits == fewest);
+    let mut names: Vec<String> = near.into_iter().map(|(_, candidate)| candidate.to_string()).collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// What a type a line names, that names none, may be instead: the media
+/// type names a typo away, the type it names without its leading dot, and,
+/// for a file's name, the type its extension names.
+#[derive(Debug, Clone, Default)]
+pub struct TypeClues {
+    /// The flag that gives it: `--to`, `--from`, `--in` or `--out`.
+    pub flag: String,
+    /// The token, as the line gives it.
+    pub token: String,
+    pub near: Vec<String>,
+    pub undotted: Option<String>,
+    pub extension: Option<String>,
+}
+
+impl TypeClues {
+    pub fn cues(&self) -> Vec<f::TypeCue> {
+        let mut cues = Vec::new();
+        if !self.near.is_empty() {
+            cues.push(f::TypeCue::Near);
+        }
+        if self.undotted.is_some() {
+            cues.push(f::TypeCue::Dotted);
+        }
+        if self.extension.is_some() {
+            cues.push(f::TypeCue::FileName);
+        }
+        cues
+    }
+}
+
+/// What `token`, which names no media type, may be instead.
+pub async fn type_clues(registry: &FabricRegistry, flag: &str, token: &str) -> CliResult<TypeClues> {
+    let names = registry.alias_names().map_err(ctx::registry_failure)?;
+    let mut near = Vec::new();
+    for name in typos_of(token, names.iter().map(String::as_str)) {
+        if media_type(registry, &name).await?.is_some() {
+            near.push(name);
+        }
+    }
+    let undotted = match token.strip_prefix('.') {
+        Some(rest) if media_type(registry, rest).await?.is_some() => Some(rest.to_string()),
+        _ => None,
+    };
+    let extension = match Path::new(token).extension().and_then(|e| e.to_str()) {
+        Some(ext) if undotted.is_none() && media_type(registry, ext).await?.is_some() => Some(ext.to_string()),
+        _ => None,
+    };
+    Ok(TypeClues { flag: flag.to_string(), token: token.to_string(), near, undotted, extension })
+}
+
 /// The entries of `path`'s directory a typo away from its name, of those
 /// `keep` admits: every one at the fewest edits, by name.
 fn near_entries(path: &Path, keep: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
@@ -760,6 +829,15 @@ pub struct World<'a> {
     pub machine_near: Vec<Vec<PathBuf>>,
     /// Whether stdin is data the shell gave the command.
     pub stdin_piped: bool,
+    /// What the first `--to` or `--from` that names no type may be instead.
+    pub type_clues: TypeClues,
+    /// Names `--input` and `--live` gave that are no input of the machine.
+    pub unknown_inputs: Vec<String>,
+    /// Names `--arg` gave that are no open option of the machine.
+    pub unknown_options: Vec<String>,
+    /// For each live source the fabric defines none for, those it defines a
+    /// typo away.
+    pub live_near: Vec<Vec<String>>,
 }
 
 impl<'a> World<'a> {
@@ -790,6 +868,10 @@ impl<'a> World<'a> {
             file_clues: Vec::new(),
             machine_near: Vec::new(),
             stdin_piped: stdin_piped(),
+            type_clues: TypeClues::default(),
+            unknown_inputs: Vec::new(),
+            unknown_options: Vec::new(),
+            live_near: Vec::new(),
         }
     }
 
@@ -892,9 +974,11 @@ impl<'a> World<'a> {
 
     /// Whether every `--to` and `--from` names a media type, as they stand.
     pub async fn learn_types(&mut self) -> CliResult<()> {
-        let mut known = true;
+        let mut unknown: Option<(&str, String)> = None;
         for token in &self.extras.to {
-            known &= media_type(&self.registry, token).await?.is_some();
+            if media_type(&self.registry, token).await?.is_none() && unknown.is_none() {
+                unknown = Some(("--to", token.clone()));
+            }
         }
         if let Some(from) = &self.extras.from {
             let from_type = from_type(&self.registry, from).await?;
@@ -902,9 +986,15 @@ impl<'a> World<'a> {
                 self.from_source = None;
             }
             self.from_type = from_type;
-            known &= self.from_type.is_some();
+            if self.from_type.is_none() && unknown.is_none() {
+                unknown = Some(("--from", from.clone()));
+            }
         }
-        self.types_known = known;
+        self.types_known = unknown.is_none();
+        self.type_clues = match &unknown {
+            Some((flag, token)) => type_clues(&self.registry, flag, token).await?,
+            None => TypeClues::default(),
+        };
         Ok(())
     }
 
@@ -990,6 +1080,17 @@ impl<'a> World<'a> {
                 Err(_) => false,
             };
             self.live_defined.push(defined);
+        }
+        if self.live_defined.iter().any(|defined| !defined) {
+            let sources = self.registry.live_source_defs().await.map_err(ctx::registry_failure)?;
+            let urns: Vec<&str> = sources.iter().map(|(urn, _, _)| urn.as_str()).collect();
+            self.live_near = self
+                .tables
+                .lives
+                .iter()
+                .zip(&self.live_defined)
+                .map(|(urn, defined)| if *defined { Vec::new() } else { typos_of(urn, urns.iter().copied()) })
+                .collect();
         }
         Ok(())
     }
@@ -1352,6 +1453,10 @@ impl<'a> World<'a> {
                 .map(|file| file.path.to_str().is_some_and(reads_as_notation))
                 .collect(),
             clues: self.file_clues.clone(),
+            type_cues: self.type_clues.cues(),
+            unknown_inputs: self.unknown_inputs.clone(),
+            unknown_options: self.unknown_options.clone(),
+            live_near: self.live_near.iter().map(|near| !near.is_empty()).collect(),
             machine_near: self.machine_near.iter().map(|near| !near.is_empty()).collect(),
             stdin_piped: self.stdin_piped,
             machines_notation: self
@@ -1399,6 +1504,27 @@ impl<'a> World<'a> {
         let c = s.clone();
         let machine_near =
             lungo::LeanClosure::from_fn(move |m: lungo::Nat| c.machine_near.get(index(&m)).copied().unwrap_or(false));
+        let c = s.clone();
+        let input_near = lungo::LeanClosure::from_fn(move |m: lungo::Nat, j: lungo::Nat| {
+            let Some(resolved) = c.resolved(index(&m)) else { return false };
+            let names: Vec<&str> = resolved.inputs.iter().map(|i| i.name.as_str()).collect();
+            index(&j)
+                .checked_sub(names.len())
+                .and_then(|at| c.unknown_inputs.get(at))
+                .is_some_and(|name| !typos_of(name, names.iter().copied()).is_empty())
+        });
+        let c = s.clone();
+        let option_near = lungo::LeanClosure::from_fn(move |m: lungo::Nat, j: lungo::Nat| {
+            let Some(resolved) = c.resolved(index(&m)) else { return false };
+            let names: Vec<String> = (0..resolved.options.len()).map(|k| resolved.flag_name(k)).collect();
+            index(&j)
+                .checked_sub(names.len())
+                .and_then(|at| c.unknown_options.get(at))
+                .is_some_and(|name| !typos_of(name, names.iter().map(String::as_str)).is_empty())
+        });
+        let c = s.clone();
+        let live_near =
+            lungo::LeanClosure::from_fn(move |r: lungo::Nat| c.live_near.get(index(&r)).copied().unwrap_or(false));
         let c = s.clone();
         let machine_file =
             lungo::LeanClosure::from_fn(move |m: lungo::Nat| c.machine_files.get(index(&m)).copied().unwrap_or(false));
@@ -1469,6 +1595,10 @@ impl<'a> World<'a> {
             machine_is_notation,
             machine_near,
             stdin_piped: s.stdin_piped,
+            type_cues: f::list(s.type_cues.clone()),
+            input_near,
+            option_near,
+            live_near,
             live_there,
             types_known: self.types_known,
             from_source,
@@ -1511,6 +1641,10 @@ struct Snapshot {
     clues: Vec<FileClues>,
     machine_near: Vec<bool>,
     stdin_piped: bool,
+    type_cues: Vec<f::TypeCue>,
+    unknown_inputs: Vec<String>,
+    unknown_options: Vec<String>,
+    live_near: Vec<bool>,
     machine_files: Vec<bool>,
     live_defined: Vec<bool>,
     machines: HashMap<usize, Arc<MachineFacts>>,
@@ -1702,6 +1836,17 @@ fn writable(dir: &Path) -> bool {
     tempfile::Builder::new().prefix(".capdag-check").tempfile_in(dir).is_ok()
 }
 
+/// The ways an arrow is mistyped: `=>`, a dash before `>` set apart, and the
+/// typographic arrows and dashes a text editor or a document puts in.
+const MISSPELLED_ARROWS: &[&str] = &["=>", "- >", "→", "–>", "—>", "‐>"];
+
+/// The notation with every misspelled arrow written `->`, when it has one and
+/// reads as notation so.
+pub fn arrows_spelled(notation: &str) -> Option<String> {
+    let fixed = MISSPELLED_ARROWS.iter().fold(notation.to_string(), |text, wrong| text.replace(wrong, "->"));
+    (fixed != notation && capdag::machine::syntax::parse_syntax(&fixed).is_ok()).then_some(fixed)
+}
+
 /// Resolve a machine against the fabric: what it takes, gives and leaves to
 /// the run, or why it does not resolve. A step whose name the fabric does not
 /// define may be a dev cartridge's, run before it is published, when none of
@@ -1762,7 +1907,19 @@ pub async fn resolve_entry(ctx: &Ctx, registry: &Arc<FabricRegistry>, entry: &Ma
                     }
                 }
             }
-            Err(super::explain::Unresolved::Other(error)) => return Ok(MachineFacts::Unresolved(error)),
+            Err(super::explain::Unresolved::Other(error)) => {
+                // A machine written on the line whose arrows are spelled
+                // otherwise, and that reads with `->`, is answered with the
+                // line that spells them so.
+                let error = match (entry, arrows_spelled(&notation)) {
+                    (MachineEntry::Inline(written), Some(fixed)) => error.hint(format!(
+                        "an arrow is written ->: {}",
+                        super::Retyped::of(&ctx.argv).replacing(written, &fixed).line()
+                    )),
+                    _ => error,
+                };
+                return Ok(MachineFacts::Unresolved(error));
+            }
         }
     };
     let shown = entry.shown();

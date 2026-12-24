@@ -1,0 +1,6 @@
+$ capdag caps --in tx
+exit: 2
+--- stdout ---
+--- stderr ---
+error: 'tx': --in or --out names no media type
+hint: did you mean txt: capdag caps --in txt

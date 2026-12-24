@@ -189,16 +189,7 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
     let says = f::refusal::says(refusal.clone());
     let m = state.line.machine.as_ref().map(|machine| index(&machine.base));
     let error = match refusal {
-        f::Refusal::NoSuchType => {
-            let unknown: Vec<String> = world
-                .extras
-                .to
-                .iter()
-                .map(|t| format!("--to {t}"))
-                .chain(world.extras.from.iter().map(|t| format!("--from {t}")))
-                .collect();
-            CliError::usage(says).context(format!("given: {}", unknown.join(", ")))
-        }
+        f::Refusal::NoSuchType { cues } => type_refusal(world.ctx, &world.type_clues, cues, &says),
         f::Refusal::FromNoSource => {
             let from = world.extras.from.clone().expect("a --from that names no source was given");
             let named = world.from_type().expect("a --from that names no source names a type");
@@ -255,8 +246,52 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
             .hint(format!("the machine says what it makes: {}", super::Retyped::of(&world.ctx.argv).without("--to").line())),
         f::Refusal::FromWithMachine => CliError::usage(says)
             .hint(format!("the machine's input says what - is: {}", super::Retyped::of(&world.ctx.argv).without("--from").line())),
-        f::Refusal::NoSuchLive { r } => CliError::usage(format!("{}: {says}", world.tables.lives[index(r)]))
-            .hint("`capdag info <type>` shows a media type"),
+        f::Refusal::NoSuchLive { r, near } => {
+            let urn = world.tables.lives[index(r)].clone();
+            let mut error = CliError::usage(format!("{urn}: {says}"));
+            let typos = if *near { world.live_near.get(index(r)).cloned().unwrap_or_default() } else { Vec::new() };
+            if typos.is_empty() {
+                error = error.hint("`capdag info <type>` shows a media type");
+            } else {
+                let typed = super::Retyped::of(&world.ctx.argv);
+                let fixes: Vec<String> = typos
+                    .iter()
+                    .map(|near| format!("did you mean {near}: {}", rename_live(typed.clone(), &urn, near).line()))
+                    .collect();
+                error = error.hint(fixes.join("; or "));
+            }
+            error
+        }
+        f::Refusal::LiveFor { r, inputs } => {
+            let urn = world.tables.lives[index(r)].clone();
+            let resolved = m.and_then(|m| world.machine(m)).and_then(MachineFacts::resolved);
+            let names: Vec<String> = match resolved {
+                Some(resolved) => inputs.0.iter().map(|j| resolved.inputs[index(j)].name.clone()).collect(),
+                None => Vec::new(),
+            };
+            let mut error = CliError::usage(format!("{urn}: {says}"));
+            if let Some(m) = m {
+                error = error.context(format!("its inputs: {}", inputs_said(world, m, &unnamed)));
+            }
+            let typed = super::Retyped::of(&world.ctx.argv);
+            if names.is_empty() {
+                let machine = m.map(|m| world.tables.machines[m].argument()).unwrap_or_default();
+                error
+                    .context(format!("no input of the machine takes what {urn} gives"))
+                    .hint(format!("see what each input takes: capdag run {} --explain", super::shell_word(&machine)))
+            } else {
+                let fixes: Vec<String> = names
+                    .iter()
+                    .map(|name| {
+                        format!(
+                            "to {name}: {}",
+                            typed.clone().removing(&urn).adding(&["--live", &format!("{name}={urn}")]).line()
+                        )
+                    })
+                    .collect();
+                error.hint(fixes.join("; or "))
+            }
+        }
         f::Refusal::NoSuchMachine => {
             let shown = m.map(|m| world.tables.machines[m].shown()).unwrap_or_default();
             CliError::usage(format!("{shown}: {says}")).hint(super::explain::NO_SUCH_MACHINE_HINT)
@@ -268,33 +303,46 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
             let shown = m.map(|m| world.tables.machines[m].shown()).unwrap_or_default();
             bracketless(world.ctx, &shown, &says)
         }
-        f::Refusal::NoSuchInput { j } => {
-            let known = m
-                .and_then(|m| world.machine(m))
-                .and_then(MachineFacts::resolved)
-                .map(|r| r.inputs.len())
-                .unwrap_or(0);
-            let name = state.unknown_inputs.get(index(j).saturating_sub(known)).cloned().unwrap_or_default();
+        f::Refusal::NoSuchInput { j, cues } => {
+            let resolved = m.and_then(|m| world.machine(m)).and_then(MachineFacts::resolved);
+            let known: Vec<String> = resolved.map(|r| r.inputs.iter().map(|i| i.name.clone()).collect()).unwrap_or_default();
+            let name = state.unknown_inputs.get(index(j).saturating_sub(known.len())).cloned().unwrap_or_default();
             let mut error = CliError::usage(format!("'{name}': {says}"));
             if let Some(m) = m {
                 error = error.context(format!("its inputs: {}", inputs_said(world, m, &unnamed)));
             }
+            let meant = names_meant(cues, &name, &known);
+            if !meant.is_empty() {
+                let typed = super::Retyped::of(&world.ctx.argv);
+                let fixes: Vec<String> = meant
+                    .iter()
+                    .map(|(why, input)| format!("{why} {input}: {}", typed.clone().renaming(&["--input", "--live"], &name, input).line()))
+                    .collect();
+                error = error.hint(fixes.join("; or "));
+            }
             error
         }
-        f::Refusal::NoSuchOption { j } => {
-            let known = m
-                .and_then(|m| world.machine(m))
-                .and_then(MachineFacts::resolved)
-                .map(|r| r.options.len())
-                .unwrap_or(0);
-            let name = state.unknown_options.get(index(j).saturating_sub(known)).cloned().unwrap_or_default();
+        f::Refusal::NoSuchOption { j, cues } => {
+            let resolved = m.and_then(|m| world.machine(m)).and_then(MachineFacts::resolved);
+            let known: Vec<String> = resolved.map(|r| (0..r.options.len()).map(|k| r.flag_name(k)).collect()).unwrap_or_default();
+            let name = state.unknown_options.get(index(j).saturating_sub(known.len())).cloned().unwrap_or_default();
             let mut error = CliError::usage(format!("'{name}': {says}"));
             if let Some(m) = m {
                 error = error.context(format!("what it leaves to the run: {}", options_said(world, m, &unnamed)));
             }
-            error.hint(format!(
-                "an option a step has a default for, or may go without, is written in the machine: [(<input>, {name}=<value>) -> <step> -> <output>]"
-            ))
+            let meant = names_meant(cues, &name, &known);
+            if meant.is_empty() {
+                error.hint(format!(
+                    "an option a step has a default for, or may go without, is written in the machine: [(<input>, {name}=<value>) -> <step> -> <output>]"
+                ))
+            } else {
+                let typed = super::Retyped::of(&world.ctx.argv);
+                let fixes: Vec<String> = meant
+                    .iter()
+                    .map(|(why, option)| format!("{why} {option}: {}", typed.clone().renaming(&["--arg"], &name, option).line()))
+                    .collect();
+                error.hint(fixes.join("; or "))
+            }
         }
         f::Refusal::OptionShared { j } => {
             let mut error = CliError::usage(says);
@@ -343,6 +391,91 @@ pub fn bracketless(ctx: &Ctx, name: &str, says: &str) -> CliError {
         error.hint(format!("view it: capdag view {machine}; to edit it, write it to a .machine file first"))
     } else {
         error.hint(format!("write it in brackets: {line}"))
+    }
+}
+
+/// What a name the machine has none of was meant to be, as the model's cues
+/// say: each with why — a typo of it, or the machine's only one.
+fn names_meant(cues: &[f::NameCue], name: &str, known: &[String]) -> Vec<(&'static str, String)> {
+    let mut meant: Vec<(&'static str, String)> = Vec::new();
+    for cue in cues {
+        match cue {
+            f::NameCue::Near => {
+                for near in super::line::typos_of(name, known.iter().map(String::as_str)) {
+                    meant.push(("did you mean", near));
+                }
+            }
+            f::NameCue::OnlyOne => {
+                if let [only] = known {
+                    if !meant.iter().any(|(_, already)| already == only) {
+                        meant.push(("its one is", only.clone()));
+                    }
+                }
+            }
+        }
+    }
+    meant
+}
+
+/// The line with a live source's URN, given by name (`--live <name>=<urn>`)
+/// or by position, written as another.
+fn rename_live(typed: super::Retyped, from: &str, to: &str) -> super::Retyped {
+    typed.replacing_value(from, to)
+}
+
+/// A type a line names that names none, said with what it may be instead,
+/// each with the line that names what was meant.
+pub fn type_refusal(ctx: &Ctx, clues: &super::line::TypeClues, cues: &[f::TypeCue], says: &str) -> CliError {
+    let token = &clues.token;
+    let typed = super::Retyped::of(&ctx.argv);
+    let mut error = CliError::usage(format!("'{token}': {says}"));
+    let mut fixes: Vec<String> = Vec::new();
+    for cue in cues {
+        match cue {
+            f::TypeCue::Near => {
+                for near in &clues.near {
+                    fixes.push(format!("did you mean {near}: {}", typed.clone().replacing(token, near).line()));
+                }
+            }
+            f::TypeCue::Dotted => {
+                let undotted = clues.undotted.clone().expect("the model says a dotted type only of one the world found");
+                error = error.context(format!("a type is named without the extension's dot: {undotted}"));
+                fixes.push(format!("{undotted}: {}", typed.clone().replacing(token, &undotted).line()));
+            }
+            f::TypeCue::FileName => {
+                let extension = clues.extension.clone().expect("the model says a file's name only of one the world found");
+                let line = typed.clone().replacing(token, &extension).line();
+                match clues.flag.as_str() {
+                    "--from" => {
+                        error = error.context(format!("{token} is a file's name: --from says what stdin holds, and a file is given to it with <"));
+                        fixes.push(format!("to read {token} as {extension}: {line} < {}", super::shell_word(token)));
+                    }
+                    "--to" => {
+                        error = error.context(format!(
+                            "{token} is a file's name: --to says what to make, and the result goes to stdout or to -o <dir>"
+                        ));
+                        fixes.push(format!("to write {extension} into {token}: {line} > {}", super::shell_word(token)));
+                    }
+                    _ => {
+                        error = error.context(format!("{token} is a file's name: {} names a type", clues.flag));
+                        fixes.push(format!("{extension}: {line}"));
+                    }
+                }
+            }
+        }
+    }
+    // A line two cues both lead to is offered once.
+    let mut seen: Vec<String> = Vec::new();
+    fixes.retain(|fix| {
+        let line = fix.split_once(": ").map_or(fix.as_str(), |(_, line)| line).to_string();
+        let new = !seen.contains(&line);
+        seen.push(line);
+        new
+    });
+    if fixes.is_empty() {
+        error.hint("give a media alias such as txt or png, an extension, or a media URN: see capdag caps")
+    } else {
+        error.hint(fixes.join("; or "))
     }
 }
 
@@ -636,4 +769,28 @@ fn input_choices(world: &World<'_>, m: usize, js: &[usize], suffix: &str, unname
             value: format!("{}{suffix}", resolved.inputs[j].name),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // TEST24074: a name that is no input or step option of the machine is said
+    // to mean every name a typo away, and, for a machine of one, that one, each
+    // once; a name nothing is near is said to mean nothing.
+    #[test]
+    fn test24074_a_name_the_machine_lacks_means_its_typos_and_its_only_one() {
+        let one = vec!["prompt".to_string()];
+        assert_eq!(
+            names_meant(&[f::NameCue::Near, f::NameCue::OnlyOne], "promt", &one),
+            vec![("did you mean", "prompt".to_string())]
+        );
+        assert_eq!(names_meant(&[f::NameCue::OnlyOne], "text", &one), vec![("its one is", "prompt".to_string())]);
+        let two = vec!["max-tokens".to_string(), "max-token".to_string(), "temperature".to_string()];
+        assert_eq!(
+            names_meant(&[f::NameCue::Near], "max-tokenz", &two),
+            vec![("did you mean", "max-token".to_string()), ("did you mean", "max-tokens".to_string())]
+        );
+        assert!(names_meant(&[], "seed", &two).is_empty());
+    }
 }

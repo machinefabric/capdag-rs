@@ -408,12 +408,50 @@ impl Retyped {
         self
     }
 
+    /// With the name `from` given to `flags` (`--input <name>=…`) written
+    /// `to`, the first time it is given.
+    pub fn renaming(mut self, flags: &[&str], from: &str, to: &str) -> Self {
+        let named = format!("{from}=");
+        let mut after_flag = false;
+        for word in self.words.iter_mut() {
+            if after_flag && word.starts_with(&named) {
+                *word = format!("{to}={}", &word[named.len()..]);
+                return self;
+            }
+            if let Some(flag) = flags.iter().find(|flag| word.starts_with(&format!("{flag}={named}"))) {
+                *word = format!("{flag}={to}={}", &word[flag.len() + 1 + named.len()..]);
+                return self;
+            }
+            after_flag = flags.contains(&word.as_str());
+        }
+        self
+    }
+
+    /// With the first argument after the command's name that is `from`, or
+    /// that ends in `=from` (a value given by name), written `to` there.
+    pub fn replacing_value(mut self, from: &str, to: &str) -> Self {
+        let at = self.command();
+        let named = format!("={from}");
+        if let Some(found) = self.words.iter().skip(at + 1).position(|word| word == from || word.ends_with(&named)) {
+            let word = &mut self.words[at + 1 + found];
+            *word = if *word == from { to.to_string() } else { format!("{}={to}", &word[..word.len() - named.len()]) };
+        }
+        self
+    }
+
     /// Without the first argument after the command's name that is `word`.
     pub fn removing(mut self, word: &str) -> Self {
         let at = self.command();
         if let Some(found) = self.words.iter().skip(at + 1).position(|w| w == word) {
             self.words.remove(at + 1 + found);
         }
+        self
+    }
+
+    /// With the command's name written `to`.
+    pub fn naming_command(mut self, to: &str) -> Self {
+        let at = self.command();
+        self.words[at] = to.to_string();
         self
     }
 
@@ -483,7 +521,9 @@ fn command_words(argv: &[String]) -> Vec<String> {
 async fn dispatch(ctx: &Ctx, command: Command) -> CliResult<Exit> {
     let none = || f::no_world(ctx.term.model());
     let placeholder = match &command {
-        Command::Caps(args) => Some(f::Command::Caps { pick: args.pick, types_known: true, found: f::Choices::None }),
+        Command::Caps(args) => {
+            Some(f::Command::Caps { pick: args.pick, types_known: true, type_cues: f::list(Vec::new()), found: f::Choices::None })
+        }
         Command::Info(args) => Some(f::Command::Info { all_known: true, no_cache: args.no_cache }),
         Command::Run(_) => {
             Some(f::Command::Run { l: f::no_run_line(), planning_flags: false, mode: f::RunMode::Run, w: none() })
@@ -604,6 +644,8 @@ async fn unknown(ctx: &Ctx, words: Vec<String>) -> CliResult<Exit> {
         f::WordKind::InlineMachine
     } else if std::path::Path::new(&word).is_file() {
         f::WordKind::File
+    } else if line::reads_as_notation(&word) {
+        f::WordKind::BracketlessMachine
     } else if nearest(&word, commands.iter().map(String::as_str)).is_some() {
         f::WordKind::NearCommand
     } else {
@@ -627,6 +669,10 @@ async fn unknown(ctx: &Ctx, words: Vec<String>) -> CliResult<Exit> {
     let error = match kind {
         f::WordKind::MachineFile => error.hint(format!("capdag run {}{rest}", shell_word(&word))),
         f::WordKind::InlineMachine => error.hint(format!("capdag run {}{rest}", shell_word(&word))),
+        f::WordKind::BracketlessMachine => error.hint(format!(
+            "write it in brackets: {}",
+            Retyped::of(&ctx.argv).first(&format!("[{word}]")).naming_command("run").line()
+        )),
         f::WordKind::File => {
             error.hint(format!("what it can become: capdag run {} --dry-run", shell_word(&word)))
         }

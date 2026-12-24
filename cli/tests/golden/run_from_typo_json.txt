@@ -1,0 +1,7 @@
+$ capdag --json run - --from tx --to 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+{"context":[],"exit":2,"hint":"did you mean txt: capdag --json run - --from txt --to 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge>","problem":"'tx': --to or --from names no media type: see capdag caps","type":"error"}
+--- stderr ---
+error: 'tx': --to or --from names no media type: see capdag caps
+hint: did you mean txt: capdag --json run - --from txt --to 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge>

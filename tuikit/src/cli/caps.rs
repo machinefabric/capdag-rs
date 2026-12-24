@@ -49,6 +49,17 @@ pub async fn caps(ctx: &Ctx, args: Args) -> CliResult<Exit> {
         None => None,
     };
     let types_known = !matches!(takes, Some(None)) && !matches!(gives, Some(None));
+    let unknown = if matches!(takes, Some(None)) {
+        args.input.clone().map(|token| ("--in", token))
+    } else if matches!(gives, Some(None)) {
+        args.output.clone().map(|token| ("--out", token))
+    } else {
+        None
+    };
+    let clues = match &unknown {
+        Some((flag, token)) => line::type_clues(&registry, flag, token).await?,
+        None => line::TypeClues::default(),
+    };
     let mut listed: Vec<(Listed, &Cap)> = Vec::new();
     if types_known {
         let (takes, gives) = (takes.flatten(), gives.flatten());
@@ -91,7 +102,7 @@ pub async fn caps(ctx: &Ctx, args: Args) -> CliResult<Exit> {
         });
     }
     let question = Question { what: "a capability".into(), flag: String::new() };
-    let verdict = ctx.decide(f::Command::Caps { pick: args.pick, types_known, found }, false);
+    let verdict = ctx.decide(f::Command::Caps { pick: args.pick, types_known, type_cues: f::list(clues.cues()), found }, false);
     let picked = match &verdict {
         f::CliVerdict::Is { v: f::Verdict::Answers } if args.pick => Some(0),
         f::CliVerdict::Is { v: f::Verdict::Answers } => None,
@@ -112,19 +123,8 @@ pub async fn caps(ctx: &Ctx, args: Args) -> CliResult<Exit> {
             }
             return Err(super::say::with_exit(error.hint("fewer words find more; `capdag caps` lists every capability"), &verdict));
         }
-        f::CliVerdict::Refused { r: f::CliRefusal::NoSuchType } => {
-            let given: Vec<String> = args
-                .input
-                .iter()
-                .map(|t| format!("--in {t}"))
-                .chain(args.output.iter().map(|t| format!("--out {t}")))
-                .collect();
-            return Err(super::say::with_exit(
-                CliError::usage(f::says(&f::CliRefusal::NoSuchType))
-                    .context(format!("given: {}", given.join(", ")))
-                    .hint("give a media alias such as txt or png, an extension, or a media URN"),
-                &verdict,
-            ));
+        f::CliVerdict::Refused { r: r @ f::CliRefusal::NoSuchType { cues } } => {
+            return Err(super::say::with_exit(super::say::type_refusal(ctx, &clues, &cues.0, &f::says(r)), &verdict));
         }
         other => return Err(super::ends(other).expect("a verdict other than answers ends the command")),
     };

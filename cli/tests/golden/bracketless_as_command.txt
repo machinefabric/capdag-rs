@@ -1,0 +1,6 @@
+$ capdag 'doc -> shout -> loud' in.txt --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+--- stderr ---
+error: 'doc -> shout -> loud': a machine written without its brackets is not a command: capdag run '[<machine>]'
+hint: write it in brackets: capdag run '[doc -> shout -> loud]' in.txt --dev-bin <cartridge>

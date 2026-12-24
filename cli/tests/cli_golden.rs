@@ -606,10 +606,36 @@ static CASES: &[Case] = &[
     Case::pipes("explain_of_inputs_json", &["--json", "run", "in.txt", "--explain"]),
     Case::pipes("graph_width_text", &["graph", "loud.machine", "--format", "dot", "--width", "60"]),
     Case::pipes("graph_width_text_json", &["--json", "graph", "loud.machine", "--format", "dot", "--width", "60"]),
+    Case { name: "run_from_typo", mode: Mode::Pipes, bound: None, args: &["run", "-", "--from", "tx", "--to", "media:dag-shout;enc=utf8", "--dry-run", DEV, CARTRIDGE], stdin: Some("hello brave world"), steps: &[] },
+    Case { name: "run_from_typo_json", mode: Mode::Pipes, bound: None, args: &["--json", "run", "-", "--from", "tx", "--to", "media:dag-shout;enc=utf8", "--dry-run", DEV, CARTRIDGE], stdin: Some("hello brave world"), steps: &[] },
+    Case { name: "run_from_dotted", mode: Mode::Pipes, bound: None, args: &["run", "-", "--from", ".txt", "--to", "media:dag-shout;enc=utf8", "--dry-run", DEV, CARTRIDGE], stdin: Some("hello brave world"), steps: &[] },
+    Case { name: "run_from_dotted_json", mode: Mode::Pipes, bound: None, args: &["--json", "run", "-", "--from", ".txt", "--to", "media:dag-shout;enc=utf8", "--dry-run", DEV, CARTRIDGE], stdin: Some("hello brave world"), steps: &[] },
+    Case { name: "run_from_file_name", mode: Mode::Pipes, bound: None, args: &["run", "-", "--from", "in.txt", "--to", "media:dag-shout;enc=utf8", "--dry-run", DEV, CARTRIDGE], stdin: Some("hello brave world"), steps: &[] },
+    Case { name: "run_from_file_name_json", mode: Mode::Pipes, bound: None, args: &["--json", "run", "-", "--from", "in.txt", "--to", "media:dag-shout;enc=utf8", "--dry-run", DEV, CARTRIDGE], stdin: Some("hello brave world"), steps: &[] },
+    Case::pipes("run_input_typo", &["run", "upper.machine", "--input", "dc=@in.txt", DEV, CARTRIDGE]),
+    Case::pipes("run_input_typo_json", &["--json", "run", "upper.machine", "--input", "dc=@in.txt", DEV, CARTRIDGE]),
+    Case::pipes("run_input_only", &["run", "upper.machine", "--input", "text=@in.txt", DEV, CARTRIDGE]),
+    Case::pipes("run_input_only_json", &["--json", "run", "upper.machine", "--input", "text=@in.txt", DEV, CARTRIDGE]),
+    Case::pipes("caps_in_typo", &["caps", "--in", "tx"]),
+    Case::pipes("caps_in_typo_json", &["--json", "caps", "--in", "tx"]),
+    Case::pipes("bracketless_as_command", &["doc -> shout -> loud", "in.txt", DEV, CARTRIDGE]),
+    Case::pipes("bracketless_as_command_json", &["--json", "doc -> shout -> loud", "in.txt", DEV, CARTRIDGE]),
+    Case::pipes("run_arrow_misspelled", &["run", "[doc => shout => loud]", "in.txt", DEV, CARTRIDGE]),
+    Case::pipes("run_arrow_misspelled_json", &["--json", "run", "[doc => shout => loud]", "in.txt", DEV, CARTRIDGE]),
+    Case::pipes("run_input_file_unnamed", &["run", "upper.machine", "--input", "in.txt", DEV, CARTRIDGE]),
+    Case::pipes("run_input_file_unnamed_json", &["--json", "run", "upper.machine", "--input", "in.txt", DEV, CARTRIDGE]),
 ];
 
 /// The cases whose refusal offers lines to type, each of which runs.
 const OFFERED: &[&str] = &[
+    "run_from_typo",
+    "run_from_dotted",
+    "run_from_file_name",
+    "run_input_typo",
+    "run_input_only",
+    "caps_in_typo",
+    "bracketless_as_command",
+    "run_arrow_misspelled",
     "run_stdin_unread",
     "run_from_for_file",
     "run_machine_in_file",
@@ -1531,6 +1557,78 @@ fn test24053_graph_width_text() { golden("test24053_graph_width_text", "graph_wi
 #[test]
 fn test24054_graph_width_text_json() { golden("test24054_graph_width_text_json", "graph_width_text_json") }
 
+// TEST24056: a type a typo away from a media type's name is said so, with the line naming it.
+#[test]
+fn test24056_run_from_typo() { golden("test24056_run_from_typo", "run_from_typo") }
+
+// TEST24057: a type a typo away from a media type's name is said so, with the line naming it (--json).
+#[test]
+fn test24057_run_from_typo_json() { golden("test24057_run_from_typo_json", "run_from_typo_json") }
+
+// TEST24058: a type written with an extension's dot is said so, with the line without it.
+#[test]
+fn test24058_run_from_dotted() { golden("test24058_run_from_dotted", "run_from_dotted") }
+
+// TEST24059: a type written with an extension's dot is said so, with the line without it (--json).
+#[test]
+fn test24059_run_from_dotted_json() { golden("test24059_run_from_dotted_json", "run_from_dotted_json") }
+
+// TEST24060: a file's name given to --from is said to be one, with the line that reads it as stdin.
+#[test]
+fn test24060_run_from_file_name() { golden("test24060_run_from_file_name", "run_from_file_name") }
+
+// TEST24061: a file's name given to --from is said to be one, with the line that reads it as stdin (--json).
+#[test]
+fn test24061_run_from_file_name_json() { golden("test24061_run_from_file_name_json", "run_from_file_name_json") }
+
+// TEST24062: an input name a typo of the machine's is said so, with the line naming it.
+#[test]
+fn test24062_run_input_typo() { golden("test24062_run_input_typo", "run_input_typo") }
+
+// TEST24063: an input name a typo of the machine's is said so, with the line naming it (--json).
+#[test]
+fn test24063_run_input_typo_json() { golden("test24063_run_input_typo_json", "run_input_typo_json") }
+
+// TEST24064: an input name the machine of one input does not have is said to mean that one, with the line naming it.
+#[test]
+fn test24064_run_input_only() { golden("test24064_run_input_only", "run_input_only") }
+
+// TEST24065: an input name the machine of one input does not have is said to mean that one, with the line naming it (--json).
+#[test]
+fn test24065_run_input_only_json() { golden("test24065_run_input_only_json", "run_input_only_json") }
+
+// TEST24066: caps --in a typo away from a media type's name is said so, with the line naming it.
+#[test]
+fn test24066_caps_in_typo() { golden("test24066_caps_in_typo", "caps_in_typo") }
+
+// TEST24067: caps --in a typo away from a media type's name is said so, with the line naming it (--json).
+#[test]
+fn test24067_caps_in_typo_json() { golden("test24067_caps_in_typo_json", "caps_in_typo_json") }
+
+// TEST24068: a machine written without its brackets where a command goes is said so, with the run line that brackets it.
+#[test]
+fn test24068_bracketless_as_command() { golden("test24068_bracketless_as_command", "bracketless_as_command") }
+
+// TEST24069: a machine written without its brackets where a command goes is said so, with the run line that brackets it (--json).
+#[test]
+fn test24069_bracketless_as_command_json() { golden("test24069_bracketless_as_command_json", "bracketless_as_command_json") }
+
+// TEST24070: a machine whose arrows are spelled otherwise is answered with the line spelling them ->.
+#[test]
+fn test24070_run_arrow_misspelled() { golden("test24070_run_arrow_misspelled", "run_arrow_misspelled") }
+
+// TEST24071: a machine whose arrows are spelled otherwise is answered with the line spelling them -> (--json).
+#[test]
+fn test24071_run_arrow_misspelled_json() { golden("test24071_run_arrow_misspelled_json", "run_arrow_misspelled_json") }
+
+// TEST24072: a file given to --input without a name is said to be one, with how it is given.
+#[test]
+fn test24072_run_input_file_unnamed() { golden("test24072_run_input_file_unnamed", "run_input_file_unnamed") }
+
+// TEST24073: a file given to --input without a name is said to be one, with how it is given (--json).
+#[test]
+fn test24073_run_input_file_unnamed_json() { golden("test24073_run_input_file_unnamed_json", "run_input_file_unnamed_json") }
+
 /// The words of a line as a POSIX shell reads them: bare words, and words in
 /// single quotes, `'\\''` putting a quote inside one, as capdag quotes them.
 fn shell_words(line: &str) -> Vec<String> {
@@ -1621,7 +1719,7 @@ fn test24055_every_line_a_refusal_offers_runs() {
         let argv = scratch.argv(case.args);
         let (code, _, stderr, _) = run_on_pipes(scratch.command("test24055_every_line_a_refusal_offers_runs", &argv), case.stdin);
         let stderr = stderr.unwrap_or_default();
-        assert_eq!(code, Some(2), "{name} is refused\n{stderr}");
+        assert!(matches!(code, Some(1) | Some(2)), "{name} is refused\n{stderr}");
         for line in offered(&stderr) {
             runs_as_printed("test24055_every_line_a_refusal_offers_runs", &scratch, &line, case.stdin);
         }

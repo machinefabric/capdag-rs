@@ -1,0 +1,7 @@
+$ capdag run - --from in.txt --to 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+--- stderr ---
+error: 'in.txt': --to or --from names no media type: see capdag caps
+  in.txt is a file's name: --from says what stdin holds, and a file is given to it with <
+hint: to read in.txt as txt: capdag run - --from txt --to 'media:dag-shout;enc=utf8' --dry-run --dev-bin <cartridge> < in.txt
