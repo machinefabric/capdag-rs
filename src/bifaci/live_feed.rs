@@ -19,6 +19,11 @@
 //! an in-band `gap` marker on the next delivered item so downstream sees
 //! the discontinuity.
 //!
+//! The policy is for a reader that lags, not for one that is still starting:
+//! until every step that was sent the feed's data has consumed some of it, the
+//! feed keeps everything it captures, up to [`KEPT_FOR_A_START`] bytes
+//! (12.5 §Before the reader starts).
+//!
 //! This module owns the feed TRANSPORT: the selector contract, the ring +
 //! feeder backpressure bridge ([`bridge_feed`]), the sink the capture
 //! backends push into, the stop/drain handle, and the live families a
@@ -131,10 +136,38 @@ struct RingItem {
     /// Capture-order index, monotonic from 0, counting dropped items too —
     /// a gap in delivered `seq` is real (12.4 §Live Feeds).
     seq: u64,
+    /// Items dropped between the item before this one and this one.
+    dropped_before: u64,
+}
+
+/// Who reads a feed, and so what says that its reader has started.
+enum Reader {
+    /// The op the feed is delivered to: it has started once it took an item
+    /// from the delivery channel.
+    Op { read: bool },
+    /// The steps a host gives the feed's items to ([`LiveFeedHandle::read_by_steps`]).
+    Steps {
+        /// A step consumed something the feed gave it.
+        read: bool,
+        /// The steps that were sent something and have consumed nothing yet.
+        starting: usize,
+    },
 }
 
 struct FeedState {
     ring: VecDeque<RingItem>,
+    /// The payload bytes the ring holds.
+    ring_bytes: usize,
+    /// How many items at the front of the ring were captured while a reader
+    /// was starting. The overrun policy never drops one.
+    kept: usize,
+    /// How many items the ring holds beyond its capacity, until the reader has
+    /// caught up with what was kept for it. Zero once it has.
+    catching_up: usize,
+    reader: Reader,
+    /// Set by a stop that came before the reader had caught up: the feeder
+    /// delivers what the ring holds, then ends the stream.
+    drains: bool,
     /// Set when the producer finished (stop condition, device closed) —
     /// the feeder drains the ring then ends the stream.
     producer_done: bool,
@@ -154,9 +187,6 @@ struct FeedShared {
     /// Items captured so far (delivered + dropped) — the `seq` source and
     /// the `max_items` stop-condition counter.
     captured: AtomicU64,
-    /// Items dropped at the capture edge since the last delivered item —
-    /// swapped to zero when the feeder stamps a `gap` marker.
-    dropped_since_delivery: AtomicU64,
     /// This feed's total overruns.
     overruns: AtomicU64,
     /// Runtime-wide overrun counter (rides heartbeat meta as
@@ -165,12 +195,122 @@ struct FeedShared {
     /// Items the feeder handed to the consumer, and their payload bytes.
     delivered_items: AtomicU64,
     delivered_bytes: AtomicU64,
+    /// The delivery channel, asked how many items wait in it.
+    delivery: tokio::sync::mpsc::WeakSender<Delivered>,
 }
 
 impl FeedShared {
-    fn close(&self) {
+    /// End the feed and deliver nothing more of it: its run failed or was
+    /// aborted, or its reader is gone.
+    fn discard(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.drains = false;
         self.closed.store(true, Ordering::SeqCst);
+        drop(state);
         self.cond.notify_all();
+    }
+
+    /// End the capture ([`LiveFeedHandle::close`]).
+    fn stop(&self, state: &mut FeedState) {
+        if !self.closed.swap(true, Ordering::SeqCst) {
+            state.drains = state.catching_up > 0;
+        }
+        self.cond.notify_all();
+    }
+
+    /// Whether what reads the feed has started: nothing that was given some of
+    /// it is still to consume any.
+    fn reader_started(&self, state: &mut FeedState) -> bool {
+        match &mut state.reader {
+            Reader::Steps { read, starting } => *read && *starting == 0,
+            Reader::Op { read } => {
+                // An item handed over is counted once it is in the channel, so
+                // this never counts one as taken that was not. While one is
+                // being handed over it can miss one that was: what it saw once
+                // stands.
+                let given = self.delivered_items.load(Ordering::SeqCst);
+                *read = *read
+                    || self.delivery.upgrade().is_none_or(|delivery| {
+                        given > (delivery.max_capacity() - delivery.capacity()) as u64
+                    });
+                *read
+            }
+        }
+    }
+
+    /// Drop the oldest item that was not kept, counting it, and say so on the
+    /// item after it (on `next`, when there is none).
+    fn drop_oldest(&self, state: &mut FeedState, next: &mut RingItem) {
+        let kept = state.kept;
+        let dropped = state.ring.remove(kept).expect("a full ring holds an item that was not kept");
+        state.ring_bytes -= dropped.item.payload.len();
+        self.overruns.fetch_add(1, Ordering::Relaxed);
+        self.runtime_overruns.fetch_add(1, Ordering::Relaxed);
+        state.ring.get_mut(kept).unwrap_or(next).dropped_before += dropped.dropped_before + 1;
+    }
+}
+
+impl FeedState {
+    /// The next item to deliver.
+    fn take(&mut self, ring_cap: usize) -> Option<RingItem> {
+        let entry = self.ring.pop_front()?;
+        self.ring_bytes -= entry.item.payload.len();
+        self.kept = self.kept.saturating_sub(1);
+        if self.kept == 0 && self.ring.len() <= ring_cap {
+            self.catching_up = 0;
+        }
+        Some(entry)
+    }
+}
+
+/// One step's reading of a feed: whether it was sent something the feed gave,
+/// and whether it has consumed any of it. While a step was sent something and
+/// has consumed nothing it is starting, and the feed keeps what it captures.
+/// The step's credit says both: a sender takes credit for what it sends, and
+/// the step grants it back as it consumes (12.5 §The laws).
+pub struct StepReading {
+    shared: Arc<FeedShared>,
+    at: Mutex<StepAt>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum StepAt {
+    Unsent,
+    Starting,
+    Started,
+}
+
+impl StepReading {
+    /// The step was sent something.
+    pub(crate) fn sent(&self) {
+        self.moved(StepAt::Unsent, StepAt::Starting);
+    }
+
+    /// The step consumed something it was sent, or ended.
+    pub(crate) fn consumed(&self) {
+        self.moved(StepAt::Starting, StepAt::Started);
+    }
+
+    fn moved(&self, from: StepAt, to: StepAt) {
+        let mut at = self.at.lock().unwrap();
+        if *at != from {
+            return;
+        }
+        *at = to;
+        if let Reader::Steps { read, starting } = &mut self.shared.state.lock().unwrap().reader {
+            if to == StepAt::Starting {
+                *starting += 1;
+            } else {
+                *starting -= 1;
+                *read = true;
+            }
+        }
+    }
+}
+
+impl std::fmt::Debug for StepReading {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StepReading").finish_non_exhaustive()
     }
 }
 
@@ -185,30 +325,38 @@ pub struct LiveFeedSink {
 
 impl LiveFeedSink {
     /// Push one captured item. Returns `false` when the feed is closed —
-    /// the backend must stop capturing and release the device. A full
-    /// ring applies the feed's overrun policy (12.5 §Overrun); under
-    /// `fail` the feed ends and this returns `false`.
+    /// the backend must stop capturing and release the device. While the
+    /// feed's reader is starting the item is kept (12.5 §Before the reader
+    /// starts); after that a full ring applies the feed's overrun policy
+    /// (12.5 §Overrun); under `fail` the feed ends and this returns `false`.
     pub fn push(&self, item: LiveFeedItem) -> bool {
-        if self.shared.closed.load(Ordering::SeqCst) {
+        let shared = &self.shared;
+        let mut state = shared.state.lock().unwrap();
+        if shared.closed.load(Ordering::SeqCst) {
             return false;
         }
-        let seq = self.shared.captured.fetch_add(1, Ordering::SeqCst);
-        let mut state = self.shared.state.lock().unwrap();
-        if state.ring.len() >= self.shared.ring_cap {
-            match self.shared.policy {
+        let seq = shared.captured.fetch_add(1, Ordering::SeqCst);
+        let bytes = item.payload.len();
+        let mut entry = RingItem { item, seq, dropped_before: 0 };
+        let keeps = !shared.reader_started(&mut state) && state.ring_bytes + bytes <= KEPT_FOR_A_START;
+        if !keeps && state.ring.len() >= shared.ring_cap + state.catching_up {
+            match shared.policy {
                 OverrunPolicy::DropOldest => {
-                    state.ring.pop_front();
-                    self.shared.overruns.fetch_add(1, Ordering::Relaxed);
-                    self.shared
-                        .dropped_since_delivery
-                        .fetch_add(1, Ordering::Relaxed);
-                    self.shared.runtime_overruns.fetch_add(1, Ordering::Relaxed);
+                    if state.kept == 0 {
+                        // The reader took all that was kept for it and still
+                        // lags: it is slower than the device, and has the ring
+                        // alone from here.
+                        state.catching_up = 0;
+                    }
+                    while state.ring.len() >= shared.ring_cap + state.catching_up {
+                        shared.drop_oldest(&mut state, &mut entry);
+                    }
                 }
                 OverrunPolicy::Fail => {
                     // The item the full ring refuses is lost to the overrun
                     // that ends the feed: it is counted like any other.
-                    self.shared.overruns.fetch_add(1, Ordering::Relaxed);
-                    self.shared.runtime_overruns.fetch_add(1, Ordering::Relaxed);
+                    shared.overruns.fetch_add(1, Ordering::Relaxed);
+                    shared.runtime_overruns.fetch_add(1, Ordering::Relaxed);
                     state.failed = Some(crate::bifaci::cartridge_runtime::StreamError::RemoteError {
                         code: "FEED_OVERRUN".to_string(),
                         class: crate::failure::AttributionClass::Resource,
@@ -221,13 +369,18 @@ impl LiveFeedSink {
                         hint: None,
                     });
                     drop(state);
-                    self.shared.close();
+                    shared.discard();
                     return false;
                 }
             }
         }
-        state.ring.push_back(RingItem { item, seq });
-        self.shared.cond.notify_all();
+        state.ring_bytes += bytes;
+        state.ring.push_back(entry);
+        if keeps {
+            state.kept = state.ring.len();
+            state.catching_up = state.kept;
+        }
+        shared.cond.notify_all();
         drop(state);
 
         // max_items counts CAPTURED items; reaching it finishes the
@@ -238,7 +391,7 @@ impl LiveFeedSink {
                 return false;
             }
         }
-        !self.shared.closed.load(Ordering::SeqCst)
+        !shared.closed.load(Ordering::SeqCst)
     }
 
     /// The producer FAILED (device error mid-capture). The feed ends with a
@@ -265,9 +418,8 @@ impl LiveFeedSink {
     fn end_with(&self, error: crate::bifaci::cartridge_runtime::StreamError) {
         let mut state = self.shared.state.lock().unwrap();
         state.failed = Some(error);
-        self.shared.cond.notify_all();
         drop(state);
-        self.shared.close();
+        self.shared.discard();
     }
 
     /// The producer finished on its own (stop condition, device closed).
@@ -335,13 +487,41 @@ impl LiveFeedHandle {
         })
     }
 
-    /// Close the tap: the backend's next `push` returns false, the feeder
-    /// takes no item more from the ring, and the stream ends at once — what
-    /// the ring still holds is not delivered, so every reader of the feed
-    /// gets the same items. An overrun failure recorded before the close
+    /// Close the tap, as a stop does: the backend's next `push` returns false
+    /// and nothing more is captured. A feed whose reader has caught up ends at
+    /// once: the feeder takes no item more, and what the ring still holds is
+    /// not delivered. One whose reader is starting, or has yet to catch up
+    /// with what was kept for it, delivers what it holds first: who stops the
+    /// input wants what was captured until then. Every reader of the feed gets
+    /// the same items either way. An overrun failure recorded before the close
     /// still ends the stream as its error.
     pub fn close(&self) {
-        self.shared.close();
+        self.shared.stop(&mut self.shared.state.lock().unwrap());
+    }
+
+    /// Close the tap and deliver nothing the feed still holds: its run failed
+    /// or was aborted, or nothing reads it any more.
+    pub fn discard(&self) {
+        self.shared.discard();
+    }
+
+    /// The feed is read by the steps a host gives its items to, and not by
+    /// what takes them from the delivery channel: a host takes them long
+    /// before a step that is starting does.
+    pub(crate) fn read_by_steps(&self) {
+        self.shared.state.lock().unwrap().reader = Reader::Steps { read: false, starting: 0 };
+    }
+
+    /// A step the feed's items reach, directly or through the steps before it.
+    pub(crate) fn step(&self) -> Arc<StepReading> {
+        Arc::new(StepReading { shared: Arc::clone(&self.shared), at: Mutex::new(StepAt::Unsent) })
+    }
+
+    /// Something the host gave the feed's items to has consumed one.
+    pub(crate) fn read(&self) {
+        if let Reader::Steps { read, .. } = &mut self.shared.state.lock().unwrap().reader {
+            *read = true;
+        }
     }
 
     /// This feed's overrun total so far.
@@ -361,6 +541,18 @@ const DEFAULT_RING_CAP: usize = 64;
 /// backpressure chain. Small on purpose: the ring is the elastic stage.
 const DELIVERY_CHANNEL_CAP: usize = 8;
 
+/// How many bytes of items a feed keeps for a reader that has not started
+/// (12.5 §Before the reader starts). Memory is what runs out, so it is counted
+/// in bytes: 93 minutes of a microphone at the default 48 kHz mono, and at
+/// least 145 frames of a 1280×720 camera, whose PNG frames compress 3.7 MB of
+/// RGBA each. Past it the feed goes on with its ring and its overrun policy,
+/// behind what it kept.
+pub const KEPT_FOR_A_START: usize = 512 * 1024 * 1024;
+
+/// What the feeder hands to the consumer: an item with its meta, or the error
+/// that ends the feed.
+type Delivered = Result<(ciborium::Value, Option<StreamMeta>), crate::bifaci::cartridge_runtime::StreamError>;
+
 /// Everything `bridge_feed` returns to the resolver: the delivery receiver the
 /// `InputStream` consumes, the stream-level meta for STREAM_START, and the
 /// handle the runtime registers for stop.
@@ -371,9 +563,7 @@ const DELIVERY_CHANNEL_CAP: usize = 8;
 /// the lock. What a diagnostic actually needs is what this feed IS, so that is
 /// what it prints.
 pub struct OpenedFeed {
-    pub rx: tokio::sync::mpsc::Receiver<
-        Result<(ciborium::Value, Option<StreamMeta>), crate::bifaci::cartridge_runtime::StreamError>,
-    >,
+    pub rx: tokio::sync::mpsc::Receiver<Delivered>,
     pub stream_meta: Option<StreamMeta>,
     pub handle: LiveFeedHandle,
 }
@@ -404,9 +594,15 @@ pub fn bridge_feed(
         .map(|v| v.max(1) as usize)
         .unwrap_or(DEFAULT_RING_CAP);
 
+    let (tx, rx) = tokio::sync::mpsc::channel(DELIVERY_CHANNEL_CAP);
     let shared = Arc::new(FeedShared {
         state: Mutex::new(FeedState {
             ring: VecDeque::with_capacity(ring_cap),
+            ring_bytes: 0,
+            kept: 0,
+            catching_up: 0,
+            reader: Reader::Op { read: false },
+            drains: false,
             producer_done: false,
             failed: None,
         }),
@@ -415,11 +611,11 @@ pub fn bridge_feed(
         policy: selector.on_overrun,
         closed: AtomicBool::new(false),
         captured: AtomicU64::new(0),
-        dropped_since_delivery: AtomicU64::new(0),
         overruns: AtomicU64::new(0),
         runtime_overruns: overruns_total,
         delivered_items: AtomicU64::new(0),
         delivered_bytes: AtomicU64::new(0),
+        delivery: tx.downgrade(),
     });
 
     let sink = LiveFeedSink {
@@ -427,8 +623,6 @@ pub fn bridge_feed(
         max_items: selector.stop.max_items,
     };
     let stream_meta = open_device(&selector, sink)?;
-
-    let (tx, rx) = tokio::sync::mpsc::channel(DELIVERY_CHANNEL_CAP);
 
     // The feeder: ring → bounded delivery. Blocking sends give the real
     // backpressure — when the op lags, the feeder blocks, the ring fills,
@@ -442,14 +636,12 @@ pub fn bridge_feed(
     std::thread::spawn(move || {
         let mut last_delivered_pts: Option<u64> = None;
         loop {
-            if let Some(deadline) = deadline {
-                if std::time::Instant::now() >= deadline {
-                    feeder_shared.close();
-                }
-            }
-            let RingItem { item, seq } = {
+            let RingItem { item, seq, dropped_before: dropped } = {
                 let mut state = feeder_shared.state.lock().unwrap();
                 loop {
+                    if deadline.is_some_and(|deadline| std::time::Instant::now() >= deadline) {
+                        feeder_shared.stop(&mut state);
+                    }
                     // An overrun failure preempts remaining ring items: the
                     // feed declared on_overrun=fail, so the loss IS the
                     // outcome — surface it as the stream's terminal error.
@@ -458,15 +650,17 @@ pub fn bridge_feed(
                         let _ = tx.blocking_send(Err(error));
                         return;
                     }
-                    // Closed: no item more is taken; what the ring still
-                    // holds is not delivered, and the stream ends (tx drops).
-                    if feeder_shared.closed.load(Ordering::SeqCst) {
+                    // Closed: no item more is taken, and the stream ends (tx
+                    // drops), unless its reader had not caught up: what the
+                    // ring holds is delivered first.
+                    let closed = feeder_shared.closed.load(Ordering::SeqCst);
+                    if closed && !state.drains {
                         return;
                     }
-                    if let Some(entry) = state.ring.pop_front() {
+                    if let Some(entry) = state.take(feeder_shared.ring_cap) {
                         break entry;
                     }
-                    if state.producer_done {
+                    if closed || state.producer_done {
                         return; // drained + done → stream ends (tx drops)
                     }
                     let (next, _timeout) = feeder_shared
@@ -474,11 +668,6 @@ pub fn bridge_feed(
                         .wait_timeout(state, std::time::Duration::from_millis(50))
                         .unwrap();
                     state = next;
-                    if let Some(deadline) = deadline {
-                        if std::time::Instant::now() >= deadline {
-                            feeder_shared.close();
-                        }
-                    }
                 }
             };
 
@@ -492,9 +681,6 @@ pub fn bridge_feed(
                 "capture_ts_us".to_string(),
                 ciborium::Value::Integer(item.capture_ts_us.into()),
             );
-            let dropped = feeder_shared
-                .dropped_since_delivery
-                .swap(0, Ordering::Relaxed);
             if dropped > 0 {
                 let duration_us = last_delivered_pts
                     .map(|prev| item.pts_us.saturating_sub(prev))
@@ -522,7 +708,7 @@ pub fn bridge_feed(
             {
                 // Consumer gone (handler dropped the stream): close the tap
                 // so the backend stops capturing.
-                feeder_shared.close();
+                feeder_shared.discard();
                 return;
             }
             feeder_shared.delivered_items.fetch_add(1, Ordering::SeqCst);
@@ -1120,42 +1306,209 @@ mod tests {
         );
     }
 
-    // TEST7432: closing a feed ends its stream at once: the items the feeder
-    // took before the close are delivered, in order, and none of those its
-    // ring still held, so every reader of the feed gets the same items.
-    #[tokio::test]
-    async fn test7432_a_closed_feed_delivers_nothing_its_ring_still_holds() {
-        const CAPTURED: u64 = 40;
+    /// A feed of the default device family, and the sink that captures into it.
+    fn feed(selector: &str) -> (LiveFeedSink, OpenedFeed) {
         let mut kept_sink = None;
-        let mut opened = bridge_feed(LiveFeedSelector::default(), Arc::new(AtomicU64::new(0)), |_, sink| {
-            for index in 0..CAPTURED {
-                assert!(sink.push(LiveFeedItem { payload: vec![index as u8], pts_us: index, capture_ts_us: index }));
-            }
-            // The producer goes on: its feed is ended by the close alone.
+        let selector = LiveFeedSelector::parse(selector.as_bytes()).expect("the selector parses");
+        let opened = bridge_feed(selector, Arc::new(AtomicU64::new(0)), |_, sink| {
             kept_sink = Some(sink);
             Ok(None)
         })
         .expect("the feed opens");
-        // The reader is held back: the feeder fills the delivery channel and
-        // waits, the rest of what was captured still in the ring.
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        (kept_sink.expect("the feed was given its sink"), opened)
+    }
+
+    fn capture(sink: &LiveFeedSink, items: std::ops::Range<u64>) {
+        for index in items {
+            let item = LiveFeedItem { payload: index.to_be_bytes().to_vec(), pts_us: index, capture_ts_us: index };
+            assert!(sink.push(item), "the feed closed at item {index}");
+        }
+    }
+
+    fn count_of(meta: &StreamMeta, key: &str) -> u64 {
+        match meta.get(key) {
+            Some(ciborium::Value::Integer(n)) => u64::try_from(*n).expect("a count"),
+            other => panic!("`{key}` is no count: {other:?}"),
+        }
+    }
+
+    /// The items left in the feed, each its `seq` and what its gap says was
+    /// dropped before it.
+    async fn rest_of(opened: &mut OpenedFeed) -> Vec<(u64, u64)> {
+        let mut items = Vec::new();
+        while let Some(item) = opened.rx.recv().await {
+            let meta = item.expect("the feed ends cleanly").1.expect("an item carries its meta");
+            let dropped = match meta.get("gap") {
+                None => 0,
+                Some(ciborium::Value::Map(gap)) => {
+                    let gap = gap.iter().map(|(key, value)| (key.as_text().unwrap().to_string(), value.clone())).collect();
+                    count_of(&gap, "dropped")
+                }
+                Some(other) => panic!("a gap is a map, got {other:?}"),
+            };
+            items.push((count_of(&meta, "seq"), dropped));
+        }
+        items
+    }
+
+    fn without_a_gap(items: std::ops::Range<u64>) -> Vec<(u64, u64)> {
+        items.map(|seq| (seq, 0)).collect()
+    }
+
+    /// Wait until the feeder has taken all it can while nothing reads: the
+    /// delivery channel is full and it holds one item more.
+    async fn until_the_feeder_waits(opened: &OpenedFeed, captured: usize) {
+        let left = captured - (DELIVERY_CHANNEL_CAP + 1);
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while opened.handle.shared.state.lock().unwrap().ring.len() != left {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the feeder fills the delivery channel");
+    }
+
+    /// Capture the feed's first item and read it: its reader has started.
+    async fn started(sink: &LiveFeedSink, opened: &mut OpenedFeed) {
+        capture(sink, 0..1);
+        opened.rx.recv().await.expect("the first item").expect("it is clean");
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while !opened.handle.shared.reader_started(&mut opened.handle.shared.state.lock().unwrap()) {
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .expect("the feed sees that its reader took an item");
+    }
+
+    // TEST7432: stopping a feed whose reader has caught up ends its stream at
+    // once: the items the feeder took before the stop are delivered, in order,
+    // and none of those its ring still held, so every reader of the feed gets
+    // the same items.
+    #[tokio::test]
+    async fn test7432_a_closed_feed_delivers_nothing_its_ring_still_holds() {
+        let (sink, mut opened) = feed("");
+        started(&sink, &mut opened).await;
+        // The reader has started, and lags: the feeder fills the delivery
+        // channel and waits, the rest of what was captured still in the ring.
+        capture(&sink, 1..41);
+        until_the_feeder_waits(&opened, 40).await;
         opened.handle.close();
 
-        let mut delivered: Vec<u8> = Vec::new();
-        while let Some(item) = opened.rx.recv().await {
-            match item.expect("a closed feed ends cleanly").0 {
-                ciborium::Value::Bytes(bytes) => delivered.extend(bytes),
-                other => panic!("a captured item is its bytes, got {other:?}"),
-            }
-        }
-        assert!(
-            delivered.len() <= DELIVERY_CHANNEL_CAP + 1,
-            "only what the feeder took before the close is delivered, got {} of {CAPTURED}",
-            delivered.len()
-        );
-        assert_eq!(delivered, (0..delivered.len() as u8).collect::<Vec<_>>(), "in order from the first");
+        assert_eq!(rest_of(&mut opened).await, without_a_gap(1..2 + DELIVERY_CHANNEL_CAP as u64));
         assert!(opened.handle.is_closed());
-        drop(kept_sink);
+    }
+
+    // TEST7480: stopping a feed whose reader is still starting ends the
+    // capture, and everything captured until then is delivered, in order: who
+    // stops the input wants what was said before the stop. A feed discarded,
+    // as by an abort, delivers nothing its ring still held.
+    #[tokio::test]
+    async fn test7480_a_stop_before_the_reader_starts_delivers_what_was_kept() {
+        const CAPTURED: usize = 200;
+        let late = LiveFeedItem { payload: vec![0], pts_us: 0, capture_ts_us: 0 };
+        let (sink, mut opened) = feed("");
+        capture(&sink, 0..CAPTURED as u64);
+        opened.handle.close();
+        assert!(!sink.push(late), "nothing is captured after the stop");
+        assert_eq!(rest_of(&mut opened).await, without_a_gap(0..CAPTURED as u64));
+
+        let (sink, mut opened) = feed("");
+        capture(&sink, 0..CAPTURED as u64);
+        until_the_feeder_waits(&opened, CAPTURED).await;
+        opened.handle.discard();
+        assert_eq!(rest_of(&mut opened).await, without_a_gap(0..1 + DELIVERY_CHANNEL_CAP as u64));
+    }
+
+    // TEST7481: a feed keeps KEPT_FOR_A_START bytes for a reader that has not
+    // started. Past that nothing it kept is dropped: its ring goes on behind,
+    // dropping its own oldest item and counting it, so a reader that starts
+    // later is given the beginning, one gap, and the present.
+    #[tokio::test]
+    async fn test7481_a_feed_past_its_bound_keeps_the_beginning_and_the_present() {
+        let (sink, mut opened) = feed("");
+        // What the feeder takes from the ring is not in it.
+        let taken = 1 + DELIVERY_CHANNEL_CAP as u64;
+        capture(&sink, 0..taken);
+        until_the_feeder_waits(&opened, taken as usize).await;
+        for index in 0..8 {
+            assert!(sink.push(LiveFeedItem { payload: vec![0; KEPT_FOR_A_START / 8], pts_us: index, capture_ts_us: index }));
+        }
+        assert_eq!(opened.handle.overruns(), 0, "the bound is what it keeps");
+        let kept = taken + 8;
+        let captured = kept + DEFAULT_RING_CAP as u64 + 6;
+        capture(&sink, 0..captured - kept);
+        sink.finish();
+
+        let mut expected = without_a_gap(0..captured);
+        expected.drain(kept as usize..kept as usize + 6);
+        expected[kept as usize].1 = 6;
+        assert_eq!(rest_of(&mut opened).await, expected);
+        assert_eq!(opened.handle.overruns(), 6);
+    }
+
+    // TEST7482: a reader that starts late and is slower than its device is
+    // given all that was kept for it, and from then on the ring alone: the
+    // items it loses are dropped oldest first and counted, none of them one
+    // that was kept.
+    #[tokio::test]
+    async fn test7482_what_was_kept_is_never_dropped_for_a_slow_reader() {
+        const KEPT: u64 = 100;
+        let (sink, mut opened) = feed("");
+        capture(&sink, 0..KEPT);
+        assert!(opened.rx.recv().await.expect("the first item").is_ok());
+        capture(&sink, KEPT..500);
+        sink.finish();
+        let rest = rest_of(&mut opened).await;
+        assert_eq!(rest[..KEPT as usize - 1], without_a_gap(1..KEPT));
+        assert_eq!(rest.last().expect("the present").0, 499);
+        let lost: u64 = rest.iter().map(|(_, dropped)| dropped).sum();
+        assert!(lost > 0, "a reader slower than its device loses items");
+        assert_eq!(rest.len() as u64 + 1 + lost, 500, "every item is delivered or counted");
+        assert_eq!(opened.handle.overruns(), lost);
+    }
+
+    // TEST24725: a feed the host gives to steps keeps everything while a step
+    // that was sent some of it has consumed none, whichever step of the chain
+    // it is, and its overrun policy applies once each has. A chunk that only
+    // continues an item is granted back as it arrives, and says nothing of
+    // what the step consumed.
+    #[tokio::test]
+    async fn test24725_a_feed_keeps_everything_while_a_step_it_reaches_is_starting() {
+        use crate::bifaci::credit::{CreditGate, CreditRouter};
+        use crate::bifaci::frame::MessageId;
+        let (sink, opened) = feed("");
+        let tap = &opened.handle;
+        tap.read_by_steps();
+        let step = || {
+            let gate = Arc::new(CreditGate::new(32));
+            CreditRouter::reading(vec![tap.step()]).register(MessageId::new_uuid(), None, Arc::clone(&gate));
+            gate
+        };
+        let (first, second) = (step(), step());
+
+        // The first step is sent an item of two chunks, and its cartridge
+        // grants the second back as it arrives.
+        assert!(first.try_acquire(1).unwrap());
+        first.continues();
+        assert!(first.try_acquire(1).unwrap());
+        first.grant(1);
+        capture(&sink, 0..200);
+        assert_eq!(tap.overruns(), 0, "the first step has consumed nothing");
+        until_the_feeder_waits(&opened, 200).await;
+
+        // It consumes the item, and what it gives is sent to the second.
+        assert!(second.try_acquire(1).unwrap());
+        first.grant(1);
+        capture(&sink, 200..400);
+        assert_eq!(tap.overruns(), 0, "the second step has consumed nothing");
+
+        // Both have started, and nothing takes from the feed any more.
+        second.grant(1);
+        capture(&sink, 400..400 + DEFAULT_RING_CAP as u64);
+        assert_eq!(tap.overruns(), 0, "the ring holds this much");
+        capture(&sink, 500..510);
+        assert_eq!(tap.overruns(), 10, "and drops what it cannot");
     }
 
     // TEST7448: under on_overrun=fail, the item a full ring refuses is lost
@@ -1164,26 +1517,83 @@ mod tests {
     // stream ends with the FEED_OVERRUN error naming it.
     #[tokio::test]
     async fn test7448_a_feed_that_fails_on_overrun_counts_the_item_it_refused() {
-        let selector = LiveFeedSelector::parse(br#"{"on_overrun":"fail","params":{"ring":2}}"#).expect("the selector parses");
-        let runtime_overruns = Arc::new(AtomicU64::new(0));
-        let mut opened = bridge_feed(selector, Arc::clone(&runtime_overruns), |_, sink| {
-            // The feeder starts once the device is open, so nothing drains
-            // the ring yet: two items fill it and the third is refused.
-            assert!(sink.push(LiveFeedItem { payload: vec![0], pts_us: 0, capture_ts_us: 0 }));
-            assert!(sink.push(LiveFeedItem { payload: vec![1], pts_us: 1, capture_ts_us: 1 }));
-            assert!(!sink.push(LiveFeedItem { payload: vec![2], pts_us: 2, capture_ts_us: 2 }), "a full ring under fail ends the feed");
+        let (sink, mut opened) = feed(r#"{"on_overrun":"fail","params":{"ring":2}}"#);
+        let runtime_overruns = Arc::clone(&opened.handle.shared.runtime_overruns);
+        started(&sink, &mut opened).await;
+        // The reader has started, and lags: what the feeder can take is taken,
+        // two items fill the ring and the next is refused.
+        let mut captured = 1;
+        for _ in 0..=DELIVERY_CHANNEL_CAP {
+            capture(&sink, captured..captured + 1);
+            captured += 1;
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                while !opened.handle.shared.state.lock().unwrap().ring.is_empty() {
+                    tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+                }
+            })
+            .await
+            .expect("the feeder takes it");
+        }
+        capture(&sink, captured..captured + 2);
+        let refused = captured + 2;
+        assert!(
+            !sink.push(LiveFeedItem { payload: vec![2], pts_us: refused, capture_ts_us: refused }),
+            "a full ring under fail ends the feed"
+        );
+
+        let mut delivered = 1;
+        let error = loop {
+            match opened.rx.recv().await.expect("the feed ends with its error") {
+                Ok(_) => delivered += 1,
+                Err(error) => break error.to_string(),
+            }
+        };
+        assert!(error.contains("FEED_OVERRUN") && error.contains(&format!("seq={refused}")), "{error}");
+        assert!(opened.rx.recv().await.is_none(), "nothing follows the error");
+        assert_eq!(delivered, captured, "what the feeder took is delivered");
+
+        let tally = opened.handle.clone().of_source(MEDIA_LIVE_SYNTHETIC, None).tally().expect("a bound handle tallies");
+        assert_eq!((tally.items, tally.overruns), (captured, 1), "the refused item is the one lost");
+        assert_eq!(opened.handle.overruns(), 1);
+        assert_eq!(runtime_overruns.load(Ordering::SeqCst), 1, "the runtime-wide counter counts it too");
+    }
+
+    // TEST7479: a feed whose reader starts late loses nothing: everything
+    // captured before the reader took its first item is delivered, in order
+    // from the first, with no gap and no overrun counted.
+    #[tokio::test]
+    async fn test7479_a_feed_keeps_everything_until_its_reader_starts() {
+        // A microphone's items, 10 ms each: 5 s of them before the reader
+        // starts and 1 s after.
+        const CAPTURED: u64 = 600;
+        let mut opened = bridge_feed(LiveFeedSelector::default(), Arc::new(AtomicU64::new(0)), |_, sink| {
+            std::thread::spawn(move || {
+                for index in 0..CAPTURED {
+                    let item = LiveFeedItem {
+                        payload: index.to_be_bytes().to_vec(),
+                        pts_us: index * 10_000,
+                        capture_ts_us: index,
+                    };
+                    assert!(sink.push(item), "the feed closed at item {index}");
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                sink.finish();
+            });
             Ok(None)
         })
         .expect("the feed opens");
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
 
-        let ended = opened.rx.recv().await.expect("the feed ends with its error");
-        let error = ended.expect_err("the overrun ends the feed as an error").to_string();
-        assert!(error.contains("FEED_OVERRUN") && error.contains("seq=2"), "{error}");
-        assert!(opened.rx.recv().await.is_none(), "nothing follows the error");
-
-        let tally = opened.handle.clone().of_source(MEDIA_LIVE_SYNTHETIC, None).tally().expect("a bound handle tallies");
-        assert_eq!((tally.items, tally.bytes, tally.overruns), (0, 0, 1), "the refused item is the one lost");
-        assert_eq!(opened.handle.overruns(), 1);
-        assert_eq!(runtime_overruns.load(Ordering::SeqCst), 1, "the runtime-wide counter counts it too");
+        let mut delivered: Vec<u64> = Vec::new();
+        while let Some(item) = opened.rx.recv().await {
+            let (value, meta) = item.expect("the feed ends cleanly");
+            let ciborium::Value::Bytes(bytes) = value else {
+                panic!("a captured item is its bytes, got {value:?}");
+            };
+            assert!(!meta.expect("an item carries its meta").contains_key("gap"), "nothing is lost before an item");
+            delivered.push(u64::from_be_bytes(bytes.try_into().expect("an index")));
+        }
+        assert_eq!(delivered, (0..CAPTURED).collect::<Vec<_>>());
+        assert_eq!(opened.handle.overruns(), 0);
     }
 }

@@ -2637,6 +2637,7 @@ impl Run {
             });
         }
         let source_nodes: Vec<String> = sources.iter().map(|source| source.node.clone()).collect();
+        let feeds: Vec<_> = item_sources.iter().filter_map(|source| source.feed_handle.clone()).collect();
         let mut zip = ZippedSources::new(token_id.clone(), source_nodes, item_sources)
             .map_err(&at_step)?;
         let known_total = zip.known_total();
@@ -2672,8 +2673,13 @@ impl Run {
         };
         let stall_tracker = outer
             .as_ref()
-            .map(|outer| outer.stall_tracker.clone())
-            .unwrap_or_else(|| Arc::new(PipelineProgressTracker::new()));
+            .map(|outer| {
+                // A map inside another's body is dispatched by a run that is
+                // already under way.
+                feeds.iter().for_each(|feed| feed.read());
+                outer.stall_tracker.clone()
+            })
+            .unwrap_or_else(|| Arc::new(PipelineProgressTracker::over_feeds(feeds)));
         let mut stall_warning_logged = false;
 
         // What every run of the body reads from outside the map: the same
@@ -3416,6 +3422,7 @@ fn region_source_from_live(
     keep: Option<std::path::PathBuf>,
 ) -> RegionItemSource {
     let handle = opened.handle.clone();
+    handle.read_by_steps();
     let mut feed_rx = opened.rx;
     let (tx, rx) = tokio::sync::mpsc::channel(REGION_SOURCE_CHANNEL_CAP);
     tokio::spawn(async move {

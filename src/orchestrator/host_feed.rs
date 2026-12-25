@@ -329,7 +329,7 @@ impl Drop for HostFeedInner {
     /// The run let the feed go: its device is released, and a feed no reader
     /// took says how it ended.
     fn drop(&mut self) {
-        self.end.handle.close();
+        self.end.handle.discard();
         self.end.end();
     }
 }
@@ -349,7 +349,7 @@ pub struct FeedEndGuard(FeedEnd);
 
 impl Drop for FeedEndGuard {
     fn drop(&mut self) {
-        self.0.handle.close();
+        self.0.handle.discard();
         self.0.end();
     }
 }
@@ -413,6 +413,7 @@ impl HostFeed {
                 }
             })?;
         opened.handle = opened.handle.clone().of_source(reference_urn, opened.stream_meta.as_ref());
+        opened.handle.read_by_steps();
         let end = FeedEnd {
             handle: opened.handle.clone(),
             report: Arc::new(Mutex::new(Some(ended))),
@@ -448,7 +449,7 @@ impl HostFeed {
     /// let go, so its reader is given an ended feed with no item. A feed a
     /// reader already took is stopped by closing its tap, as any stop does.
     pub(crate) fn stop_unread(&self) {
-        self.inner.end.handle.close();
+        self.inner.end.handle.discard();
         let mut slot = self.inner.feed.lock().expect("a host feed's slot");
         if let Some(feed) = slot.as_mut() {
             let (_, ended) = tokio::sync::mpsc::channel(1);

@@ -7397,7 +7397,7 @@ impl CartridgeRuntime {
                     // provider hasn't observed as ended yet, and forget them.
                     if let Some(handles) = live_feed_handles_by_rid.remove(&rid) {
                         for handle in handles.lock().unwrap().iter() {
-                            handle.close();
+                            handle.discard();
                         }
                     }
                     terminal_claims.remove(&rid);
@@ -7727,7 +7727,7 @@ impl CartridgeRuntime {
                     // ending with ERR.
                     if let Some(handles) = live_feed_handles_by_rid.remove(&target_rid) {
                         for handle in handles.lock().unwrap().iter() {
-                            handle.close();
+                            handle.discard();
                         }
                     }
 
@@ -9807,17 +9807,20 @@ mod tests {
         send_live_reference(
             &raw_tx,
             &rid,
-            r#"{"params":{"items":50,"interval_ms":0,"item_bytes":4,"ring":2}}"#,
+            r#"{"params":{"items":50,"interval_ms":2,"item_bytes":4,"ring":2}}"#,
         );
         drop(raw_tx);
 
         let mut package = demux_multi_stream(raw_rx, None, Some(ctx), None);
         let mut stream = package.recv().await.unwrap().unwrap();
-        // Lag: let the producer flood to completion before consuming — the
-        // bounded delivery channel + tiny ring force capture-edge drops.
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        // Start, then lag: the producer captures the rest before anything more
+        // is consumed — the bounded delivery channel + tiny ring force
+        // capture-edge drops.
+        let first = stream.recv().await.expect("the first item").expect("it is clean");
+        assert!(!first.1.expect("it carries its meta").contains_key("gap"), "nothing was lost before it");
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
 
-        let mut delivered = 0u64;
+        let mut delivered = 1u64;
         let mut dropped_via_gaps = 0u64;
         let mut last_seq: Option<u64> = None;
         while let Some(item) = stream.recv().await {
@@ -9869,13 +9872,15 @@ mod tests {
         send_live_reference(
             &raw_tx,
             &rid,
-            r#"{"on_overrun":"fail","params":{"items":50,"interval_ms":0,"item_bytes":4,"ring":2}}"#,
+            r#"{"on_overrun":"fail","params":{"items":50,"interval_ms":2,"item_bytes":4,"ring":2}}"#,
         );
         drop(raw_tx);
 
         let mut package = demux_multi_stream(raw_rx, None, Some(ctx), None);
         let mut stream = package.recv().await.unwrap().unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        // Start, then lag.
+        stream.recv().await.expect("the first item").expect("it is clean");
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
 
         let mut saw_overrun_error = false;
         while let Some(item) = stream.recv().await {

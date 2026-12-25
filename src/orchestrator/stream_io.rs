@@ -673,6 +673,8 @@ impl ActivityTimer {
 pub struct PipelineProgressTracker {
     epoch: Instant,
     last_progress_ms: AtomicU64,
+    /// The live feeds a map iterates, until a step of its body answers.
+    unread: Vec<crate::bifaci::live_feed::LiveFeedHandle>,
 }
 
 impl Default for PipelineProgressTracker {
@@ -687,13 +689,21 @@ impl PipelineProgressTracker {
         Self {
             epoch,
             last_progress_ms: AtomicU64::new(epoch.elapsed().as_millis() as u64),
+            unread: Vec::new(),
         }
+    }
+
+    /// The tracker of a map over `feeds`: the map's reading of them has
+    /// started once a step of its body answers, which is the first progress.
+    pub(crate) fn over_feeds(feeds: Vec<crate::bifaci::live_feed::LiveFeedHandle>) -> Self {
+        Self { unread: feeds, ..Self::new() }
     }
 
     /// Record that progress was observed.
     pub fn touch(&self) {
         self.last_progress_ms
             .store(self.epoch.elapsed().as_millis() as u64, Ordering::Relaxed);
+        self.unread.iter().for_each(|feed| feed.read());
     }
 
     /// Check if the stall timeout has been exceeded.
@@ -1326,6 +1336,10 @@ pub async fn send_feed_stream(
         })?),
     };
     let stream_meta = feed.feed.stream_meta.clone();
+    if !live {
+        // The spool below is what reads the feed, and it has started.
+        feed.feed.handle.read();
+    }
 
     // Whole: the items wait in a spool of their own until the feed ends.
     let whole = if live {
@@ -1372,8 +1386,11 @@ pub async fn send_feed_stream(
         credit: Option<&crate::bifaci::credit::CreditGate>,
     ) -> Result<(), StreamIoError> {
         let mut meta = meta;
-        for fragment in item_fragments(item, max_chunk)? {
+        for (index, fragment) in item_fragments(item, max_chunk)?.into_iter().enumerate() {
             if let Some(gate) = credit {
+                if index > 0 {
+                    gate.continues();
+                }
                 gate.acquire(1).await.map_err(|e| StreamIoError::Transport(e.to_string()))?;
             }
             let checksum = Frame::compute_checksum(fragment);

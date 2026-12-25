@@ -3535,6 +3535,15 @@ async fn run_step_chain(
     let mut invocations: Vec<(MessageId, mpsc::UnboundedReceiver<Frame>, String)> =
         Vec::with_capacity(n);
     let mut credit_routers: Vec<crate::bifaci::credit::CreditRouter> = Vec::with_capacity(n);
+    // The taps of the device feeds the host streams to the head: a failed
+    // chain closes them, so the sender ends with the chain however the feed
+    // is read, and the device is released. What they give reaches every step of
+    // the chain, so each keeps what it captures while a step of it starts.
+    let head_feed_taps: Vec<crate::bifaci::live_feed::LiveFeedHandle> = chain[0]
+        .source_nodes()
+        .filter_map(|node| ctx.node_feed().get(node))
+        .map(|input| input.feed.handle().clone())
+        .collect();
     for step in chain {
         let cap_urn = &step.cap_urn;
         // A freshly attached cartridge host's cartridge is started and checked
@@ -3571,7 +3580,9 @@ async fn run_step_chain(
             obs.record(&rid, &step.token_id);
         }
         invocations.push((rid, rx, cap_urn.clone()));
-        credit_routers.push(crate::bifaci::credit::CreditRouter::new());
+        credit_routers.push(crate::bifaci::credit::CreditRouter::reading(
+            head_feed_taps.iter().map(|tap| tap.step()).collect(),
+        ));
     }
 
     // The chain HEAD is FEED-BEARING when any of its inputs is a live
@@ -3607,15 +3618,6 @@ async fn run_step_chain(
     // moment the originating failure is known (design: teardown before join).
     let (chain_fault_tx, mut chain_fault_rx) =
         mpsc::unbounded_channel::<(usize, ExecutionError)>();
-
-    // The taps of the device feeds the host streams to the head: a failed
-    // chain closes them, so the sender ends with the chain however the feed
-    // is read, and the device is released.
-    let head_feed_taps: Vec<crate::bifaci::live_feed::LiveFeedHandle> = chain[0]
-        .source_nodes()
-        .filter_map(|node| ctx.node_feed().get(node))
-        .map(|input| input.feed.handle().clone())
-        .collect();
 
     // ── Step 3: Feed the first step's input CONCURRENTLY (L15) ──
     let send_task = {
@@ -3985,7 +3987,7 @@ async fn run_step_chain(
     if let Err(e) = &collect_result {
         teardown(e).await;
         for tap in &head_feed_taps {
-            tap.close();
+            tap.discard();
         }
     }
 

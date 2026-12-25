@@ -89,6 +89,8 @@ const SEND: &str = r#"cap:in="media:enc=utf8";send-to-socket;out="media:void""#;
 /// streams it, `record` reads it whole, `single` takes one value of it.
 const FRAMES: &str = "media:feed-frames";
 const LISTEN: &str = r#"cap:in="media:feed-frames";listen;out="media:enc=utf8;listen-out""#;
+/// Streams the feed's frames on, frame by frame.
+const RELAY: &str = r#"cap:in="media:feed-frames";relay;out="media:feed-frames;relayed""#;
 const RECORD: &str = r#"cap:in="media:feed-frames";record;out="media:enc=utf8;record-out""#;
 const SINGLE: &str = r#"cap:in="media:feed-frames";single;out="media:enc=utf8;single-out""#;
 
@@ -3084,6 +3086,96 @@ impl crate::bifaci::in_process_host::FrameHandler for Counting {
     }
 }
 
+/// Grants the sender of `chunk` one credit for having consumed it.
+fn consumed(chunk: &crate::Frame, output: &crate::bifaci::in_process_host::ResponseWriter) {
+    output.send(crate::Frame::credit(
+        chunk.id.clone(),
+        chunk.stream_id.clone(),
+        1,
+        crate::bifaci::frame::CreditDirection::Request,
+    ));
+}
+
+/// What [`Counting`] does, starting only after `delay`, as a cartridge that is
+/// not running yet does, and granting credit for each chunk it consumes.
+#[derive(Debug)]
+struct Late {
+    heard: Arc<Mutex<Heard>>,
+    delay: Duration,
+    window: Arc<tokio::sync::Semaphore>,
+}
+
+#[async_trait]
+impl crate::bifaci::in_process_host::FrameHandler for Late {
+    async fn handle_request(
+        &self,
+        _cap_urn: &str,
+        mut input: tokio::sync::mpsc::UnboundedReceiver<crate::Frame>,
+        output: crate::bifaci::in_process_host::ResponseWriter,
+        _peer: Arc<dyn crate::PeerInvoker>,
+        _network: crate::bifaci::policy::NetworkAccess,
+    ) {
+        use crate::bifaci::frame::FrameType;
+        tokio::time::sleep(self.delay).await;
+        while let Some(frame) = input.recv().await {
+            match frame.frame_type {
+                FrameType::Chunk => {
+                    self.heard.lock().unwrap().chunks.push(frame.meta.clone());
+                    self.window.add_permits(1);
+                    consumed(&frame, &output);
+                }
+                FrameType::End => break,
+                _ => {}
+            }
+        }
+        output.emit_response(None, b"heard");
+    }
+}
+
+/// Sends each chunk of its input on, waiting for `window` as a cartridge waits
+/// for credit, and consumes the next only once it has.
+#[derive(Debug)]
+struct Relaying {
+    window: Arc<tokio::sync::Semaphore>,
+}
+
+#[async_trait]
+impl crate::bifaci::in_process_host::FrameHandler for Relaying {
+    async fn handle_request(
+        &self,
+        _cap_urn: &str,
+        mut input: tokio::sync::mpsc::UnboundedReceiver<crate::Frame>,
+        output: crate::bifaci::in_process_host::ResponseWriter,
+        _peer: Arc<dyn crate::PeerInvoker>,
+        _network: crate::bifaci::policy::NetworkAccess,
+    ) {
+        use crate::bifaci::frame::FrameType;
+        let id = || crate::MessageId::Uint(0);
+        let mut chunks = 0;
+        while let Some(mut frame) = input.recv().await {
+            match frame.frame_type {
+                FrameType::StreamStart => output.send(crate::Frame::stream_start_unbounded(
+                    id(),
+                    "relayed".to_string(),
+                    "media:feed-frames;relayed".to_string(),
+                    Some(true),
+                )),
+                FrameType::Chunk => {
+                    self.window.acquire().await.unwrap().forget();
+                    consumed(&frame, &output);
+                    frame.stream_id = Some("relayed".to_string());
+                    output.send(frame);
+                    chunks += 1;
+                }
+                FrameType::End => break,
+                _ => {}
+            }
+        }
+        output.send(crate::Frame::stream_end(id(), "relayed".to_string(), chunks));
+        output.send(crate::Frame::end_ok(id(), None));
+    }
+}
+
 /// Fails its request at once, reading nothing of its input.
 #[derive(Debug)]
 struct Refusing;
@@ -3117,23 +3209,44 @@ impl Fed {
         Self::with_record(heard.clone(), Arc::new(Counting(heard))).await
     }
 
+    /// One whose `listen` starts after `delay`, fed by a `relay` that sends it
+    /// no more than one credit window ahead of what it consumed.
+    async fn with_late_listen(heard: Arc<Mutex<Heard>>, delay: Duration) -> Arc<Self> {
+        let window = Arc::new(tokio::sync::Semaphore::new(crate::bifaci::frame::DEFAULT_INITIAL_CREDIT as usize));
+        let listen = Late { heard: heard.clone(), delay, window: window.clone() };
+        Self::with(Arc::new(listen), Arc::new(Counting(heard)), Arc::new(Relaying { window })).await
+    }
+
     /// One whose `record` is `record`.
     async fn with_record(
         heard: Arc<Mutex<Heard>>,
         record: Arc<dyn crate::bifaci::in_process_host::FrameHandler>,
     ) -> Arc<Self> {
+        let window = Arc::new(tokio::sync::Semaphore::new(crate::bifaci::frame::DEFAULT_INITIAL_CREDIT as usize));
+        Self::with(Arc::new(Counting(heard)), record, Arc::new(Relaying { window })).await
+    }
+
+    async fn with(
+        listen: Arc<dyn crate::bifaci::in_process_host::FrameHandler>,
+        record: Arc<dyn crate::bifaci::in_process_host::FrameHandler>,
+        relay: Arc<dyn crate::bifaci::in_process_host::FrameHandler>,
+    ) -> Arc<Self> {
         use crate::bifaci::io::{FrameReader, FrameWriter};
         use crate::bifaci::local_socket::UnixStream;
         use tokio::io::{BufReader, BufWriter};
-        let caps = vec![frames_cap(LISTEN, "listen", true, true), frames_cap(RECORD, "record", true, false)];
+        let mut relay_cap = frames_cap(RELAY, "relay", true, true);
+        relay_cap.outputs[0].is_sequence = true;
+        relay_cap.outputs[0].streaming = true;
+        let caps = vec![frames_cap(LISTEN, "listen", true, true), frames_cap(RECORD, "record", true, false), relay_cap];
         let registry = FabricRegistry::new_for_test();
         registry.add_caps_to_cache(caps.clone()).expect("the registry cache holds the feed caps");
         let registry = Arc::new(registry);
         let host = crate::bifaci::in_process_host::InProcessCartridgeHost::new(
             crate::bifaci::in_process_host::InProcessHostIdentity::for_test("feeds"),
             vec![
-                ("listen".to_string(), vec![caps[0].clone()], Arc::new(Counting(heard.clone())) as _),
+                ("listen".to_string(), vec![caps[0].clone()], listen),
                 ("record".to_string(), vec![caps[1].clone()], record),
+                ("relay".to_string(), vec![caps[2].clone()], relay),
             ],
         );
         let (host_sock, slave_local_sock) = UnixStream::pair().unwrap();
@@ -3211,7 +3324,7 @@ impl EngineRuntime for Fed {
 /// Run `[feed -> <op> -> out]` on `runtime`, given the synthetic device feed
 /// with `selector`: the run's result and the node its output is at.
 async fn run_fed(runtime: Arc<Fed>, op: &str, selector: &str) -> (Result<PipelineResult, ExecutionError>, String) {
-    let notation = format!("[listen {LISTEN}][record {RECORD}][feed -> {op} -> out]");
+    let notation = format!("[listen {LISTEN}][record {RECORD}][relay {RELAY}][feed -> {op} -> out]");
     let (machine, names) = parse_machine_with_node_names_async(&notation, &runtime.registry).await.unwrap();
     let strand = &machine.strands()[0];
     let names: HashMap<String, NodeId> = names[0].clone();
@@ -3340,4 +3453,56 @@ async fn test7455_a_failed_step_closes_the_device_feed_it_was_streamed() {
     let taps = runtime.taps.lock().unwrap().clone();
     assert_eq!(taps.len(), 1);
     assert!(taps[0].is_closed(), "the device feed was closed with the chain");
+}
+
+// TEST24726: a device feed loses nothing while the steps it reaches start: in
+// a machine of two steps whose second starts two seconds late, longer than the
+// ring and the credit windows between them hold, every item captured from the
+// first on reaches the second, in order and with no gap.
+#[tokio::test]
+async fn test24726_a_feed_loses_nothing_while_a_later_step_starts() {
+    const CAPTURED: u64 = 400;
+    let heard = Arc::new(Mutex::new(Heard::default()));
+    let runtime = Fed::with_late_listen(heard.clone(), Duration::from_secs(2)).await;
+    let selector = format!(r#"{{"params":{{"items":{CAPTURED},"interval_ms":4,"item_bytes":8}}}}"#);
+    let (result, _) = tokio::time::timeout(Duration::from_secs(30), run_fed(runtime.clone(), "relay -> frames][frames -> listen", &selector))
+        .await
+        .expect("the run ends");
+    result.expect("the run completes");
+    let seqs: Vec<u64> = heard
+        .lock()
+        .unwrap()
+        .chunks
+        .iter()
+        .map(|meta| {
+            let meta = meta.as_ref().expect("every item carries its meta");
+            assert!(!meta.contains_key("gap"), "nothing is lost before an item: {meta:?}");
+            meta_count(meta, "seq").expect("every item carries its seq")
+        })
+        .collect();
+    assert_eq!(seqs, (0..CAPTURED).collect::<Vec<_>>());
+    assert_eq!(runtime.taps.lock().unwrap()[0].overruns(), 0);
+}
+
+// TEST24727: a device feed a map iterates loses nothing while the map's body
+// starts: every item captured before the first run of the body answered is run
+// on, beyond what the runs in flight, the ring and the channels between hold.
+#[tokio::test]
+async fn test24727_a_feed_loses_nothing_while_a_maps_body_starts() {
+    const CAPTURED: usize = 400;
+    let built = build("[frames -> upper -> out]", &["frames"]).await;
+    let runtime = Scripted::new();
+    runtime.on("upper", |call| {
+        let first = call.body.as_ref().is_some_and(|body| body.body_index < REGION_BODY_MAX_IN_FLIGHT);
+        let mut reply = value("done".to_string());
+        reply.after = if first { Duration::from_millis(1500) } else { Duration::ZERO };
+        reply
+    });
+    let selector = format!(r#"{{"params":{{"items":{CAPTURED},"interval_ms":2,"item_bytes":8}}}}"#);
+    let (result, notes) =
+        run_feed(&built, &runtime, "frames", selector.as_bytes(), Arc::new(RunControl::new())).await;
+    let result = result.expect("the map runs over the feed");
+    assert_eq!(produced(&result, &built, "out").0.len(), CAPTURED);
+    let ends = feed_ends(&notes);
+    assert_eq!((ends[0].1.items, ends[0].1.overruns), (CAPTURED as u64, 0));
 }

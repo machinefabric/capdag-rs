@@ -21,6 +21,7 @@
 //! grants never block.
 
 use crate::bifaci::frame::{Frame, FrameType, MessageId};
+use crate::bifaci::live_feed::StepReading;
 use crate::formal::bifaci::credit as model;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -73,6 +74,20 @@ impl std::error::Error for CreditClosed {}
 pub struct CreditGate {
     state: Mutex<model::Gate>,
     notify: Notify,
+    /// The live feeds whose data this gate lets through to a step, and what
+    /// its grants say of the step's reading.
+    reading: Mutex<Reading>,
+}
+
+/// What a gate tells the live feeds behind it ([`StepReading`]).
+#[derive(Default)]
+struct Reading {
+    feeds: Vec<Arc<StepReading>>,
+    /// The chunks sent that only continue an item, and the credit granted. The
+    /// receiving end grants a continuing chunk back as it arrives, consumed or
+    /// not, so the step has consumed something once more was granted than that.
+    continuing: u64,
+    granted: u64,
 }
 
 impl CreditGate {
@@ -80,7 +95,13 @@ impl CreditGate {
         Self {
             state: Mutex::new(model::gate::opened(nat(initial_credit))),
             notify: Notify::new(),
+            reading: Mutex::default(),
         }
+    }
+
+    /// The next chunk sent only continues an item already begun.
+    pub fn continues(&self) {
+        self.reading.lock().unwrap_or_else(|e| e.into_inner()).continuing += 1;
     }
 
     /// Acquire `n` credits, waiting if the window is exhausted.
@@ -113,6 +134,10 @@ impl CreditGate {
         match model::gate::acquire(gate.clone(), nat(n)) {
             model::Acquire::Acquired { gate: after } => {
                 *gate = after;
+                drop(gate);
+                for feed in &self.reading.lock().unwrap_or_else(|e| e.into_inner()).feeds {
+                    feed.sent();
+                }
                 Ok(true)
             }
             model::Acquire::Wait => Ok(false),
@@ -139,6 +164,13 @@ impl CreditGate {
             let mut gate = self.state.lock().unwrap_or_else(|e| e.into_inner());
             *gate = model::gate::grant(gate.clone(), nat(n));
         }
+        {
+            let mut reading = self.reading.lock().unwrap_or_else(|e| e.into_inner());
+            reading.granted += n;
+            if reading.granted > reading.continuing {
+                reading.feeds.iter().for_each(|feed| feed.consumed());
+            }
+        }
         self.notify.notify_waiters();
     }
 
@@ -148,6 +180,10 @@ impl CreditGate {
         {
             let mut gate = self.state.lock().unwrap_or_else(|e| e.into_inner());
             *gate = model::gate::close(gate.clone(), reason.to_string());
+        }
+        // The step ended: it is not one that is still to start.
+        for feed in &self.reading.lock().unwrap_or_else(|e| e.into_inner()).feeds {
+            feed.consumed();
         }
         self.notify.notify_waiters();
     }
@@ -256,6 +292,9 @@ impl CreditWindow {
 #[derive(Clone, Default)]
 pub struct CreditRouter {
     gates: Arc<Mutex<HashMap<(MessageId, Option<String>), Arc<CreditGate>>>>,
+    /// The step's reading of each live feed whose data reaches it: every gate
+    /// registered here tells them what the step was sent and consumed.
+    feeds: Vec<Arc<StepReading>>,
 }
 
 impl CreditRouter {
@@ -263,8 +302,14 @@ impl CreditRouter {
         Self::default()
     }
 
+    /// The router of a step that `feeds`' data reaches.
+    pub(crate) fn reading(feeds: Vec<Arc<StepReading>>) -> Self {
+        Self { feeds, ..Self::default() }
+    }
+
     /// Register a gate for a stream a local sender is about to write.
     pub fn register(&self, rid: MessageId, stream_id: Option<String>, gate: Arc<CreditGate>) {
+        gate.reading.lock().unwrap_or_else(|e| e.into_inner()).feeds.clone_from(&self.feeds);
         self.gates
             .lock()
             .unwrap_or_else(|e| e.into_inner())
