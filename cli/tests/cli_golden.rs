@@ -469,7 +469,7 @@ static CASES: &[Case] = &[
     Case::pipes("run_option_unknown", &["run", "[doc -> shout -> loud]", "in.txt", "--arg", "fail-on=x", DEV, CARTRIDGE]),
     Case::pipes("explain_inline", &["run", "[doc -> shout -> loud]", "--explain"]),
     Case::pipes("run_unknown_flag", &["run", "[doc -> shout -> loud]", "in.txt", "--loudness", "9", DEV, CARTRIDGE]),
-    Case::pipes("run_unknown_step", &["run", "[doc -> shuot -> loud]", "in.txt"]),
+    Case::pipes("run_unknown_step", &["run", "[doc -> shuot -> loud]", "in.txt", DEV, CARTRIDGE]),
     Case::pipes("run_missing_machine_file", &["run", "absent.machine", "in.txt"]),
     // A machine written without its brackets, as a pipe gives it data.
     Case {
@@ -653,6 +653,11 @@ const OFFERED_PAST: &[&str] = &[
 
 /// The cases whose refusal offers lines to type, each of which runs.
 const OFFERED: &[&str] = &[
+    "unknown_command",
+    "unknown_word",
+    "run_unknown_step",
+    "explain_unknown_cap",
+    "info_unknown",
     "info_near",
     "info_file",
     "run_input_unread",

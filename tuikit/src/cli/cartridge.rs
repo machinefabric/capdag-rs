@@ -42,7 +42,7 @@ pub enum Command {
 pub fn placeholder(command: &Command) -> f::Command {
     match command {
         Command::List => f::Command::CartridgeList,
-        Command::Install { .. } => f::Command::CartridgeInstall { target: f::InstallTarget::Unknown },
+        Command::Install { .. } => f::Command::CartridgeInstall { target: f::InstallTarget::Unknown { near: false } },
         Command::Remove { .. } => f::Command::CartridgeRemove { installed: false, near: false },
     }
 }
@@ -183,7 +183,9 @@ enum Target {
     /// provides (`cap`): there is nothing to install.
     Bundled { cap: Option<String>, provider: capdag::orchestrator::executor::BundledProvider },
     Capability { alias: String, providers: Vec<String> },
-    Unknown,
+    /// Nothing of that name: the names a typo away that can be installed, or
+    /// are bundled already.
+    Unknown { near: Vec<String> },
 }
 
 async fn install(ctx: &Ctx, name: &str) -> CliResult<Exit> {
@@ -198,7 +200,10 @@ async fn install(ctx: &Ctx, name: &str) -> CliResult<Exit> {
             if !name.contains(':') && store.has(name).await {
                 Target::Cartridge(name.to_string())
             } else {
-                cap_target(ctx, store.as_ref(), name).await?
+                match cap_target(ctx, store.as_ref(), name).await? {
+                    Some(target) => target,
+                    None => Target::Unknown { near: near_names(ctx, store.as_ref(), name).await? },
+                }
             }
         }
     };
@@ -212,7 +217,7 @@ async fn install(ctx: &Ctx, name: &str) -> CliResult<Exit> {
                 _ => f::Choices::Many,
             },
         },
-        Target::Unknown => f::InstallTarget::Unknown,
+        Target::Unknown { near } => f::InstallTarget::Unknown { near: !near.is_empty() },
     };
     let verdict = ctx.decide(f::Command::CartridgeInstall { target: modelled }, false);
     let cartridge_id = match (&verdict, &target) {
@@ -252,12 +257,14 @@ async fn install(ctx: &Ctx, name: &str) -> CliResult<Exit> {
         (f::CliVerdict::Is { v: f::Verdict::Nothing { .. } }, Target::Capability { alias, .. }) => {
             return Err(super::say::with_exit(CliError::failed(format!("no cartridge in the registry provides {alias}")), &verdict))
         }
-        (f::CliVerdict::Refused { r: r @ f::CliRefusal::NoSuchName { .. } }, _) => {
-            return Err(super::say::with_exit(
-                CliError::usage(format!("'{name}': {}", f::says(r)))
-                    .hint("see the cartridges with: capdag cartridge list; find a capability with: capdag caps"),
-                &verdict,
-            ))
+        (f::CliVerdict::Refused { r: r @ f::CliRefusal::NoSuchName { cues } }, Target::Unknown { near }) => {
+            let error = CliError::usage(format!("'{name}': {}", f::says(r)));
+            let error = if cues.0.contains(&f::InfoCue::Near) {
+                error.hint(super::did_you_mean(ctx, name, near))
+            } else {
+                error.hint("see the cartridges with: capdag cartridge list; find a capability with: capdag caps")
+            };
+            return Err(super::say::with_exit(error, &verdict));
         }
         (other, _) => return Err(super::ends(other).expect("a verdict other than answers ends the command")),
     };
@@ -283,22 +290,43 @@ async fn bundled_by_id(ctx: &Ctx, id: &str) -> CliResult<Option<capdag::orchestr
 }
 
 /// What a name that is no cartridge id is: a cap a bundled cartridge
-/// provides, a cap the registry's cartridges provide, or nothing of that name.
-async fn cap_target(ctx: &Ctx, store: &dyn CartridgeStore, name: &str) -> CliResult<Target> {
+/// provides, a cap the registry's cartridges provide, or `None`: nothing of
+/// that name.
+async fn cap_target(ctx: &Ctx, store: &dyn CartridgeStore, name: &str) -> CliResult<Option<Target>> {
     let registry = ctx.registry().await?;
     match registry.get_cap(name).await {
         Ok(cap) => {
             let alias = names::cap(&registry, &cap)?;
-            Ok(match bundled_providers(ctx, &cap.urn).await?.into_iter().next() {
+            Ok(Some(match bundled_providers(ctx, &cap.urn).await?.into_iter().next() {
                 Some(provider) => Target::Bundled { cap: Some(alias), provider },
                 None => Target::Capability { alias, providers: store.providers_of(&cap.urn.to_string()).await },
-            })
+            }))
         }
         Err(e) => {
             super::ctx::nothing_by_that_name(e)?;
-            Ok(Target::Unknown)
+            Ok(None)
         }
     }
+}
+
+/// What `name`, which is nothing `capdag cartridge install` knows, is a typo
+/// of: a cartridge of the registry or the bundle, by its id, or a capability
+/// one of them provides. A capability no cartridge provides is not offered:
+/// there would be nothing to install.
+async fn near_names(ctx: &Ctx, store: &dyn CartridgeStore, name: &str) -> CliResult<Vec<String>> {
+    let mut known = store.ids().await;
+    known.extend(bundled(ctx).await?.into_iter().filter_map(|cartridge| cartridge.identity.map(|(id, _, _)| id)));
+    for alias in ctx.registry().await?.alias_names().map_err(ctx::registry_failure)? {
+        if super::line::typos_of(name, [alias.as_str()]).is_empty() {
+            continue;
+        }
+        match cap_target(ctx, store, &alias).await? {
+            Some(Target::Bundled { .. }) => known.push(alias),
+            Some(Target::Capability { providers, .. }) if !providers.is_empty() => known.push(alias),
+            _ => {}
+        }
+    }
+    Ok(super::line::typos_of(name, known.iter().map(String::as_str)))
 }
 
 fn provider_question(alias: &str) -> Question {
@@ -360,10 +388,7 @@ async fn remove(ctx: &Ctx, id: &str) -> CliResult<Exit> {
             error = error.context(format!("{id} is bundled with capdag, and a bundled cartridge cannot be removed"));
         }
         if *typo {
-            let typed = super::Retyped::of(&ctx.argv);
-            let fixes: Vec<String> =
-                near.iter().map(|have| format!("did you mean {have}: {}", typed.clone().replacing(id, have).line())).collect();
-            error = error.hint(fixes.join("; or "));
+            error = error.hint(super::did_you_mean(ctx, id, &near));
         }
         return Err(super::say::with_exit(error, &verdict));
     }

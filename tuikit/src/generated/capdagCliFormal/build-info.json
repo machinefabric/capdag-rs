@@ -23,8 +23,8 @@
     "<package:lungo>/Lungo/Spec/State.lean": "a5a5aa8ccb208f06dd45005e5740c4e7096b1a7f8d484f6cc19d4835e816979e",
     "<package:lungo>/Lungo/Trace.lean": "f6f0735df8f533ef42e71cc5f5be73462fcac902c38f56f3d3411b28816a57bf",
     "<package:lungo>/lakefile.toml": "e3b3c422c3975787ed0633ca5d66bef4ab48e6ef578befa2391178591e18b860",
-    "CapdagCli/Cli.lean": "87c45ac4b08cd6e234bcf342361bd980be588156a529cd2fe722f199e8841403",
-    "CapdagCli/Laws/Cli.lean": "7e3556998e624f5b1517bd1c899fbe5c9c588cd8b0f8530098375bc7f40b8f86",
+    "CapdagCli/Cli.lean": "05a860dd645abc4e461c2d64ebb8d8950c2daeea9ccc33e755790405e31bf136",
+    "CapdagCli/Laws/Cli.lean": "edb1e8c34a7f068f66ca4a80ade4ebeba65be6d7b540500672530a050fcece27",
     "CapdagCli/Laws/Line.lean": "cedbe4c8222e99c09b322d7240d96a46dd3cb3ae97672513f9ffb25b4defbb57",
     "CapdagCli/Line.lean": "3ce1642cea3ff1eff096a80320ee7740b4a3bbb5d83febef99b4b7e975f09e7f",
     "lake-manifest.json": "f72279f9bc8fcee4623cde001ddeadbaa4cd91278d69a2a438804f2a5f03a532",
@@ -34,11 +34,11 @@
   "project": ".",
   "link_directives": [],
   "output_digests": {
-    "assurance.json": "2c0e584ecc5ee5938ee5077f5935765098c335686c9632015233421c78aa816b",
-    "capdagCliFormal.rs": "71a1e5cd91249baa3fc1d2993c21d74ee8e66454b33a0cb13dee1b9d6cc3f94a",
+    "assurance.json": "359249d91af6925523e44f330dd54c0f7d34deecfeabb17c49e65ab30fb2cd18",
+    "capdagCliFormal.rs": "82f8eae32efae67984593fa9a13428d83b94f4ddf778c73cd387c180875a4983",
     "externs.json": "33811348ca40a11dfcefd90b2756a3483349689eb7bc37fc9c041153ced65e48",
-    "manifest.json": "a86caf5c07e256d19fe4c95bc7e58051304bfb2179ea6cf98f7a1ad11745993a",
-    "modules/CapdagCli-Cli.rs": "b0c9430dd93bbf04459b7d1c36fdc02bdcfd504ee73fff5684f5e9a733d478f0",
+    "manifest.json": "a88a7add691384908a053c45206be7b847ec2269265abe9d6357896e9e7dfaec",
+    "modules/CapdagCli-Cli.rs": "2554aa0f26a028662336e60b42c5879d0195bccf2ce81a41d1d6893244f2c042",
     "modules/CapdagCli-Line.rs": "a6b40bd403b7938ade0d5b4f9d708d4cd24917cacc13ce16a83278b374f27f5a",
     "modules/Init-Core.rs": "97cf4629d1b8ad8e2726027254994015d4d6d028e600f6088698d8f2bd18595e",
     "modules/Init-Data-ByteArray-Basic.rs": "069f7e2a4d36a9b61b5767337e69d9d2c4b0f6d711013b8ad56d065dfc4b29da",
@@ -63,8 +63,8 @@
     "modules/Init-System-IOError.rs": "571bfa120a03d0a9f4245ebd5f517da7712b7188ad57b531df166df5298c8eae",
     "modules/Init-System-ST.rs": "92e357592c341026c8b701142f9ce1483fc5a0aa8cbcbf16114fdeb8d585c8f5",
     "modules/Init-Util.rs": "2b252f393d91282a20eb110a80b816b07a3b2b7ae4cccdbb288a069b57a5849f",
-    "names.json": "9380bbea752e20771721497f0b1e5f9f594f9606904f6989da65f5750edf74d1",
-    "sources.json": "37015235eb5aa8a19ad65cb839e86ccd04a19ada667362516c01f1a0af515b40"
+    "names.json": "785791586fb89af384b9cc9c2f82f4f2fd74665e831bef0b9192bee0ed6b60af",
+    "sources.json": "5bca9b198b54bbd206c0fb1bbe94a454318c5562a050085c500aec3f875c9ba2"
   },
   "platform_products": [],
   "linked_program": null

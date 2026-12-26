@@ -192,6 +192,9 @@ pub trait CartridgeStore: Send + Sync {
     /// Whether the registry has a cartridge of this id, in this channel.
     async fn has(&self, id: &str) -> bool;
 
+    /// The ids of the registry's cartridges, in this channel.
+    async fn ids(&self) -> Vec<String>;
+
     /// The registry's cartridges that provide `cap_urn`, the likeliest first.
     async fn providers_of(&self, cap_urn: &str) -> Vec<String>;
 

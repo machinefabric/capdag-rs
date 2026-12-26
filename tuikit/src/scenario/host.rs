@@ -484,6 +484,10 @@ impl CartridgeStore for ScenarioStore {
         self.cartridges.iter().any(|(cartridge, _, _)| cartridge.id == id)
     }
 
+    async fn ids(&self) -> Vec<String> {
+        self.cartridges.iter().map(|(cartridge, _, _)| cartridge.id.clone()).collect()
+    }
+
     async fn providers_of(&self, cap_urn: &str) -> Vec<String> {
         let Ok(wanted) = CapUrn::from_string(cap_urn) else {
             return Vec::new();

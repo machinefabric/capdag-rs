@@ -422,6 +422,10 @@ impl CartridgeStore for EngineStore {
         self.manager.registry_cartridge(id).await.is_some()
     }
 
+    async fn ids(&self) -> Vec<String> {
+        self.manager.registry_cartridge_ids().await
+    }
+
     async fn providers_of(&self, cap_urn: &str) -> Vec<String> {
         self.manager
             .suggestions_for_cap(cap_urn)

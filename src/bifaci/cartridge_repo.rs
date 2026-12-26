@@ -1761,6 +1761,20 @@ impl CartridgeRepo {
         None
     }
 
+    /// The ids of the cartridges `registry_url` lists in `channel`, sorted.
+    pub async fn get_cartridge_ids(&self, registry_url: &str, channel: CartridgeChannel) -> Vec<String> {
+        let caches = self.caches.read().await;
+        let mut ids: Vec<String> = caches
+            .get(registry_url)
+            .into_iter()
+            .flat_map(|cache| cache.cartridges.keys())
+            .filter(|key| key.registry_url == registry_url && key.channel == channel)
+            .map(|key| key.id.clone())
+            .collect();
+        ids.sort();
+        ids
+    }
+
     /// Get suggestions for caps that could be provided by cartridges but aren't currently available
     /// Takes a list of currently available cap URNs and returns suggestions for missing ones
     pub async fn get_suggestions_for_missing_caps(
@@ -3683,6 +3697,37 @@ pub(crate) mod tests {
             )
             .await
             .is_none());
+    }
+
+    // TEST24733: the ids of a registry's cartridges are those it lists in the
+    // channel asked for, sorted: not another channel's, and none of a registry
+    // that was not synced.
+    #[tokio::test]
+    async fn test24733_a_registrys_cartridge_ids_are_its_channels_own() {
+        let repo = CartridgeRepo::new(3600, TEST_FABRIC_URL, test_charter_trust());
+        let listed = |channel, id: &str| {
+            let caps = vec![build_cap("cap:effect=none", "Identity", "identity")];
+            build_cartridge_info_in(channel, id, id, vec![build_cap_group("g", caps, vec![])])
+        };
+        let registry = CartridgeRegistryResponse {
+            cartridges: vec![
+                listed(CartridgeChannel::Release, "textcartridge"),
+                listed(CartridgeChannel::Release, "imagecartridge"),
+                listed(CartridgeChannel::Nightly, "nightlycartridge"),
+            ],
+        };
+        let mut caches = repo.caches.write().await;
+        CartridgeRepo::update_cache(&mut caches, "https://example.com/cartridges", registry)
+            .expect("update_cache must succeed");
+        drop(caches);
+
+        let ids = |url: &'static str, channel| repo.get_cartridge_ids(url, channel);
+        assert_eq!(
+            ids("https://example.com/cartridges", CartridgeChannel::Release).await,
+            ["imagecartridge", "textcartridge"]
+        );
+        assert_eq!(ids("https://example.com/cartridges", CartridgeChannel::Nightly).await, ["nightlycartridge"]);
+        assert!(ids("https://other.example.com/cartridges", CartridgeChannel::Release).await.is_empty());
     }
 
     // TEST333: get_all_available_caps returns the deduplicated set of

@@ -4,4 +4,4 @@ exit: 2
 --- stderr ---
 error: 'zzzqqq': there is no command or capability of that name
   the commands are: caps, info, run, graph, view, edit, cartridge, model, cache, setting, dev, self, help
-hint: look for a capability with: capdag caps zzzqqq
+hint: see every capability with: capdag caps

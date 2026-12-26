@@ -3,4 +3,4 @@ exit: 2
 --- stdout ---
 --- stderr ---
 error: 'cpas': there is no command of that name
-hint: did you mean `capdag caps`?
+hint: did you mean caps: capdag caps

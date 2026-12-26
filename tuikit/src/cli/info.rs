@@ -110,7 +110,7 @@ fn unknown_name(ctx: &Ctx, token: &str, near: &[String], cues: &[f::InfoCue], sa
         }
     }
     if fixes.is_empty() {
-        error.hint(format!("find capabilities with: capdag caps {}", super::shell_word(token)))
+        error.hint(super::EVERY_CAPABILITY)
     } else {
         error.hint(fixes.join("; or "))
     }

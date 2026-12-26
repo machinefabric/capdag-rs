@@ -1475,6 +1475,16 @@ impl CartridgeManager {
             .await
     }
 
+    /// The ids of the synced registry's cartridges in this manager's channel,
+    /// sorted. `capdag cartridge install` looks among them for the one a
+    /// mistyped id was meant to be.
+    pub async fn registry_cartridge_ids(&self) -> Vec<String> {
+        let Some(registry_url) = self.registry_url.as_deref() else {
+            return Vec::new();
+        };
+        self.cartridge_repo.get_cartridge_ids(registry_url, self.channel).await
+    }
+
     /// Whether what the registry lists is known, to look for what provides
     /// `cap_urn` in: online, the manifest the sync verified; with no network,
     /// the one kept on this machine. With no network and none kept, nothing

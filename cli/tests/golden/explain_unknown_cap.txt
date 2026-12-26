@@ -4,4 +4,4 @@ exit: 1
 --- stderr ---
 error: unknown.machine is not a machine that can run
   wiring references undefined alias 'nosuch' (not a local header and not a registered cap alias)
-hint: find the capability you meant with: capdag caps nosuch
+hint: see every capability with: capdag caps

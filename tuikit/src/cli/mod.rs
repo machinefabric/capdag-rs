@@ -356,6 +356,19 @@ pub fn with_brackets(argv: &[String], token: &str) -> Option<String> {
     Some(format!("capdag {}", shell_line(&words)))
 }
 
+/// The hint of a name that is no capability's, nor a typo of one: a search for
+/// the name itself would find nothing.
+pub const EVERY_CAPABILITY: &str = "see every capability with: capdag caps";
+
+/// The hint of a name that is none, and is a typo of each of `near`: every one
+/// with the line typed, `name` written as it.
+pub fn did_you_mean(ctx: &Ctx, name: &str, near: &[String]) -> String {
+    let typed = Retyped::of(&ctx.argv);
+    let fixes: Vec<String> =
+        near.iter().map(|meant| format!("did you mean {meant}: {}", typed.clone().replacing(name, meant).line())).collect();
+    fixes.join("; or ")
+}
+
 /// The line as typed, after the program's name, to be written again changed:
 /// what a fix offers is this line with what was wrong in it put right.
 #[derive(Debug, Clone)]
@@ -619,9 +632,19 @@ fn help(path: &[String]) -> CliResult<Exit> {
     let depth = (1..=words.len()).rev().find(|n| command_at(&words[..n - 1]).is_some()).unwrap_or(1);
     if let Some(parent) = command_at(&words[..depth - 1]) {
         let known: Vec<String> = parent.get_subcommands().filter(|c| !c.is_hide_set()).map(|c| c.get_name().to_string()).collect();
-        error = match nearest(words[depth - 1], known.iter().map(String::as_str)) {
-            Some(near) => error.hint(format!("did you mean `{near}`?")),
-            None => error.context(format!("the commands are: {}", known.join(", "))),
+        let near = line::typos_of(words[depth - 1], known.iter().map(String::as_str));
+        error = if near.is_empty() {
+            error.context(format!("the commands are: {}", known.join(", ")))
+        } else {
+            let fixes: Vec<String> = near
+                .iter()
+                .map(|meant| {
+                    let mut meant_words = path.to_vec();
+                    meant_words[depth - 1] = meant.clone();
+                    format!("did you mean {meant}: capdag help {}", shell_line(&meant_words))
+                })
+                .collect();
+            error.hint(fixes.join("; or "))
         };
     }
     Err(error)
@@ -637,6 +660,8 @@ async fn unknown(ctx: &Ctx, words: Vec<String>) -> CliResult<Exit> {
         .filter(|c| !c.is_hide_set())
         .map(|c| c.get_name().to_string())
         .collect();
+    let near_commands = line::typos_of(&word, commands.iter().map(String::as_str));
+    let mut near_capabilities: Vec<String> = Vec::new();
     let mut capability: Option<capdag::Cap> = None;
     let kind = if word.ends_with(".machine") {
         f::WordKind::MachineFile
@@ -646,7 +671,7 @@ async fn unknown(ctx: &Ctx, words: Vec<String>) -> CliResult<Exit> {
         f::WordKind::File
     } else if line::reads_as_notation(&word) {
         f::WordKind::BracketlessMachine
-    } else if nearest(&word, commands.iter().map(String::as_str)).is_some() {
+    } else if !near_commands.is_empty() {
         f::WordKind::NearCommand
     } else {
         // Whether it names a capability is the registry's to say: when the
@@ -659,7 +684,9 @@ async fn unknown(ctx: &Ctx, words: Vec<String>) -> CliResult<Exit> {
             }
             Err(e) => {
                 ctx::nothing_by_that_name(e)?;
-                f::WordKind::Unknown
+                let aliases = registry.cached_cap_aliases().map_err(ctx::registry_failure)?;
+                near_capabilities = line::typos_of(&word, aliases.iter().map(|(alias, _)| alias.as_str()));
+                if near_capabilities.is_empty() { f::WordKind::Unknown } else { f::WordKind::NearCapability }
             }
         }
     };
@@ -677,24 +704,42 @@ async fn unknown(ctx: &Ctx, words: Vec<String>) -> CliResult<Exit> {
             error.hint(format!("what it can become: capdag run {} --dry-run", shell_word(&word)))
         }
         f::WordKind::NearCommand => {
-            let near = nearest(&word, commands.iter().map(String::as_str)).expect("a near command was found above");
-            error.hint(format!("did you mean `capdag {near}`?"))
+            let typed = Retyped::of(&ctx.argv);
+            let fixes: Vec<String> =
+                near_commands.iter().map(|near| format!("did you mean {near}: {}", typed.clone().naming_command(near).line())).collect();
+            error.hint(fixes.join("; or "))
         }
         f::WordKind::Capability => {
             let cap = capability.expect("a capability was found above");
             let registry = ctx.registry().await?;
             let alias = names::cap(&registry, &cap)?;
-            let machine = names::one_step_machine(&registry, &cap)
-                .map_err(|e| CliError::failed(format!("the machine of {alias}'s one step could not be written")).context(e))?;
-            error
-                .context(format!("{alias} — {}", cap.title))
-                .hint(format!("capdag run {}{}", shell_word(&machine), if rest.is_empty() { " <input>".to_string() } else { rest }))
+            error.context(format!("{alias} — {}", cap.title)).hint(one_step_line(ctx, &registry, &cap, rest.is_empty())?)
         }
-        f::WordKind::Unknown => error
-            .context(format!("the commands are: {}", commands.join(", ")))
-            .hint(format!("look for a capability with: capdag caps {}", shell_word(&word))),
+        f::WordKind::NearCapability => {
+            let registry = ctx.registry().await?;
+            let mut fixes = Vec::new();
+            for near in &near_capabilities {
+                let cap = registry.get_cap(near).await.map_err(ctx::registry_failure)?;
+                fixes.push(format!("did you mean {near}: {}", one_step_line(ctx, &registry, &cap, rest.is_empty())?));
+            }
+            error.hint(fixes.join("; or "))
+        }
+        f::WordKind::Unknown => {
+            error.context(format!("the commands are: {}", commands.join(", "))).hint(EVERY_CAPABILITY)
+        }
     };
     Err(error)
+}
+
+/// The line typed, whose first word names capability `cap` or was meant to,
+/// written to run it as a machine of one step: on what follows that word, or
+/// on an input to name when nothing does (`alone`).
+fn one_step_line(ctx: &Ctx, registry: &capdag::FabricRegistry, cap: &capdag::Cap, alone: bool) -> CliResult<String> {
+    let machine = names::one_step_machine(registry, cap).map_err(|e| {
+        CliError::failed(format!("the machine of one step of {} could not be written", cap.title)).context(e)
+    })?;
+    let line = Retyped::of(&ctx.argv).first(&machine).naming_command("run").line();
+    Ok(if alone { format!("{line} <input>") } else { line })
 }
 
 /// The world the model decides a line on that reads nothing of it: help, the
@@ -706,15 +751,6 @@ fn ctx_free_world() -> f::CliWorld {
         screen: false,
         fabric_cached: true,
     }
-}
-
-/// The command closest to `word`, when one is close enough to be what was meant.
-pub fn nearest<'a>(word: &str, candidates: impl Iterator<Item = &'a str>) -> Option<&'a str> {
-    candidates
-        .map(|candidate| (strsim::jaro_winkler(word, candidate), candidate))
-        .filter(|(score, _)| *score > 0.8)
-        .max_by(|a, b| a.0.total_cmp(&b.0))
-        .map(|(_, candidate)| candidate)
 }
 
 /// A word as a shell reads it back: quoted when it holds anything a shell
@@ -845,9 +881,10 @@ mod tests {
     #[test]
     fn test20114_a_mistyped_command_is_answered_with_the_one_meant() {
         let commands = ["caps", "info", "run", "graph", "view", "edit", "cartridge"];
-        assert_eq!(nearest("cpas", commands.iter().copied()), Some("caps"));
-        assert_eq!(nearest("grpah", commands.iter().copied()), Some("graph"));
-        assert_eq!(nearest("summarize-en", commands.iter().copied()), None);
+        assert_eq!(line::typos_of("cpas", commands), ["caps"]);
+        assert_eq!(line::typos_of("rnu", commands), ["run"]);
+        assert_eq!(line::typos_of("cartrige", commands), ["cartridge"]);
+        assert!(line::typos_of("summarize-en", commands).is_empty());
     }
 
     /// Every command the argument definitions have, by the words that name

@@ -3,4 +3,4 @@ exit: 2
 --- stdout ---
 --- stderr ---
 error: 'nosuch': nothing of that name: see capdag caps, capdag cartridge list
-hint: find capabilities with: capdag caps nosuch
+hint: see every capability with: capdag caps

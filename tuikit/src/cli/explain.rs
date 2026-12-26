@@ -140,29 +140,22 @@ pub async fn resolve_notation(
     // the message it would be flattened into.
     if let Err(error) = capdag::machine::parse_machine_with_sources_async(notation, registry, &machines, id.as_deref()).await
     {
-        return Err(not_a_machine(registry, &shown, &error));
+        return Err(not_a_machine(&shown, &error));
     }
     ResolvedNotation::resolve_from(notation, registry.clone(), &machines, id.as_deref()).await.map_err(|e| {
         Unresolved::Other(CliError::failed(format!("{shown} is not a machine that can run")).context(e.to_string()))
     })
 }
 
-/// A machine that does not parse: what is wrong, and — for a name that is no
-/// capability — the capability it most likely meant.
-fn not_a_machine(registry: &FabricRegistry, shown: &str, error: &capdag::machine::MachineParseError) -> Unresolved {
+/// A machine that does not parse: what is wrong. What a name that is no
+/// capability was meant to be is said where the machine was written
+/// (`line::resolve_entry`).
+fn not_a_machine(shown: &str, error: &capdag::machine::MachineParseError) -> Unresolved {
     use capdag::machine::{MachineParseError, MachineSyntaxError};
     let failed = CliError::failed(format!("{shown} is not a machine that can run")).context(error.to_string());
     match error {
         MachineParseError::Syntax(MachineSyntaxError::UndefinedAlias { alias }) => {
-            let aliases: Vec<String> = match registry.cached_cap_aliases() {
-                Ok(aliases) => aliases.into_iter().map(|(alias, _)| alias).collect(),
-                Err(e) => return Unresolved::Other(super::ctx::registry_failure(e)),
-            };
-            let error = match super::nearest(alias, aliases.iter().map(String::as_str)) {
-                Some(near) => failed.hint(format!("did you mean `{near}`? Find capabilities with: capdag caps {alias}")),
-                None => failed.hint(format!("find the capability you meant with: capdag caps {alias}")),
-            };
-            Unresolved::UndefinedAlias { alias: alias.clone(), error }
+            Unresolved::UndefinedAlias { alias: alias.clone(), error: failed }
         }
         _ => Unresolved::Other(failed.hint(
             "`capdag run <machine> --explain` on a machine that works shows the form; the notation is in the CapDAG docs, §Machine notation",

@@ -612,6 +612,12 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.CliRefusal.notOnMachine.near",
+    "kind": "field",
+    "rust_path": "CliRefusal::NotOnMachine.near",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.CliRefusal.noSuchSetting",
     "kind": "constructor",
     "rust_path": "CliRefusal::NoSuchSetting",
@@ -681,6 +687,12 @@
     "lean_name": "CapdagCli.CliRefusal.capabilityIsNoCommand",
     "kind": "constructor",
     "rust_path": "CliRefusal::CapabilityIsNoCommand",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.CliRefusal.nearCapability",
+    "kind": "constructor",
+    "rust_path": "CliRefusal::NearCapability",
     "renamed": true
   },
   {
@@ -1014,6 +1026,12 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.Command.modelRemove.near",
+    "kind": "field",
+    "rust_path": "Command::ModelRemove.near",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.Command.cacheRefresh",
     "kind": "constructor",
     "rust_path": "Command::CacheRefresh",
@@ -1258,6 +1276,12 @@
     "kind": "constructor",
     "rust_path": "InstallTarget::Unknown",
     "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.InstallTarget.unknown.near",
+    "kind": "field",
+    "rust_path": "InstallTarget::Unknown.near",
+    "renamed": false
   },
   {
     "lean_name": "CapdagCli.Invocation.bare",
@@ -2139,6 +2163,12 @@
     "lean_name": "CapdagCli.WordKind.capability",
     "kind": "constructor",
     "rust_path": "WordKind::Capability",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.WordKind.nearCapability",
+    "kind": "constructor",
+    "rust_path": "WordKind::NearCapability",
     "renamed": true
   },
   {

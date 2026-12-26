@@ -1854,6 +1854,66 @@ pub fn arrows_spelled(notation: &str) -> Option<String> {
     (fixed != notation && capdag::machine::syntax::parse_syntax(&fixed).is_ok()).then_some(fixed)
 }
 
+/// The notation with each step named `name` written `meant`: the name between
+/// two arrows, with the step's policy or without. An input, an output or an
+/// option of the same name is left as it is.
+fn step_named(notation: &str, name: &str, meant: &str) -> String {
+    let of_a_name = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    let mut written = String::with_capacity(notation.len());
+    let mut rest = 0;
+    for (at, _) in notation.match_indices(name) {
+        let (before, after) = (&notation[..at], &notation[at + name.len()..]);
+        let whole = !before.ends_with(of_a_name) && !after.starts_with(of_a_name);
+        let after = after.trim_start();
+        let step = before.trim_end().ends_with("->") && (after.starts_with('-') || after.starts_with('{'));
+        if whole && step {
+            written.push_str(&notation[rest..at]);
+            written.push_str(meant);
+            rest = at + name.len();
+        }
+    }
+    written.push_str(&notation[rest..]);
+    written
+}
+
+/// The hint of a step whose name is no capability's: every capability it is a
+/// typo of, with the line that runs the machine written so — for a machine
+/// kept in a file, with the file to write it in. A machine that does not
+/// resolve with the name put right has something else wrong with it too, and
+/// no line is offered: written so, it says what.
+async fn step_meant(
+    ctx: &Ctx,
+    registry: &Arc<FabricRegistry>,
+    entry: &MachineEntry,
+    path: Option<&Path>,
+    declared: &str,
+    notation: &str,
+    name: &str,
+) -> CliResult<String> {
+    let aliases = registry.cached_cap_aliases().map_err(ctx::registry_failure)?;
+    let near = typos_of(name, aliases.iter().map(|(alias, _)| alias.as_str()));
+    if near.is_empty() {
+        return Ok(super::EVERY_CAPABILITY.to_string());
+    }
+    let mut fixes = Vec::new();
+    for meant in &near {
+        fixes.push(match entry {
+            MachineEntry::File(file) => format!("did you mean {meant}? Write it in {}", file.display()),
+            MachineEntry::Inline(written) => {
+                let fixed = step_named(notation, name, meant);
+                match super::explain::resolve_notation(registry, path, &format!("{declared}{fixed}")).await {
+                    Ok(_) => format!(
+                        "did you mean {meant}: {}",
+                        super::Retyped::of(&ctx.argv).replacing(written, &fixed).line()
+                    ),
+                    Err(_) => format!("did you mean {meant}?"),
+                }
+            }
+        });
+    }
+    Ok(fixes.join("; or "))
+}
+
 /// Resolve a machine against the fabric: what it takes, gives and leaves to
 /// the run, or why it does not resolve. A step whose name the fabric does not
 /// define may be a dev cartridge's, run before it is published, when none of
@@ -1908,7 +1968,10 @@ pub async fn resolve_entry(ctx: &Ctx, registry: &Arc<FabricRegistry>, entry: &Ma
                                 .context(e.to_string())
                         })?;
                     }
-                    Ok(None) => return Ok(MachineFacts::Unresolved(error)),
+                    Ok(None) => {
+                        let hint = step_meant(ctx, registry, entry, path, &declared, &notation, &alias).await?;
+                        return Ok(MachineFacts::Unresolved(error.hint(hint)));
+                    }
                     Err(e) => {
                         return Err(ctx::host_failure(format!("the dev cartridges could not be read for '{alias}'"), e))
                     }

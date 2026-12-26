@@ -56,7 +56,7 @@ pub fn placeholder(command: &Command) -> f::Command {
         Command::List => f::Command::ModelList,
         Command::Search { pick, .. } => f::Command::ModelSearch { pick: *pick, found: f::Choices::None },
         Command::Pull { .. } => f::Command::ModelPull { spec_valid: true, meant: false },
-        Command::Remove { .. } => f::Command::ModelRemove { spec_valid: true, meant: false, on_machine: true },
+        Command::Remove { .. } => f::Command::ModelRemove { spec_valid: true, meant: false, on_machine: true, near: false },
     }
 }
 
@@ -315,23 +315,36 @@ fn names(spec: &str, have: &str) -> bool {
     }
 }
 
+/// The models of `listed` that `spec` is a typo of, each as `spec` names one:
+/// by its repository when `spec` names no files, by its whole spec otherwise.
+fn near_specs(spec: &str, listed: &[&str]) -> Vec<String> {
+    let by_repository = !spec.contains('?');
+    super::line::typos_of(
+        spec,
+        listed.iter().map(|have| if by_repository { have.split('?').next().unwrap_or(have) } else { have }),
+    )
+}
+
 async fn remove(ctx: &Ctx, spec: &str) -> CliResult<Exit> {
     let spec_valid = is_spec(spec);
     // Whatever `capdag model list` lists can be removed: a model downloaded,
     // one being downloaded, and a download that stopped.
-    let on_machine = spec_valid
-        && downloaded(ctx)
-            .await?
-            .iter()
-            .any(|model| model["model_spec"].as_str().is_some_and(|have| names(spec, have)));
-    let verdict = ctx.decide(f::Command::ModelRemove { spec_valid, meant: spec_meant(spec).is_some(), on_machine }, false);
+    let models = if spec_valid { downloaded(ctx).await? } else { Vec::new() };
+    let listed: Vec<&str> = models.iter().filter_map(|model| model["model_spec"].as_str()).collect();
+    let on_machine = listed.iter().any(|have| names(spec, have));
+    let near = near_specs(spec, &listed);
+    let verdict = ctx.decide(
+        f::Command::ModelRemove { spec_valid, meant: spec_meant(spec).is_some(), on_machine, near: !near.is_empty() },
+        false,
+    );
     match &verdict {
         f::CliVerdict::Refused { r: f::CliRefusal::NotAModelSpec { .. } } => return Err(not_a_spec(ctx, spec, &verdict)),
-        f::CliVerdict::Refused { r: f::CliRefusal::NotOnMachine } => {
-            return Err(super::say::with_exit(
-                CliError::usage(format!("'{spec}': {}", f::says(&f::CliRefusal::NotOnMachine))),
-                &verdict,
-            ))
+        f::CliVerdict::Refused { r: r @ f::CliRefusal::NotOnMachine { near: typo } } => {
+            let mut error = CliError::usage(format!("'{spec}': {}", f::says(r)));
+            if *typo {
+                error = error.hint(super::did_you_mean(ctx, spec, &near));
+            }
+            return Err(super::say::with_exit(error, &verdict));
         }
         other => {
             if let Some(error) = super::ends(other) {
