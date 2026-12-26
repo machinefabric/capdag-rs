@@ -50,7 +50,7 @@ pub use live_output::{bind_live_outputs, LiveOutputBinding};
 pub use observe::{RunEvent, RunKey, RunObserver, RunSignal};
 
 pub use machine_plan::{
-    build_plans_from_notation, build_plans_from_notation_from, MachineAnchor, ResolvedNotation,
+    build_plans_from_notation, build_plans_from_notation_from, MachineAnchor, PlannedResult, ResolvedNotation,
     PlanMismatch, RunInputs, StrandPlan,
 };
 

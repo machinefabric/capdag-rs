@@ -140,7 +140,9 @@ pub enum Command {
         in a script. A run that settled anything prints the line to run it again, asking nothing.\n\n\
         A single result goes to stdout; several results are written as files in the\n\
         working directory, whose paths are listed on stdout. With -o <dir>, every result,\n\
-        a single one too, is written as a file in <dir>. The items a step gives for one\n\
+        a single one too, is written as a file in <dir>. With -o sound.m4a, where nothing of\n\
+        that name is, the one result is that file; a slash at the end (-o v1.2/) makes any\n\
+        name a folder. The items a step gives for one\n\
         input are a folder of numbered files (report.pages/01.txt ...); inputs a result\n\
         is made of are joined with + (letter+invoice.report.md). Paths are listed as -o\n\
         was given. Progress, logs and errors go to stderr.\n\n\
@@ -502,6 +504,27 @@ impl Retyped {
     pub fn naming_command(mut self, to: &str) -> Self {
         let at = self.command();
         self.words[at] = to.to_string();
+        self
+    }
+
+    /// With the value of `-o`, `from`, written `to`, however it is attached
+    /// (`-o x`, `-ox`, `-o=x`, `--output x`, `--output=x`).
+    pub fn writing_to(mut self, from: &str, to: &str) -> Self {
+        let end = self.words.iter().position(|word| word == "--").unwrap_or(self.words.len());
+        for at in 0..end {
+            let word = self.words[at].clone();
+            let short = word.starts_with('-') && !word.starts_with("--");
+            if (word == "--output" || (short && word.ends_with('o'))) && self.words.get(at + 1).is_some_and(|next| next == from) {
+                self.words[at + 1] = to.to_string();
+                break;
+            }
+            if let Some(flag) = word.strip_suffix(from) {
+                if flag == "--output=" || (short && (flag.ends_with('o') || flag.ends_with("o="))) {
+                    self.words[at] = format!("{flag}{to}");
+                    break;
+                }
+            }
+        }
         self
     }
 

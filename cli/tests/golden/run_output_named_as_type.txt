@@ -1,0 +1,8 @@
+$ capdag run '[doc -> shout -> txt]' --input doc=hello -o out --dev-bin <cartridge>
+exit: 0
+--- stdout ---
+out/doc.txt
+--- stderr ---
+[1/1] shout  done
+✓ the machine  1 step · <time>
+  → out/doc.txt

@@ -1,0 +1,8 @@
+$ capdag --json run upper.machine in.txt -o loud.m4a --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+{"context":["the result is written as .txt"],"exit":2,"hint":"to write it: capdag --json run upper.machine in.txt -o loud.txt --dev-bin <cartridge>; or for a folder of that name: capdag --json run upper.machine in.txt -o loud.m4a/ --dev-bin <cartridge>","problem":"loud.m4a: -o names a file by an extension the result does not have","type":"error"}
+--- stderr ---
+error: loud.m4a: -o names a file by an extension the result does not have
+  the result is written as .txt
+hint: to write it: capdag --json run upper.machine in.txt -o loud.txt --dev-bin <cartridge>; or for a folder of that name: capdag --json run upper.machine in.txt -o loud.m4a/ --dev-bin <cartridge>

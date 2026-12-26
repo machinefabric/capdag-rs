@@ -4791,11 +4791,11 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dcommand(x_1: Obj, x_2: Obj, x_3: Ob
                                                                 _ => {
                                                                     let x_165: Obj = rt::lean_ctor_get(x_164, 0);
                                                                     rt::lean_inc_n(x_165, 2);
-                                                                    let x_166: Obj = rt::lean_box(21);
+                                                                    let x_166: Obj = rt::lean_box(23);
                                                                     let x_167: u8 = l_CapdagCli_dinstDecidableEqRefusal_ddecEq(x_165, x_166);
                                                                     match x_167 {
                                                                         0 => {
-                                                                            let x_168: Obj = rt::lean_box(22);
+                                                                            let x_168: Obj = rt::lean_box(24);
                                                                             let x_169: u8 = l_CapdagCli_dinstDecidableEqRefusal_ddecEq(x_165, x_168);
                                                                             match x_169 {
                                                                                 0 => {
@@ -5101,12 +5101,12 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dcommand(x_1: Obj, x_2: Obj, x_3: Ob
                                                                         'b64: {
                                                                             match x_63 {
                                                                                 0 => {
-                                                                                    rt::lean_ctor_set_tag(x_62, 26);
+                                                                                    rt::lean_ctor_set_tag(x_62, 28);
                                                                                     x_65 = x_62;
                                                                                     break 'b64;
                                                                                 }
                                                                                 _ => {
-                                                                                    let x_68: Obj = rt::lean_alloc_ctor(26, 1, 0);
+                                                                                    let x_68: Obj = rt::lean_alloc_ctor(28, 1, 0);
                                                                                     rt::lean_ctor_set(x_68, 0, x_60);
                                                                                     x_65 = x_68;
                                                                                     break 'b64;
@@ -5149,12 +5149,12 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dcommand(x_1: Obj, x_2: Obj, x_3: Ob
                                                                 'b74: {
                                                                     match x_73 {
                                                                         0 => {
-                                                                            rt::lean_ctor_set_tag(x_72, 27);
+                                                                            rt::lean_ctor_set_tag(x_72, 29);
                                                                             x_75 = x_72;
                                                                             break 'b74;
                                                                         }
                                                                         _ => {
-                                                                            let x_78: Obj = rt::lean_alloc_ctor(27, 1, 0);
+                                                                            let x_78: Obj = rt::lean_alloc_ctor(29, 1, 0);
                                                                             rt::lean_ctor_set(x_78, 0, x_70);
                                                                             x_75 = x_78;
                                                                             break 'b74;
@@ -14721,7 +14721,7 @@ pub(crate) unsafe extern "C" fn l_CapdagCli_dshowing(x_1: Obj, x_2: Obj, x_3: Ob
         let x_7: u8 = l_CapdagCli_dmachineMissing(x_1, x_6);
         match x_7 {
             0 => {
-                let x_8: Obj = rt::lean_ctor_get(x_1, 17);
+                let x_8: Obj = rt::lean_ctor_get(x_1, 18);
                 rt::lean_inc_ref(x_8);
                 rt::lean_dec_ref(x_1);
                 let x_9: Obj = rt::lean_ctor_get(x_2, 0);

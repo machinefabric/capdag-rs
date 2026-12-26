@@ -84,6 +84,18 @@ pub struct StrandPlan {
     pub node_names: HashMap<String, String>,
 }
 
+/// One result a run of a machine makes, as its plan says before it runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlannedResult {
+    /// The output's name in the notation.
+    pub name: String,
+    /// The type the plan derives for it from what the run binds.
+    pub media_urn: MediaUrn,
+    /// Whether it is a sequence, whose items are results of their own: the
+    /// step that makes it gives one, or runs in a map.
+    pub is_sequence: bool,
+}
+
 /// How a plan handed back to be run differs from the plan its machine resolves
 /// to now. Said, never repaired: a plan that is not the machine's is not run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -646,6 +658,41 @@ impl ResolvedNotation {
         }
         Ok(StrandPlan { strand, plan, node_names })
     }
+
+    /// What strand `strand` makes in a run that binds its inputs as `inputs`
+    /// says, by name: known from its plan, before anything runs.
+    pub async fn results(
+        &self,
+        strand: usize,
+        inputs: &RunInputs,
+    ) -> Result<Vec<PlannedResult>, ParseOrchestrationError> {
+        let plan = self.plan(strand, inputs).await?.plan;
+        let resolved = &self.machine.strands()[strand];
+        let invalid = |message: String| ParseOrchestrationError::InvalidGraph {
+            message: format!("strand {strand}: {message}"),
+        };
+        self.outputs()?
+            .into_iter()
+            .filter(|output| output.strand == strand)
+            .map(|output| {
+                let id = format!("output_{}", output.node);
+                let Some(ExecutionNodeType::Output { source_node, .. }) = plan.nodes.get(&id).map(|node| &node.node_type) else {
+                    return Err(invalid(format!("the plan has no output '{id}'")));
+                };
+                let in_a_map = plan.nodes.values().any(|node| {
+                    matches!(&node.node_type, ExecutionNodeType::ForEach { body, .. } if body.contains(source_node))
+                });
+                let media = crate::planner::plan_analysis::derive_output_media_urn(&plan, &id)
+                    .map_err(|e| invalid(format!("the type of '{}' cannot be derived: {e}", output.name)))?;
+                Ok(PlannedResult {
+                    media_urn: MediaUrn::from_string(&media)
+                        .map_err(|e| invalid(format!("the type of '{}', {media}, is no media URN: {e}", output.name)))?,
+                    is_sequence: in_a_map || resolved.node_is_sequence(output.node),
+                    name: output.name,
+                })
+            })
+            .collect()
+    }
 }
 
 /// Build one [`MachinePlan`] per strand from machine notation, every input of
@@ -862,6 +909,33 @@ pub(crate) mod tests {
     const SUMMARIZE: &str = r#"cap:in="media:enc=utf8;ext=txt;text=prose";summarize;out="media:enc=utf8;summary""#;
     const RENDER: &str = r#"cap:in="media:document;ext=pdf";render-page-image;out="media:ext=png;image""#;
     const TO_JPEG: &str = r#"cap:in="media:ext=png;image";convert-image;out="media:ext=jpeg;image""#;
+
+    // TEST24864: what a run makes is known from its plan, before it runs: one
+    // value of the type the plan derives; a sequence, where the step gives
+    // one, or where an input bound to a sequence is mapped over.
+    #[tokio::test]
+    async fn test24864_what_a_run_makes_is_known_from_its_plan() {
+        let reg = registry(vec![
+            cap(r#"cap:in="media:ext=pdf";one-page;out="media:ext=png;image""#, false),
+            cap(r#"cap:in="media:ext=pdf";all-pages;out="media:ext=png;image""#, true),
+        ]);
+        hold_definitions(&reg).await;
+        let makes = |tag: &'static str, inputs: RunInputs| {
+            let reg = reg.clone();
+            async move {
+                let notation = format!(r#"[p cap:in="media:ext=pdf";{tag};out="media:ext=png;image"][doc -> p -> png]"#);
+                let resolved = ResolvedNotation::resolve(&notation, reg).await.unwrap();
+                resolved.results(0, &inputs).await.unwrap()
+            }
+        };
+        let png = |is_sequence: bool| {
+            vec![PlannedResult { name: "png".into(), media_urn: MediaUrn::from_string("media:ext=png;image").unwrap(), is_sequence }]
+        };
+        assert_eq!(makes("one-page", RunInputs::declared()).await, png(false));
+        assert_eq!(makes("all-pages", RunInputs::declared()).await, png(true));
+        let several = RunInputs { sequences: ["doc".to_string()].into(), ..RunInputs::default() };
+        assert_eq!(makes("one-page", several).await, png(true), "a map over the files given makes one for each");
+    }
 
     // TEST1303: A linear machine (no sequence output) lowers to a plan with no map.
     #[tokio::test]

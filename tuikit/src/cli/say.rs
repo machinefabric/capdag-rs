@@ -206,9 +206,26 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
         }
         f::Refusal::OutputIsFile => {
             let file = world.extras.output.as_ref().map(|d| d.display().to_string()).unwrap_or_default();
-            let line = super::Retyped::of(&world.ctx.argv).without("-o").without("--output").line();
+            // Under --json stdout is records, and never the result.
+            let line = super::Retyped::of(&world.ctx.argv).without("-o").without("--output").without_switch("--json").line();
             CliError::usage(format!("{file}: {says}"))
                 .hint(format!("to keep the one result in {file}: {line} > {}", super::shell_word(&file)))
+        }
+        f::Refusal::OutputOther | f::Refusal::OutputSeveral => {
+            let given = world.extras.output.as_ref().map(|path| path.display().to_string()).unwrap_or_default();
+            let writing_to = |to: &str| super::Retyped::of(&world.ctx.argv).writing_to(&given, to).line();
+            let folder = format!("{given}/");
+            let folder = format!("for a folder of that name: {}", writing_to(&folder));
+            let error = CliError::usage(format!("{given}: {says}"));
+            match world.made().and_then(|made| made.extension.as_ref()) {
+                Some(extension) => {
+                    let file = std::path::Path::new(&given).with_extension(extension).display().to_string();
+                    error
+                        .context(format!("the result is written as .{extension}"))
+                        .hint(format!("to write it: {}; or {folder}", writing_to(&file)))
+                }
+                None => error.hint(folder),
+            }
         }
         f::Refusal::NearMachine => match m {
             Some(m) => near_machine(world, m),

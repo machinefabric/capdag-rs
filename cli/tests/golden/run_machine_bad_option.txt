@@ -7,6 +7,6 @@ error: unexpected argument '--shout' found
   tip: a similar argument exists: '--output'
   tip: to pass '--shout' as a value, use '-- --shout'
 
-Usage: capdag run --output <DIR> <MACHINE|INPUT>... [-- <INPUT>...]
+Usage: capdag run --output <PATH> <MACHINE|INPUT>... [-- <INPUT>...]
 
 For more information, try '--help'.

@@ -63,9 +63,11 @@ Options:
   -v, --verbose...
           Say more: -v adds info logs and URNs, -vv debug logs
 
-  -o, --output <DIR>
-          Write every result as a file in this directory. Without it, a single result goes to stdout
-          (on a terminal, only text) and the rest are written in the working directory
+  -o, --output <PATH>
+          Write every result as a file in this folder, made if it is not there. A name with an
+          extension, where nothing is, is the file to write the one result as (`-o sound.m4a`); a
+          slash at its end makes it a folder (`-o v1.2/`). Without it, a single result goes to
+          stdout (on a terminal, only text) and the rest are written in the working directory
 
   -q, --quiet
           Say only what failed: errors, no cartridge logs
@@ -161,7 +163,9 @@ in a script. A run that settled anything prints the line to run it again, asking
 
 A single result goes to stdout; several results are written as files in the
 working directory, whose paths are listed on stdout. With -o <dir>, every result,
-a single one too, is written as a file in <dir>. The items a step gives for one
+a single one too, is written as a file in <dir>. With -o sound.m4a, where nothing of
+that name is, the one result is that file; a slash at the end (-o v1.2/) makes any
+name a folder. The items a step gives for one
 input are a folder of numbered files (report.pages/01.txt ...); inputs a result
 is made of are joined with + (letter+invoice.report.md). Paths are listed as -o
 was given. Progress, logs and errors go to stderr.

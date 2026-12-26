@@ -114,6 +114,12 @@
     "renamed": false
   },
   {
+    "lean_name": "CapdagCli.Results",
+    "kind": "type",
+    "rust_path": "Results",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.RunLine",
     "kind": "type",
     "rust_path": "RunLine",
@@ -1392,6 +1398,12 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.OutputDir.named",
+    "kind": "constructor",
+    "rust_path": "OutputDir::Named",
+    "renamed": true
+  },
+  {
     "lean_name": "CapdagCli.OutputDir.unwritable",
     "kind": "constructor",
     "rust_path": "OutputDir::Unwritable",
@@ -1539,6 +1551,18 @@
     "lean_name": "CapdagCli.Refusal.outputIsFile",
     "kind": "constructor",
     "rust_path": "Refusal::OutputIsFile",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Refusal.outputOther",
+    "kind": "constructor",
+    "rust_path": "Refusal::OutputOther",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Refusal.outputSeveral",
+    "kind": "constructor",
+    "rust_path": "Refusal::OutputSeveral",
     "renamed": true
   },
   {
@@ -1695,6 +1719,24 @@
     "lean_name": "CapdagCli.Refusal.offline",
     "kind": "constructor",
     "rust_path": "Refusal::Offline",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Results.own",
+    "kind": "constructor",
+    "rust_path": "Results::Own",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Results.other",
+    "kind": "constructor",
+    "rust_path": "Results::Other",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Results.several",
+    "kind": "constructor",
+    "rust_path": "Results::Several",
     "renamed": true
   },
   {
@@ -2307,6 +2349,12 @@
     "lean_name": "CapdagCli.World.output",
     "kind": "field",
     "rust_path": "World.output",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.World.results",
+    "kind": "field",
+    "rust_path": "World.results",
     "renamed": false
   },
   {

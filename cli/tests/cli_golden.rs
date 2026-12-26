@@ -606,6 +606,16 @@ static CASES: &[Case] = &[
     Case { name: "run_from_with_machine_json", mode: Mode::Pipes, bound: None, args: &["--json", "run", "[doc -> shout -> loud]", "-", "--from", "txt", DEV, CARTRIDGE], stdin: Some("from a pipe"), steps: &[] },
     Case::pipes("run_output_is_file", &["run", "upper.machine", "in.txt", "-o", "other.txt", DEV, CARTRIDGE]),
     Case::pipes("run_output_is_file_json", &["--json", "run", "upper.machine", "in.txt", "-o", "other.txt", DEV, CARTRIDGE]),
+    // -o with an extension, where nothing of that name is: the one result's
+    // file, refused where the run makes another type or several results.
+    Case::pipes("run_output_names_file", &["run", "upper.machine", "in.txt", "-o", "loud.txt", DEV, CARTRIDGE]),
+    Case::pipes("run_output_names_file_json", &["--json", "run", "upper.machine", "in.txt", "-o", "loud.txt", DEV, CARTRIDGE]),
+    Case::pipes("run_output_other_extension", &["run", "upper.machine", "in.txt", "-o", "loud.m4a", DEV, CARTRIDGE]),
+    Case::pipes("run_output_other_extension_json", &["--json", "run", "upper.machine", "in.txt", "-o", "loud.m4a", DEV, CARTRIDGE]),
+    Case::pipes("run_output_several", &["run", "loud.machine", "in.txt", "--progress", "none", "--output=loud.txt", DEV, CARTRIDGE]),
+    Case::pipes("run_output_several_json", &["--json", "run", "loud.machine", "in.txt", "--progress", "none", "--output=loud.txt", DEV, CARTRIDGE]),
+    Case::pipes("run_output_dotted_folder", &["run", "upper.machine", "in.txt", "-o", "v1.2/", DEV, CARTRIDGE]),
+    Case::pipes("run_output_named_as_type", &["run", "[doc -> shout -> txt]", "--input", "doc=hello", "-o", "out", DEV, CARTRIDGE]),
     Case::pipes("run_planning_with_machine", &["run", "upper.machine", "in.txt", "--depth", "3", DEV, CARTRIDGE]),
     Case::pipes("run_planning_with_machine_json", &["--json", "run", "upper.machine", "in.txt", "--depth", "3", DEV, CARTRIDGE]),
     Case::pipes("explain_of_inputs", &["run", "in.txt", "--explain"]),
@@ -682,6 +692,8 @@ const OFFERED: &[&str] = &[
     "run_to_with_machine",
     "run_from_with_machine",
     "run_output_is_file",
+    "run_output_other_extension",
+    "run_output_several",
     "run_planning_with_machine",
     "explain_of_inputs",
     "graph_width_text",
@@ -1570,6 +1582,80 @@ fn test24047_run_output_is_file() { golden("test24047_run_output_is_file", "run_
 // TEST24048: `-o` naming a file is answered with the line that writes the result to it (--json).
 #[test]
 fn test24048_run_output_is_file_json() { golden("test24048_run_output_is_file_json", "run_output_is_file_json") }
+
+// TEST24865: `-o` with the result's extension, where nothing of that name is, is the file
+// the one result is written as.
+#[test]
+fn test24865_run_output_names_file() { golden("test24865_run_output_names_file", "run_output_names_file") }
+
+// TEST24866: `-o` with the result's extension, where nothing of that name is, is the file
+// the one result is written as (--json).
+#[test]
+fn test24866_run_output_names_file_json() { golden("test24866_run_output_names_file_json", "run_output_names_file_json") }
+
+// TEST24867: `-o` with an extension the result does not have is refused with the line
+// that writes the result, and the one that names a folder.
+#[test]
+fn test24867_run_output_other_extension() { golden("test24867_run_output_other_extension", "run_output_other_extension") }
+
+// TEST24868: `-o` with an extension the result does not have is refused with the line
+// that writes the result, and the one that names a folder (--json).
+#[test]
+fn test24868_run_output_other_extension_json() { golden("test24868_run_output_other_extension_json", "run_output_other_extension_json") }
+
+// TEST24869: `-o` with an extension, on a run of several results, is refused with the
+// line that names a folder.
+#[test]
+fn test24869_run_output_several() { golden("test24869_run_output_several", "run_output_several") }
+
+// TEST24870: `-o` with an extension, on a run of several results, is refused with the
+// line that names a folder (--json).
+#[test]
+fn test24870_run_output_several_json() { golden("test24870_run_output_several_json", "run_output_several_json") }
+
+// TEST24871: `-o` with a slash at its end is a folder, whatever its name.
+#[test]
+fn test24871_run_output_dotted_folder() { golden("test24871_run_output_dotted_folder", "run_output_dotted_folder") }
+
+// TEST24872: a result whose output is named as its extension does not repeat it.
+#[test]
+fn test24872_run_output_named_as_type() { golden("test24872_run_output_named_as_type", "run_output_named_as_type") }
+
+// TEST24873: what `-o` leaves on disk: `-o loud.txt` a file that holds the
+// result, and nothing else beside it; a refused name nothing; `-o v1.2/`, and a
+// folder that is there, a folder that holds it.
+#[test]
+fn test24873_output_leaves_a_file_or_a_folder() {
+    run_child_if_asked();
+    let test = "test24873_output_leaves_a_file_or_a_folder";
+    let run = |scratch: &Scratch, out: &str| {
+        let argv = scratch.argv(&["run", "upper.machine", "in.txt", "-o", out, DEV, CARTRIDGE]);
+        let (code, _, stderr, _) = run_on_pipes(scratch.command(test, &argv), None);
+        (code, stderr.unwrap_or_default())
+    };
+    let listed = |scratch: &Scratch| {
+        let mut names: Vec<_> = std::fs::read_dir(&scratch.work).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+        names.sort();
+        names
+    };
+    let scratch = Scratch::new();
+    let before = listed(&scratch);
+    let (code, stderr) = run(&scratch, "loud.m4a");
+    assert_eq!(code, Some(2), "{stderr}");
+    assert_eq!(listed(&scratch), before, "a refused line makes nothing");
+
+    let (code, stderr) = run(&scratch, "loud.txt");
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(std::fs::read_to_string(scratch.work.join("loud.txt")).unwrap(), "HELLO BRAVE WORLD\n");
+    assert_eq!(listed(&scratch).len(), before.len() + 1, "the file alone is made");
+
+    std::fs::create_dir(scratch.work.join("kept.txt")).unwrap();
+    for folder in ["v1.2/", "kept.txt"] {
+        let (code, stderr) = run(&scratch, folder);
+        assert_eq!(code, Some(0), "{folder}: {stderr}");
+        assert!(scratch.work.join(folder).join("in.loud.txt").is_file(), "{folder} is a folder that holds the result");
+    }
+}
 
 // TEST24049: a planning flag beside a machine is answered with the line without it.
 #[test]

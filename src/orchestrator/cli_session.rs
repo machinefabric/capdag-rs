@@ -102,8 +102,12 @@ pub fn spawn_strand(
 /// Where a strand's outputs are written.
 #[derive(Debug, Clone)]
 pub struct EmitTarget {
-    /// `--output` as given, or `None` for the working directory.
+    /// The directory `--output` gives, as given, or `None` for the working
+    /// directory.
     pub output_dir: Option<PathBuf>,
+    /// The file in it `--output` names, when it names one: what the run's one
+    /// result is written as ([`EmitOptions::file`]).
+    pub file: Option<String>,
     /// Whether a result of one single value may go raw to stdout: no
     /// `--output` was given, and the run has one strand.
     pub to_stdout: bool,
@@ -226,6 +230,7 @@ pub fn emit_strand(
     };
     let options = EmitOptions {
         output_dir: target.output_dir.clone(),
+        file: target.file.clone(),
         to_stdout: target.to_stdout,
         force: target.force,
         stdout_is_terminal: target.stdout_is_terminal,
