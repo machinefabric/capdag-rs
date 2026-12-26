@@ -136,18 +136,18 @@ fn test24729_a_mistyped_model_to_remove_is_offered_as_listed() {
     );
 }
 
-/// A machine whose one input takes what a webcam gives. Two cartridges of the
-/// registry provide its step and none is installed, so a line that gives it
-/// what it takes comes to that choice, which a script is not asked.
-const CONVERT: &str = "[pic -> convert-image -> out]";
-const WEBCAM: &str = "media:image;live;webcam";
+/// A machine whose one input takes what a microphone gives. No cartridge of
+/// this world provides its step, so a line that gives it what it takes comes
+/// to that, and opens no device.
+const RECORD: &str = "[mic -> encode-audio-frames-wav -> out]";
+const MICROPHONE: &str = "media:audio;live;microphone";
 
-fn takes_the_webcam(line: &str, dir: &Path) {
+fn takes_the_microphone(line: &str, dir: &Path) {
     let run = run_offered(line, dir);
-    assert_eq!(run.code, Some(2), "{}", said(&run));
+    assert_eq!(run.code, Some(1), "{}", said(&run));
     assert!(
-        run.shown.starts_with("error: 2 options for the cartridge to install for convert-image, and nobody to ask\n"),
-        "the live source is taken, and what is left is which cartridge to install: {}",
+        run.shown.starts_with("error: the run needs a cartridge no registry provides\n"),
+        "the live source is taken, and what is left is the cartridge: {}",
         said(&run)
     );
 }
@@ -158,14 +158,14 @@ fn takes_the_webcam(line: &str, dir: &Path) {
 #[test]
 fn test24730_a_live_source_by_position_is_offered_by_name() {
     let dir = dir();
-    let line = format!("capdag run '{CONVERT}' --live 'pic={WEBCAM}'");
+    let line = format!("capdag run '{RECORD}' --live 'mic={MICROPHONE}'");
     refused(
-        &["run", CONVERT, WEBCAM],
-        &format!("{WEBCAM}: a live source beside a machine is given by name, to an input that takes what it gives"),
-        &format!("to pic: {line}"),
+        &["run", RECORD, MICROPHONE],
+        &format!("{MICROPHONE}: a live source beside a machine is given by name, to an input that takes what it gives"),
+        &format!("to mic: {line}"),
         dir.path(),
     );
-    takes_the_webcam(&line, dir.path());
+    takes_the_microphone(&line, dir.path());
 }
 
 // TEST24731: a live source the fabric does not define is said with the one it
@@ -173,14 +173,55 @@ fn test24730_a_live_source_by_position_is_offered_by_name() {
 #[test]
 fn test24731_a_mistyped_live_source_is_offered_as_spelt() {
     let dir = dir();
-    let line = format!("capdag run '{CONVERT}' --live 'pic={WEBCAM}'");
+    let line = format!("capdag run '{RECORD}' --live 'mic={MICROPHONE}'");
     refused(
-        &["run", CONVERT, "--live", "pic=media:image;live;webcma"],
-        "media:image;live;webcma: the fabric defines no live source of that name",
-        &format!("did you mean {WEBCAM}: {line}"),
+        &["run", RECORD, "--live", "mic=media:audio;live;micropohne"],
+        "media:audio;live;micropohne: the fabric defines no live source of that name",
+        &format!("did you mean {MICROPHONE}: {line}"),
         dir.path(),
     );
-    takes_the_webcam(&line, dir.path());
+    takes_the_microphone(&line, dir.path());
+}
+
+// TEST24741: this release has no camera, and a line that names one says so and
+// nothing else: beside a machine, under a machine's input, planned from, near
+// a typo of it, on the machine made for it given nothing, and in what `info`
+// says of it. No refusal offers it or names it as a choice.
+#[test]
+fn test24741_a_camera_is_refused_as_not_in_this_release() {
+    let dir = dir();
+    const NO_CAMERA: &str = "this release has no camera";
+    const WEBCAM: &str = "media:image;live;webcam";
+    const FRAMES: &str = "[cam -> video-frames-to-png -> frames]";
+    let given = format!("cam={WEBCAM}");
+    for args in [vec!["run", FRAMES, "--live", &given], vec!["run", FRAMES, WEBCAM], vec!["run", WEBCAM, "--to", "png"]] {
+        let run = play(&args, dir.path());
+        assert_eq!(run.code, Some(2), "{args:?}: {}", said(&run));
+        assert_eq!(run.shown, format!("error: {WEBCAM}: {NO_CAMERA}\n"), "{args:?}");
+    }
+
+    let typo = play(&["run", FRAMES, "--live", "cam=media:image;live;webcma"], dir.path());
+    assert_eq!(typo.code, Some(2), "{}", said(&typo));
+    assert!(!typo.shown.contains("webcam"), "a camera is not offered: {}", said(&typo));
+
+    std::fs::write(dir.path().join("frames.machine"), format!("{FRAMES}\n")).unwrap();
+    for machine in [FRAMES, "frames.machine"] {
+        let kept = play(&["run", machine], dir.path());
+        assert_eq!(kept.code, Some(1), "{}", said(&kept));
+        assert!(
+            kept.shown.starts_with(&format!("error: nothing can be given to the input cam: {NO_CAMERA}\n")),
+            "{}",
+            said(&kept)
+        );
+    }
+
+    let planned = play(&["run", "-", "--from", "media:image;video-frame", "--to", "png"], dir.path());
+    assert_eq!(planned.code, Some(2), "{}", said(&planned));
+    assert!(planned.shown.contains(NO_CAMERA), "{}", said(&planned));
+
+    let info = play(&["info", WEBCAM], dir.path());
+    assert_eq!(info.code, Some(0), "{}", said(&info));
+    assert!(info.stdout.contains(&format!("Nothing runs on it: {NO_CAMERA}.")), "{}", said(&info));
 }
 
 // TEST24732: a step option the machine does not leave to the run: a typo of

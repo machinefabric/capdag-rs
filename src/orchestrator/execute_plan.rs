@@ -1514,6 +1514,15 @@ pub async fn execute_plan(
                 "input '{node}' is given live source '{reference_urn}', which is no media URN: {e}"
             ))
         })?;
+        // A device this release withholds, which a run made by another release
+        // can name: refused before any device is opened.
+        if let Some(why) = crate::capture::withheld(&reference) {
+            return Err(ExecutionError::LiveInputFailed {
+                code: Some(crate::EngineCode::InvalidRequest.as_str().to_string()),
+                class: crate::failure::AttributionClass::Input,
+                details: why.to_string(),
+            });
+        }
         live.insert(node.clone());
         if crate::capture::content_urn_for(&reference).is_some() {
             devices.push(node.clone());

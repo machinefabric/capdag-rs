@@ -369,15 +369,22 @@ async fn show_media(ctx: &Ctx, registry: &capdag::FabricRegistry, media: &capdag
         .filter(|cap| cap.urn.in_media_urn().is_ok_and(|input| media.conforms_to(&input)))
         .map(|cap| names::cap(registry, cap))
         .collect::<CliResult<_>>()?;
+    // A device family this release withholds is a type of the fabric like any
+    // other, and nothing here runs on it.
+    let withheld = capdag::capture::withheld(media);
     if ctx.term.json {
-        emit_record(&serde_json::json!({
+        let mut record = serde_json::json!({
             "type": "media",
             "alias": alias,
             "title": def.title,
             "urn": def.urn,
             "extensions": def.extensions,
             "taken_by": takes,
-        }));
+        });
+        if let Some(why) = withheld {
+            record["withheld"] = why.into();
+        }
+        emit_record(&record);
         return Ok(());
     }
     outln!("{alias} — {}", def.title);
@@ -387,6 +394,10 @@ async fn show_media(ctx: &Ctx, registry: &capdag::FabricRegistry, media: &capdag
     }
     if let Some(description) = def.description.as_deref().filter(|d| !d.trim().is_empty()) {
         outln!("\n{}", description.trim());
+    }
+    if let Some(why) = withheld {
+        outln!("\nNothing runs on it: {why}.");
+        return Ok(());
     }
     if takes.is_empty() {
         outln!("\nNo capability takes it.");

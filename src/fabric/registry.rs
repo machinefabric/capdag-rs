@@ -2497,16 +2497,24 @@ impl FabricRegistry {
     /// whose direction is `in`): `(reference_urn, content_urn, title)`, the
     /// content being what a resolved feed of the reference delivers and the
     /// urn PLANNING anchors at (`is_sequence=true`), sorted by reference urn.
+    /// A device family this release withholds ([`crate::capture::withheld`])
+    /// is not among them, whatever the manifest declares: this is what the
+    /// planner, the command and the engine offer live sources from.
     pub async fn live_source_defs(
         &self,
     ) -> Result<Vec<(String, String, String)>, FabricRegistryError> {
-        Ok(self
-            .live_defs()
-            .await?
-            .into_iter()
-            .filter(|(_, _, _, direction)| *direction == LiveDirection::In)
-            .map(|(reference, content, title, _)| (reference, content, title))
-            .collect())
+        let mut sources = Vec::new();
+        for (reference, content, title, direction) in self.live_defs().await? {
+            if direction != LiveDirection::In {
+                continue;
+            }
+            let urn = crate::MediaUrn::from_string(&reference)
+                .map_err(|e| FabricRegistryError::ParseError(format!("live source '{reference}': {e}")))?;
+            if crate::capture::withheld(&urn).is_none() {
+                sources.push((reference, content, title));
+            }
+        }
+        Ok(sources)
     }
 
     /// Every LIVE-OUTPUT definition the pinned MANIFEST declares ([`live_defs`](Self::live_defs)
@@ -2579,11 +2587,15 @@ impl FabricRegistry {
 
     /// The CONTENT urn paired with a live reference (`metadata.content` on
     /// the matching live media def, by urn equivalence). `Ok(None)` when no
-    /// live def matches the reference.
+    /// live def matches the reference; a device family this release withholds
+    /// is an error saying so ([`FabricRegistryError::Withheld`]).
     pub async fn live_source_content_urn(
         &self,
         reference_urn: &crate::MediaUrn,
     ) -> Result<Option<String>, FabricRegistryError> {
+        if let Some(why) = crate::capture::withheld(reference_urn) {
+            return Err(FabricRegistryError::Withheld(why));
+        }
         for (def_urn, content, _) in self.live_source_defs().await? {
             if let Ok(u) = crate::MediaUrn::from_string(&def_urn) {
                 if u.is_equivalent(reference_urn) {
@@ -5165,6 +5177,11 @@ pub enum FabricRegistryError {
     /// with the runtime that ran it.
     #[error("the background fetch of '{0}' cannot be queued: its fetcher has ended")]
     FetcherEnded(String),
+
+    /// The live source asked for is of a device family this release withholds
+    /// ([`crate::capture::withheld`]), and this is why.
+    #[error("{0}")]
+    Withheld(&'static str),
 }
 
 /// One fetch from the registry that brought back no body: what was being
@@ -6261,6 +6278,46 @@ mod parity_port_tests {
                 .expect("lookup succeeds"),
             Some("media:audio;audio-frames;pcm".to_string())
         );
+    }
+
+    // TEST24739: the camera is not in this release, whatever the manifest
+    // declares: beside a microphone and a cartridge's own feed, a webcam the
+    // manifest defines is no live source and its frames begin no plan, and
+    // asking for it by name is refused in the one text, however it is spelt.
+    #[tokio::test]
+    async fn test24739_a_webcam_the_manifest_declares_is_not_offered() {
+        let registry = FabricRegistry::new_for_test();
+        for (urn, content) in [
+            ("media:audio;live;microphone", "media:audio;audio-frames;pcm"),
+            ("media:image;live;webcam", "media:image;video-frame"),
+            ("media:live;market-quotes", "media:market-quote"),
+        ] {
+            registry
+                .insert_cached_media_def_for_test(StoredMediaDef {
+                    urn: urn.to_string(),
+                    version: 1,
+                    media_type: "application/x-live-feed-reference".to_string(),
+                    title: urn.to_string(),
+                    metadata: Some(serde_json::json!({ "direction": "in", "content": content })),
+                    ..Default::default()
+                })
+                .unwrap();
+        }
+        let sources: Vec<String> = registry.live_source_defs().await.unwrap().into_iter().map(|(urn, _, _)| urn).collect();
+        assert_eq!(sources, ["media:audio;live;microphone", "media:live;market-quotes"]);
+        let frames = crate::MediaUrn::from_string("media:image;video-frame").unwrap();
+        let contents = crate::planner::live_cap_fab::LiveCapFab::live_contents_of(&registry).await.unwrap();
+        assert_eq!(contents.len(), 2);
+        assert!(!contents.iter().any(|content| content.is_equivalent(&frames)), "{contents:?}");
+        for spelt in ["media:image;live;webcam", "media:webcam;live;image"] {
+            let refused = registry
+                .live_source_content_urn(&crate::MediaUrn::from_string(spelt).unwrap())
+                .await
+                .expect_err("a camera is refused");
+            assert_eq!(refused.to_string(), crate::capture::NO_CAMERA, "{spelt}");
+        }
+        let microphone = crate::MediaUrn::from_string("media:audio;live;microphone").unwrap();
+        assert!(registry.live_source_content_urn(&microphone).await.unwrap().is_some());
     }
 
     // TEST7404: the media of the pinned manifest are read once to tell its

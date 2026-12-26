@@ -2410,6 +2410,39 @@ async fn test1454_live_source_drives_a_map_host_side() {
     );
 }
 
+// TEST24740: a run made with a camera, started again by this release, which has
+// none, fails in the one text that says so, as its input's, with no step run
+// and no feed opened — also when another input is a feed that would open.
+#[tokio::test]
+async fn test24740_a_run_given_a_camera_is_refused_before_anything_opens() {
+    let built = build("[cam -> slow -> x][feed -> slow -> y][(x, other=y) -> pair -> p]", &["cam", "feed"]).await;
+    let runtime = Scripted::new();
+    let given = |reference_urn: &str| PlanInput::LiveReference {
+        reference_urn: reference_urn.to_string(),
+        selector: br#"{"params":{"items":3,"interval_ms":0,"item_bytes":8}}"#.to_vec(),
+    };
+    let (camera, other) = (built.slot("cam"), built.slot("feed"));
+    let error = execute_plan(
+        &built.plan,
+        runtime.clone() as Arc<dyn EngineRuntime>,
+        HashMap::from([
+            (camera.clone(), given(crate::capture::WEBCAM_REFERENCE)),
+            (other.clone(), given("media:live;synthetic")),
+        ]),
+        HashMap::from([(camera, true), (other, true)]),
+        Arc::new(RunArgumentLedger::new(&built.plan, HashMap::new()).unwrap()),
+        RunCallbacks::default(),
+        Arc::new(RunControl::new()),
+    )
+    .await
+    .err()
+    .expect("a run on a camera is refused");
+    assert_eq!(error.to_string(), crate::capture::NO_CAMERA);
+    assert_eq!(error.attribution_class(), crate::failure::AttributionClass::Input);
+    assert_eq!(runtime.taps.load(Ordering::SeqCst), 0, "no device is opened");
+    assert!(runtime.segment_ops().is_empty(), "no step runs");
+}
+
 // TEST7440: a run's output given a live output is written to it: the output
 // becomes a call of the live output's opener, fed what the output was of as
 // one stream of its items and given the selector record under the output's

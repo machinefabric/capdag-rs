@@ -27,7 +27,7 @@ use super::formal::{self as f, index, list, nat};
 use super::inputs;
 use super::inspect::Inspection;
 use super::names;
-use capdag::fabric::registry::FabricRegistry;
+use capdag::fabric::registry::{FabricRegistry, FabricRegistryError};
 use capdag::orchestrator::machine_plan::{MachineAnchor, ResolvedNotation, RunInputs, StrandPlan};
 use capdag::planner as p;
 use capdag::{CapUrn, MediaUrn};
@@ -693,6 +693,14 @@ pub fn from_no_source(token: &str, from: &FromType) -> String {
 pub const NO_SOURCE_HINT: &str =
     "a plan begins on a media type that lists file extensions, or on what a live source delivers: see capdag caps";
 
+/// The refusal of a machine's input that takes what only a device this release
+/// withholds gives ([`capdag::capture::withheld_content`]), so nothing on a
+/// line can be given to it: which input, and why. `None` for any other input.
+fn input_withheld(name: &str, media: &MediaUrn) -> Option<CliError> {
+    capdag::capture::withheld_content(media)
+        .map(|why| CliError::failed(format!("nothing can be given to the input {name}: {why}")).context(format!("it takes {media}")))
+}
+
 /// The planner's refusal of sources no plan begins on, said as the model
 /// says a `--from` that names one: each is neither a file type nor a live
 /// source's content.
@@ -1066,22 +1074,25 @@ impl<'a> World<'a> {
         }
     }
 
+    /// The content live source `r` gives, as the fabric pairs it; none when
+    /// the fabric defines no such source. One this release withholds is
+    /// refused, saying why.
+    async fn live_content(&self, r: usize) -> CliResult<Option<String>> {
+        let named = &self.tables.lives[r];
+        let Ok(urn) = MediaUrn::from_string(named) else {
+            return Ok(None);
+        };
+        self.registry.live_source_content_urn(&urn).await.map_err(|e| match e {
+            FabricRegistryError::Withheld(why) => CliError::usage(format!("{named}: {why}")),
+            e => CliError::failed(format!("the live source '{named}' could not be looked up")).context(e.to_string()),
+        })
+    }
+
     /// Which live sources, added since the last time, the fabric defines.
     pub async fn learn_lives(&mut self) -> CliResult<()> {
         while self.live_defined.len() < self.tables.lives.len() {
             let r = self.live_defined.len();
-            let defined = match MediaUrn::from_string(&self.tables.lives[r]) {
-                Ok(urn) => self
-                    .registry
-                    .live_source_content_urn(&urn)
-                    .await
-                    .map_err(|e| {
-                        CliError::failed(format!("the live source '{}' could not be looked up", self.tables.lives[r]))
-                            .context(e.to_string())
-                    })?
-                    .is_some(),
-                Err(_) => false,
-            };
+            let defined = self.live_content(r).await?.is_some();
             self.live_defined.push(defined);
         }
         if self.live_defined.iter().any(|defined| !defined) {
@@ -1240,18 +1251,12 @@ impl<'a> World<'a> {
                 Ok(())
             }
             Want::Live(r) => {
-                let content = match MediaUrn::from_string(&self.tables.lives[r]) {
-                    Ok(urn) => match self.registry.live_source_content_urn(&urn).await.map_err(|e| {
-                        CliError::failed(format!("the live source '{}' could not be looked up", self.tables.lives[r]))
+                let content = match self.live_content(r).await? {
+                    Some(content) => Some(MediaUrn::from_string(&content).map_err(|e| {
+                        CliError::failed(format!("the fabric's content for '{}' is no media URN", self.tables.lives[r]))
                             .context(e.to_string())
-                    })? {
-                        Some(content) => Some(MediaUrn::from_string(&content).map_err(|e| {
-                            CliError::failed(format!("the fabric's content for '{}' is no media URN", self.tables.lives[r]))
-                                .context(e.to_string())
-                        })?),
-                        None => None,
-                    },
-                    Err(_) => None,
+                    })?),
+                    None => None,
                 };
                 self.known.lives.insert(r, content);
                 Ok(())
@@ -1298,12 +1303,17 @@ impl<'a> World<'a> {
     /// the registry's cartridges that do. Without the network
     /// (`--offline`), no registry is asked: a cartridge installed from one
     /// runs as the registry's manifest kept on this machine lists it, which
-    /// the run verifies it against before it runs.
+    /// the run verifies it against before it runs. A machine made for a device
+    /// this release withholds is refused first: no cartridge makes it run, so
+    /// none is asked for.
     async fn find_needs(&mut self, m: usize) -> CliResult<Needs> {
         self.resolve_machine(m).await?;
         let Some(resolved) = self.machine(m).and_then(MachineFacts::resolved) else {
             return Ok(Needs::default());
         };
+        if let Some(refused) = resolved.inputs.iter().find_map(|input| input_withheld(&input.name, &input.media_urn)) {
+            return Err(refused);
+        }
         let caps = resolved.caps.clone();
         let here = self.caps_here().await?;
         let missing_caps: Vec<CapUrn> =

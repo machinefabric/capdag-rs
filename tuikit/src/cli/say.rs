@@ -198,7 +198,11 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
         f::Refusal::FromNoSource => {
             let from = world.extras.from.clone().expect("a --from that names no source was given");
             let named = world.from_type().expect("a --from that names no source names a type");
-            CliError::usage(super::line::from_no_source(&from, named)).hint(super::line::NO_SOURCE_HINT)
+            let error = CliError::usage(super::line::from_no_source(&from, named)).hint(super::line::NO_SOURCE_HINT);
+            match named {
+                super::line::FromType::Type(media) => error.context(capdag::capture::withheld_content(media).unwrap_or_default()),
+                _ => error,
+            }
         }
         f::Refusal::OutputIsFile => {
             let file = world.extras.output.as_ref().map(|d| d.display().to_string()).unwrap_or_default();

@@ -19,6 +19,10 @@
 //! the deterministic synthetic feed is always built. A reference whose family
 //! has no backend — or a hardware family in a build without the feature — is
 //! a HARD, named error, never a silent empty feed.
+//!
+//! A family can be WITHHELD from a release ([`withheld`]): it keeps its name
+//! and its content, so nothing else can take them, and this release neither
+//! lists, plans from nor opens it. The webcam is, and [`NO_CAMERA`] says so.
 
 pub mod devices;
 pub mod synthetic;
@@ -60,6 +64,38 @@ pub const WEBCAM_CONTENT: &str = "media:image;video-frame";
 /// cartridge's own live family may not cover.
 pub const DEVICE_FAMILIES: [&str; 3] = [MEDIA_LIVE_SYNTHETIC, MICROPHONE_REFERENCE, WEBCAM_REFERENCE];
 
+/// Why nothing runs on a camera in this release: the one text every refusal
+/// of it says.
+pub const NO_CAMERA: &str = "this release has no camera";
+
+/// The device families this release withholds, each with the content its feed
+/// would deliver and why it is refused. THE one place that decides it: the
+/// fabric's live sources ([`FabricRegistry::live_source_defs`]), the devices
+/// listed, and every opening of a device ask [`withheld`]. A family offered
+/// again is taken out of here, and nothing else changes.
+///
+/// [`FabricRegistry::live_source_defs`]: crate::FabricRegistry::live_source_defs
+const WITHHELD: &[(&str, &str, &str)] = &[(WEBCAM_REFERENCE, WEBCAM_CONTENT, NO_CAMERA)];
+
+fn covers(pattern: &str, urn: &MediaUrn) -> bool {
+    MediaUrn::from_string(pattern)
+        .expect("BUG: capture family constant is an invalid media URN")
+        .accepts(urn)
+}
+
+/// Why this release refuses the live reference `reference`, when it names a
+/// device family the release withholds; `None` for every other reference.
+pub fn withheld(reference: &MediaUrn) -> Option<&'static str> {
+    WITHHELD.iter().find(|(family, _, _)| covers(family, reference)).map(|(_, _, why)| *why)
+}
+
+/// Why nothing can be given to an input that takes `media`, when what it takes
+/// is what only a withheld device family delivers: a machine made for the
+/// device. `None` for every other type.
+pub fn withheld_content(media: &MediaUrn) -> Option<&'static str> {
+    WITHHELD.iter().find(|(_, content, _)| covers(content, media)).map(|(_, _, why)| *why)
+}
+
 /// The closed set of device families this codebase can resolve.
 enum Backend {
     Synthetic,
@@ -68,11 +104,7 @@ enum Backend {
 }
 
 fn backend_for(reference: &MediaUrn) -> Option<Backend> {
-    let matches = |pattern: &str| {
-        MediaUrn::from_string(pattern)
-            .expect("BUG: capture family constant is an invalid media URN")
-            .accepts(reference)
-    };
+    let matches = |pattern: &str| covers(pattern, reference);
     if matches(MEDIA_LIVE_SYNTHETIC) {
         Some(Backend::Synthetic)
     } else if matches(MICROPHONE_REFERENCE) {
@@ -125,9 +157,10 @@ pub(crate) fn setting_refused(message: String) -> RuntimeError {
     }
 }
 
-/// Open the device a live reference names: dispatch to the family's
-/// backend and bridge capture → bounded delivery (ring, overrun policy,
-/// stop conditions — see [`bridge_feed`]). `overruns_total` is the opening
+/// Open the device a live reference names: refuse a family this release
+/// withholds ([`withheld`]), else dispatch to the family's backend and bridge
+/// capture → bounded delivery (ring, overrun policy, stop conditions — see
+/// [`bridge_feed`]). `overruns_total` is the opening
 /// host's overrun counter for the feed; the feed's own count is in its tally.
 pub fn open(
     reference_urn: &str,
@@ -147,6 +180,15 @@ pub fn open(
             reference_urn
         ))
     })?;
+    if let Some(why) = withheld(&reference) {
+        return Err(RuntimeError::Classified {
+            code: crate::EngineCode::InvalidRequest.as_str().to_string(),
+            class: crate::failure::AttributionClass::Input,
+            message: why.to_string(),
+            arg_urn: None,
+            hint: None,
+        });
+    }
     match backend {
         Backend::Synthetic => bridge_feed(selector, overruns_total, synthetic::open),
         #[cfg(feature = "capture")]
@@ -166,8 +208,8 @@ pub fn open(
 /// The devices of the kind a live reference names, on this machine: what a
 /// client offers for the selector's `device`, with the capture settings each
 /// accepts. A family with no capture backend here — a platform or build
-/// without one — answers why it is unavailable; a reference that is not a
-/// device family is a hard, named error (a cartridge's own family is listed
+/// without one — or that this release withholds answers why it is
+/// unavailable; a reference that is not a device family is a hard, named error (a cartridge's own family is listed
 /// by its `listed_by` cap, not here).
 pub fn list_devices(reference_urn: &str) -> Result<LiveDeviceList, RuntimeError> {
     let reference = MediaUrn::from_string(reference_urn).map_err(|e| {
@@ -183,6 +225,14 @@ pub fn list_devices(reference_urn: &str) -> Result<LiveDeviceList, RuntimeError>
             reference_urn
         ))
     })?;
+    if let Some(why) = withheld(&reference) {
+        let noun = match backend {
+            Backend::Synthetic => "synthetic feed",
+            Backend::Microphone => "microphone",
+            Backend::Webcam => "camera",
+        };
+        return Ok(LiveDeviceList::unavailable(noun, why));
+    }
     match backend {
         Backend::Synthetic => LiveDeviceList::of("synthetic feed", vec![LiveDevice {
             id: "synthetic".to_string(),
@@ -253,14 +303,38 @@ mod tests {
         assert!(synthetic.devices[0].is_default);
         let err = list_devices("media:live;market-quotes").unwrap_err().to_string();
         assert!(err.contains("media:live;market-quotes") && err.contains("not a known device family"), "{err}");
-        for reference in [MICROPHONE_REFERENCE, WEBCAM_REFERENCE] {
-            let list = list_devices(reference).expect("a device family lists");
-            if cfg!(all(feature = "capture", any(target_os = "macos", target_os = "linux"))) {
-                assert!(list.unavailable.is_none(), "{reference} is captured here");
-            } else {
-                assert!(list.unavailable.is_some() && list.devices.is_empty(), "{reference} says why it is not");
-            }
+        let list = list_devices(MICROPHONE_REFERENCE).expect("a device family lists");
+        if cfg!(all(feature = "capture", any(target_os = "macos", target_os = "linux"))) {
+            assert!(list.unavailable.is_none(), "a microphone is captured here");
+        } else {
+            assert!(list.unavailable.is_some() && list.devices.is_empty(), "it says why it is not");
         }
+    }
+
+    // TEST24738: this release has no camera: its family lists no device and
+    // opens none, however the reference is spelt, each saying the one refusal,
+    // as the input's; the microphone and the synthetic feed are not withheld,
+    // and neither is an input that takes any image.
+    #[tokio::test]
+    async fn test24738_this_release_lists_and_opens_no_camera() {
+        for reference in [WEBCAM_REFERENCE, "media:webcam;live;image"] {
+            let list = list_devices(reference).expect("the family answers why it has none");
+            assert_eq!((list.noun.as_str(), list.unavailable.as_deref()), ("camera", Some(NO_CAMERA)), "{reference}");
+            assert!(list.devices.is_empty(), "{reference}");
+            let refused = open(reference, LiveFeedSelector::default(), Arc::new(AtomicU64::new(0)))
+                .expect_err("no camera opens");
+            assert!(
+                matches!(&refused, RuntimeError::Classified { class: crate::failure::AttributionClass::Input, message, .. }
+                    if message == NO_CAMERA),
+                "{reference}: {refused:?}"
+            );
+        }
+        let urn = |s: &str| MediaUrn::from_string(s).unwrap();
+        assert_eq!(withheld(&urn(MICROPHONE_REFERENCE)), None);
+        assert_eq!(withheld(&urn(MEDIA_LIVE_SYNTHETIC)), None);
+        assert_eq!(withheld_content(&urn(WEBCAM_CONTENT)), Some(NO_CAMERA));
+        assert_eq!(withheld_content(&urn("media:image")), None, "an image input takes files");
+        assert_eq!(withheld_content(&urn(MICROPHONE_CONTENT)), None);
     }
 
     // TEST1458: the synthetic backend delivers through the same bridge every
