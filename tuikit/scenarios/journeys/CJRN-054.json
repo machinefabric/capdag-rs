@@ -1,5 +1,5 @@
 {
-  "title": "Record the manifest of a staged bundle, asking each cartridge for its caps (--json prints the same text today)",
+  "title": "Record the manifest of a staged bundle, asking each cartridge for its caps",
   "world": "builder",
   "args": ["dev", "bundle-manifest", "--root", "staged", "--environment", "dev"],
   "modes": {
@@ -15,7 +15,16 @@
       }
     },
     "json": {
-      "expect": { "exit": 0, "stdout": ["staged/bundle.json"], "shown": ["recorded staged/bundle.json — 2 cartridge(s), environment dev"] }
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "\"type\":\"bundle_manifest\"",
+          "\"state\":\"recorded\"",
+          "\"path\":\"staged/bundle.json\"",
+          "\"environment\":\"dev\"",
+          "\"sha256\":\"7704a4b62aa8e2c3ba09c71b5f1e999b16eedc2d4eba0434ee85cd11cffd9165\""
+        ]
+      }
     }
   }
 }

@@ -1371,6 +1371,13 @@ mod tests {
     /// Capture the feed's first item and read it: its reader has started.
     async fn started(sink: &LiveFeedSink, opened: &mut OpenedFeed) {
         capture(sink, 0..1);
+        read_the_first(opened).await;
+    }
+
+    /// Read the feed's first item, and wait until the feed sees that its
+    /// reader took one: it may miss it while the feeder is still handing an
+    /// item over, and keeps what it captures until it does.
+    async fn read_the_first(opened: &mut OpenedFeed) {
         opened.rx.recv().await.expect("the first item").expect("it is clean");
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
             while !opened.handle.shared.reader_started(&mut opened.handle.shared.state.lock().unwrap()) {
@@ -1456,7 +1463,7 @@ mod tests {
         const KEPT: u64 = 100;
         let (sink, mut opened) = feed("");
         capture(&sink, 0..KEPT);
-        assert!(opened.rx.recv().await.expect("the first item").is_ok());
+        read_the_first(&mut opened).await;
         capture(&sink, KEPT..500);
         sink.finish();
         let rest = rest_of(&mut opened).await;

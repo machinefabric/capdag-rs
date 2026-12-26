@@ -655,6 +655,7 @@ const OFFERED_PAST: &[&str] = &[
 const OFFERED: &[&str] = &[
     "unknown_command",
     "unknown_word",
+    "help_unknown",
     "run_unknown_step",
     "explain_unknown_cap",
     "info_unknown",

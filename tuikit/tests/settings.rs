@@ -44,7 +44,7 @@ fn test22700_a_setting_set_once_is_given_to_a_machine_that_does_not_mention_it()
 
     let run = play(&["run", "facts.machine", "--input", "company=AAPL"], dir.path());
     assert_eq!(run.code, Some(0), "the step is given the contact and runs: {}", said(&run));
-    let facts = std::fs::read_to_string(dir.path().join("company · 1.facts.json"))
+    let facts = std::fs::read_to_string(dir.path().join("company.facts/1.json"))
         .unwrap_or_else(|e| panic!("the first fact is written: {e}\n{}", said(&run)));
     assert!(facts.contains("us-gaap:Revenues"), "the facts are what EDGAR gave: {facts}");
 

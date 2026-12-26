@@ -1,5 +1,5 @@
 {
-  "title": "Hash a recorded bundle again after signing changed its cartridges (--json prints the same text today)",
+  "title": "Hash a recorded bundle again after signing changed its cartridges",
   "world": "builder",
   "args": ["dev", "bundle-rehash", "--root", "sealed", "--environment", "dev"],
   "modes": {
@@ -14,6 +14,17 @@
         "absent": ["7704a4b62aa8e2c3ba09c71b5f1e999b16eedc2d4eba0434ee85cd11cffd9165"]
       }
     },
-    "json": { "expect": { "exit": 0, "stdout": ["sealed/bundle.json"], "shown": ["rehashed sealed/bundle.json"] } }
+    "json": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "\"type\":\"bundle_manifest\"",
+          "\"state\":\"rehashed\"",
+          "\"path\":\"sealed/bundle.json\"",
+          "\"environment\":\"dev\""
+        ],
+        "absent": ["7704a4b62aa8e2c3ba09c71b5f1e999b16eedc2d4eba0434ee85cd11cffd9165"]
+      }
+    }
   }
 }
