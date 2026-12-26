@@ -1270,11 +1270,13 @@ impl CartridgeManager {
         // this was the one start that still named the entry as the program,
         // and a Python dev cartridge failed here with "%1 is not a valid Win32
         // application". See `bifaci::launch`.
-        let mut child = crate::bifaci::launch::tokio_command(bin_path, interpreter)
+        let mut command = crate::bifaci::launch::tokio_command(bin_path, interpreter);
+        command
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
+            .stderr(std::process::Stdio::piped());
+        let mut child = crate::bifaci::launch::spawn(command)
+            .await
             .map_err(|e| ExecutionError::CartridgeExecutionFailed {
                 cap_urn: "manifest-discovery".to_string(),
                 code: None,

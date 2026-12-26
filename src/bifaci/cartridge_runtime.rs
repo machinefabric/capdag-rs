@@ -59,6 +59,11 @@ use std::thread;
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::task::JoinHandle;
 
+/// How long a cartridge whose host has gone (its stdin closed, or the host's
+/// process ended) waits for its cancelled handlers to return before it exits
+/// (docs 13.1, "When the host goes").
+pub const HOST_GONE_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// Errors that can occur in the cartridge runtime
 #[derive(Debug, thiserror::Error)]
 pub enum RuntimeError {
@@ -112,6 +117,12 @@ pub enum RuntimeError {
     /// cartridge stops before its handshake.
     #[error("{0}")]
     Logging(String),
+
+    /// The host's process id ([`crate::bifaci::host_watch::HOST_PID_ENV`])
+    /// names no process id, or the watch of it could not start. The
+    /// cartridge stops before its handshake.
+    #[error("{0}")]
+    HostWatch(String),
 
     #[error("Deserialization error: {0}")]
     Deserialize(String),
@@ -6411,7 +6422,9 @@ impl CartridgeRuntime {
     ///    - HEARTBEAT frames: respond immediately
     ///    - RES/CHUNK/END frames: route to pending peer requests
     ///    - Other frames: ignore
-    /// 4. Exit when stdin closes, wait for active handlers to complete
+    /// 4. When stdin closes, or the host's process ends: discard every live
+    ///    feed, cancel every running handler, wait at most
+    ///    [`HOST_GONE_GRACE`] for them, and exit the process with status 0
     ///
     /// **Multiplexing** (CBOR mode): The main loop never blocks on handler execution.
     /// Handlers run in separate threads, allowing concurrent processing
@@ -7123,6 +7136,28 @@ impl CartridgeRuntime {
     /// are buffered in the crossbeam channel (created on REQ) until the
     /// handler's demux drains them.
     async fn run_cbor_mode(&self) -> Result<(), RuntimeError> {
+        // The host this cartridge was started by, when one says so: its end
+        // is this cartridge's end, as its closing stdin is (docs 13.1). Until
+        // the main loop serves (during the handshake) no handler runs, and
+        // the process exits at once.
+        let host_gone = Arc::new(tokio::sync::Notify::new());
+        let serving = Arc::new(AtomicBool::new(false));
+        if let Some(host) =
+            crate::bifaci::host_watch::host_pid_from_env().map_err(RuntimeError::HostWatch)?
+        {
+            let told = Arc::clone(&host_gone);
+            let serving = Arc::clone(&serving);
+            crate::bifaci::host_watch::watch(host, move || {
+                if serving.load(Ordering::SeqCst) {
+                    told.notify_one();
+                } else {
+                    std::process::exit(0);
+                }
+            })
+            .map_err(|e| {
+                RuntimeError::HostWatch(format!("the watch of the host (pid {host}) could not start: {e}"))
+            })?;
+        }
         let stdin = tokio::io::stdin();
         let CborStdout {
             handshake_stdout,
@@ -7307,6 +7342,8 @@ impl CartridgeRuntime {
         )
         .map_err(RuntimeError::Io)?;
 
+        serving.store(true, Ordering::SeqCst);
+
         // Main loop: select between incoming frames and handler completion signals.
         // When a handler finishes it sends its RID on handler_done_tx, waking the
         // loop so it can check cancelled state, send deferred ERR if needed, and
@@ -7420,6 +7457,8 @@ impl CartridgeRuntime {
                 // A handler changed what one of its pools can serve: look at
                 // the line again (the top of the loop admits whoever can go).
                 _ = self.pools_changed.notified() => continue,
+                // The host's process has ended: as stdin's end.
+                _ = host_gone.notified() => break,
                 // Frame from reader task.
                 result = frame_rx.recv() => {
                     match result {
@@ -7870,23 +7909,49 @@ impl CartridgeRuntime {
             }
         }
 
-        // Graceful shutdown
+        // The host has closed stdin, or its process has ended (docs 13.1,
+        // "When the host goes"): nothing more will ask this cartridge for
+        // anything, and nothing it writes will be read. Every live feed is
+        // closed and what it still holds is dropped, as an abort's is, and every
+        // running handler is cancelled as a Cancel does, writing no frame:
+        // its input ends, a writer waiting for credit is released, and its
+        // peer calls go unanswered. A handler that reads a feed whole ends
+        // with the feed; one that does not end within the grace is not waited
+        // for, and the process exits.
+        let grace = tokio::time::Instant::now() + HOST_GONE_GRACE;
+        for handles in live_feed_handles_by_rid.values() {
+            for handle in handles.lock().unwrap().iter() {
+                handle.discard();
+            }
+        }
+        credit_router.close_all(crate::EngineCode::Cancelled.as_str());
+        active_requests.clear();
+        pending_peer_requests.lock().unwrap().clear();
         // The reader's thread ends by itself: at EOF, or on its next frame
-        // once this loop's receiver is gone. It is blocked in a read of stdin
-        // and is not waited for.
+        // once this loop's receiver is gone. It may be blocked in a read of
+        // stdin and is not waited for.
         drop(frame_rx);
         drop(output_tx);
 
-        let _ = tokio::task::spawn_blocking(move || {
-            let _ = writer_handle.join();
+        let _ = tokio::time::timeout_at(grace, async {
+            for (_, handle) in active_handlers {
+                let _ = handle.await;
+            }
         })
         .await;
+        // What the handlers wrote before they ended goes out, when the host
+        // still reads it.
+        let _ = tokio::time::timeout_at(
+            grace,
+            tokio::task::spawn_blocking(move || {
+                let _ = writer_handle.join();
+            }),
+        )
+        .await;
 
-        for (_, handle) in active_handlers {
-            let _ = handle.await;
-        }
-
-        Ok(())
+        // Exits here rather than returning: a handler still running past the
+        // grace would keep the process alive in the runtime's shutdown.
+        std::process::exit(0)
     }
 
     /// The host's live network policy (12.2 §Policy), for what a cartridge
@@ -9771,6 +9836,152 @@ mod tests {
         assert_eq!(ticks[..3], [0, 1, 2], "in order from the first");
         assert!(ticks.windows(2).all(|w| w[1] == w[0] + 1), "nothing skipped: {ticks:?}");
         assert!(handles.lock().unwrap().iter().all(|h| h.is_closed()));
+    }
+
+    const SLOW_TICKS_CAP: &str = "cap:in=\"media:tick\";slow-ticks;out=\"media:void\"";
+    /// Set in the process TEST7494 starts as its cartridge.
+    const SLOW_TICKS_CARTRIDGE: &str = "CAPDAG_TEST_SLOW_TICKS_CARTRIDGE";
+    /// What that process writes last before its frames: libtest, which runs
+    /// it, has written to the same stdout by then.
+    const FRAMES_FOLLOW: &[u8] = b"capdag test cartridge frames follow\n";
+
+    /// Starts late, so the feed keeps what it captures meanwhile, and then
+    /// reads far slower than the feed goes: it never catches up. It says
+    /// "reading" once it has begun.
+    #[derive(Default)]
+    struct SlowTicksOp;
+
+    #[async_trait]
+    impl Op<()> for SlowTicksOp {
+        async fn perform(&self, _dry: &mut DryContext, wet: &mut WetContext) -> OpResult<()> {
+            let failed = |e: String| OpError::ExecutionFailed(e);
+            let req: Arc<Request> = wet.get_required(WET_KEY_REQUEST).map_err(|e| failed(e.to_string()))?;
+            let mut input = req.take_input().map_err(|e| failed(e.to_string()))?;
+            let mut ticks = input
+                .recv()
+                .await
+                .ok_or_else(|| failed("the ticks are required".to_string()))?
+                .map_err(|e| failed(e.to_string()))?;
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            let mut begun = false;
+            while let Some(tick) = ticks.recv().await {
+                tick.map_err(|e| failed(e.to_string()))?;
+                if !begun {
+                    req.output().progress(0.0, "reading").map_err(|e| failed(e.to_string()))?;
+                    begun = true;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            Ok(())
+        }
+
+        fn metadata(&self) -> OpMetadata {
+            OpMetadata::builder("SlowTicksOp").build()
+        }
+    }
+
+    /// Serve [`SLOW_TICKS_CAP`] over an endless feed of this cartridge's own,
+    /// on this process's stdin and stdout, until its host goes.
+    async fn serve_slow_ticks() {
+        let manifest = format!(
+            r#"{{"name":"SlowTicks","version":"1.0.0","channel":"release","registry_url":null,"description":"Reads its own feed slowly","cap_groups":[{{"name":"default","caps":[{{"urn":"cap:effect=none","title":"Identity","aliases":["identity"],"args":[{{"media_urn":"media:","name":"input","required":true,"sources":[{{"stdin":"media:"}}]}}],"outputs":[{{"media_urn":"media:","name":"output","output_description":"The output"}}]}},{{"urn":"{}","title":"Slow ticks","aliases":["slow-ticks"],"args":[{{"media_urn":"{TICK}","name":"input","required":true,"is_sequence":true,"streaming":true,"sources":[{{"stdin":"{TICK}"}}]}}]}}]}}]}}"#,
+            SLOW_TICKS_CAP.replace('"', "\\\"")
+        );
+        let mut runtime = CartridgeRuntime::with_manifest_json(&manifest);
+        runtime.register_op_type::<SlowTicksOp>(SLOW_TICKS_CAP);
+        runtime.live_families = ticks_family();
+        {
+            let mut stdout = std::io::stdout().lock();
+            stdout.write_all(b"\n").unwrap();
+            stdout.write_all(FRAMES_FOLLOW).unwrap();
+            stdout.flush().unwrap();
+        }
+        // Not `run`: this process has libtest's arguments, which are no
+        // cartridge's.
+        let ended = runtime.run_cbor_mode().await;
+        panic!("a cartridge whose host has gone exits, and this one returned: {ended:?}");
+    }
+
+    // TEST7494: what a feed kept for a handler that started late is dropped
+    // when the host goes, not delivered: a handler with many seconds of it
+    // still to read sees its input end at once, and the cartridge exits with
+    // status 0 because the handler returned, before the grace for one that
+    // does not is over.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test7494_what_a_feed_kept_is_dropped_when_the_host_goes() {
+        use tokio::io::AsyncReadExt as _;
+        if std::env::var_os(SLOW_TICKS_CARTRIDGE).is_some() {
+            return serve_slow_ticks().await;
+        }
+        let this_binary = std::env::current_exe().expect("this test's own executable");
+        let mut child = crate::bifaci::launch::tokio_command(&this_binary, None)
+            .args([
+                "bifaci::cartridge_runtime::tests::test7494_what_a_feed_kept_is_dropped_when_the_host_goes",
+                "--exact",
+                "--nocapture",
+                "--test-threads",
+                "1",
+            ])
+            .env(SLOW_TICKS_CARTRIDGE, "1")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::inherit())
+            .kill_on_drop(true)
+            .spawn()
+            .expect("the cartridge starts");
+        let mut stdout = child.stdout.take().unwrap();
+        let mut said = Vec::new();
+        while !said.ends_with(FRAMES_FOLLOW) {
+            said.push(stdout.read_u8().await.expect("the cartridge says its frames follow before it ends"));
+        }
+        let mut reader = FrameReader::new(stdout);
+        let mut writer = FrameWriter::new(child.stdin.take().unwrap());
+        crate::bifaci::io::handshake(&mut reader, &mut writer).await.expect("the cartridge shakes hands");
+        writer.write(&Frame::policy(&HostPolicy::new(NetworkPolicy::Offline))).await.expect("the policy is sent");
+
+        let rid = MessageId::new_uuid();
+        let mut selector = Vec::new();
+        ciborium::into_writer(&ciborium::Value::Text("{}".into()), &mut selector).unwrap();
+        let checksum = Frame::compute_checksum(&selector);
+        let mut seq = SeqAssigner::new();
+        for mut frame in [
+            Frame::req(rid.clone(), SLOW_TICKS_CAP, vec![], "application/cbor"),
+            Frame::stream_start(rid.clone(), "ref".into(), TICKS.into(), None),
+            Frame::chunk(rid.clone(), "ref".into(), 0, selector, 0, checksum),
+            Frame::stream_end(rid.clone(), "ref".into(), 1),
+            Frame::end(rid.clone(), None),
+        ] {
+            seq.assign(&mut frame);
+            writer.write(&frame).await.expect("the request is sent");
+        }
+        // A second of ticks is kept by the time the handler reads its first.
+        tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            loop {
+                let frame = reader.read().await.expect("its frames read").expect("it runs until its handler reads");
+                assert!(frame.frame_type != FrameType::Err, "the handler reads: {:?}", frame.error_message());
+                if frame.id == rid && frame.log_message() == Some("reading") {
+                    return;
+                }
+            }
+        })
+        .await
+        .expect("the handler reads within 20 s");
+        // Whatever it still writes is read, as a host that closed its side
+        // reads to the end.
+        tokio::spawn(async move { while let Ok(Some(_)) = reader.read().await {} });
+        drop(writer);
+        let closed = std::time::Instant::now();
+        let status = tokio::time::timeout(std::time::Duration::from_secs(5), child.wait())
+            .await
+            .expect("the cartridge outlived its closed stdin by 5 s")
+            .expect("the cartridge is collected");
+        let took = closed.elapsed();
+        assert!(status.success(), "it exits with status 0 after {took:?}: {status}");
+        assert!(
+            took < HOST_GONE_GRACE * 3 / 4,
+            "it exited after {took:?}, the grace of {HOST_GONE_GRACE:?} for a handler that does not return: what the \
+             feed kept was still being delivered"
+        );
     }
 
     // TEST8166: a live family is refused, naming why, when its pattern is no
