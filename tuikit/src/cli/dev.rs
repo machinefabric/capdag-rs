@@ -134,7 +134,7 @@ fn new(ctx: &Ctx, path: &std::path::Path, lang: Option<&str>) -> CliResult<Exit>
             path.display(),
             ids.join(", ")
         ))
-        .hint(format!("capdag dev new {} --lang {}", path.display(), ids[0])));
+        .hint(super::offer(ctx, &["dev", "new", &path.display().to_string(), "--lang", ids[0]])));
     };
     let language = capdag::dev::stub_language(lang).expect("clap admits only the languages the stubs declare");
     let name = path

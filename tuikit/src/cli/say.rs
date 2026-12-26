@@ -283,7 +283,7 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
                 let machine = m.map(|m| world.tables.machines[m].argument()).unwrap_or_default();
                 error
                     .context(format!("no input of the machine takes what {urn} gives"))
-                    .hint(format!("see what each input takes: capdag run {} --explain", super::shell_word(&machine)))
+                    .hint(format!("see what each input takes: {}", super::offer(world.ctx, &["run", &machine, "--explain"])))
             } else {
                 let fixes: Vec<String> = names
                     .iter()
@@ -392,8 +392,8 @@ pub fn bracketless(ctx: &Ctx, name: &str, says: &str) -> CliError {
             .hint("report it: the name refused is one the line gave");
     };
     if super::command_name(&ctx.argv).as_deref() == Some("edit") {
-        let machine = super::shell_word(&format!("[{name}]"));
-        error.hint(format!("view it: capdag view {machine}; to edit it, write it to a .machine file first"))
+        let view = super::offer(ctx, &["view", &format!("[{name}]")]);
+        error.hint(format!("view it: {view}; to edit it, write it to a .machine file first"))
     } else {
         error.hint(format!("write it in brackets: {line}"))
     }
@@ -544,8 +544,8 @@ async fn named(ctx: &Ctx, world: &mut World<'_>, state: &RunState, positionals: 
             match choices.first() {
                 // The first machine, as a command that runs as printed.
                 Some(first) => error.hint(format!(
-                    "run the first on the same inputs: capdag run {}{}",
-                    super::shell_word(&first.value),
+                    "run the first on the same inputs: {}{}",
+                    super::offer(ctx, &["run", &first.value]),
                     same_inputs(world, positionals)
                 )),
                 None => error,
@@ -668,7 +668,7 @@ fn nothing(world: &World<'_>, state: &RunState, positionals: &[f::Positional], s
     let what = world.plan(positionals).map(|plan| plan.what.clone()).unwrap_or_default();
     let error = match stage {
         f::Stage::Target => CliError::failed(format!("nothing can be made of {what}"))
-            .hint("see which capabilities there are: capdag caps"),
+            .hint(super::every_capability(world.ctx)),
         f::Stage::Machine => {
             if let Some(plan) = world.plan(positionals) {
                 for excluded in &plan.excluded {
@@ -696,7 +696,7 @@ fn nothing(world: &World<'_>, state: &RunState, positionals: &[f::Positional], s
             if let Some(m) = machine_of(world, state, positionals) {
                 error = error.context(format!("its inputs: {}", inputs_said(world, m, &unnamed)));
             }
-            error.hint(format!("see what it can become: capdag run {} --dry-run", super::shell_word(&file.display().to_string())))
+            error.hint(format!("see what it can become: {}", super::offer(world.ctx, &["run", &file.display().to_string(), "--dry-run"])))
         }
         f::Stage::Option { j } => {
             let mut error = CliError::failed("a step option the machine leaves to the run has no value it can take");

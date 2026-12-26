@@ -358,7 +358,16 @@ pub fn with_brackets(argv: &[String], token: &str) -> Option<String> {
 
 /// The hint of a name that is no capability's, nor a typo of one: a search for
 /// the name itself would find nothing.
-pub const EVERY_CAPABILITY: &str = "see every capability with: capdag caps";
+pub fn every_capability(ctx: &Ctx) -> String {
+    format!("see every capability with: {}", offer(ctx, &["caps"]))
+}
+
+/// Another line than the one typed, offered in its place: `words`, with the
+/// options every command takes as the line typed gave them, so it reads the
+/// same fabric, and says what it says as the person asked.
+pub fn offer(ctx: &Ctx, words: &[&str]) -> String {
+    Retyped::anew(&ctx.argv).adding(words).line()
+}
 
 /// The hint of a name that is none, and is a typo of each of `near`: every one
 /// with the line typed, `name` written as it.
@@ -379,6 +388,34 @@ pub struct Retyped {
 impl Retyped {
     pub fn of(argv: &[String]) -> Self {
         Retyped { words: argv.iter().skip(1).cloned().collect() }
+    }
+
+    /// Of the line, only the options every command takes ([`Global`]), each as
+    /// it was typed: what a line of another command starts from.
+    pub fn anew(argv: &[String]) -> Self {
+        let command = Cli::command();
+        let global: Vec<&clap::Arg> = command.get_arguments().filter(|arg| arg.is_global_set()).collect();
+        let long = |name: &str| global.iter().find(|arg| arg.get_long() == Some(name));
+        let short = |c: char| global.iter().any(|arg| arg.get_short() == Some(c));
+        let mut words = Vec::new();
+        let mut typed = argv.iter().skip(1).take_while(|word| *word != "--");
+        while let Some(word) = typed.next() {
+            if let Some(flag) = word.strip_prefix("--") {
+                let (name, value) = flag.split_once('=').map_or((flag, None), |(name, value)| (name, Some(value)));
+                if let Some(arg) = long(name) {
+                    words.push(word.clone());
+                    if arg.get_action().takes_values() && value.is_none() {
+                        words.extend(typed.next().cloned());
+                    }
+                }
+            } else if let Some(cluster) = word.strip_prefix('-') {
+                let flags: String = cluster.chars().take_while(|c| short(*c)).collect();
+                if !flags.is_empty() {
+                    words.push(format!("-{flags}"));
+                }
+            }
+        }
+        Retyped { words }
     }
 
     /// Where the command's name is.
@@ -575,7 +612,7 @@ async fn dispatch(ctx: &Ctx, command: Command) -> CliResult<Exit> {
         Command::Setting(command) => setting::setting(ctx, command).await,
         Command::Dev(command) => dev::dev(ctx, command).await,
         Command::SelfCmd(SelfCommand::Update) => self_update(ctx).await,
-        Command::Help { command } => help(&command),
+        Command::Help { command } => help(ctx, &command),
         Command::Unknown(words) => unknown(ctx, words).await,
     }
 }
@@ -613,7 +650,7 @@ pub fn print_command_help(path: &[&str]) -> CliResult<()> {
 }
 
 /// `capdag help <command> [<subcommand>]`: that command's long help.
-fn help(path: &[String]) -> CliResult<Exit> {
+fn help(ctx: &Ctx, path: &[String]) -> CliResult<Exit> {
     let words: Vec<&str> = path.iter().map(String::as_str).collect();
     let known = command_at(&words).is_some();
     let verdict = f::cli(ctx_free_world(), f::Invocation::HelpCommand { known });
@@ -639,9 +676,10 @@ fn help(path: &[String]) -> CliResult<Exit> {
             let fixes: Vec<String> = near
                 .iter()
                 .map(|meant| {
-                    let mut meant_words = path.to_vec();
-                    meant_words[depth - 1] = meant.clone();
-                    format!("did you mean {meant}: capdag help {}", shell_line(&meant_words))
+                    let mut meant_words = vec!["help"];
+                    meant_words.extend(&words);
+                    meant_words[depth] = meant;
+                    format!("did you mean {meant}: {}", offer(ctx, &meant_words))
                 })
                 .collect();
             error.hint(fixes.join("; or "))
@@ -654,7 +692,7 @@ fn help(path: &[String]) -> CliResult<Exit> {
 /// command, a capability, or nothing.
 async fn unknown(ctx: &Ctx, words: Vec<String>) -> CliResult<Exit> {
     let word = words.first().cloned().unwrap_or_default();
-    let rest: String = words[1..].iter().map(|w| format!(" {}", shell_word(w))).collect();
+    let alone = words.len() == 1;
     let commands: Vec<String> = Cli::command()
         .get_subcommands()
         .filter(|c| !c.is_hide_set())
@@ -694,14 +732,15 @@ async fn unknown(ctx: &Ctx, words: Vec<String>) -> CliResult<Exit> {
     let mut error = ends(&verdict).expect("a word that is no command is refused");
     error.problem = format!("'{word}': {}", error.problem);
     let error = match kind {
-        f::WordKind::MachineFile => error.hint(format!("capdag run {}{rest}", shell_word(&word))),
-        f::WordKind::InlineMachine => error.hint(format!("capdag run {}{rest}", shell_word(&word))),
+        f::WordKind::MachineFile | f::WordKind::InlineMachine => {
+            error.hint(Retyped::of(&ctx.argv).first(&word).naming_command("run").line())
+        }
         f::WordKind::BracketlessMachine => error.hint(format!(
             "write it in brackets: {}",
             Retyped::of(&ctx.argv).first(&format!("[{word}]")).naming_command("run").line()
         )),
         f::WordKind::File => {
-            error.hint(format!("what it can become: capdag run {} --dry-run", shell_word(&word)))
+            error.hint(format!("what it can become: {}", offer(ctx, &["run", &word, "--dry-run"])))
         }
         f::WordKind::NearCommand => {
             let typed = Retyped::of(&ctx.argv);
@@ -713,19 +752,19 @@ async fn unknown(ctx: &Ctx, words: Vec<String>) -> CliResult<Exit> {
             let cap = capability.expect("a capability was found above");
             let registry = ctx.registry().await?;
             let alias = names::cap(&registry, &cap)?;
-            error.context(format!("{alias} — {}", cap.title)).hint(one_step_line(ctx, &registry, &cap, rest.is_empty())?)
+            error.context(format!("{alias} — {}", cap.title)).hint(one_step_line(ctx, &registry, &cap, alone)?)
         }
         f::WordKind::NearCapability => {
             let registry = ctx.registry().await?;
             let mut fixes = Vec::new();
             for near in &near_capabilities {
                 let cap = registry.get_cap(near).await.map_err(ctx::registry_failure)?;
-                fixes.push(format!("did you mean {near}: {}", one_step_line(ctx, &registry, &cap, rest.is_empty())?));
+                fixes.push(format!("did you mean {near}: {}", one_step_line(ctx, &registry, &cap, alone)?));
             }
             error.hint(fixes.join("; or "))
         }
         f::WordKind::Unknown => {
-            error.context(format!("the commands are: {}", commands.join(", "))).hint(EVERY_CAPABILITY)
+            error.context(format!("the commands are: {}", commands.join(", "))).hint(every_capability(ctx))
         }
     };
     Err(error)

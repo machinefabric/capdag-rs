@@ -344,3 +344,63 @@ fn test24736_a_mistyped_capability_is_offered_with_its_whole_line() {
     let every = play(&["caps"], dir.path());
     assert_eq!(every.code, Some(0), "{}", said(&every));
 }
+
+// TEST24737: the line a refusal offers keeps the options every command takes,
+// each as the line typed gave it, whether the line offered is the one typed put
+// right or another command's; so under `--json` it answers in records, on the
+// same fabric and as loud. Each line runs as printed. An option given after the
+// words, in a cluster or as `--flag=value` is kept too, once.
+#[test]
+fn test24737_a_line_offered_keeps_the_options_every_command_takes() {
+    let pages = "[doc -> disbind-pdf -> pages]";
+    for (args, words) in [
+        (vec!["summaries.machine", "report.pdf"], "run summaries.machine report.pdf"),
+        (vec![pages, "report.pdf"], "run '[doc -> disbind-pdf -> pages]' report.pdf"),
+        (vec!["doc -> disbind-pdf -> pages", "report.pdf"], "run '[doc -> disbind-pdf -> pages]' report.pdf"),
+        (vec!["report.pdf"], "run report.pdf --dry-run"),
+        (vec!["disbind-pdf", "report.pdf"], "run '[in -> disbind-pdf -> out]' report.pdf"),
+        (vec!["disbind-pfd", "report.pdf"], "run '[in -> disbind-pdf -> out]' report.pdf"),
+        (vec!["cartrige", "list"], "cartridge list"),
+        (vec!["help", "cartrige", "list"], "help cartridge list"),
+        (vec!["nosuchthing"], "caps"),
+        (vec!["info", "nosuchthing"], "caps"),
+        (vec!["info", "report.pdf"], "run report.pdf --dry-run"),
+        (vec!["edit", "doc -> disbind-pdf -> pages"], "view '[doc -> disbind-pdf -> pages]'"),
+        (vec!["cartridge", "install", "imagecartrigde"], "cartridge install imagecartridge"),
+        (vec!["cartridge", "install", "nosuchthing"], "cartridge list"),
+        (vec!["cartridge", "remove", "ggufcartrigde"], "cartridge remove ggufcartridge"),
+        (vec!["model", "remove", "hf:unsloth/Qwen3-4B-Instruct-2507-GUFG"], "model remove hf:unsloth/Qwen3-4B-Instruct-2507-GGUF"),
+        (vec!["run", pages, "people.csv"], "run people.csv --dry-run"),
+        (vec!["run", pages, "media:audio;live;microphone"], "run '[doc -> disbind-pdf -> pages]' --explain"),
+        (vec!["run", "report.pdf", "--to", "txt"], "run '[(input=pdf) -> disbind-pdf -> (output=txt)]' report.pdf"),
+        (vec!["dev", "new", "sentiment"], "dev new sentiment --lang python"),
+    ] {
+        for options in [&["--color", "never", "-v"][..], &["--json", "--no-input"][..]] {
+            let dir = dir();
+            let line = format!("capdag {} {words}", options.join(" "));
+            let refused = play(&[options, &args].concat(), dir.path());
+            assert!(matches!(refused.code, Some(1 | 2)), "{args:?} is refused: {}", said(&refused));
+            let hint = refused.shown.lines().rev().find_map(|shown| shown.strip_prefix("hint: ")).unwrap_or_else(|| panic!("{}", said(&refused)));
+            let offered = &hint[hint.find("capdag ").unwrap_or_else(|| panic!("a line is offered: {hint}"))..];
+            assert_eq!(offered.split("; ").next(), Some(line.as_str()), "{args:?}: {hint}");
+            let run = run_offered(&line, dir.path());
+            assert_eq!(run.code, Some(0), "`{line}` runs as printed: {}", said(&run));
+            if options[0] == "--json" {
+                let last = refused.stdout.lines().last().expect("a record");
+                let record: serde_json::Value = serde_json::from_str(last).expect("the refusal is a record");
+                assert_eq!(record["hint"], hint, "{record}");
+            }
+        }
+    }
+
+    let dir = dir();
+    for (args, line) in [
+        (vec!["report.pdf", "--json"], "capdag --json run report.pdf --dry-run"),
+        (vec!["info", "nosuchthing", "--color=never", "-vv"], "capdag --color=never -vv caps"),
+        (vec!["summaries.machine", "report.pdf", "--json"], "capdag run summaries.machine report.pdf --json"),
+        (vec!["run", pages, "people.csv", "-qo", "out"], "capdag -q run people.csv --dry-run"),
+    ] {
+        let refused = play(&args, dir.path());
+        assert!(refused.shown.trim_end().ends_with(&format!(": {line}")), "{line}\n{}", said(&refused));
+    }
+}

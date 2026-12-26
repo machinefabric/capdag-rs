@@ -1893,7 +1893,7 @@ async fn step_meant(
     let aliases = registry.cached_cap_aliases().map_err(ctx::registry_failure)?;
     let near = typos_of(name, aliases.iter().map(|(alias, _)| alias.as_str()));
     if near.is_empty() {
-        return Ok(super::EVERY_CAPABILITY.to_string());
+        return Ok(super::every_capability(ctx));
     }
     let mut fixes = Vec::new();
     for meant in &near {

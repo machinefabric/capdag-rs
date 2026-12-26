@@ -1,8 +1,8 @@
 $ capdag --json info in.txt
 exit: 2
 --- stdout ---
-{"context":["in.txt is a file: info names capabilities and media types"],"exit":2,"hint":"what it can become: capdag run in.txt --dry-run","problem":"'in.txt': nothing of that name: see capdag caps, capdag cartridge list","type":"error"}
+{"context":["in.txt is a file: info names capabilities and media types"],"exit":2,"hint":"what it can become: capdag --json run in.txt --dry-run","problem":"'in.txt': nothing of that name: see capdag caps, capdag cartridge list","type":"error"}
 --- stderr ---
 error: 'in.txt': nothing of that name: see capdag caps, capdag cartridge list
   in.txt is a file: info names capabilities and media types
-hint: what it can become: capdag run in.txt --dry-run
+hint: what it can become: capdag --json run in.txt --dry-run

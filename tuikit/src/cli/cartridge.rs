@@ -262,7 +262,11 @@ async fn install(ctx: &Ctx, name: &str) -> CliResult<Exit> {
             let error = if cues.0.contains(&f::InfoCue::Near) {
                 error.hint(super::did_you_mean(ctx, name, near))
             } else {
-                error.hint("see the cartridges with: capdag cartridge list; find a capability with: capdag caps")
+                error.hint(format!(
+                    "see the cartridges with: {}; find a capability with: {}",
+                    super::offer(ctx, &["cartridge", "list"]),
+                    super::offer(ctx, &["caps"])
+                ))
             };
             return Err(super::say::with_exit(error, &verdict));
         }
@@ -401,7 +405,7 @@ async fn remove(ctx: &Ctx, id: &str) -> CliResult<Exit> {
         .map_err(|e| ctx::host_failure(format!("{id} could not be removed"), e))?;
     if removal.removed.is_empty() {
         return Err(CliError::failed(format!("{id} was found installed, and nothing of it was removed"))
-            .hint("see the cartridges with: capdag cartridge list"));
+            .hint(format!("see the cartridges with: {}", super::offer(ctx, &["cartridge", "list"]))));
     }
     for dir in &removal.removed {
         if ctx.term.json {

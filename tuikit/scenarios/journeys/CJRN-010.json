@@ -15,7 +15,7 @@
         "shown": [
           "32 options for the machine, and nobody to ask",
           "capdag run '[(input=pdf) -> disbind-pdf -> (output=txt)]'",
-          "hint: run the first on the same inputs: capdag run '[(input=pdf)"
+          "hint: run the first on the same inputs: capdag --no-input run '[(input=pdf)"
         ]
       }
     },
@@ -24,7 +24,7 @@
         "exit": 2,
         "shown": [
           "32 options for the machine, and nobody to ask",
-          "hint: run the first on the same inputs: capdag run '[(input=pdf) -> disbind-pdf -> (output=txt)]' report.pdf"
+          "hint: run the first on the same inputs: capdag --no-input run '[(input=pdf) -> disbind-pdf -> (output=txt)]' report.pdf"
         ]
       }
     }

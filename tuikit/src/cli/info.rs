@@ -105,12 +105,12 @@ fn unknown_name(ctx: &Ctx, token: &str, near: &[String], cues: &[f::InfoCue], sa
             }
             f::InfoCue::File => {
                 error = error.context(format!("{token} is a file: info names capabilities and media types"));
-                fixes.push(format!("what it can become: capdag run {} --dry-run", super::shell_word(token)));
+                fixes.push(format!("what it can become: {}", super::offer(ctx, &["run", token, "--dry-run"])));
             }
         }
     }
     if fixes.is_empty() {
-        error.hint(super::EVERY_CAPABILITY)
+        error.hint(super::every_capability(ctx))
     } else {
         error.hint(fixes.join("; or "))
     }

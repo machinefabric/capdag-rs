@@ -65,7 +65,7 @@ impl<'a> Inspection<'a> {
     /// cartridges as its adapters.
     pub async fn detect(&self, file: &Path) -> CliResult<capdag::FileMedia> {
         let inspectors = self.known.get_or_try_init(|| self.discover()).await?;
-        inspectors.refuse_if_under_refused(file, &self.registry).await?;
+        inspectors.refuse_if_under_refused(self.ctx, file, &self.registry).await?;
         // What went wrong asking about an earlier file is not this one's.
         inspectors.still_starting.lock().expect("the still-starting lock is poisoned").clear();
         capdag::detect_file_media(
@@ -141,7 +141,7 @@ impl<'a> Inspection<'a> {
 impl Inspectors {
     /// A file whose candidates fall under a refused adapter group cannot be
     /// told as the cartridges would tell it: an error naming both cartridges.
-    async fn refuse_if_under_refused(&self, file: &Path, registry: &FabricRegistry) -> CliResult<()> {
+    async fn refuse_if_under_refused(&self, ctx: &Ctx, file: &Path, registry: &FabricRegistry) -> CliResult<()> {
         if self.refused.is_empty() {
             return Ok(());
         }
@@ -159,7 +159,7 @@ impl Inspectors {
                     file.display()
                 ))
                 .context(refused.reason.clone())
-                .hint(format!("remove one of them: capdag cartridge remove {}", refused.cartridge_id)));
+                .hint(format!("remove one of them: {}", super::offer(ctx, &["cartridge", "remove", &refused.cartridge_id]))));
             }
         }
         Ok(())

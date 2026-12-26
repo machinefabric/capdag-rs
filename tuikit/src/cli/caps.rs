@@ -121,7 +121,7 @@ pub async fn caps(ctx: &Ctx, args: Args) -> CliResult<Exit> {
             if !args.query.is_empty() {
                 error = error.context(format!("looked for: {}", args.query.join(" ")));
             }
-            return Err(super::say::with_exit(error.hint("fewer words find more; `capdag caps` lists every capability"), &verdict));
+            return Err(super::say::with_exit(error.hint(format!("fewer words find more; `{}` lists every capability", super::offer(ctx, &["caps"]))), &verdict));
         }
         f::CliVerdict::Refused { r: r @ f::CliRefusal::NoSuchType { cues } } => {
             return Err(super::say::with_exit(super::say::type_refusal(ctx, &clues, &cues.0, &f::says(r)), &verdict));

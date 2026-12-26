@@ -445,8 +445,9 @@ pub async fn edit(ctx: &Ctx, args: EditArgs) -> CliResult<Exit> {
         f::CliVerdict::Refused { r: r @ (f::CliRefusal::NeedsTerminal | f::CliRefusal::AskingOff) } => {
             return Err(super::say::with_exit(
                 super::say::cli_refusal(r).hint(format!(
-                    "edit {0} in any editor, then: capdag run {0} --explain",
-                    super::shell_word(&args.machine)
+                    "edit {} in any editor, then: {}",
+                    super::shell_word(&args.machine),
+                    super::offer(ctx, &["run", &args.machine, "--explain"])
                 )),
                 &verdict,
             ))
