@@ -165,7 +165,7 @@ impl Unhinted {
     /// nothing the person can change in what they typed puts it right.
     pub fn ours(self) -> CliError {
         self.hint(format!(
-            "this is a mistake in capdag, not in what you typed: report it, with the line you ran less what is private in it, at {REPORTS}"
+            "this is a mistake in capdag, not in what you typed: report it at {REPORTS} with the line you ran (leave out anything private)"
         ))
     }
 }
@@ -429,9 +429,9 @@ mod tests {
         let ours = CliError::failed("the machine that ran is not known").ours();
         let hint = ours.hint().expect("it says what to do");
         assert!(hint.contains("a mistake in capdag, not in what you typed"), "{hint}");
-        assert!(hint.contains("less what is private in it"), "a report is public: {hint}");
+        assert!(hint.contains("(leave out anything private)"), "a report is public: {hint}");
         assert!(
-            hint.ends_with("https://github.com/machinefabric/capdag-rs/issues"),
+            hint.contains("report it at https://github.com/machinefabric/capdag-rs/issues with the line you ran"),
             "{hint}"
         );
     }
