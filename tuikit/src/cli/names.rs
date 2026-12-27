@@ -102,9 +102,8 @@ impl Unnamed {
     pub fn said_in(self, error: CliError) -> CliError {
         match self.0.into_inner() {
             Some(e) => {
-                let mut said = error.context(format!("a name in this could not be had: {}", e.problem));
-                said.context.extend(e.context);
-                said
+                let said = error.with_context(format!("a name in this could not be had: {}", e.problem()));
+                e.context().iter().fold(said, |said, line| said.with_context(line.clone()))
             }
             None => error,
         }
