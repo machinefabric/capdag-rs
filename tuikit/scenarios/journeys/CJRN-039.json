@@ -16,9 +16,10 @@
           "report.summary/2.txt"
         ],
         "shown": [
-          "tolerated"
+          "⚠ report.pdf  2 steps · 2 of 3 pages done · 1 failed"
         ],
         "absent": [
+          "tolerated",
           "report.summary/3.txt"
         ]
       }
@@ -31,10 +32,12 @@
           "report.summary/2.txt"
         ],
         "shown": [
-          "failed, and tolerated: summarize-en (item 2) [resource/GPU_OUT_OF_MEMORY] — GPU out of memory during prefill",
-          "· tolerated"
+          "⚠ report.pdf  2 steps · 2 of 3 pages done · 1 failed",
+          "2 files written in out/report.summary/",
+          "item 2 of pages: summarize-en failed: GPU out of memory during prefill"
         ],
         "absent": [
+          "tolerated",
           "report.summary/3.txt"
         ]
       }

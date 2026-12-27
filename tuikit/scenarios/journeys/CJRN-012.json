@@ -42,7 +42,7 @@
           "report.summary/1.txt"
         ],
         "shown": [
-          "[2/2] summarize-en  0/1 pages",
+          "[2/2] summarize-en  0/3 pages",
           "[2/2] summarize-en  done (3/3 pages)",
           "✓ report.pdf  2 steps · 3 items"
         ]
@@ -52,8 +52,8 @@
       "expect": {
         "exit": 0,
         "stdout": [
-          "\"items\":{\"done\":3,\"failed\":0,\"of\":\"pages\",\"started\":3,\"total\":null},\"progress\":1.0,\"run\":0,\"state\":\"done\"",
-          "\"items\":{\"done\":3,\"failed\":0,\"of\":\"pages\",\"started\":3,\"total\":null}",
+          "\"items\":{\"done\":3,\"failed\":0,\"of\":\"pages\",\"started\":3,\"stopped\":0,\"total\":3},\"progress\":1.0,\"run\":0,\"state\":\"done\"",
+          "\"items\":{\"done\":3,\"failed\":0,\"of\":\"pages\",\"started\":3,\"stopped\":0,\"total\":3}",
           "\"type\":\"run_finished\""
         ]
       }

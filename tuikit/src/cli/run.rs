@@ -1186,6 +1186,15 @@ async fn execute(
                 outcomes.push(RunOutcome::Failed);
                 continue;
             }
+            // Several values given to one input are the items of the map over
+            // it: each is called what the line gave. One value may itself
+            // hold several items, which it does not name.
+            if let Some(watched) = watch.runs.get_mut(&key) {
+                for (slot, positions) in run.slots.get(strand_index).into_iter().flatten().filter(|(_, at)| at.len() > 1) {
+                    let names: Vec<String> = positions.iter().filter_map(|at| run.given.get(*at).cloned()).collect();
+                    watched.name_items(slot, &names);
+                }
+            }
             match runtime.spawn(&observer, key, planned, control.clone()) {
                 Ok(handle) => {
                     aborts.push(handle.task.abort_handle());
@@ -1558,7 +1567,7 @@ fn say_notes(ctx: &Ctx, registry: &FabricRegistry, shower: &mut Shower, report: 
             ),
             StrandNote::Tolerated { cap_urn, item: at, failure, earlier_attempts } => (
                 format!(
-                    "failed, and tolerated: {}{} {} — {}{}",
+                    "failed: {}{} {} — {}{}; the run went on without it",
                     names::cap_urn(registry, cap_urn)?,
                     item(at),
                     failure_identity(failure),
@@ -1570,6 +1579,10 @@ fn say_notes(ctx: &Ctx, registry: &FabricRegistry, shower: &mut Shower, report: 
                     "class": failure.class.to_string(), "code": failure.code, "message": failure.message,
                     "arg_urn": failure.arg_urn,
                 }),
+            ),
+            StrandNote::Stopped { cap_urn } => (
+                format!("{}: the run was stopped before it finished", names::cap_urn(registry, cap_urn)?),
+                serde_json::json!({ "type": "step_stopped", "step": names::cap_urn(registry, cap_urn)?, "urn": cap_urn }),
             ),
             StrandNote::Dropped { cap_urn, item: at, message } => (
                 format!(
@@ -1584,7 +1597,12 @@ fn say_notes(ctx: &Ctx, registry: &FabricRegistry, shower: &mut Shower, report: 
                 }),
             ),
         };
-        if ctx.term.verbosity >= 0 || ctx.term.json {
+        // The summary names the items that failed, the first of them, and
+        // counts the rest: each is said on its own line with -v.
+        let of_an_item =
+            matches!(note, StrandNote::Dropped { .. } | StrandNote::Tolerated { item: Some(_), .. });
+        let asked = if of_an_item { 1 } else { 0 };
+        if ctx.term.verbosity >= asked || ctx.term.json {
             shower.say(&line, record);
         }
     }

@@ -23,7 +23,7 @@
 //! - **JSON** (`--json`): every change as a record on stdout.
 //! - **None** (`--progress none`): only the summary.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::time::{Duration, Instant};
 
@@ -39,7 +39,7 @@ use super::inline::{Stream, Surface};
 use super::log::frame_line;
 use super::term::{emit_record, Style, Term};
 use super::ways::size_said;
-use super::watch::{Changed, MapItems, NoteLine, RunWatch, StepState, Watch};
+use super::watch::{Changed, MapWatch, NoteLine, Row, RowItems, RunWatch, StepState, Watch};
 use capdag::formal::run::control as model;
 use capdag::orchestrator::executor::{CartridgeDownload, DownloadNews, DownloadState};
 use capdag::orchestrator::observe::RunKey;
@@ -161,11 +161,13 @@ impl Shower {
                 if let Some(text) = said(&lines.style) {
                     eprint!("{text}");
                 }
-                lines.changed(run, changed);
+                lines.changed(run, &changed);
             }
             Shower::Json(records) => {
-                if let Some(record) = changed.row.and_then(|index| records.step(run, index)) {
-                    emit_record(&record);
+                for index in &changed.rows {
+                    if let Some(record) = records.step(run, *index) {
+                        emit_record(&record);
+                    }
                 }
                 if let Some(log) = changed.log.map(|index| &run.logs[index]) {
                     emit_record(&serde_json::json!({
@@ -263,12 +265,11 @@ impl Shower {
         }
     }
 
-    /// A run ended: its summary goes to the scrollback, naming the files it
-    /// wrote when `names_outputs` (the `run_finished` record always names
-    /// them).
+    /// A run ended: its summary goes to the scrollback. A run that completed
+    /// names the files it wrote when `names_outputs`; any other says how many
+    /// it wrote and where. The `run_finished` record always names them.
     pub fn run_ended(&mut self, watch: &Watch, key: RunKey, outputs: &[String], names_outputs: bool) {
         let Some(run) = watch.runs.get(&key) else { return };
-        let named: &[String] = if names_outputs { outputs } else { &[] };
         match self {
             Shower::Silent => {}
             Shower::Json(_) => {
@@ -279,17 +280,18 @@ impl Shower {
                     "label": run.label,
                     "outcome": outcome_word(&outcome),
                     "seconds": elapsed.as_secs_f64(),
+                    "items": run.maps.iter().map(map_record).collect::<Vec<_>>(),
                     "outputs": outputs,
                 }));
             }
-            Shower::Live(view) => view.say_lines(&summary(run, named, &view.style)),
+            Shower::Live(view) => view.say_lines(&summary(run, outputs, names_outputs, &view.style)),
             Shower::Plain(lines) => {
-                for line in summary(run, named, &lines.style) {
+                for line in lines.held(run).into_iter().chain(summary(run, outputs, names_outputs, &lines.style)) {
                     eprintln!("{line}");
                 }
             }
             Shower::Quiet(style) => {
-                for line in summary(run, named, style) {
+                for line in summary(run, outputs, names_outputs, style) {
                     eprintln!("{line}");
                 }
             }
@@ -339,63 +341,167 @@ fn row_record(run: &RunWatch, index: usize) -> serde_json::Value {
         "token": row.token,
         "state": state_word(&row.state),
         "progress": row.progress,
-        "items": row.map.as_ref().map(|m| serde_json::json!({
-            "of": m.of, "started": m.started, "done": m.done, "failed": m.failed, "total": m.total,
+        "items": row.items.as_ref().map(|items| serde_json::json!({
+            "of": items.of,
+            "total": items.total,
+            "started": items.started,
+            "done": items.finished() - items.failed,
+            "failed": items.failed,
+            "stopped": items.stopped,
         })),
     })
 }
 
-/// `3/5 pages` for a map's items.
-fn items_text(map: &MapItems) -> String {
-    let ended = map.done + map.failed;
-    let failed = if map.failed > 0 { format!(", {} failed", map.failed) } else { String::new() };
-    match map.total {
-        Some(total) => format!("{ended}/{total} {}{failed}", map.of),
-        None => format!("{ended}/{} {}{failed}", map.started, map.of),
+/// A map's items as a run ends, as its `run_finished` record has them: how
+/// many came through every step, of how many.
+fn map_record(map: &MapWatch) -> serde_json::Value {
+    let failed: Vec<serde_json::Value> = map
+        .failed
+        .iter()
+        .map(|(at, why)| serde_json::json!({ "item": at, "name": map.item(*at), "step": why.step, "message": why.reason }))
+        .collect();
+    serde_json::json!({
+        "of": map.of, "total": map.total, "done": map.done, "stopped": map.stopped.len(), "failed": failed,
+    })
+}
+
+/// How far a step's items are: `203/400 notes`, and `203 notes so far` where
+/// nothing knows how many there will be; and how many it failed.
+fn items_text(items: &RowItems, style: &Style) -> String {
+    let count = match items.total {
+        Some(total) => format!("{}/{total} {}", items.finished(), items.of),
+        None => format!("{} {} so far", items.finished(), items.of),
+    };
+    format!("{count}{}", failed_text(items.failed, style))
+}
+
+fn failed_text(failed: usize, style: &Style) -> String {
+    if failed == 0 { String::new() } else { format!("{}{failed} failed", style.glyph(" · ", ", ")) }
+}
+
+/// What a step that is not running is said to have come to.
+fn row_text(run: &RunWatch, row: &Row, style: &Style) -> String {
+    let stopped = matches!(&run.ended, Some((RunOutcome::Stopped, _)));
+    match (&row.items, &row.state) {
+        (_, StepState::Tolerated) => "failed, and the run went on without it".to_string(),
+        (Some(items), StepState::Done) if stopped && items.total.is_some_and(|total| items.finished() < total) => {
+            format!("stopped at {}", items_text(items, style))
+        }
+        (Some(items), StepState::Done) => {
+            // An item that failed at an earlier step never came to this one.
+            let missed = items.total.map_or(0, |total| total.saturating_sub(items.ended));
+            let missed = if missed > 0 { format!("{}{missed} not reached", style.glyph(" · ", ", ")) } else { String::new() };
+            let counted = match items.total {
+                Some(_) => items_text(items, style),
+                None => format!("{} {}{}", items.finished(), items.of, failed_text(items.failed, style)),
+            };
+            format!("done ({counted}{missed})")
+        }
+        (Some(items), state) if items.started > 0 => format!("{} ({})", state_word(state), items_text(items, style)),
+        (_, state) => state_word(state).to_string(),
     }
 }
 
-/// The lines a run leaves behind: how it ended, how long it took, what each
-/// step did when it did not simply complete, and where the outputs went.
-pub fn summary(run: &RunWatch, outputs: &[String], style: &Style) -> Vec<String> {
+fn plural(count: usize) -> &'static str {
+    if count == 1 { "" } else { "s" }
+}
+
+/// How many of the items a run was given it did: `158 of 400 notes done`. Of
+/// several maps, the first not whole says it.
+fn done_text(run: &RunWatch) -> Option<String> {
+    let map = run.maps.iter().find(|map| !map.whole()).or(run.maps.last())?;
+    Some(match map.total {
+        Some(total) => format!("{} of {total} {} done", map.done, map.of),
+        None => format!("{} {} done", map.done, map.of),
+    })
+}
+
+/// The files a run wrote, said without listing them: how many, and the folder
+/// that holds them all.
+fn files_text(outputs: &[String]) -> Option<String> {
+    let (first, rest) = outputs.split_first()?;
+    if rest.is_empty() {
+        return Some(format!("written: {first}"));
+    }
+    let mut folder = std::path::Path::new(first).parent().unwrap_or(std::path::Path::new(""));
+    while !rest.iter().all(|path| std::path::Path::new(path).starts_with(folder)) {
+        folder = folder.parent().unwrap_or(std::path::Path::new(""));
+    }
+    let place = if folder.as_os_str().is_empty() { "this folder".to_string() } else { format!("{}/", folder.display()) };
+    Some(format!("{} files written in {place}", outputs.len()))
+}
+
+/// How many of the items that failed a summary names, with why.
+const FAILURES_NAMED: usize = 3;
+
+/// The lines a run leaves behind: how it ended, how many of its items it did,
+/// how long it took, where the outputs went, and what failed or did not run.
+pub fn summary(run: &RunWatch, outputs: &[String], names_outputs: bool, style: &Style) -> Vec<String> {
     let Some((outcome, elapsed)) = run.ended.clone() else { return Vec::new() };
+    let completed = outcome == RunOutcome::Completed;
     // A run a person stopped or aborted names what each step did, what ran
     // as well as what did not; any other, only what did not simply complete.
     let every = matches!(outcome, RunOutcome::Stopped | RunOutcome::Aborted);
+    let failed: usize = run.maps.iter().map(|map| map.failed.len()).sum();
+    let steps_failed = run.rows.iter().filter(|row| row.items.is_none() && row.state == StepState::Tolerated).count();
     let mark = match outcome {
         RunOutcome::Completed => style.good(style.glyph("✓", "+")),
-        RunOutcome::Tolerated => style.warning(style.glyph("✓", "+")),
+        RunOutcome::Tolerated => style.warning(style.glyph("⚠", "!")),
         RunOutcome::Stopped => style.warning(style.glyph("■", "#")),
         RunOutcome::Failed | RunOutcome::Aborted => style.bad(style.glyph("✗", "x")),
     };
-    let steps = run.steps;
-    let items: usize = run.rows.iter().filter_map(|r| r.map.as_ref()).map(|m| m.done).sum();
-    let dot = style.glyph(" · ", ", ");
-    let mut head = format!(
-        "{mark} {}  {} step{}",
-        style.name(&run.label),
-        steps,
-        if steps == 1 { "" } else { "s" }
-    );
-    if items > 0 {
-        head.push_str(&format!("{dot}{items} item{}", if items == 1 { "" } else { "s" }));
+    let steps = run.rows.len();
+    let mut head = vec![format!("{steps} step{}", plural(steps))];
+    let items: usize = run.maps.iter().map(|map| map.done).sum();
+    if completed {
+        if items > 0 {
+            head.push(format!("{items} item{}", plural(items)));
+        }
+    } else {
+        head.extend(done_text(run));
     }
-    head.push_str(&format!("{dot}{:.1} s", elapsed.as_secs_f64()));
-    match outcome {
-        RunOutcome::Completed => {}
-        other => head.push_str(&format!("{dot}{}", outcome_word(&other))),
+    if failed > 0 {
+        head.push(format!("{failed} failed"));
     }
-    let mut lines = vec![head];
+    if steps_failed > 0 {
+        head.push(format!("{steps_failed} step{} failed", plural(steps_failed)));
+    }
+    head.push(format!("{:.1} s", elapsed.as_secs_f64()));
+    match &outcome {
+        // What failed is said by its count.
+        RunOutcome::Completed | RunOutcome::Tolerated => {}
+        other => head.push(outcome_word(other).to_string()),
+    }
+    let mut lines = vec![format!("{mark} {}  {}", style.name(&run.label), head.join(style.glyph(" · ", ", ")))];
+    if !completed {
+        lines.extend(files_text(outputs).map(|files| format!("  {files}")));
+        // Items done in a run that failed gave nothing a person can open.
+        if items > 0 && outputs.is_empty() && matches!(outcome, RunOutcome::Failed | RunOutcome::Aborted) {
+            lines.push("  nothing was written".to_string());
+        }
+    }
+    let mut named = 0;
+    for map in &run.maps {
+        for (at, why) in map.failed.iter().take(FAILURES_NAMED - named) {
+            let step = why.step.as_ref().map(|step| format!("{step} failed: ")).unwrap_or_default();
+            let reason = why.reason.split_whitespace().collect::<Vec<_>>().join(" ");
+            lines.push(format!("  {}: {step}{reason}", map.item(*at)));
+            named += 1;
+        }
+    }
+    if failed > named {
+        lines.push(format!("  {} and {} more failed", style.glyph("…", "..."), failed - named));
+    }
     for row in &run.rows {
-        let said = match row.state {
-            StepState::Done if !every => continue,
-            ref other => state_word(other),
-        };
-        let items = row.map.as_ref().map(|m| format!(" ({})", items_text(m))).unwrap_or_default();
-        lines.push(format!("  {} {said}{items}", row.name));
+        if row.state == StepState::Done && !every {
+            continue;
+        }
+        lines.push(format!("  {} {}", row.name, row_text(run, row, style)));
     }
-    for output in outputs {
-        lines.push(format!("  {} {}", style.glyph("→", "->"), style.dim(output)));
+    if completed && names_outputs {
+        for output in outputs {
+            lines.push(format!("  {} {}", style.glyph("→", "->"), style.dim(output)));
+        }
     }
     lines
 }
@@ -462,11 +568,21 @@ impl JsonRecords {
 }
 
 /// One line on stderr for a step each time what it shows changes: it
-/// starts, ends or fails, or its progress moves, at most once a second.
+/// starts, ends or fails, or its progress moves, at most once a second. The
+/// steps are said in their order: how a step ended is said only once every
+/// step before it has been said to have ended, so no line of a step follows
+/// the end of a later one.
 pub struct PlainLines {
     style: Style,
     /// What was last said of each row: its line, its state, and when.
     shown: HashMap<(RunKey, usize), (String, StepState, Instant)>,
+    /// The rows whose end waits for that of an earlier one.
+    held: HashSet<(RunKey, usize)>,
+}
+
+/// Whether a step in this state has ended.
+fn over(state: &StepState) -> bool {
+    !matches!(state, StepState::Waiting | StepState::Running)
 }
 
 impl PlainLines {
@@ -474,24 +590,59 @@ impl PlainLines {
         Self {
             style,
             shown: HashMap::new(),
+            held: HashSet::new(),
         }
     }
 
-    /// A line for a row when what it shows changed: at once when its state
-    /// did, and a second after its last line when only its progress did.
-    fn changed(&mut self, run: &RunWatch, changed: Changed) {
+    /// The lines for the rows a signal changed: at once for one whose state
+    /// did, and a second after its last line for one whose progress did.
+    fn changed(&mut self, run: &RunWatch, changed: &Changed) {
         for line in self.said(run, changed, Instant::now()) {
             eprintln!("{line}");
         }
     }
 
-    /// What a change to a row says, at `now`: its line, and for a step that
-    /// failed, the last thing its cartridge said.
-    fn said(&mut self, run: &RunWatch, changed: Changed, now: Instant) -> Vec<String> {
-        let Some(index) = changed.row else { return Vec::new() };
+    /// What a change says, at `now`: a line for each row it has one for, and
+    /// for a step that failed, the last thing its cartridge said.
+    fn said(&mut self, run: &RunWatch, changed: &Changed, now: Instant) -> Vec<String> {
+        let mut said = Vec::new();
+        for &index in &changed.rows {
+            if over(&run.rows[index].state) {
+                self.held.insert((run.key, index));
+            } else {
+                said.extend(self.line(run, index, now));
+            }
+        }
+        for (index, row) in run.rows.iter().enumerate() {
+            if !over(&row.state) {
+                break;
+            }
+            if self.held.remove(&(run.key, index)) {
+                said.extend(self.line(run, index, now));
+            }
+        }
+        said
+    }
+
+    /// The ends still held as the run ends, in the steps' order.
+    fn held(&mut self, run: &RunWatch) -> Vec<String> {
+        let now = Instant::now();
+        (0..run.rows.len())
+            .filter(|index| self.held.remove(&(run.key, *index)))
+            .collect::<Vec<_>>()
+            .into_iter()
+            .flat_map(|index| self.line(run, index, now))
+            .collect()
+    }
+
+    fn line(&mut self, run: &RunWatch, index: usize, now: Instant) -> Vec<String> {
         let r = &run.rows[index];
+        // A step that has not begun has nothing to say yet.
+        if r.state == StepState::Waiting {
+            return Vec::new();
+        }
         let key = (run.key, index);
-        let line = plain_line(run, index);
+        let line = plain_line(run, index, &self.style);
         let say = match self.shown.get(&key) {
             None => true,
             Some((last, state, at)) => {
@@ -517,16 +668,14 @@ impl PlainLines {
 /// machine's steps as the closing line counts them; what it waits on
 /// in place of its progress while a live input it reads is open, and its
 /// state once it is not running.
-pub fn plain_line(run: &RunWatch, index: usize) -> String {
+pub fn plain_line(run: &RunWatch, index: usize, style: &Style) -> String {
     let r = &run.rows[index];
-    let waits = run.waits_on(r);
-    let shown = match (&r.map, &r.state, &waits) {
-        (Some(map), StepState::Running, Some(waits)) => format!("{} {waits}", items_text(map)),
-        (Some(map), StepState::Running, None) => items_text(map),
-        (Some(map), other, _) => format!("{} ({})", state_word(other), items_text(map)),
+    let shown = match (&r.items, &r.state, run.waits_on(r)) {
+        (Some(items), StepState::Running, Some(waits)) => format!("{} {waits}", items_text(items, style)),
+        (Some(items), StepState::Running, None) => items_text(items, style),
         (None, StepState::Running, Some(waits)) => format!("running {waits}"),
         (None, StepState::Running, None) => format!("{:>3.0}%", r.progress * 100.0),
-        (None, other, _) => state_word(other).to_string(),
+        _ => row_text(run, r, style),
     };
     format!("[{}] {}  {shown}", run.number(index), r.name)
 }
@@ -627,8 +776,10 @@ impl LiveView {
             self.surface.print_above(stream, &text).map_err(failed)?;
         }
         let style = self.style;
-        let width = self.surface.width().map_err(failed)?;
-        let mut lines = block_lines(watch, phase, &mut self.viewing, style, width);
+        // The downloads drawn over the steps take lines the steps then have not.
+        let (width, height) = self.surface.size().map_err(failed)?;
+        let size = (width, height.saturating_sub(self.downloading.len() as u16));
+        let mut lines = block_lines(watch, phase, &mut self.viewing, style, size);
         // Under the run's name, over its steps: they wait for these.
         let under = lines.len().min(1);
         lines.splice(under..under, self.downloading.iter().map(|download| Line::from(download_line(download, &style))));
@@ -730,10 +881,11 @@ fn shown_run(watch: &Watch) -> Option<&RunWatch> {
 }
 
 /// What a person has the block show of the run it shows: the selected step,
-/// and whether the run's log is shown in place of that step's last line.
+/// none until they select one, and whether the run's log is shown in place of
+/// that step's last line.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct Viewing {
-    selected: usize,
+    selected: Option<usize>,
     show_log: bool,
 }
 
@@ -742,31 +894,63 @@ impl Viewing {
     /// view's keys do, which the keys offered are read from.
     fn press(self, key: ViewKey, run: &RunWatch) -> Viewing {
         let last = run.rows.len().saturating_sub(1);
+        let at = self.at(run);
         match key {
             ViewKey::Log => Viewing { show_log: !self.show_log, ..self },
-            ViewKey::Up => Viewing { selected: self.selected.min(last).saturating_sub(1), ..self },
-            ViewKey::Down => Viewing { selected: (self.selected + 1).min(last), ..self },
+            ViewKey::Up => Viewing { selected: Some(at.saturating_sub(1)), ..self },
+            ViewKey::Down => Viewing { selected: Some((at + 1).min(last)), ..self },
         }
+    }
+
+    /// The step the view is about: the one selected, or, until the person
+    /// selects one, the one at work. The model's (`Rows.lean`).
+    fn at(self, run: &RunWatch) -> usize {
+        f::index(&f::focus(phases(run), self.selected.map(f::nat)))
     }
 
     /// Whether pressing `key` changes what a person can read: what the block
     /// draws of the run, and, for showing the log, a line it holds that is
     /// not already printed above the block.
-    fn acts(self, key: ViewKey, run: &RunWatch, style: Style, width: u16) -> bool {
+    fn acts(self, key: ViewKey, run: &RunWatch, style: Style, size: Size) -> bool {
         let pressed = self.press(key, run);
         if key == ViewKey::Log && pressed.show_log {
             return run.heard.iter().any(|line| !line.said);
         }
-        run_lines(run, pressed, style, width) != run_lines(run, self, style, width)
+        run_lines(run, pressed, style, size) != run_lines(run, self, style, size)
     }
 }
 
-/// How many steps the block shows at once.
-const STEPS_SHOWN: usize = 10;
+/// How far each step of the run is, as the model reads it.
+fn phases(run: &RunWatch) -> lungo::List<f::RowPhase> {
+    f::list(run.rows.iter().map(|row| match row.state {
+        StepState::Waiting => f::RowPhase::Waiting,
+        StepState::Running => f::RowPhase::Working,
+        _ => f::RowPhase::Ended,
+    }))
+}
+
+/// The room the block draws in: the terminal's columns, and the lines its
+/// steps have, the one saying how many are not shown among them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Size {
+    width: u16,
+    steps: usize,
+}
+
+/// How many lines the steps have at most, however high the terminal.
+const STEP_LINES: usize = 10;
+
+impl Size {
+    /// The room in a terminal of `width` by `height`, with `others` of its
+    /// lines taken by what is not a step.
+    fn of(width: u16, height: u16, others: usize) -> Self {
+        Size { width, steps: (height as usize).saturating_sub(others).clamp(2, STEP_LINES) }
+    }
+}
 
 /// The block's lines: the run being watched, its steps, the selected step's
 /// last line (or the run's log), the keys that act.
-fn block_lines(watch: &Watch, phase: RunPhase, viewing: &mut Viewing, style: Style, width: u16) -> Vec<Line<'static>> {
+fn block_lines(watch: &Watch, phase: RunPhase, viewing: &mut Viewing, style: Style, (width, height): (u16, u16)) -> Vec<Line<'static>> {
     let colour = style.is_colour();
     let paint = |color: Color| if colour { Paint::default().fg(color) } else { Paint::default() };
     let bold = if colour { Paint::default().add_modifier(Modifier::BOLD) } else { Paint::default() };
@@ -790,20 +974,38 @@ fn block_lines(watch: &Watch, phase: RunPhase, viewing: &mut Viewing, style: Sty
     }
     // The run shown changes as runs end: what was selected in one is kept
     // within the next one's steps.
-    viewing.selected = viewing.selected.min(run.rows.len().saturating_sub(1));
-    lines.extend(run_lines(run, *viewing, style, width));
-    lines.push(Line::from(Span::styled(keys_line(phase, run, *viewing, style, width), paint(Color::DarkGray))));
+    viewing.selected = viewing.selected.map(|at| at.min(run.rows.len().saturating_sub(1)));
+    // Beside the steps: what is above, the log or a step's last line, the
+    // keys, and the row the shell's cursor is on.
+    let size = Size::of(width, height, lines.len() + log_lines(run, *viewing).len() + 2);
+    lines.extend(run_lines(run, *viewing, style, size));
+    lines.push(Line::from(Span::styled(keys_line(phase, run, *viewing, style, size), paint(Color::DarkGray))));
     lines
 }
 
-/// The lines the view's keys change: the steps, as many as are shown around
-/// the selected one, and the selected step's last line or the run's log.
-fn run_lines(run: &RunWatch, viewing: Viewing, style: Style, width: u16) -> Vec<Line<'static>> {
+/// The run's log, or the last line of the step the view is about.
+fn log_lines(run: &RunWatch, viewing: Viewing) -> Vec<String> {
+    if viewing.show_log {
+        run.heard.iter().map(|l| format!("{}: {}", l.step.as_deref().unwrap_or("machine"), l.message)).collect()
+    } else {
+        run.rows
+            .get(viewing.at(run))
+            .and_then(|row| row.last.as_ref().map(|said| format!("{}: {said}", row.name)))
+            .into_iter()
+            .collect()
+    }
+}
+
+/// The lines the view's keys change: the steps, those the model shows where
+/// they do not all fit (`Rows.lean`), and the log's lines.
+fn run_lines(run: &RunWatch, viewing: Viewing, style: Style, size: Size) -> Vec<Line<'static>> {
+    let width = size.width;
     let colour = style.is_colour();
     let paint = |color: Color| if colour { Paint::default().fg(color) } else { Paint::default() };
     let mut lines = Vec::new();
-    let first = viewing.selected.saturating_sub(STEPS_SHOWN - 1);
-    for (index, row) in run.rows.iter().enumerate().skip(first).take(STEPS_SHOWN) {
+    let at = viewing.at(run);
+    let shown = f::shown_rows(phases(run), viewing.selected.map(f::nat), f::nat(size.steps));
+    for (index, row) in run.rows.iter().enumerate().skip(f::index(&shown.first)).take(f::index(&shown.count)) {
         let (mark, color) = match row.state {
             StepState::Waiting => (style.glyph("·", "."), Color::DarkGray),
             StepState::Running => (style.glyph("◐", "*"), Color::Cyan),
@@ -814,14 +1016,14 @@ fn run_lines(run: &RunWatch, viewing: Viewing, style: Style, width: u16) -> Vec<
             StepState::NotRun => (style.glyph("–", "-"), Color::DarkGray),
             StepState::Cancelled => (style.glyph("✗", "x"), Color::Yellow),
         };
-        let detail = match (&row.map, &row.state, run.waits_on(row)) {
-            (Some(map), _, Some(waits)) => format!("{} {waits}", items_text(map)),
-            (Some(map), _, None) => items_text(map),
+        let detail = match (&row.items, &row.state, run.waits_on(row)) {
+            (Some(items), _, Some(waits)) => format!("{} {waits}", items_text(items, &style)),
+            (Some(items), StepState::Running, None) => items_text(items, &style),
             (None, _, Some(waits)) => waits,
             (None, StepState::Running, None) => bar(row.progress, 10, &style),
-            (None, other, None) => state_word(other).to_string(),
+            _ => row_text(run, row, &style),
         };
-        let pointer = if index == viewing.selected { style.glyph("›", ">") } else { " " };
+        let pointer = if index == at { style.glyph("›", ">") } else { " " };
         let name_width = (width as usize).saturating_sub(detail.chars().count() + 6).clamp(8, 40);
         let name: String = row.name.chars().take(name_width).collect();
         lines.push(Line::from(vec![
@@ -831,24 +1033,17 @@ fn run_lines(run: &RunWatch, viewing: Viewing, style: Style, width: u16) -> Vec<
             Span::styled(detail, paint(Color::Gray)),
         ]));
     }
-    let hidden: usize =
-        run.rows.iter().enumerate().filter(|(index, _)| !(first..first + STEPS_SHOWN).contains(index)).map(|(_, row)| row.steps).sum();
-    if hidden > 0 {
-        lines.push(Line::from(format!("  {} {hidden} more step{}", style.glyph("…", "..."), if hidden == 1 { "" } else { "s" })));
+    let (before, after) = (f::index(&shown.before), f::index(&shown.after));
+    if before + after > 0 {
+        let place = match (before, after) {
+            (0, _) => String::new(),
+            (_, 0) => " above".to_string(),
+            _ => format!(": {before} above, {after} below"),
+        };
+        let hidden = before + after;
+        lines.push(Line::from(format!("  {} {hidden} more step{}{place}", style.glyph("…", "..."), plural(hidden))));
     }
-    let log_lines: Vec<String> = if viewing.show_log {
-        run.heard
-            .iter()
-            .map(|l| format!("{}: {}", l.step.as_deref().unwrap_or("machine"), l.message))
-            .collect()
-    } else {
-        run.rows
-            .get(viewing.selected)
-            .and_then(|row| row.last.as_ref().map(|said| format!("{}: {said}", row.name)))
-            .into_iter()
-            .collect()
-    };
-    for line in log_lines {
+    for line in log_lines(run, viewing) {
         let line: String = line.chars().take(width as usize).collect();
         lines.push(Line::from(Span::styled(line, paint(Color::DarkGray))));
     }
@@ -859,7 +1054,7 @@ fn run_lines(run: &RunWatch, viewing: Viewing, style: Style, width: u16) -> Vec<
 /// each key that does something now. What Ctrl-C does, now and pressed
 /// again, is the run's model's; the view's keys are offered where
 /// [`Viewing::acts`].
-fn keys_line(phase: RunPhase, run: &RunWatch, viewing: Viewing, style: Style, width: u16) -> String {
+fn keys_line(phase: RunPhase, run: &RunWatch, viewing: Viewing, style: Style, size: Size) -> String {
     let mut said: Vec<String> = Vec::new();
     match phase {
         RunPhase::Ended => return String::new(),
@@ -885,11 +1080,11 @@ fn keys_line(phase: RunPhase, run: &RunWatch, viewing: Viewing, style: Style, wi
             said.push(format!("Ctrl-C twice {again}"));
         }
     }
-    if viewing.acts(ViewKey::Log, run, style, width) {
+    if viewing.acts(ViewKey::Log, run, style, size) {
         said.push(if viewing.show_log { "l hide log".into() } else { "l log".into() });
     }
-    let up = viewing.acts(ViewKey::Up, run, style, width);
-    let down = viewing.acts(ViewKey::Down, run, style, width);
+    let up = viewing.acts(ViewKey::Up, run, style, size);
+    let down = viewing.acts(ViewKey::Down, run, style, size);
     match (up, down) {
         (true, true) => said.push(style.glyph("↑↓ step", "up/down step").into()),
         (true, false) => said.push(style.glyph("↑ step", "up step").into()),
@@ -945,32 +1140,32 @@ mod tests {
         assert!(record["of"].is_null(), "a size nothing says is null, never a guess: {record}");
     }
 
-    // TEST20116: a map's items read as how many ended of how many, and a
-    // failed item is counted as failed.
+    // TEST20116: a step's items read as how many ended of how many there are,
+    // as a count alone where nothing knows how many, and a failed item is
+    // counted as failed.
     #[test]
     fn test20116_items_read_as_ended_of_total() {
-        let map = MapItems { started: 5, done: 3, failed: 0, total: None, current: None, of: "pages".into() };
-        assert_eq!(items_text(&map), "3/5 pages");
-        let map = MapItems { started: 5, done: 3, failed: 1, total: Some(5), current: None, of: "pages".into() };
-        assert_eq!(items_text(&map), "4/5 pages, 1 failed");
+        let items = RowItems { started: 32, ended: 3, of: "pages".into(), ..RowItems::default() };
+        assert_eq!(items_text(&items, &Style::plain()), "3 pages so far", "how many started is no total");
+        let items = RowItems { started: 5, ended: 4, failed: 1, total: Some(400), of: "pages".into(), ..RowItems::default() };
+        assert_eq!(items_text(&items, &Style::plain()), "4/400 pages · 1 failed");
     }
 
     fn run_of(steps: usize) -> RunWatch {
         RunWatch {
             key: RunKey { run: 0, strand: 0 },
             label: "report.pdf".into(),
-            steps,
+            maps: Vec::new(),
             rows: (0..steps)
                 .map(|n| super::super::watch::Row {
                     token: format!("step_{n}"),
                     name: format!("step-{n}"),
-                    map: None,
+                    items: None,
+                    nested: false,
                     state: StepState::Waiting,
                     progress: 0.0,
                     last: None,
                     changed: Instant::now(),
-                    body: Vec::new(),
-                    steps: 1,
                     reads: Vec::new(),
                 })
                 .collect(),
@@ -983,6 +1178,9 @@ mod tests {
             ended: None,
         }
     }
+
+    /// A hundred columns, and room for ten lines of steps.
+    const SIZE: Size = Size { width: 100, steps: STEP_LINES };
 
     fn text(lines: &[Line<'static>]) -> String {
         lines.iter().map(|line| line.spans.iter().map(|s| s.content.as_ref()).collect::<String>() + "\n").collect()
@@ -1000,20 +1198,20 @@ mod tests {
         let style = Style::plain();
         let run = run_of(12);
         let mut viewing = Viewing::default();
-        let keys = keys_line(RunPhase::Running, &run, viewing, style, 100);
+        let keys = keys_line(RunPhase::Running, &run, viewing, style, SIZE);
         assert!(keys.ends_with("↓ step") && !keys.contains('↑'), "{keys}");
         for _ in 0..11 {
-            assert!(viewing.acts(ViewKey::Down, &run, style, 100));
+            assert!(viewing.acts(ViewKey::Down, &run, style, SIZE));
             viewing = viewing.press(ViewKey::Down, &run);
         }
-        let drawn = text(&run_lines(&run, viewing, style, 100));
+        let drawn = text(&run_lines(&run, viewing, style, SIZE));
         assert!(drawn.contains("›· step-11"), "the selected step is drawn:\n{drawn}");
         assert!(!drawn.contains("step-0 "), "the first steps have scrolled away:\n{drawn}");
-        assert!(!viewing.acts(ViewKey::Down, &run, style, 100), "nothing is after the last step");
-        let keys = keys_line(RunPhase::Running, &run, viewing, style, 100);
+        assert!(!viewing.acts(ViewKey::Down, &run, style, SIZE), "nothing is after the last step");
+        let keys = keys_line(RunPhase::Running, &run, viewing, style, SIZE);
         assert!(keys.ends_with("↑ step") && !keys.contains('↓'), "{keys}");
         let one = run_of(1);
-        let keys = keys_line(RunPhase::Running, &one, Viewing::default(), style, 100);
+        let keys = keys_line(RunPhase::Running, &one, Viewing::default(), style, SIZE);
         assert_eq!(keys, "Ctrl-C stop · Ctrl-C twice abort", "a run of one step that logs nothing offers Ctrl-C alone");
     }
 
@@ -1027,13 +1225,13 @@ mod tests {
         let mut run = run_of(1);
         run.heard.push_back(heard(true));
         let viewing = Viewing::default();
-        assert!(!viewing.acts(ViewKey::Log, &run, style, 100), "a line printed above the block is nothing more to show");
+        assert!(!viewing.acts(ViewKey::Log, &run, style, SIZE), "a line printed above the block is nothing more to show");
         run.heard.push_back(heard(false));
-        assert!(keys_line(RunPhase::Running, &run, viewing, style, 100).ends_with("l log"));
+        assert!(keys_line(RunPhase::Running, &run, viewing, style, SIZE).ends_with("l log"));
         let shown = viewing.press(ViewKey::Log, &run);
-        assert!(text(&run_lines(&run, shown, style, 100)).contains("step-0: page 1 read"));
-        assert!(!text(&run_lines(&run, viewing, style, 100)).contains("page 1 read"));
-        assert!(keys_line(RunPhase::Running, &run, shown, style, 100).ends_with("l hide log"));
+        assert!(text(&run_lines(&run, shown, style, SIZE)).contains("step-0: page 1 read"));
+        assert!(!text(&run_lines(&run, viewing, style, SIZE)).contains("page 1 read"));
+        assert!(keys_line(RunPhase::Running, &run, shown, style, SIZE).ends_with("l hide log"));
         assert_eq!(shown.press(ViewKey::Log, &run), viewing);
         let quiet = run_of(1);
         let phases = [
@@ -1043,7 +1241,7 @@ mod tests {
             (RunPhase::Ended, ""),
         ];
         for (phase, keys) in phases {
-            assert_eq!(keys_line(phase, &quiet, Viewing::default(), style, 100), keys);
+            assert_eq!(keys_line(phase, &quiet, Viewing::default(), style, SIZE), keys);
         }
     }
 
@@ -1117,7 +1315,7 @@ mod tests {
             if let Some(note) = changed.note {
                 said.push(note_line(&run.notes[note]).trim_end().to_string());
             }
-            said.extend(lines.said(run, changed, start + Duration::from_secs(at)));
+            said.extend(lines.said(run, &changed, start + Duration::from_secs(at)));
         };
         // The executor starts every step of the chain, and the head's
         // request carries the live reference.
@@ -1133,7 +1331,10 @@ mod tests {
         // Ctrl-C: the live input closes; what started finishes.
         watch.close_live_inputs();
         play(&mut watch, progress(key, &tokens[1], 0.5), 25);
+        // The transcriber ends first: that is said after the end of the step
+        // before it.
         play(&mut watch, progress(key, &tokens[1], 1.0), 27);
+        play(&mut watch, progress(key, &tokens[0], 1.0), 28);
         assert_eq!(
             said,
             [
@@ -1144,11 +1345,12 @@ mod tests {
                 "[3/4] collect-json2array  running until mic is stopped",
                 "[4/4] save-as-json  running until mic is stopped",
                 "[2/4] transcribe-candle   50%",
+                "[1/4] frames2wav  done",
                 "[2/4] transcribe-candle  done",
             ]
         );
         watch.end_run(key, RunOutcome::Stopped).expect("the run ends");
-        let summary = summary(&watch.runs[&key], &[], &Style::plain());
+        let summary = summary(&watch.runs[&key], &[], true, &Style::plain());
         assert!(summary[0].ends_with("· stopped"), "{summary:?}");
         assert_eq!(
             &summary[1..],
@@ -1176,7 +1378,7 @@ mod tests {
             })
         );
         let block = |watch: &Watch| -> Vec<String> {
-            block_lines(watch, RunPhase::Running, &mut Viewing::default(), Style::plain(), 120)
+            block_lines(watch, RunPhase::Running, &mut Viewing::default(), Style::plain(), (120, 40))
                 .into_iter()
                 .map(|line| line.spans.iter().map(|span| span.content.to_string()).collect::<String>())
                 .collect()
@@ -1193,7 +1395,7 @@ mod tests {
 
     // TEST24884: a plain line numbers a step among the machine's steps, as
     // many as the closing line counts: of three steps, two of them in a map
-    // over what the first gives, the first is 1/3 and the map 2-3/3.
+    // over what the first gives, the lines are of 1/3, 2/3 and 3/3.
     #[tokio::test]
     async fn test24884_plain_lines_number_the_steps_the_closing_line_counts() {
         use capdag::orchestrator::machine_plan::{ResolvedNotation, RunInputs};
@@ -1209,11 +1411,11 @@ mod tests {
         let mut watch = Watch::new(0);
         watch.add_run(key, "report.pdf".into(), &strand, &registry).expect("the run is watched");
         let run = &watch.runs[&key];
-        assert_eq!(run.rows.len(), 2, "the step, and the map of the other two");
-        assert_eq!(plain_line(run, 0), "[1/3] disbind-pdf  waiting");
-        assert!(plain_line(run, 1).starts_with("[2-3/3] summarize-en → summarize-en  "), "{}", plain_line(run, 1));
+        assert_eq!(run.rows.len(), 3, "every step is a row, the two of the map among them");
+        let lines: Vec<String> = (0..3).map(|index| plain_line(run, index, &Style::plain())).collect();
+        assert_eq!(lines, ["[1/3] disbind-pdf  waiting", "[2/3] summarize-en  waiting", "[3/3] summarize-en  waiting"]);
         watch.end_run(key, RunOutcome::Completed).expect("the run ends");
-        let closing = summary(&watch.runs[&key], &[], &Style::plain());
+        let closing = summary(&watch.runs[&key], &[], true, &Style::plain());
         assert!(closing[0].contains("  3 steps"), "{closing:?}");
     }
 
@@ -1279,7 +1481,7 @@ mod tests {
         for event in events {
             let changed = watch.apply(&event).expect("the signal folds in");
             let run = &watch.runs[&key];
-            if let Some(record) = changed.row.and_then(|index| records.step(run, index)) {
+            if let Some(record) = changed.rows.first().and_then(|index| records.step(run, *index)) {
                 written.push((record["state"].as_str().unwrap().to_string(), record["progress"].as_f64().unwrap()));
             }
         }
@@ -1294,5 +1496,204 @@ mod tests {
         let style = Style::plain();
         assert_eq!(bar(0.5, 10, &style), "█████░░░░░  50%");
         assert_eq!(bar(1.2, 4, &style), "████ 100%", "progress past the whole is shown as the whole");
+    }
+
+    /// A machine of two steps, both run once for each of the notes given.
+    async fn over_notes(names: &[String]) -> (Watch, RunKey, String, [String; 2]) {
+        use capdag::orchestrator::machine_plan::{ResolvedNotation, RunInputs};
+        let scenarios = crate::scenario::world::Scenarios::bundled();
+        let world = scenarios.world("ordinary").expect("the ordinary world");
+        let registry = scenarios.fabric(&world.fabric).expect("its fabric").registry().expect("its registry");
+        let notation = "[(notes, for=\"a reader in a hurry\") -> summarize-en -> short]\
+                        [(short, for=\"a child\") -> summarize-en -> shorter]";
+        let resolved = ResolvedNotation::resolve(notation, registry.clone()).await.expect("the machine resolves");
+        let inputs = RunInputs { sequences: ["notes".to_string()].into(), media: HashMap::new() };
+        let strand = resolved.plan(0, &inputs).await.expect("the machine plans over several notes");
+        let key = RunKey { run: 0, strand: 0 };
+        let mut watch = Watch::new(0);
+        watch.add_run(key, "the machine".into(), &strand, &registry).expect("the run is watched");
+        let run = watch.runs.get_mut(&key).expect("it is");
+        run.name_items(&strand.input_slots()["notes"], names);
+        let (map, steps) = (run.maps[0].token.clone(), [run.rows[0].token.clone(), run.rows[1].token.clone()]);
+        (watch, key, map, steps)
+    }
+
+    /// The signals of a map over notes, as the executor gives them.
+    struct Notes {
+        key: RunKey,
+        map: String,
+        steps: [String; 2],
+        outcomes: Vec<capdag::planner::BodyOutcome>,
+    }
+
+    impl Notes {
+        fn event(&self, report: capdag::MapReport) -> capdag::orchestrator::observe::RunEvent {
+            let signal = capdag::orchestrator::observe::RunSignal::MapReport(report);
+            capdag::orchestrator::observe::RunEvent { key: self.key, signal }
+        }
+
+        fn opened(&self, total: Option<usize>) -> capdag::orchestrator::observe::RunEvent {
+            let foreach_token_id = self.map.parse().expect("a token");
+            self.event(capdag::MapReport::Opened { foreach_token_id, enclosing: Vec::new(), total })
+        }
+
+        fn body(&self, item: usize) -> capdag::ForEachBodyCoordinate {
+            capdag::ForEachBodyCoordinate {
+                foreach_token_id: self.map.parse().expect("a token"),
+                body_index: item,
+                enclosing: Vec::new(),
+            }
+        }
+
+        fn started(&self, step: usize, item: usize) -> capdag::orchestrator::observe::RunEvent {
+            let step_token_id = self.steps[step].parse().expect("a token");
+            self.event(capdag::MapReport::StepStarted { step_token_id, body: self.body(item) })
+        }
+
+        fn ended(&self, step: usize, item: usize, end: capdag::BodyStepEnd) -> capdag::orchestrator::observe::RunEvent {
+            let step_token_id = self.steps[step].parse().expect("a token");
+            self.event(capdag::MapReport::StepEnded { step_token_id, body: self.body(item), end })
+        }
+
+        fn outcome(&mut self, item: usize, error: Option<&str>) -> capdag::orchestrator::observe::RunEvent {
+            self.outcomes.push(capdag::planner::BodyOutcome {
+                foreach_token_id: Some(self.map.parse().expect("a token")),
+                body_index: item,
+                enclosing: Vec::new(),
+                success: error.is_none(),
+                cap_urns: Vec::new(),
+                failed_token_id: error.map(|_| self.steps[0].parse().expect("a token")),
+                error: error.map(str::to_string),
+                failed_arg_urn: None,
+                title: None,
+                saved_paths: Vec::new(),
+                total_bytes: 0,
+                duration_ms: 0,
+                item_preview_text: None,
+                item_byte_count: 0,
+            });
+            let signal = capdag::orchestrator::observe::RunSignal::BodyOutcomes(self.outcomes.clone());
+            capdag::orchestrator::observe::RunEvent { key: self.key, signal }
+        }
+    }
+
+    fn note_names(count: usize) -> Vec<String> {
+        (1..=count).map(|n| format!("notes/note-{n}.txt")).collect()
+    }
+
+    // TEST20264: over 400 files the view says 400 from the moment the map
+    // opens, with 32 of them started; and every step of the machine is there
+    // from the start, the one that has not begun saying so.
+    #[tokio::test]
+    async fn test20264_the_view_says_the_total_and_every_step_from_the_start() {
+        let (mut watch, key, map, steps) = over_notes(&note_names(400)).await;
+        let notes = Notes { key, map, steps, outcomes: Vec::new() };
+        let block = |watch: &Watch| text(&block_lines(watch, RunPhase::Running, &mut Viewing::default(), Style::plain(), (100, 40)));
+        let before = block(&watch);
+        assert_eq!(before.matches("summarize-en").count(), 2, "{before}");
+        assert_eq!(before.matches("waiting").count(), 2, "{before}");
+        let changed = watch.apply(&notes.opened(Some(400))).expect("the map opens");
+        assert_eq!(changed.rows, [0, 1]);
+        for item in 0..32 {
+            watch.apply(&notes.started(0, item)).expect("an item starts");
+        }
+        let drawn = block(&watch);
+        assert!(drawn.contains("0/400 notes") && !drawn.contains("32"), "{drawn}");
+        assert_eq!(drawn.matches("waiting").count(), 1, "the second step has not begun: {drawn}");
+        watch.apply(&notes.ended(0, 0, capdag::BodyStepEnd::Completed)).expect("a step ends an item");
+        watch.apply(&notes.started(1, 0)).expect("the next starts it");
+        let drawn = block(&watch);
+        assert!(drawn.contains("1/400 notes") && drawn.contains("0/400 notes"), "{drawn}");
+        let record = row_record(&watch.runs[&key], 0);
+        assert_eq!(
+            record["items"],
+            serde_json::json!({ "of": "notes", "total": 400, "started": 32, "done": 1, "failed": 0, "stopped": 0 })
+        );
+    }
+
+    // TEST20265: a run a person stopped says how many of how many were done
+    // and where what it wrote is; an item the stop dropped is not one done.
+    #[tokio::test]
+    async fn test20265_a_stopped_run_says_how_many_of_how_many_were_written() {
+        let (mut watch, key, map, steps) = over_notes(&note_names(400)).await;
+        let mut notes = Notes { key, map, steps, outcomes: Vec::new() };
+        watch.apply(&notes.opened(Some(400))).unwrap();
+        for item in 0..174 {
+            let end = if item < 158 { capdag::BodyStepEnd::Completed } else { capdag::BodyStepEnd::Stopped };
+            for step in [0, 1] {
+                watch.apply(&notes.started(step, item)).unwrap();
+                watch.apply(&notes.ended(step, item, end)).unwrap();
+            }
+            let error = (item >= 158).then_some("the run was stopped");
+            let outcome = notes.outcome(item, error);
+            watch.apply(&outcome).unwrap();
+        }
+        watch.end_run(key, RunOutcome::Stopped).unwrap();
+        let outputs: Vec<String> = (1..=158).map(|n| format!("out/note-{n}.txt")).collect();
+        let said = summary(&watch.runs[&key], &outputs, true, &Style::plain());
+        assert!(said[0].starts_with("■ the machine  2 steps · 158 of 400 notes done · "), "{said:?}");
+        assert!(said[0].ends_with(" s · stopped"), "{said:?}");
+        assert_eq!(said[1], "  158 files written in out/");
+        assert_eq!(said.len(), 4, "and a line for each step: {said:?}");
+        assert!(said[2].contains("stopped at 158/400 notes"), "{said:?}");
+        assert_eq!(map_record(&watch.runs[&key].maps[0])["done"], 158);
+    }
+
+    // TEST20266: items that failed are said as failed, while the run goes on
+    // and at its end, the first of them by the file's name with the reason,
+    // and how many more there are.
+    #[tokio::test]
+    async fn test20266_items_that_failed_are_named_with_the_reason() {
+        let (mut watch, key, map, steps) = over_notes(&note_names(10)).await;
+        let mut notes = Notes { key, map, steps, outcomes: Vec::new() };
+        watch.apply(&notes.opened(Some(10))).unwrap();
+        for item in 0..10 {
+            let failed = item < 5;
+            watch.apply(&notes.started(0, item)).unwrap();
+            let end = if failed { capdag::BodyStepEnd::Failed } else { capdag::BodyStepEnd::Completed };
+            watch.apply(&notes.ended(0, item, end)).unwrap();
+            if !failed {
+                watch.apply(&notes.started(1, item)).unwrap();
+                watch.apply(&notes.ended(1, item, capdag::BodyStepEnd::Completed)).unwrap();
+            }
+            let outcome = notes.outcome(item, failed.then_some("the note is empty"));
+            watch.apply(&outcome).unwrap();
+        }
+        assert!(plain_line(&watch.runs[&key], 0, &Style::plain()).ends_with("10/10 notes · 5 failed"));
+        watch.end_run(key, RunOutcome::Tolerated).unwrap();
+        let said = summary(&watch.runs[&key], &["out/a.txt".into(), "out/b.txt".into()], true, &Style::plain());
+        assert!(said[0].starts_with("⚠ the machine  2 steps · 5 of 10 notes done · 5 failed · "), "{said:?}");
+        assert!(!said[0].contains("tolerated"), "{said:?}");
+        assert_eq!(
+            &said[1..],
+            [
+                "  2 files written in out/",
+                "  notes/note-1.txt: summarize-en failed: the note is empty",
+                "  notes/note-2.txt: summarize-en failed: the note is empty",
+                "  notes/note-3.txt: summarize-en failed: the note is empty",
+                "  … and 2 more failed",
+            ]
+        );
+    }
+
+    // TEST20267: where the terminal is too low for every step, the view shows
+    // the one at work until the person selects another, and says how many are
+    // not shown.
+    #[test]
+    fn test20267_a_low_terminal_shows_the_step_at_work() {
+        let mut run = run_of(12);
+        for row in &mut run.rows[..7] {
+            row.state = StepState::Done;
+        }
+        run.rows[7].state = StepState::Running;
+        let low = Size { width: 100, steps: 4 };
+        let drawn = text(&run_lines(&run, Viewing::default(), Style::plain(), low));
+        assert!(drawn.contains("›◐ step-7"), "{drawn}");
+        assert!(drawn.contains("… 9 more steps: 6 above, 3 below"), "{drawn}");
+        let selected = Viewing { selected: Some(0), show_log: false };
+        let drawn = text(&run_lines(&run, selected, Style::plain(), low));
+        assert!(drawn.contains("›✓ step-0") && !drawn.contains("step-7"), "{drawn}");
+        let all = text(&run_lines(&run_of(4), Viewing::default(), Style::plain(), low));
+        assert!(!all.contains("more step"), "all four fit: {all}");
     }
 }

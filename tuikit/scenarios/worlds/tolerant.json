@@ -19,7 +19,7 @@
         { "step": { "step": "disbind-pdf", "progress": 0.0 } },
         { "wait": 400 },
         { "step": { "step": "disbind-pdf", "progress": 1.0 } },
-        { "items": { "map": "summarize-en", "items": ["Quarterly report. Revenue rose by a tenth over the quarter."] } },
+        { "items": { "map": "summarize-en", "items": ["Quarterly report. Revenue rose by a tenth over the quarter."], "of": 3 } },
         { "items": { "map": "summarize-en", "items": ["Costs held level; the new office opened in March."] } },
         { "items": { "map": "summarize-en", "items": ["Outlook: two hires in the summer, and a second product in the autumn."] } },
         { "step": { "step": "summarize-en", "progress": 0.2 } },
