@@ -1126,7 +1126,7 @@ async fn execute(
     let mut watch = Watch::new(ctx.term.verbosity);
     let mut shower = Shower::new(&ctx.term, showing)?;
     // A key in the live view is Ctrl-C; otherwise the signal is.
-    let signals_ctrl_c = !shower.reads_keys();
+    let mut interrupts = Interrupts::listen(!shower.reads_keys())?;
     // On the terminal the live view is drawn on, a run's results are printed
     // above the block rather than into it.
     // Whether what is written for stdout is read on a terminal: binary is
@@ -1187,6 +1187,11 @@ async fn execute(
             use futures_util::StreamExt;
             tokio::select! {
                 biased;
+                // Before the events: a feed that is never short of them holds
+                // no stop up.
+                () = interrupts.next() => {
+                    act(&control, &runtime, &mut shower, RunAsk::Interrupt, &mut grace_deadline, &mut stop_verdict, &mut killed, &aborts);
+                }
                 Some(event) = events.recv() => {
                     match watch.apply(&event) {
                         Ok(changed) => shower.changed(&watch, event.key, changed),
@@ -1202,9 +1207,6 @@ async fn execute(
                         shower.tick(&watch, control.phase())?;
                     }
                 },
-                Ok(()) = tokio::signal::ctrl_c(), if signals_ctrl_c => {
-                    act(&control, &runtime, &mut shower, RunAsk::Interrupt, &mut grace_deadline, &mut stop_verdict, &mut killed, &aborts);
-                }
                 _ = async { tokio::time::sleep_until(grace_deadline.expect("guarded")).await }, if grace_deadline.is_some() => {
                     grace_deadline = None;
                     act(&control, &runtime, &mut shower, RunAsk::GraceOver, &mut grace_deadline, &mut stop_verdict, &mut killed, &aborts);
@@ -1305,7 +1307,7 @@ async fn execute(
                         shower.tick(&watch, control.phase())?;
                     }
                 },
-                Ok(()) = tokio::signal::ctrl_c(), if signals_ctrl_c => return Ok(()),
+                () = interrupts.next() => return Ok(()),
             }
         }
     };
@@ -1344,6 +1346,47 @@ async fn execute(
             Err(failure)
         }
         None => Ok(Exit::Run(outcome)),
+    }
+}
+
+/// The Ctrl-C signals this process is sent, from [`Interrupts::listen`] on.
+///
+/// One listener is kept for as long as the runs go: it holds a signal that
+/// comes while something else is being handled until it is asked for the next.
+/// `tokio::signal::ctrl_c()` made anew each time it is waited on hears only
+/// what comes during that wait, and a Ctrl-C between two waits is lost.
+struct Interrupts(Option<InterruptListener>);
+
+#[cfg(unix)]
+type InterruptListener = tokio::signal::unix::Signal;
+#[cfg(windows)]
+type InterruptListener = tokio::signal::windows::CtrlC;
+
+impl Interrupts {
+    /// Listen from now on; or, when Ctrl-C is not a signal here
+    /// (`by_signal` is false), never hear one.
+    fn listen(by_signal: bool) -> CliResult<Self> {
+        if !by_signal {
+            return Ok(Self(None));
+        }
+        #[cfg(unix)]
+        let listener = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt());
+        #[cfg(windows)]
+        let listener = tokio::signal::windows::ctrl_c();
+        listener
+            .map(|listener| Self(Some(listener)))
+            .map_err(|e| CliError::failed("Ctrl-C could not be listened for, so the run could not be stopped").context(e.to_string()))
+    }
+
+    /// The next signal not yet taken. Dropped before it resolves, it takes
+    /// none.
+    async fn next(&mut self) {
+        match &mut self.0 {
+            Some(listener) => {
+                listener.recv().await;
+            }
+            None => std::future::pending().await,
+        }
     }
 }
 
@@ -1846,4 +1889,224 @@ mod tests {
         assert!(watched.is_finished(), "the abandoned stop is ended");
     }
 
+    /// One Ctrl-C, sent to this process while the loop that shows the runs is
+    /// at work on something else.
+    #[cfg(unix)]
+    mod interrupted {
+        use super::*;
+        use crate::cli::host::HostError;
+        use crate::cli::term::{ColorChoice, Term};
+        use crate::scenario::host::ScenarioHost;
+        use crate::scenario::world::{FabricSnapshot, World};
+        use capdag::orchestrator::cli_session::StrandHandle;
+        use capdag::orchestrator::executor::HostableCartridge;
+        use capdag::orchestrator::RunArgumentLedger;
+        use capdag::{CapProgressFn, PipelineResult};
+        use std::sync::Mutex;
+        use tokio::signal::unix::{signal, SignalKind};
+
+        /// A signal is the whole process's: one test sends them at a time.
+        static SIGNALS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+        /// How many events wait to be handled when the Ctrl-C comes: handling
+        /// them takes far longer than a signal takes to arrive.
+        const WAITING_EVENTS: usize = 200_000;
+
+        fn send_interrupt() {
+            assert_eq!(unsafe { libc::raise(libc::SIGINT) }, 0, "the interrupt is sent");
+        }
+
+        fn ended(strand: StrandPlan) -> capdag::orchestrator::cli_session::StrandRun {
+            (strand, Err(ExecutionError::HostError("the test's strand makes nothing".to_string())))
+        }
+
+        fn nothing_made() -> StrandReport {
+            StrandReport { failure: None, tolerated: false, notes: Vec::new(), outputs: Default::default() }
+        }
+
+        /// Run `strands` empty strands on `host`, whose Ctrl-C is a signal.
+        async fn run_on(host: Arc<dyn RunHost>, strands: usize) -> Exit {
+            let world: World = serde_json::from_value(serde_json::json!({ "description": "no cartridge", "fabric": "none" }))
+                .expect("a world with nothing in it");
+            let fabric = FabricSnapshot {
+                anchor: "https://fabric.invalid".to_string(),
+                manifest_version: 1,
+                caps: Vec::new(),
+                media: Vec::new(),
+                aliases: Vec::new(),
+            };
+            let root = tempfile::tempdir().expect("a folder for the world");
+            let engine = Arc::new(ScenarioHost::new("interrupted", world, fabric, root.path(), 1.0).expect("the world is served"));
+            let registry = engine.registry();
+            let term = Term::decide(false, true, ColorChoice::Never, 0, false, false);
+            let ctx = Ctx::new(term, true, engine, Vec::new(), vec!["capdag".to_string()]);
+            let planned = |strand| PlannedStrand {
+                strand: StrandPlan { strand, plan: capdag::planner::MachinePlan::new("feed"), node_names: HashMap::new() },
+                inputs: HashMap::new(),
+                is_sequence: HashMap::new(),
+                cap_arguments: HashMap::new(),
+            };
+            let run = PlannedRun {
+                label: "feed".to_string(),
+                strands: (0..strands).map(planned).collect(),
+                sources: Vec::new(),
+                given: Vec::new(),
+                slots: vec![Vec::new(); strands],
+                machine_name: "feed".to_string(),
+            };
+            let settings = RunSettings { output: None, force: false };
+            let mut value = Vec::new();
+            execute(&ctx, &registry, &settings, None, host, vec![run], false, Results::Into(&mut value))
+                .await
+                .expect("a stopped run is no failure")
+        }
+
+        /// Two strands: one that ends at once, and a feed that gives until it
+        /// is stopped. While the end of the first is handled the feed's events
+        /// pile up, and the Ctrl-C comes as they are being handled.
+        struct BusyFeed {
+            feed: Mutex<Option<CapProgressFn>>,
+            handling: Arc<tokio::sync::Notify>,
+        }
+
+        #[async_trait::async_trait]
+        impl RunHost for BusyFeed {
+            fn spawn(
+                &self,
+                observer: &RunObserver,
+                key: RunKey,
+                planned: PlannedStrand,
+                control: Arc<RunControl>,
+            ) -> Result<StrandHandle, (StrandPlan, ExecutionError)> {
+                let strand = planned.strand;
+                let ledger = Arc::new(RunArgumentLedger::new(&strand.plan, HashMap::new()).expect("no arguments"));
+                let task = if key.strand == 0 {
+                    tokio::spawn(async move { ended(strand) })
+                } else {
+                    *self.feed.lock().unwrap() = observer.callbacks(key).progress;
+                    let handling = self.handling.clone();
+                    tokio::spawn(async move {
+                        handling.notified().await;
+                        send_interrupt();
+                        control.admission_closed().await;
+                        ended(strand)
+                    })
+                };
+                Ok(StrandHandle { key, ledger, task })
+            }
+
+            fn finish(
+                &self,
+                strand: &StrandPlan,
+                _result: Result<PipelineResult, ExecutionError>,
+                _target: &EmitTarget,
+                _stdout: &mut dyn std::io::Write,
+            ) -> StrandReport {
+                if strand.strand == 0 {
+                    let feed = self.feed.lock().unwrap();
+                    let give = feed.as_ref().expect("both strands were started");
+                    for _ in 0..WAITING_EVENTS {
+                        give(0.0, "cap:count", "an item");
+                    }
+                    self.handling.notify_one();
+                }
+                nothing_made()
+            }
+
+            async fn stop_live_inputs(&self) -> Result<StopInputsOutcome, StopInputsError> {
+                Ok(feeds_stopped())
+            }
+
+            async fn inspect(&self, _: &str, _: HostableCartridge, _: &Path) -> Result<Option<Vec<String>>, HostError> {
+                unreachable!("a run inspects no file")
+            }
+        }
+
+        // TEST24880: one Ctrl-C that comes while the loop is busy with a
+        // feed's events stops the run: it is held until the loop takes it, and
+        // no second one is needed.
+        #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+        async fn test24880_one_ctrl_c_stops_a_run_busy_with_a_feeds_events() {
+            let _alone = SIGNALS.lock().await;
+            // Before any is sent: an interrupt nothing listens for ends the process.
+            let _caught = signal(SignalKind::interrupt()).expect("interrupts are listened for");
+            let host = Arc::new(BusyFeed { feed: Mutex::new(None), handling: Arc::new(tokio::sync::Notify::new()) });
+            let exit = tokio::time::timeout(Duration::from_secs(30), run_on(host, 2))
+                .await
+                .expect("the Ctrl-C was lost: the run went on");
+            assert_eq!(exit, Exit::Run(RunOutcome::Stopped));
+        }
+
+        /// A strand stopped by one Ctrl-C, whose feed never says it ended, and
+        /// a second Ctrl-C that comes while what the strand made is written.
+        struct UnendingStop {
+            /// Told once the second interrupt has reached every listener.
+            arrived: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+            written: Arc<std::sync::atomic::AtomicBool>,
+        }
+
+        #[async_trait::async_trait]
+        impl RunHost for UnendingStop {
+            fn spawn(
+                &self,
+                _observer: &RunObserver,
+                key: RunKey,
+                planned: PlannedStrand,
+                control: Arc<RunControl>,
+            ) -> Result<StrandHandle, (StrandPlan, ExecutionError)> {
+                let strand = planned.strand;
+                let ledger = Arc::new(RunArgumentLedger::new(&strand.plan, HashMap::new()).expect("no arguments"));
+                let (tell, arrived) = std::sync::mpsc::channel();
+                *self.arrived.lock().unwrap() = Some(arrived);
+                let task = tokio::spawn(async move {
+                    // The first comes while the loop is idle.
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    send_interrupt();
+                    control.admission_closed().await;
+                    let mut second = signal(SignalKind::interrupt()).expect("interrupts are listened for");
+                    tokio::spawn(async move {
+                        second.recv().await;
+                        let _ = tell.send(());
+                    });
+                    ended(strand)
+                });
+                Ok(StrandHandle { key, ledger, task })
+            }
+
+            fn finish(
+                &self,
+                _strand: &StrandPlan,
+                _result: Result<PipelineResult, ExecutionError>,
+                _target: &EmitTarget,
+                _stdout: &mut dyn std::io::Write,
+            ) -> StrandReport {
+                send_interrupt();
+                let arrived = self.arrived.lock().unwrap().take().expect("the strand was started");
+                arrived.recv_timeout(Duration::from_secs(10)).expect("the second interrupt arrives");
+                self.written.store(true, std::sync::atomic::Ordering::SeqCst);
+                nothing_made()
+            }
+
+            async fn stop_live_inputs(&self) -> Result<StopInputsOutcome, StopInputsError> {
+                std::future::pending().await
+            }
+
+            async fn inspect(&self, _: &str, _: HostableCartridge, _: &Path) -> Result<Option<Vec<String>>, HostError> {
+                unreachable!("a run inspects no file")
+            }
+        }
+
+        // TEST24881: a second Ctrl-C that comes while a stopped run's results
+        // are written ends the wait for a feed that never says it ended.
+        #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+        async fn test24881_a_ctrl_c_while_results_are_written_ends_the_wait_for_the_feeds() {
+            let _alone = SIGNALS.lock().await;
+            let _caught = signal(SignalKind::interrupt()).expect("interrupts are listened for");
+            let written = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let host = Arc::new(UnendingStop { arrived: Mutex::new(None), written: written.clone() });
+            let exit = tokio::time::timeout(Duration::from_secs(30), run_on(host, 1)).await;
+            assert!(written.load(std::sync::atomic::Ordering::SeqCst), "the first Ctrl-C stopped the run");
+            assert_eq!(exit.expect("the second Ctrl-C was lost: the wait went on"), Exit::Run(RunOutcome::Stopped));
+        }
+    }
 }
