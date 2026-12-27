@@ -974,6 +974,9 @@ fn read_stdin() -> CliResult<Vec<u8>> {
     Ok(bytes)
 }
 
+/// What a refused `--selector` is answered with, wherever it is refused.
+pub(super) const SELECTOR_HINT: &str = "for example: --selector '{\"stop\":{\"duration_ms\":5000}}'";
+
 /// What a live source captures: `--selector`, or everything it gives.
 fn selector_bytes(given: Option<&str>) -> CliResult<Vec<u8>> {
     match given {
@@ -982,7 +985,7 @@ fn selector_bytes(given: Option<&str>) -> CliResult<Vec<u8>> {
             capdag::bifaci::live_feed::LiveFeedSelector::parse(raw.as_bytes()).map_err(|e| {
                 CliError::usage("--selector is not a valid live-feed selector")
                     .context(e.to_string())
-                    .hint("for example: --selector '{\"stop\":{\"duration_ms\":5000}}'")
+                    .hint(SELECTOR_HINT)
             })?;
             Ok(raw.as_bytes().to_vec())
         }

@@ -182,7 +182,7 @@ fn line_next_step(argv: &[String], refusal: &f::Refusal) -> String {
         f::Refusal::SelectorAmbiguous => {
             format!("run each live source on its own, or leave --selector out: {}", typed.without("--selector").line())
         }
-        f::Refusal::SelectorUnread => "for example: --selector '{\"stop\":{\"duration_ms\":5000}}'".to_string(),
+        f::Refusal::SelectorUnread => super::run::SELECTOR_HINT.to_string(),
         f::Refusal::NoSuchType { .. } => format!("see the types capabilities take and give: {}", offer(&["caps"])),
         f::Refusal::FromNoSource => super::line::NO_SOURCE_HINT.to_string(),
         f::Refusal::OutputIsFile => "give -o a folder: the results are written in it".to_string(),
