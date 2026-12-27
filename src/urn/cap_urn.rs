@@ -975,6 +975,15 @@ impl CapUrn {
         ))
     }
 
+    /// Whether this is a save cap, read from its declaration and never from its
+    /// name: it is `declared`, takes content that is no file (`!ext`), gives a
+    /// file (`ext`), and gives up nothing its input names at any other key. A
+    /// plan to a target no file type is inside, such as a transcript, ends with
+    /// one. Decided by the proved model (`CapDAG.Exec.capSaves`).
+    pub fn is_save(&self) -> bool {
+        crate::formal::exec::cap_saves(self.formal.clone())
+    }
+
     /// Calculate specificity score for cap matching.
     ///
     /// More specific caps have higher scores and are preferred. The

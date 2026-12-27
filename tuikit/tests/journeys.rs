@@ -193,6 +193,64 @@ async fn test22301_a_snapshot_lacking_what_a_cap_is_held_with_is_refused() {
     );
 }
 
+// TEST24745: a save cap is known by its declaration, never by its name: of all
+// the caps the fabric publishes, those that are one are the save-as caps, and
+// no other, so a cap that breaks this is named.
+#[test]
+fn test24745_the_fabrics_save_caps_are_its_save_as_caps_and_no_other() {
+    let snapshot = Scenarios::bundled().fabric("capdag.json").expect("the bundled fabric snapshot");
+    let is_named = |cap: &capdag::Cap| cap.aliases.iter().any(|alias| alias.starts_with("save-as-"));
+    assert!(snapshot.caps.iter().any(is_named), "the fabric publishes save caps");
+    let wrong: Vec<String> = snapshot
+        .caps
+        .iter()
+        .filter(|cap| cap.urn.is_save() != is_named(cap))
+        .map(|cap| format!("{:?}: {} is {}a save cap by its declaration", cap.aliases, cap.urn, if cap.urn.is_save() { "" } else { "not " }))
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+// TEST24746: a recording becomes its transcript, a video's sound too: over the
+// fabric's own caps, a .wav, .mp3, .m4a, .mp4 and .mov each plan to
+// `transcript`, first by the transcription of the sound and the save of what it
+// gives. This is the ending in JSON records, one file for each 30 seconds of
+// sound; the other ending, one text file (`--to txt`), is a capability of
+// manifest 24, which this snapshot, of manifest 22, does not hold.
+#[tokio::test]
+async fn test24746_a_recording_and_a_video_plan_their_transcript_first() {
+    use capdag::planner::{LiveCapFab, PlanRequest};
+    let snapshot = Scenarios::bundled().fabric("capdag.json").expect("the bundled fabric snapshot");
+    let registry = snapshot.registry().expect("the snapshot holds what its caps are held with");
+    let graph = LiveCapFab::from_fabric(&registry).await.expect("the graph of the whole fabric");
+    let media = |urn: &str| capdag::MediaUrn::from_string(urn).expect("a media URN");
+    let urn_of = |alias: &str| {
+        let named = snapshot.caps.iter().find(|cap| cap.aliases.iter().any(|a| a == alias));
+        named.unwrap_or_else(|| panic!("the fabric publishes {alias}")).urn.to_string()
+    };
+    for (file, before) in [
+        ("media:audio;ext=wav", &[][..]),
+        ("media:audio;ext=mp3", &["mp32wav"]),
+        ("media:audio;ext=m4a", &["m4a2wav"]),
+        ("media:ext=mp4;video", &["audio-from-mp4", "m4a2wav"]),
+        ("media:ext=mov;video", &["audio-from-mov", "m4a2wav"]),
+    ] {
+        let routes = graph
+            .find_paths_to_exact_target(
+                &media(file),
+                &media("media:enc=utf8;fmt=json;record;transcript"),
+                false,
+                PlanRequest::DEFAULT_MAX_DEPTH,
+                PlanRequest::DEFAULT_MAX_PATHS,
+            )
+            .expect("the file is a file type");
+        let first = routes.first().unwrap_or_else(|| panic!("no machine makes a transcript of {file}"));
+        let caps: Vec<String> = first.steps.iter().filter_map(|step| step.cap_urn()).map(|urn| urn.to_string()).collect();
+        let expected: Vec<String> =
+            before.iter().chain(&["transcribe-candle", "save-as-json-record"]).map(|alias| urn_of(alias)).collect();
+        assert_eq!(caps, expected, "{file}");
+    }
+}
+
 // TEST22290: stdout closed before the command writes to it — `capdag caps |
 // head`, with the reader already gone — ends the command quietly and
 // successfully, as it ends any Unix filter, and does not panic.
