@@ -362,4 +362,35 @@ fn test24883_what_tee_prints_of_a_run_stays_on_the_screen() {
     let (kept, screen) = run(&["--progress", "live"]);
     assert_eq!(kept, "", "nothing runs");
     assert!(screen.contains("--progress live cannot be drawn while another program reads stdout"), "{screen}");
+    assert!(screen.contains("leave --progress out for plain lines"), "what to do instead is said:\n{screen}");
+}
+
+// TEST24885: a person is asked at the terminal when stdout is a pipe, as when
+// it is not: `capdag run … | tee kept` of a machine whose input the line leaves
+// out asks for it, and runs with what is typed.
+#[test]
+fn test24885_a_missing_value_is_asked_for_when_stdout_is_a_pipe() {
+    use capdag_tuikit::scenario::terminal::{Attached, Session};
+    use std::time::Duration;
+
+    let scenarios = Scenarios::bundled();
+    let dir = tempfile::tempdir().expect("a working directory");
+    scenarios.world("ordinary").expect("the ordinary world").write_files(dir.path()).expect("the world's files are written");
+    let mut command = std::process::Command::new("sh");
+    command
+        .args(["-c", "\"$@\" | tee kept", "sh", env!("CARGO_BIN_EXE_capdag-tuikit"), "--scenarios"])
+        .arg(&scenarios.dir)
+        .args(["--world", "ordinary", "--speed", "20", "--", "run", "summaries.machine", "-o", "out"])
+        .current_dir(dir.path())
+        .env("TMPDIR", dir.path())
+        .env("TERM", "xterm-256color")
+        .env_remove("CI");
+    let mut session = Session::start(command, Attached::All, 100, 32, None).expect("the command starts");
+    session.wait_for("A value for the input doc", Duration::from_secs(60)).expect("the value is asked for");
+    session.type_bytes(b"@report.pdf").expect("it is typed");
+    std::thread::sleep(Duration::from_millis(120));
+    session.type_bytes(b"\r").expect("and given");
+    let ended = session.finish(Duration::from_secs(60)).expect("the command ends");
+    let kept = std::fs::read_to_string(dir.path().join("kept")).expect("tee kept what it was given");
+    assert!(kept.contains("report.summary/1.txt"), "the machine ran:\n{kept}\n{}", ended.screen);
 }

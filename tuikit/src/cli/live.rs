@@ -100,19 +100,19 @@ impl Shower {
             ProgressChoice::Plain => f::ProgressFlag::Plain,
             ProgressChoice::None => f::ProgressFlag::None,
         };
-        let refused = |why: &str| {
-            Err(CliError::usage(format!("--progress live {why}")).hint("use --progress plain, or leave --progress out"))
-        };
+        let refused = |why: &str, instead: &str| Err(CliError::usage(format!("--progress live {why}")).hint(instead));
+        let plainly = "use --progress plain, or leave --progress out";
         match term.run_view(asked) {
             f::RunView::Records => Ok(Shower::Json(JsonRecords::default())),
             f::RunView::Block => Ok(Shower::Live(LiveView::open(term.style)?)),
             f::RunView::Lines => Ok(Shower::Plain(PlainLines::new(term.style))),
             f::RunView::Summary => Ok(Shower::Quiet(term.style)),
-            f::RunView::NeedsTerminal => refused("needs a terminal on stderr"),
-            f::RunView::NeedsCursor => refused("needs a terminal that can move its cursor, and TERM is dumb"),
-            f::RunView::NeedsStdout => {
-                refused("cannot be drawn while another program reads stdout: it would clear what that program prints")
-            }
+            f::RunView::NeedsTerminal => refused("needs a terminal on stderr", plainly),
+            f::RunView::NeedsCursor => refused("needs a terminal that can move its cursor, and TERM is dumb", plainly),
+            f::RunView::NeedsStdout => refused(
+                "cannot be drawn while another program reads stdout: it would clear what that program prints",
+                "leave --progress out for plain lines; or, to keep the live view, write the result to a file with -o <dir> or > instead of the pipe",
+            ),
         }
     }
 
@@ -477,7 +477,8 @@ impl PlainLines {
     }
 }
 
-/// A row as a plain line: `[2/4] transcribe-candle  50%`, what it waits on
+/// A row as a plain line: `[2/4] transcribe-candle  50%`, numbered among the
+/// machine's steps as the closing line counts them; what it waits on
 /// in place of its progress while a live input it reads is open, and its
 /// state once it is not running.
 pub fn plain_line(run: &RunWatch, index: usize) -> String {
@@ -491,7 +492,7 @@ pub fn plain_line(run: &RunWatch, index: usize) -> String {
         (None, StepState::Running, None) => format!("{:>3.0}%", r.progress * 100.0),
         (None, other, _) => state_word(other).to_string(),
     };
-    format!("[{}/{}] {}  {shown}", index + 1, run.rows.len(), r.name)
+    format!("[{}] {}  {shown}", run.number(index), r.name)
 }
 
 /// The inline block: drawn in the scrollback under the command.
@@ -716,9 +717,10 @@ fn run_lines(run: &RunWatch, viewing: Viewing, style: Style, width: u16) -> Vec<
             Span::styled(detail, paint(Color::Gray)),
         ]));
     }
-    let hidden = run.rows.len().saturating_sub(STEPS_SHOWN);
+    let hidden: usize =
+        run.rows.iter().enumerate().filter(|(index, _)| !(first..first + STEPS_SHOWN).contains(index)).map(|(_, row)| row.steps).sum();
     if hidden > 0 {
-        lines.push(Line::from(format!("  … {hidden} more steps")));
+        lines.push(Line::from(format!("  {} {hidden} more step{}", style.glyph("…", "..."), if hidden == 1 { "" } else { "s" })));
     }
     let log_lines: Vec<String> = if viewing.show_log {
         run.heard
@@ -824,6 +826,7 @@ mod tests {
                     last: None,
                     changed: Instant::now(),
                     body: Vec::new(),
+                    steps: 1,
                     reads: Vec::new(),
                 })
                 .collect(),
@@ -1042,6 +1045,32 @@ mod tests {
         let closed = block(&watch);
         assert!(closed.iter().all(|line| !line.contains("is live") && !line.contains("until mic")), "{closed:?}");
         assert_eq!(closed.last().unwrap(), "Ctrl-C stop · Ctrl-C twice abort · ↓ step");
+    }
+
+    // TEST24884: a plain line numbers a step among the machine's steps, as
+    // many as the closing line counts: of three steps, two of them in a map
+    // over what the first gives, the first is 1/3 and the map 2-3/3.
+    #[tokio::test]
+    async fn test24884_plain_lines_number_the_steps_the_closing_line_counts() {
+        use capdag::orchestrator::machine_plan::{ResolvedNotation, RunInputs};
+        let scenarios = crate::scenario::world::Scenarios::bundled();
+        let world = scenarios.world("ordinary").expect("the ordinary world");
+        let registry = scenarios.fabric(&world.fabric).expect("its fabric").registry().expect("its registry");
+        let notation = "[doc -> disbind-pdf -> pages]\
+                        [(pages, for=\"a reader in a hurry\") -> summarize-en -> short]\
+                        [(short, for=\"a child\") -> summarize-en -> shorter]";
+        let resolved = ResolvedNotation::resolve(notation, registry.clone()).await.expect("the machine resolves");
+        let strand = resolved.plan(0, &RunInputs::declared()).await.expect("the machine plans");
+        let key = RunKey { run: 0, strand: 0 };
+        let mut watch = Watch::new(0);
+        watch.add_run(key, "report.pdf".into(), &strand, &registry).expect("the run is watched");
+        let run = &watch.runs[&key];
+        assert_eq!(run.rows.len(), 2, "the step, and the map of the other two");
+        assert_eq!(plain_line(run, 0), "[1/3] disbind-pdf  waiting");
+        assert!(plain_line(run, 1).starts_with("[2-3/3] summarize-en → summarize-en  "), "{}", plain_line(run, 1));
+        watch.end_run(key, RunOutcome::Completed).expect("the run ends");
+        let closing = summary(&watch.runs[&key], &[], &Style::plain());
+        assert!(closing[0].contains("  3 steps"), "{closing:?}");
     }
 
     // TEST24882: an input is live only while it can still give: one whose

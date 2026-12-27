@@ -43,6 +43,9 @@ pub struct Row {
     /// For a map, its body's steps' tokens: a log line one of them says is
     /// the map's.
     pub body: Vec<String>,
+    /// How many of the machine's steps it is: one, or every step a map runs
+    /// for an item, those of the maps inside it among them.
+    pub steps: usize,
     /// The machine's inputs it reads, itself or through the steps before
     /// it: the plan's input nodes, by id.
     pub reads: Vec<String>,
@@ -459,6 +462,17 @@ impl RunWatch {
         (!names.is_empty()).then(|| format!("until {} {} stopped", names.join(" and "), if names.len() == 1 { "is" } else { "are" }))
     }
 
+    /// Which of the machine's steps the row at `index` is, counted from 1 in
+    /// the order the rows are shown, of how many: `2/3`, and `2-3/3` for a map
+    /// of two. The count is the closing line's.
+    pub fn number(&self, index: usize) -> String {
+        let first = self.rows[..index].iter().map(|row| row.steps).sum::<usize>() + 1;
+        match self.rows[index].steps {
+            0 | 1 => format!("{first}/{}", self.steps),
+            several => format!("{first}-{}/{}", first + several - 1, self.steps),
+        }
+    }
+
     /// The live inputs still open.
     pub fn live_open(&self) -> impl Iterator<Item = &LiveRead> {
         self.live.iter().filter(|live| live.open)
@@ -487,6 +501,19 @@ fn report(row: &Row, report: model::StepReport) -> Result<StepState, WatchError>
         state: row.state.clone(),
         report,
     })
+}
+
+/// How many steps a map's `body` runs: its own, and those of the maps opened
+/// inside it, whose bodies list theirs.
+fn steps_in(plan: &MachinePlan, body: &[String]) -> usize {
+    body.iter()
+        .filter_map(|id| plan.nodes.get(id))
+        .map(|node| match &node.node_type {
+            ExecutionNodeType::Cap { .. } => 1,
+            ExecutionNodeType::ForEach { body, .. } => steps_in(plan, body),
+            _ => 0,
+        })
+        .sum()
 }
 
 /// The rows of a plan: its steps outside every map, and its maps outside every
@@ -563,6 +590,7 @@ fn rows_of(
                 last: None,
                 changed: now,
                 body: Vec::new(),
+                steps: 1,
                 reads: reads(id),
             }),
             ExecutionNodeType::ForEach { token_id, sources, body } => {
@@ -598,6 +626,7 @@ fn rows_of(
                             _ => None,
                         })
                         .collect(),
+                    steps: steps_in(plan, body),
                     reads: reads(id),
                 });
             }
@@ -610,6 +639,21 @@ fn rows_of(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // TEST24886: a map is as many steps as it runs for an item: its body's,
+    // and those of a map opened inside it.
+    #[test]
+    fn test24886_a_map_counts_the_steps_of_the_maps_inside_it() {
+        use capdag::planner::MachineNode;
+        let mut plan = MachinePlan::new("m");
+        plan.add_node(MachineNode::cap("first", "cap:first"));
+        plan.add_node(MachineNode::cap("second", "cap:second"));
+        plan.add_node(MachineNode::cap("inner", "cap:inner"));
+        plan.add_node(MachineNode::for_each("inside", Vec::new(), vec!["inner".into()]));
+        let outer = ["first".to_string(), "inside".to_string(), "second".to_string()];
+        assert_eq!(steps_in(&plan, &outer), 3);
+        assert_eq!(steps_in(&plan, &["inner".to_string()]), 1);
+    }
 
     // TEST22280: a log line is said on the signal that adds it and on no other:
     // the signals after it change nothing it says, so a failure's message is
