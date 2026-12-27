@@ -730,4 +730,98 @@ mod tests {
         assert_eq!(step_named("[a -> f -> b][b -> a -> c]", "a"), Some((19, true)));
         assert_eq!(step_named("[a -> f -> b]", "a"), None);
     }
+
+    /// What a machine says, but for where its parts stand.
+    fn meaning(text: &str) -> Option<Vec<String>> {
+        use crate::machine::syntax::{SyntaxStatementKind, SyntaxValue};
+        let statements = parse_syntax(text).ok()?;
+        Some(
+            statements
+                .into_iter()
+                .map(|statement| match statement.kind {
+                    SyntaxStatementKind::CapHeader { alias, cap_urn } => format!("{} {}", alias.value, cap_urn.value),
+                    SyntaxStatementKind::MachineHeader { alias, reference } => format!("{} machine {}", alias.value, reference.value),
+                    SyntaxStatementKind::Wiring(wiring) => {
+                        let sources: Vec<String> = wiring
+                            .sources
+                            .iter()
+                            .map(|source| {
+                                let value = match &source.value {
+                                    SyntaxValue::Node(node) => node.value.clone(),
+                                    SyntaxValue::Constant(value) => format!("constant {}", value.value),
+                                };
+                                format!("{:?}={value}", source.name.as_ref().map(|name| &name.value))
+                            })
+                            .collect();
+                        let targets: Vec<String> = wiring
+                            .targets
+                            .iter()
+                            .map(|target| format!("{:?}={}", target.name.as_ref().map(|name| &name.value), target.node.value))
+                            .collect();
+                        format!("{sources:?} {}{:?} {targets:?}", wiring.step.value, wiring.policy)
+                    }
+                })
+                .collect(),
+        )
+    }
+
+    /// `text` with one sign more or one less, in every way: each sign at each
+    /// place outside a name, a number and a quoted value, and each sign that
+    /// stands there taken away.
+    fn one_sign_away(text: &str) -> Vec<String> {
+        const SIGNS: [&str; 9] = ["->", "(", ")", "[", "]", "{", "}", ",", "="];
+        let in_word = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '.';
+        let mut free = Vec::new();
+        let mut quoted = false;
+        let mut before = ' ';
+        for (at, c) in text.char_indices() {
+            if !quoted && !(in_word(before) && in_word(c)) && !(before == '-' && c == '>') {
+                free.push(at);
+            }
+            if c == '"' {
+                quoted = !quoted;
+            }
+            before = c;
+        }
+        free.push(text.len());
+        let mut near = Vec::new();
+        for at in free {
+            for sign in SIGNS {
+                near.push(format!("{} {sign} {}", &text[..at], &text[at..]));
+                if let Some(rest) = text[at..].strip_prefix(sign) {
+                    near.push(format!("{} {rest}", &text[..at]));
+                }
+            }
+        }
+        near
+    }
+
+    // TEST20281: a repair is offered only when it is the one reading there is.
+    // Each of three machines is broken by every sign put in and every sign
+    // taken out; where a repair is offered, every other text one sign away
+    // that reads says the same machine as the repair does.
+    #[test]
+    fn test20281_a_repair_is_offered_only_when_no_other_reading_differs() {
+        for machine in [
+            "[doc -> disbind-pdf -> pages]\n[(pages, for=\"the team\") -> summarize-en -> summary]",
+            "[(a, n=1) -> f{retry=2} -> (b, more=c)]\n[b -> g -> d]",
+            "(left, right) -> join -> all\nall -> save -> file",
+        ] {
+            assert!(meaning(machine).is_some(), "{machine}");
+            let (mut broken, mut offered) = (0, 0);
+            for text in one_sign_away(machine) {
+                let Some(found) = find(&text) else { continue };
+                broken += 1;
+                let Some(repair) = &found.corrected else { continue };
+                offered += 1;
+                let said = meaning(repair).unwrap_or_else(|| panic!("{text:?} is offered {repair:?}, which does not read"));
+                for other in one_sign_away(&text) {
+                    if let Some(other_says) = meaning(&other) {
+                        assert_eq!(other_says, said, "{text:?} is offered {repair:?}, and {other:?} reads too");
+                    }
+                }
+            }
+            assert!(broken > 0 && offered * 4 > broken, "{machine:?}: {offered} of {broken} mistakes are given a repair");
+        }
+    }
 }

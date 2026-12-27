@@ -546,6 +546,27 @@ impl ExecutionError {
         }
     }
 
+    /// Every URN this error's own text holds, a cap's or a type's: what a
+    /// command that calls each by its short name writes the name in place of.
+    /// What a cartridge said in its own words holds what it holds.
+    pub fn urns(&self) -> Vec<&str> {
+        match self {
+            ExecutionError::StepFailed { source, .. } => source.urns(),
+            ExecutionError::CartridgeNotFound { cap_urn }
+            | ExecutionError::CartridgeNotChosen { cap_urn, .. }
+            | ExecutionError::CartridgeExecutionFailed { cap_urn, .. }
+            | ExecutionError::StreamContractViolation { cap_urn, .. }
+            | ExecutionError::OutputContractViolation { cap_urn, .. }
+            | ExecutionError::CartridgeUnavailable { cap_urn, .. }
+            | ExecutionError::CapMetadataInvalid { cap_urn, .. } => vec![cap_urn],
+            ExecutionError::EffectContractViolation { cap_urn, runtime_input, expected, actual, .. } => {
+                vec![cap_urn, runtime_input, expected, actual]
+            }
+            ExecutionError::AbstractCapNotNarrowed { cap_urn, input, .. } => vec![cap_urn, input],
+            _ => Vec::new(),
+        }
+    }
+
     /// Whether this is a download a stop dropped before its step ran.
     pub fn is_not_fetched(&self) -> bool {
         match self {

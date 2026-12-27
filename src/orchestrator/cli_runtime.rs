@@ -821,6 +821,24 @@ struct CliPeerProvider {
 #[async_trait]
 impl PeerProvider for CliPeerProvider {
     async fn provision(&self, cap_urn: &str) -> Result<PeerProvision, PeerRefusal> {
+        // A refusal crosses to the calling cartridge as text, and comes back
+        // as its step's failure: the capability is called by its short name
+        // here, where the fabric is at hand.
+        let called = capability_called(&self.sources.fabric_registry, cap_urn).await;
+        let by_name = |refusal: PeerRefusal| naming(refusal, cap_urn, &called);
+        let PeerProvision { ready, on_expiry } = self.provide(cap_urn).await.map_err(by_name)?;
+        let on_expiry = by_name(on_expiry);
+        let cap_urn = cap_urn.to_string();
+        Ok(PeerProvision {
+            ready: Box::pin(async move { ready.await.map_err(|refusal| naming(refusal, &cap_urn, &called)) }),
+            on_expiry,
+        })
+    }
+}
+
+impl CliPeerProvider {
+    /// [`PeerProvider::provision`], its refusals naming the cap by its URN.
+    async fn provide(&self, cap_urn: &str) -> Result<PeerProvision, PeerRefusal> {
         let host = self.host.upgrade().ok_or_else(|| run_over(cap_urn))?;
         let source = {
             let mut host = host.lock().await;
@@ -846,6 +864,38 @@ impl PeerProvider for CliPeerProvider {
             on_expiry,
         })
     }
+}
+
+/// What a capability a cartridge asks for is called: its short name, or its
+/// title where it has none. A call may ask for less than a definition says,
+/// and is then called by the capabilities that would serve it, `a or b`. The
+/// URN itself, for one this fabric has nothing for.
+async fn capability_called(registry: &FabricRegistry, cap_urn: &str) -> String {
+    if let Ok(Some(alias)) = registry.display_alias_for_urn(cap_urn) {
+        return alias;
+    }
+    // A name is a label: where the definitions cannot be read, the refusal it
+    // is for is still said, with the URN.
+    let (Ok(asked), Ok(caps)) = (crate::CapUrn::from_string(cap_urn), registry.get_cached_caps().await) else {
+        return cap_urn.to_string();
+    };
+    let mut serving: Vec<String> = caps
+        .iter()
+        .filter(|cap| !cap.is_abstract && cap.urn.is_dispatchable(&asked))
+        .map(|cap| if cap.aliases.is_empty() { cap.title.clone() } else { cap.primary_alias().to_string() })
+        .collect();
+    serving.sort();
+    serving.dedup();
+    match serving.len() {
+        0 => cap_urn.to_string(),
+        1..=3 => serving.join(" or "),
+        more => format!("{} or {} others", serving[0], more - 1),
+    }
+}
+
+/// `refusal` with the capability called `called` where its text has the URN.
+fn naming(refusal: PeerRefusal, cap_urn: &str, called: &str) -> PeerRefusal {
+    PeerRefusal { message: refusal.message.replace(cap_urn, called), ..refusal }
 }
 
 /// The refusals a held peer call ends with. Each names what is missing, and
@@ -1035,6 +1085,32 @@ mod registry_refusal_tests {
             state,
             detail: detail.to_string(),
         }
+    }
+
+    // TEST20279: a refused peer call calls the capability by its short name,
+    // by those that would serve it where the call asks for less than one
+    // definition, and by its URN only where the fabric has nothing for it.
+    #[tokio::test]
+    async fn test20279_a_refused_peer_call_names_the_capability() {
+        use crate::machine::test_fixtures::{build_cap, registry_with};
+        let mut gguf = build_cap(r#"cap:gguf;in="media:enc=utf8";infer;out="media:enc=utf8;tokens""#, "Infer (GGUF)", &["media:enc=utf8"], "media:enc=utf8;tokens");
+        gguf.aliases = vec!["infer-gguf".to_string()];
+        let mut mlx = build_cap(r#"cap:in="media:enc=utf8";infer;mlx;out="media:enc=utf8;tokens""#, "Infer (MLX)", &["media:enc=utf8"], "media:enc=utf8;tokens");
+        mlx.aliases = vec!["infer-mlx".to_string()];
+        let exact = gguf.urn.to_string();
+        let registry = registry_with(vec![gguf, mlx]);
+
+        assert_eq!(capability_called(&registry, &exact).await, "infer-gguf");
+        let either = r#"cap:in="media:enc=utf8";infer;out="media:enc=utf8;tokens""#;
+        assert_eq!(capability_called(&registry, either).await, "infer-gguf or infer-mlx");
+        let nobodys = r#"cap:in="media:enc=utf8";juggle;out="media:enc=utf8;balls""#;
+        assert_eq!(capability_called(&registry, nobodys).await, nobodys);
+
+        let refused = install_failed("ggufcartridge", &exact, &ExecutionError::CartridgeDownloadFailed("no room".to_string()));
+        assert!(refused.message.contains("cap:"), "{}", refused.message);
+        let said = naming(refused.clone(), &exact, "infer-gguf");
+        assert!(said.message.starts_with("ggufcartridge provides infer-gguf and is not installed"), "{}", said.message);
+        assert_eq!((said.code, said.class, said.hint), (refused.code, refused.class, refused.hint));
     }
 
     // TEST24403: a peer call whose cartridge registry answered badly is

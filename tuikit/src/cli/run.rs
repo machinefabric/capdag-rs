@@ -1748,7 +1748,13 @@ pub fn explain(registry: &FabricRegistry, strand: &StrandPlan, error: &Execution
         .or_else(|| error.failure_cap_urn().map(str::to_string));
     let unnamed = names::Unnamed::default();
     let name = step.as_deref().map(|urn| unnamed.name(names::cap_urn(registry, urn), urn));
-    let reason = one_line(&error.failure_reason());
+    // The longest first: one URN may begin another.
+    let mut urns = error.urns();
+    urns.sort_by_key(|urn| std::cmp::Reverse(urn.len()));
+    let reason = urns
+        .into_iter()
+        .filter(|urn| !urn.is_empty())
+        .fold(one_line(&error.failure_reason()), |said, urn| said.replace(urn, &unnamed.name(names::urn(registry, urn), urn)));
     let class = error.attribution_class();
     let said = super::failure::said_of(error.failure_code(), class, name.as_deref());
     // The failure's own next step, when its emit source said one — a peer's
@@ -1913,6 +1919,37 @@ mod tests {
         let plain = explain(&registry, &strand, &failure(None), false);
         let hint = plain.hint().expect("CARTRIDGE_INSTALL_FAILED points somewhere");
         assert!(hint.starts_with("check the connection, then see which cartridge it is and install it: "), "{hint}");
+    }
+
+    // TEST20280: what a run says of a step that failed calls the capability
+    // and what it was sent by their names, never by their URNs.
+    #[test]
+    fn test20280_a_failed_step_is_said_without_a_urn() {
+        use capdag::machine::test_fixtures::{build_cap, registry_with};
+        const URN: &str = r#"cap:in="media:document";disbind;out="media:enc=utf8""#;
+        let mut disbind = build_cap(URN, "Extract Text", &["media:document"], "media:enc=utf8");
+        disbind.aliases = vec!["disbind".to_string()];
+        let urn = disbind.urn.to_string();
+        let registry = registry_with(vec![disbind]);
+        capdag::machine::test_fixtures::seed_media_titles(&registry, &["media:enc=utf8;ext=txt"]);
+        let strand = StrandPlan {
+            strand: 0,
+            plan: capdag::planner::MachinePlan::new("disbind"),
+            node_names: std::collections::HashMap::new(),
+        };
+        for error in [
+            ExecutionError::CartridgeNotFound { cap_urn: urn.clone() },
+            ExecutionError::CartridgeNotChosen { cap_urn: urn.clone(), providers: vec!["a".into(), "b".into()] },
+            ExecutionError::AbstractCapNotNarrowed {
+                cap_urn: urn.clone(),
+                input: "media:enc=utf8;ext=txt".to_string(),
+                detail: "no concrete cap specializes 'disbind' for input 'media:enc=utf8;ext=txt'".to_string(),
+            },
+        ] {
+            let shown = explain(&registry, &strand, &error, false).render(&super::super::term::Style::plain());
+            assert!(shown.contains("disbind"), "{shown}");
+            assert!(!shown.contains("cap:"), "{shown}");
+        }
     }
 
     fn feeds_stopped() -> StopInputsOutcome {
