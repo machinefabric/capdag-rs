@@ -180,6 +180,12 @@
     "renamed": false
   },
   {
+    "lean_name": "CapDAG.Exec.RouteStep",
+    "kind": "type",
+    "rust_path": "exec::RouteStep",
+    "renamed": false
+  },
+  {
     "lean_name": "CapDAG.Exec.WfAsk",
     "kind": "type",
     "rust_path": "exec::WfAsk",
@@ -291,6 +297,12 @@
     "lean_name": "CapDAG.Run.Step.StepState",
     "kind": "type",
     "rust_path": "run::step::StepState",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.StepUse",
+    "kind": "type",
+    "rust_path": "StepUse",
     "renamed": false
   },
   {
@@ -810,6 +822,18 @@
     "renamed": true
   },
   {
+    "lean_name": "CapDAG.Exec.routeStepUse",
+    "kind": "function",
+    "rust_path": "exec::route_step_use",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Exec.routeWork",
+    "kind": "function",
+    "rust_path": "exec::route_work",
+    "renamed": true
+  },
+  {
     "lean_name": "CapDAG.Exec.routesInOrder",
     "kind": "function",
     "rust_path": "exec::routes_in_order",
@@ -844,6 +868,12 @@
     "kind": "function",
     "rust_path": "exec::splits",
     "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Exec.stepReaches",
+    "kind": "function",
+    "rust_path": "exec::step_reaches",
+    "renamed": true
   },
   {
     "lean_name": "CapDAG.Exec.targetHoldsFile",
@@ -1788,6 +1818,42 @@
     "renamed": true
   },
   {
+    "lean_name": "CapDAG.Exec.RouteStep.cap",
+    "kind": "constructor",
+    "rust_path": "exec::RouteStep::Cap",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Exec.RouteStep.cap.c",
+    "kind": "field",
+    "rust_path": "exec::RouteStep::Cap.c",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Exec.RouteStep.cap.gives",
+    "kind": "field",
+    "rust_path": "exec::RouteStep::Cap.gives",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Exec.RouteStep.cap.takesMany",
+    "kind": "field",
+    "rust_path": "exec::RouteStep::Cap.takes_many",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Exec.RouteStep.cap.givesMany",
+    "kind": "field",
+    "rust_path": "exec::RouteStep::Cap.gives_many",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Exec.RouteStep.forEach",
+    "kind": "constructor",
+    "rust_path": "exec::RouteStep::ForEach",
+    "renamed": true
+  },
+  {
     "lean_name": "CapDAG.Exec.WfAsk.unknown",
     "kind": "constructor",
     "rust_path": "exec::WfAsk::Unknown",
@@ -1959,6 +2025,12 @@
     "lean_name": "CapDAG.PlanCost.reach",
     "kind": "field",
     "rust_path": "PlanCost.reach",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.PlanCost.place",
+    "kind": "field",
+    "rust_path": "PlanCost.place",
     "renamed": false
   },
   {
@@ -2331,6 +2403,24 @@
     "lean_name": "CapDAG.Run.Step.StepState.cancelled",
     "kind": "constructor",
     "rust_path": "run::step::StepState::Cancelled",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.StepUse.refused",
+    "kind": "constructor",
+    "rust_path": "StepUse::Refused",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.StepUse.goesOn",
+    "kind": "constructor",
+    "rust_path": "StepUse::GoesOn",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.StepUse.last",
+    "kind": "constructor",
+    "rust_path": "StepUse::Last",
     "renamed": true
   },
   {

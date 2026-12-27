@@ -1116,6 +1116,15 @@ impl Cap {
         self.aliases.iter().any(|a| a == name)
     }
 
+    /// Whether the cap's main input is an instruction and not a text to work on
+    /// (`metadata.main_input`, whose one value is `instruction`): text generated
+    /// from a prompt. The planner takes no such cap as a step by itself, since a
+    /// prompt is prose and nothing in its type tells it from a report; a machine
+    /// that names it runs it. A cap that says nothing works on what it is given.
+    pub fn takes_instruction(&self) -> bool {
+        self.metadata.get("main_input").is_some_and(|main_input| main_input == "instruction")
+    }
+
     /// Whether this cap is an abstract dispatch umbrella (never backed by a
     /// cartridge, never a runnable graph edge).
     pub fn is_abstract(&self) -> bool {

@@ -766,7 +766,7 @@ impl LiveCapFab {
                 let key = |route: &Strand| {
                     let (side, distance) =
                         route_nearness(self.route_answer(route, target).formal().clone(), target.formal().clone());
-                    RouteKey { near: (side, distance), caps: nat(route.cap_step_count as usize) }
+                    RouteKey { near: (side, distance), caps: nat(route.work(true)) }
                 };
                 let gathers = routes.iter().find(|route| !strand_final_is_sequence(route, true)).map(key);
                 let maps = routes.iter().find(|route| strand_final_is_sequence(route, true)).map(key);
@@ -851,7 +851,8 @@ impl LiveCapFab {
                         total_steps: strand.total_steps as usize,
                         max_leg_depth: 0,
                         near: proposal_near(&targets[..1], &[self.route_answer(strand, &targets[0])]),
-                        reach: cap_steps,
+                        reach: strand.work(is_seq),
+                        place: 0,
                     },
                     profile: PlanProfile {
                         source_media: vec![source.media_urn.clone()],
@@ -941,9 +942,10 @@ impl LiveCapFab {
                 near: proposal_near(targets, &answers),
                 reach: per_target
                     .iter()
-                    .map(|s| s.cap_step_count as usize)
+                    .map(|s| s.work(is_seq))
                     .max()
                     .expect("a fan-out has a route to each of its targets"),
+                place: 0,
             },
             profile: PlanProfile {
                 source_media: vec![source.media_urn.clone()],
@@ -1363,7 +1365,7 @@ impl LiveCapFab {
                         .all(|s| s.media_urn.satisfies(&entry_in))
                 })
                 .collect();
-            for strand in strands.iter().take(MAX_FOLDS_PER_APEX) {
+            for (place, strand) in strands.iter().take(MAX_FOLDS_PER_APEX).enumerate() {
                 let notation = match strand.to_machine_notation(registry) {
                     Ok(notation) => notation,
                     Err(refusal) => {
@@ -1381,7 +1383,8 @@ impl LiveCapFab {
                         total_steps: strand.total_steps as usize,
                         max_leg_depth: 0,
                         near: proposal_near(std::slice::from_ref(target), &[self.route_answer(strand, target)]),
-                        reach: cap_steps,
+                        reach: strand.work(entry_seq),
+                        place,
                     },
                     profile: PlanProfile {
                         source_media: request
@@ -1504,7 +1507,8 @@ impl LiveCapFab {
                 let cap_steps = leg_steps + tail.cap_step_count as usize;
                 let deepest_leg = legs
                     .iter()
-                    .map(|l| l.as_ref().map_or(0, |s| s.cap_step_count as usize))
+                    .zip(sources)
+                    .map(|(l, source)| l.as_ref().map_or(0, |s| s.work(source.cardinality.is_sequence())))
                     .max()
                     .expect("a gather has a leg for each of its sources");
                 let outputs = vec![tail.target_media_urn.clone()];
@@ -1515,7 +1519,8 @@ impl LiveCapFab {
                         total_steps: cap_steps + 1, // + the implicit gather
                         max_leg_depth: apex.depth,
                         near: proposal_near(std::slice::from_ref(target), &[self.route_answer(tail, target)]),
-                        reach: deepest_leg + tail.cap_step_count as usize,
+                        reach: deepest_leg + tail.work(true),
+                        place: 0,
                     },
                     profile: PlanProfile {
                         source_media: sources.iter().map(|s| s.media_urn.clone()).collect(),
@@ -1641,6 +1646,7 @@ impl LiveCapFab {
             let mut leg_exits: Vec<NodeId> = Vec::with_capacity(n);
             let mut leg_steps_total = 0usize;
             let mut max_leg = 0usize;
+            let mut leg_reach = 0usize;
             let mut ok = true;
             for (s, (_a_idx, media, _depth)) in sources.iter().zip(assignments.iter()) {
                 let entry = asm.add_source(s.media_urn.clone());
@@ -1664,6 +1670,7 @@ impl LiveCapFab {
                 let leg = paths.remove(0);
                 leg_steps_total += leg.cap_step_count as usize;
                 max_leg = max_leg.max(leg.cap_step_count as usize);
+                leg_reach = leg_reach.max(leg.work(s.cardinality.is_sequence()));
                 let exit = asm.append_strand(&leg, entry);
                 leg_exits.push(exit);
             }
@@ -1704,7 +1711,7 @@ impl LiveCapFab {
                 }
                 let tail = tails.remove(0);
                 tail_steps += tail.cap_step_count as usize;
-                longest_tail = longest_tail.max(tail.cap_step_count as usize);
+                longest_tail = longest_tail.max(tail.work(false));
                 asm.append_strand(&tail, merge_node);
                 reached.push(target.clone());
                 outputs.push(tail.target_media_urn.clone());
@@ -1725,7 +1732,8 @@ impl LiveCapFab {
                     total_steps: cap_steps,
                     max_leg_depth: max_leg,
                     near: proposal_near(targets, &answers),
-                    reach: max_leg + 1 + longest_tail,
+                    reach: leg_reach + 1 + longest_tail,
+                    place: 0,
                 },
                 profile: PlanProfile {
                     source_media: sources.iter().map(|s| s.media_urn.clone()).collect(),
@@ -1782,7 +1790,7 @@ impl LiveCapFab {
                 }
                 let strand = paths.remove(0);
                 cap_steps += strand.cap_step_count as usize;
-                reach = reach.max(strand.cap_step_count as usize);
+                reach = reach.max(strand.work(s.cardinality.is_sequence()));
                 outputs.push(strand.target_media_urn.clone());
                 answers.push(self.route_answer(&strand, target));
                 let mut asm = Assembler::new();
@@ -1800,6 +1808,7 @@ impl LiveCapFab {
                 max_leg_depth: 0,
                 near: proposal_near(targets, &answers),
                 reach,
+                place: 0,
             },
             profile: PlanProfile {
                 source_media: request
@@ -1895,7 +1904,8 @@ impl LiveCapFab {
                     total_steps: cap_steps + 1,
                     max_leg_depth: converged.cost.max_leg_depth,
                     near: converged.cost.near.max(solo_near),
-                    reach: converged.cost.reach.max(solo.cap_step_count as usize),
+                    reach: converged.cost.reach.max(solo.work(dropped.cardinality.is_sequence())),
+                    place: 0,
                 },
                 profile: PlanProfile {
                     source_media: request
@@ -2156,6 +2166,7 @@ fn rank_candidates(candidates: &mut Vec<PlanCandidate>, policy: &RankPolicy, rea
             max_leg_depth: nat(c.cost.max_leg_depth),
             near: (nat(c.cost.near.0), nat(c.cost.near.1)),
             reach: nat(c.cost.reach),
+            place: nat(c.cost.place),
             combined: c.profile.converged,
         })
         .collect();
@@ -2250,6 +2261,10 @@ mod tests {
     ///   pdf ──pdf2text──▶ page ─┐
     ///   md  ──md2text ──▶ page ─┤ concat(seq page-ish) ──▶ txt
     ///   ext ──any2text──▶ page ─┘        (the fold)
+    ///                     page ──tidy──▶ tidied ──save──▶ txt
+    ///
+    /// One page alone is tidied and saved, since a join of one value is no step;
+    /// several are nearer combined, by the fold, than each saved.
     ///
     /// Bookends: pdf, md, txt (page is an internal type, never a bookend), and
     /// audio and video, file types no cap reads: dead ends.
@@ -2291,7 +2306,21 @@ mod tests {
         );
         concat.args[0].is_sequence = true;
 
-        let caps = vec![pdf2text, md2text, any2text, concat];
+        // One page's own way to a file, a cap longer than the fold.
+        let tidy = build_cap(
+            "cap:in=\"media:enc=utf8;page\";out=\"media:enc=utf8;tidied\";tidy",
+            "tidy",
+            &["media:enc=utf8;page"],
+            "media:enc=utf8;tidied",
+        );
+        let save = build_cap(
+            "cap:in=\"media:enc=utf8;tidied\";out=\"media:enc=utf8;ext=txt;text=prose\";save",
+            "save",
+            &["media:enc=utf8;tidied"],
+            "media:enc=utf8;ext=txt;text=prose",
+        );
+
+        let caps = vec![pdf2text, md2text, any2text, concat, tidy, save];
         let bookends: HashSet<MediaUrn> = [
             media("media:document;ext=pdf"),
             media("media:ext=md;text=prose"),
@@ -2870,20 +2899,19 @@ mod tests {
             &["media:document;ext=pdf"],
             "media:enc=utf8;page",
         );
-        let mut concat = build_cap(
-            "cap:in=\"media:enc=utf8\";concat;out=\"media:enc=utf8;ext=txt;text=prose\"",
-            "concat",
+        let page2txt = build_cap(
+            "cap:in=\"media:enc=utf8\";print;out=\"media:enc=utf8;ext=txt;text=prose\"",
+            "page2txt",
             &["media:enc=utf8"],
             "media:enc=utf8;ext=txt;text=prose",
         );
-        concat.args[0].is_sequence = true;
         let page2html = build_cap(
             "cap:in=\"media:enc=utf8;page\";render;out=\"media:enc=utf8;ext=html\"",
             "page2html",
             &["media:enc=utf8;page"],
             "media:enc=utf8;ext=html",
         );
-        let caps = vec![pdf2text, concat, page2html];
+        let caps = vec![pdf2text, page2txt, page2html];
         let registry = registry_with(caps.clone());
         let bookends: HashSet<MediaUrn> = [
             media("media:document;ext=pdf"),
@@ -3345,20 +3373,19 @@ mod tests {
             &["media:document;ext=pdf"],
             "media:enc=utf8;page",
         );
-        let mut concat = build_cap(
-            "cap:in=\"media:enc=utf8\";concat;out=\"media:enc=utf8;ext=txt;text=prose\"",
-            "concat",
+        let page2txt = build_cap(
+            "cap:in=\"media:enc=utf8\";print;out=\"media:enc=utf8;ext=txt;text=prose\"",
+            "page2txt",
             &["media:enc=utf8"],
             "media:enc=utf8;ext=txt;text=prose",
         );
-        concat.args[0].is_sequence = true;
         let page2html = build_cap(
             "cap:in=\"media:enc=utf8;page\";render;out=\"media:enc=utf8;ext=html\"",
             "page2html",
             &["media:enc=utf8;page"],
             "media:enc=utf8;ext=html",
         );
-        let caps = vec![pdf2text, concat, page2html];
+        let caps = vec![pdf2text, page2txt, page2html];
         let registry = registry_with(caps.clone());
         let bookends: HashSet<MediaUrn> = [
             media("media:document;ext=pdf"),
@@ -3500,7 +3527,7 @@ mod tests {
         // Its steps by their titles, in order; a cap the registry does not hold
         // is refused at no step's input, so the refusal names none.
         let titles: Vec<&str> = excluded.steps.iter().map(|step| step.title.as_str()).collect();
-        assert_eq!(titles, vec!["any2text", "concat"]);
+        assert_eq!(titles, vec!["any2text", "tidy", "save"]);
         assert_eq!(excluded.steps[0].cap_urn, any2text);
         assert_eq!(excluded.refusal, None);
 
@@ -3848,6 +3875,7 @@ mod tests {
                 max_leg_depth: 0,
                 near: (0, 0),
                 reach: 1,
+                place: 0,
             },
             label: label.to_string(),
             rank: 0,
@@ -3871,6 +3899,7 @@ mod tests {
         ("media:document;ext=pdf", "PDF Document"),
         ("media:ext=md;text=prose", "Markdown Prose"),
         ("media:enc=utf8;page", "Text Page"),
+        ("media:enc=utf8;tidied", "Tidied Text"),
         ("media:enc=utf8;ext=txt;text=prose", "Prose Text File"),
         ("media:enc=utf8;ext=html", "HTML Page"),
         ("media:audio", "Audio"),
