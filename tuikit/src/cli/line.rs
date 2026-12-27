@@ -2005,7 +2005,7 @@ pub async fn resolve_entry(ctx: &Ctx, registry: &Arc<FabricRegistry>, entry: &Ma
     let resolution = loop {
         match super::explain::resolve_notation(registry, path, &declared, &notation).await {
             Ok(resolution) => break resolution,
-            Err(super::explain::Unresolved::UndefinedAlias { alias, error }) => {
+            Err(super::explain::Unresolved::UndefinedAlias { alias, error, misplaced }) => {
                 if !found.insert(alias.clone()) {
                     return Err(CliError::failed(format!(
                         "the dev cartridge's cap '{alias}' was declared, and the machine still does not name it"
@@ -2032,7 +2032,7 @@ pub async fn resolve_entry(ctx: &Ctx, registry: &Arc<FabricRegistry>, entry: &Ma
                         let hint = step_meant(ctx, registry, entry, path, &declared, &notation, &alias).await?;
                         return Ok(MachineFacts::Unresolved(match hint {
                             Some(hint) => error.hint(hint),
-                            None => error.context(super::propose()).hint(super::every_capability(ctx)),
+                            None => misplaced.unwrap_or(error).context(super::propose()).hint(super::every_capability(ctx)),
                         }));
                     }
                     Err(e) => {

@@ -2466,16 +2466,25 @@ impl Run {
                 && !error.is_collateral()
                 && self.control.phase() == crate::orchestrator::run_control::RunPhase::Stopping
             {
-                self.report(StepReport {
-                    step_token_id: head.token_id.clone(),
-                    cap_urn: head.cap_urn.clone(),
-                    body: coordinate.clone(),
-                    outcome: if error.is_not_fetched() {
-                        StepOutcome::Skipped { absent: Vec::new() }
-                    } else {
-                        StepOutcome::FailedTolerated { failure: StepFailure::of(&error), failed_attempts }
-                    },
-                });
+                // The cartridges of a chain are there before any of it starts:
+                // where one was not, no step of the chain ran.
+                let at = error
+                    .step_token_id()
+                    .and_then(|token| steps.iter().position(|step| step.token_id == *token))
+                    .unwrap_or(0);
+                let (ended, outcome) = if error.is_not_fetched() {
+                    (&steps[..], StepOutcome::Skipped { absent: Vec::new() })
+                } else {
+                    (&steps[at..=at], StepOutcome::FailedTolerated { failure: StepFailure::of(&error), failed_attempts })
+                };
+                for step in ended {
+                    self.report(StepReport {
+                        step_token_id: step.token_id.clone(),
+                        cap_urn: step.cap_urn.clone(),
+                        body: coordinate.clone(),
+                        outcome: outcome.clone(),
+                    });
+                }
                 self.body_steps_ended(&steps, coordinate.as_ref(), BodyStepEnd::Stopped);
                 if let Some(body) = &body {
                     body.cut_short(CutShort {
@@ -2483,7 +2492,7 @@ impl Run {
                         reason: error.failure_reason(),
                     });
                 }
-                return Ok(head
+                return Ok(last
                     .produced_nodes()
                     .chain(keeps.iter())
                     .map(|node| (node.clone(), Held::Absent))

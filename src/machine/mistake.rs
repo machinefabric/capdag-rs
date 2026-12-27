@@ -5,10 +5,11 @@
 //! The grammar's own error names the rules it was trying (`expected
 //! target_group`), which are nobody's words but the grammar's. Here the
 //! statement that does not read is found, each sign of the notation is tried
-//! at each place in it, and the grammar reads the result: a mistake is
-//! *certain* when exactly one such change makes the statement read. When
-//! several do, or none, what was expected is said with an example, and
-//! nothing is guessed.
+//! at each place in it and taken away from each, and the grammar reads the
+//! result: a mistake is *certain* when one sign put in at one place, or else
+//! one taken away, makes the statement read, and no other such change makes it
+//! say another machine. When several do, or none, what was expected is said
+//! with an example, and nothing is guessed.
 //!
 //! Every mistake shows its line with a mark under the place, headed by
 //! ` --> line:column`, which editors read the place from.
@@ -355,7 +356,7 @@ fn missing_signs(statement: &str, tokens: &[Token]) -> Vec<Correction> {
 /// close or open, or what it was to stand between.
 fn missing(text: &str, tokens: &[Token], sign: &str, at: usize) -> String {
     let pair = [('(', ')'), ('[', ']'), ('{', '}')];
-    let lead = format!("the machine is missing {}", a_sign(sign).trim_end_matches(','));
+    let lead = format!("the machine is missing {}", if sign == "->" { "an arrow, ->".to_string() } else { a_sign(sign) });
     let mut signs = sign.chars();
     let one = signs.next().filter(|_| signs.next().is_none());
     if let Some((open, _)) = pair.iter().find(|(_, close)| Some(*close) == one) {
@@ -394,7 +395,10 @@ fn missing(text: &str, tokens: &[Token], sign: &str, at: usize) -> String {
         return lead;
     }
     match (piece_before(text, tokens, at), piece_from(text, tokens, at)) {
-        (Some(before), Some(after)) => format!("{lead} between `{before}` and `{after}`"),
+        (Some(before), Some(after)) => {
+            let comma = if sign == "->" { "," } else { "" };
+            format!("{lead}{comma} between `{before}` and `{after}`")
+        }
         _ => lead,
     }
 }
@@ -424,6 +428,41 @@ fn needless_signs(statement: &str, tokens: &[Token]) -> Vec<Correction> {
         }
     }
     found
+}
+
+/// Whether two texts the grammar reads say the same machine, wherever their
+/// parts stand and whichever brackets are around them.
+fn same_machine(one: &str, other: &str) -> bool {
+    use super::syntax::{parse_syntax, SyntaxStatementKind, SyntaxValue};
+    let (Ok(one), Ok(other)) = (parse_syntax(one), parse_syntax(other)) else { return false };
+    let name = |name: &Option<super::syntax::Spanned<String>>| name.as_ref().map(|name| name.value.clone());
+    one.len() == other.len()
+        && one.iter().zip(&other).all(|(one, other)| match (&one.kind, &other.kind) {
+            (
+                SyntaxStatementKind::CapHeader { alias: a, cap_urn: one },
+                SyntaxStatementKind::CapHeader { alias: b, cap_urn: other },
+            ) => a.value == b.value && one.value == other.value,
+            (
+                SyntaxStatementKind::MachineHeader { alias: a, reference: one },
+                SyntaxStatementKind::MachineHeader { alias: b, reference: other },
+            ) => a.value == b.value && one.value == other.value,
+            (SyntaxStatementKind::Wiring(a), SyntaxStatementKind::Wiring(b)) => {
+                a.step.value == b.step.value
+                    && a.policy == b.policy
+                    && a.sources.len() == b.sources.len()
+                    && a.sources.iter().zip(&b.sources).all(|(a, b)| {
+                        name(&a.name) == name(&b.name)
+                            && match (&a.value, &b.value) {
+                                (SyntaxValue::Node(a), SyntaxValue::Node(b)) => a.value == b.value,
+                                (SyntaxValue::Constant(a), SyntaxValue::Constant(b)) => a.value == b.value,
+                                _ => false,
+                            }
+                    })
+                    && a.targets.len() == b.targets.len()
+                    && a.targets.iter().zip(&b.targets).all(|(a, b)| name(&a.name) == name(&b.name) && a.node.value == b.node.value)
+            }
+            _ => false,
+        })
 }
 
 /// Whether the statement is steps in a row: `a -> f -> b -> g -> c`.
@@ -473,7 +512,8 @@ fn in_statement(statement: &str) -> Mistake {
     }
     if pieces.len() <= TRIED {
         let mut missing = missing_signs(statement, &pieces);
-        if missing.len() == 1 {
+        let mut needless = needless_signs(statement, &pieces);
+        if missing.len() == 1 && needless.iter().all(|other| same_machine(&missing[0].reads, &other.reads)) {
             return certain(missing.remove(0));
         }
         if let Some(first) = missing.iter().min_by_key(|correction| correction.at) {
@@ -488,7 +528,6 @@ fn in_statement(statement: &str) -> Mistake {
             let at = pieces.iter().find(|token| token.start >= first.at).map_or(first.at, |token| token.start);
             return Mistake::uncertain(stands_for(statement, &pieces, at, &signs.join(" or ")), at);
         }
-        let mut needless = needless_signs(statement, &pieces);
         if needless.len() == 1 {
             return certain(needless.remove(0));
         }
@@ -734,6 +773,9 @@ mod tests {
     /// What a machine says, but for where its parts stand.
     fn meaning(text: &str) -> Option<Vec<String>> {
         use crate::machine::syntax::{SyntaxStatementKind, SyntaxValue};
+        if !reads(text) {
+            return None;
+        }
         let statements = parse_syntax(text).ok()?;
         Some(
             statements

@@ -302,6 +302,7 @@ impl Watch {
                     for (index, row) in run.rows.iter_mut().enumerate() {
                         if row.items.as_ref().is_some_and(|items| items.map == map) && !ended_for_good(&row.state) {
                             row.state = report(row, model::StepReport::Progress { complete })?;
+                            row.progress = 1.0;
                             row.changed = now;
                             rows.push(index);
                         }
@@ -389,6 +390,11 @@ impl Watch {
                         BodyStepEnd::Failed => items.failed += 1,
                         BodyStepEnd::Stopped => items.stopped += 1,
                         BodyStepEnd::Completed | BodyStepEnd::Skipped => {}
+                    }
+                    // How far the step is, is how many of the items it is
+                    // through; the whole is the map's to say, as it ends.
+                    if let Some(total) = items.total.filter(|total| items.ended < *total) {
+                        row.progress = row.progress.max(items.ended as f32 / total as f32);
                     }
                 }
                 row.changed = now;

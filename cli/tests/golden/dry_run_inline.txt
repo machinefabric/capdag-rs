@@ -1,12 +1,13 @@
 $ capdag run in.txt --dry-run --dev-bin <cartridge>
 exit: 0
 --- stdout ---
-[(input=value) -> join -> (output=value_2)]
+[(input=value) -> words -> (output=value_2)]
+[(input=value_2) -> join -> (output=value_3)]
 --- screen: what to make ---
-Choose what to make:   3/3
-› media:dag-joined;enc=utf8  dag-joined;enc=utf8 · each · 1 step
-  media:dag-shout;enc=utf8   dag-shout;enc=utf8 · each · 1 step
-  media:dag-word;enc=utf8    dag-word;enc=utf8 · each · 1 step
+What should in.txt become?
+› dag-joined;enc=utf8   dag-joined;enc=utf8 · 1 step
+  dag-shout;enc=utf8    dag-shout;enc=utf8 · 1 step
+  dag-word;enc=utf8     dag-word;enc=utf8 · 1 step
 type to filter · ↓ move · Enter choose · Esc cancel
 --- screen: at the end ---
-Run it with: capdag run '[(input=value) -> join -> (output=value_2)]' --input value=@in.txt --dev-bin <cartridge>
+Run it with: capdag run '[(input=value) -> words -> (output=value_2)][(input=value_2) -> join -> (output=value_3)]' --input value=@in.txt --dev-bin <cartridge>

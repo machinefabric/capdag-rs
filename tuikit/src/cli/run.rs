@@ -330,7 +330,13 @@ pub async fn run(ctx: &Ctx, args: Args) -> CliResult<Exit> {
             f::CliVerdict::Is { v: f::Verdict::Asks { s } } => {
                 state = answer(ctx, &mut world, &positionals, state, s).await?;
             }
-            other => return Err(super::say::line_verdict_error(ctx, &mut world, &state, &positionals, &other).await),
+            other => {
+                // A dry run that lists the ways says what it took the inputs as.
+                if args.dry_run && matches!(other, f::CliVerdict::Is { v: f::Verdict::Names { .. } }) {
+                    super::dry_run::say_inputs(ctx, &world, &positionals)?;
+                }
+                return Err(super::say::line_verdict_error(ctx, &mut world, &state, &positionals, &other).await);
+            }
         }
     }
     let settled = state.line.clone();
@@ -2073,6 +2079,10 @@ mod tests {
 
         #[async_trait::async_trait]
         impl RunHost for BusyFeed {
+            fn downloads(&self) -> Arc<capdag::orchestrator::executor::Downloads> {
+                Arc::default()
+            }
+
             fn spawn(
                 &self,
                 observer: &RunObserver,
@@ -2149,6 +2159,10 @@ mod tests {
 
         #[async_trait::async_trait]
         impl RunHost for UnendingStop {
+            fn downloads(&self) -> Arc<capdag::orchestrator::executor::Downloads> {
+                Arc::default()
+            }
+
             fn spawn(
                 &self,
                 _observer: &RunObserver,

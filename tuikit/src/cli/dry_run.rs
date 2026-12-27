@@ -175,7 +175,7 @@ async fn open(
 }
 
 /// Under `--json`, what each file planned from was detected as.
-fn say_inputs(ctx: &Ctx, world: &World<'_>, inputs: &[f::Positional]) -> CliResult<()> {
+pub(super) fn say_inputs(ctx: &Ctx, world: &World<'_>, inputs: &[f::Positional]) -> CliResult<()> {
     if !ctx.term.json {
         return Ok(());
     }

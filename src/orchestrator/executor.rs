@@ -219,7 +219,7 @@ pub enum ExecutionError {
         source: Box<ExecutionError>,
     },
 
-    #[error("Cartridge not found for cap: {cap_urn}")]
+    #[error("no cartridge provides {cap_urn}")]
     CartridgeNotFound { cap_urn: String },
 
     /// Several of the registry's cartridges provide a cap and none of them

@@ -644,11 +644,18 @@ static CASES: &[Case] = &[
     Case::pipes("run_url_json", &["--json", "run", "https://example.com/report.txt", "--to", "media:dag-shout;enc=utf8", "--dry-run"]),
 ];
 
-/// The cases whose refusal offers lines that need the network or a model to
-/// succeed: each gets past the refusal it was offered by.
+/// The cases whose refusal offers lines that need the network, a model or a
+/// further choice to succeed: each gets past the refusal it was offered by.
 const OFFERED_PAST: &[&str] = &[
     "model_pull_without_hf",
     "model_pull_page",
+    "run_from_typo",
+    "run_from_dotted",
+    "run_from_file_name",
+    "run_stdin_unread",
+    "run_from_for_file",
+    "run_type_by_position",
+    "run_home",
 ];
 
 /// The cases whose refusal offers lines to type, each of which runs.
@@ -662,22 +669,15 @@ const OFFERED: &[&str] = &[
     "info_near",
     "info_file",
     "run_input_unread",
-    "run_from_typo",
-    "run_from_dotted",
-    "run_from_file_name",
     "run_input_typo",
     "run_input_only",
     "caps_in_typo",
     "bracketless_as_command",
     "run_arrow_misspelled",
-    "run_stdin_unread",
-    "run_from_for_file",
     "run_machine_in_file",
     "explain_machine_in_file",
     "run_near_file",
     "run_cap_by_position",
-    "run_type_by_position",
-    "run_home",
     "run_near_machine",
     "run_to_with_machine",
     "run_from_with_machine",
@@ -1820,14 +1820,19 @@ fn offered(stderr: &str) -> Vec<String> {
 
 /// Run `line`, a line a refusal offered, as a person types it next, where the
 /// refused command ran: `cp`, then `capdag`, with `< file` and `> file` as a
-/// shell reads them. It succeeds.
-fn runs_as_printed(test: &str, scratch: &Scratch, line: &str, stdin: Option<&str>) {
+/// shell reads them. Each part but the last succeeds; what the last came to.
+fn type_line(test: &str, scratch: &Scratch, line: &str, stdin: Option<&str>) -> (Option<i32>, String, String) {
+    let mut last = None;
     for part in line.split(" && ") {
+        if let Some((code, _, stderr)) = &last {
+            assert_eq!(*code, Some(0), "each part of `{line}` runs\n{stderr}");
+        }
         let mut words = shell_words(part);
-        match words[0].as_str() {
+        last = Some(match words[0].as_str() {
             "cp" => {
                 std::fs::copy(scratch.work.join(&words[1]), scratch.work.join(&words[2]))
                     .unwrap_or_else(|e| panic!("`{part}` copies: {e}"));
+                (Some(0), String::new(), String::new())
             }
             "capdag" => {
                 let mut input = stdin.map(str::to_string);
@@ -1841,19 +1846,21 @@ fn runs_as_printed(test: &str, scratch: &Scratch, line: &str, stdin: Option<&str
                     words.drain(at..at + 2);
                 }
                 let (code, stdout, stderr, _) = run_on_pipes(scratch.command(test, &words), input.as_deref());
-                assert_eq!(
-                    code,
-                    Some(0),
-                    "`{line}` runs as printed\n--- stdout ---\n{stdout}\n--- stderr ---\n{}",
-                    stderr.unwrap_or_default()
-                );
                 if let Some(file) = output {
-                    std::fs::write(scratch.work.join(file), stdout).unwrap();
+                    std::fs::write(scratch.work.join(file), &stdout).unwrap();
                 }
+                (code, stdout, stderr.unwrap_or_default())
             }
             other => panic!("a line offered runs capdag or cp, and this one runs {other}: {line}"),
-        }
+        });
     }
+    last.unwrap_or_else(|| panic!("a line offered runs something: {line}"))
+}
+
+/// Run `line`, a line a refusal offered. It succeeds.
+fn runs_as_printed(test: &str, scratch: &Scratch, line: &str, stdin: Option<&str>) {
+    let (code, stdout, stderr) = type_line(test, scratch, line, stdin);
+    assert_eq!(code, Some(0), "`{line}` runs as printed\n--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}");
 }
 
 // TEST24055: every line a refusal offers to type runs as printed where the
@@ -1881,9 +1888,7 @@ fn test24055_every_line_a_refusal_offers_runs() {
         assert_eq!(code, Some(2), "{name} is refused\n{stderr}");
         let refused = stderr.lines().next().unwrap_or_default().to_string();
         for line in offered(&stderr) {
-            let words = shell_words(&line);
-            let (_, _, after, _) = run_on_pipes(scratch.command("test24055_every_line_a_refusal_offers_runs", &words), case.stdin);
-            let after = after.unwrap_or_default();
+            let (_, _, after) = type_line("test24055_every_line_a_refusal_offers_runs", &scratch, &line, case.stdin);
             assert!(!after.contains(&refused), "`{line}` gets past `{refused}`\n{after}");
         }
     }

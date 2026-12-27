@@ -9,7 +9,11 @@ pub mod __lng {
 
     include!("modules/CapdagCli-Cli.rs");
     include!("modules/CapdagCli-Line.rs");
+    include!("modules/CapdagCli-Rows.rs");
+    include!("modules/CapdagCli-Search.rs");
+    include!("modules/CapdagCli-Ways.rs");
     include!("modules/Init-Core.rs");
+    include!("modules/Init-Data-Array-Basic.rs");
     include!("modules/Init-Data-ByteArray-Basic.rs");
     include!("modules/Init-Data-ByteArray-Extra.rs");
     include!("modules/Init-Data-Format-Basic.rs");
@@ -414,6 +418,7 @@ pub enum CliRefusal {
     EditInline,
     NoSuchDirectory,
     NotInstalled { near: bool },
+    NotInstalledFrom,
     NotAModelSpec { meant: bool },
     NotOnMachine { near: bool },
     NoSuchSetting,
@@ -434,7 +439,7 @@ pub enum CliRefusal {
 }
 
 impl ::lungo::LeanLayout for CliRefusal {
-    const FINGERPRINT: &'static str = "c92a6c00ee1043d468f102002064ee4ad8eefcbb38ce1ce04c54863a9e624406";
+    const FINGERPRINT: &'static str = "d625bc32131a458a52142d91dfc1861f10f118e3653d4f8aa123762391322b44";
 }
 
 #[allow(unused_imports, unused_unsafe)]
@@ -503,60 +508,63 @@ unsafe impl ::lungo::LeanType<::lungo::RustBackend> for CliRefusal {
                     rt::lean_ctor_set_uint8(o, 0, ::lungo::__facade::to_small::<::lungo::RustBackend, _>(f0) as u8);
                     o
                 }
-                CliRefusal::NotAModelSpec { meant: f0 } => {
-                    let o = ::lungo::__facade::alloc_ctor::<::lungo::RustBackend>(18, 0, 1);
-                    rt::lean_ctor_set_uint8(o, 0, ::lungo::__facade::to_small::<::lungo::RustBackend, _>(f0) as u8);
-                    o
+                CliRefusal::NotInstalledFrom => {
+                    rt::lean_box(18)
                 }
-                CliRefusal::NotOnMachine { near: f0 } => {
+                CliRefusal::NotAModelSpec { meant: f0 } => {
                     let o = ::lungo::__facade::alloc_ctor::<::lungo::RustBackend>(19, 0, 1);
                     rt::lean_ctor_set_uint8(o, 0, ::lungo::__facade::to_small::<::lungo::RustBackend, _>(f0) as u8);
                     o
                 }
-                CliRefusal::NoSuchSetting => {
-                    rt::lean_box(20)
+                CliRefusal::NotOnMachine { near: f0 } => {
+                    let o = ::lungo::__facade::alloc_ctor::<::lungo::RustBackend>(20, 0, 1);
+                    rt::lean_ctor_set_uint8(o, 0, ::lungo::__facade::to_small::<::lungo::RustBackend, _>(f0) as u8);
+                    o
                 }
-                CliRefusal::SeveralSettings => {
+                CliRefusal::NoSuchSetting => {
                     rt::lean_box(21)
                 }
-                CliRefusal::NotASettingValue => {
+                CliRefusal::SeveralSettings => {
                     rt::lean_box(22)
                 }
-                CliRefusal::NoDirectoryToMake => {
+                CliRefusal::NotASettingValue => {
                     rt::lean_box(23)
                 }
-                CliRefusal::NoSuchRoot => {
+                CliRefusal::NoDirectoryToMake => {
                     rt::lean_box(24)
                 }
-                CliRefusal::NoSuchCommand => {
+                CliRefusal::NoSuchRoot => {
                     rt::lean_box(25)
                 }
-                CliRefusal::MachineFileIsNoCommand => {
+                CliRefusal::NoSuchCommand => {
                     rt::lean_box(26)
                 }
-                CliRefusal::InlineMachineIsNoCommand => {
+                CliRefusal::MachineFileIsNoCommand => {
                     rt::lean_box(27)
                 }
-                CliRefusal::BracketlessIsNoCommand => {
+                CliRefusal::InlineMachineIsNoCommand => {
                     rt::lean_box(28)
                 }
-                CliRefusal::FileIsNoCommand => {
+                CliRefusal::BracketlessIsNoCommand => {
                     rt::lean_box(29)
                 }
-                CliRefusal::NearCommand => {
+                CliRefusal::FileIsNoCommand => {
                     rt::lean_box(30)
                 }
-                CliRefusal::CapabilityIsNoCommand => {
+                CliRefusal::NearCommand => {
                     rt::lean_box(31)
                 }
-                CliRefusal::NearCapability => {
+                CliRefusal::CapabilityIsNoCommand => {
                     rt::lean_box(32)
                 }
-                CliRefusal::UnknownWord => {
+                CliRefusal::NearCapability => {
                     rt::lean_box(33)
                 }
+                CliRefusal::UnknownWord => {
+                    rt::lean_box(34)
+                }
                 CliRefusal::Line { r: f0 } => {
-                    let o = ::lungo::__facade::alloc_ctor::<::lungo::RustBackend>(34, 1, 0);
+                    let o = ::lungo::__facade::alloc_ctor::<::lungo::RustBackend>(35, 1, 0);
                     rt::lean_ctor_set(o, 0, ::lungo::LeanType::<::lungo::RustBackend>::into_lean(f0));
                     o
                 }
@@ -585,23 +593,24 @@ unsafe impl ::lungo::LeanType<::lungo::RustBackend> for CliRefusal {
                 15 => CliRefusal::EditInline,
                 16 => CliRefusal::NoSuchDirectory,
                 17 => CliRefusal::NotInstalled { near: ::lungo::__facade::from_small::<::lungo::RustBackend, bool>(rt::lean_ctor_get_uint8(o, 0) as usize) },
-                18 => CliRefusal::NotAModelSpec { meant: ::lungo::__facade::from_small::<::lungo::RustBackend, bool>(rt::lean_ctor_get_uint8(o, 0) as usize) },
-                19 => CliRefusal::NotOnMachine { near: ::lungo::__facade::from_small::<::lungo::RustBackend, bool>(rt::lean_ctor_get_uint8(o, 0) as usize) },
-                20 => CliRefusal::NoSuchSetting,
-                21 => CliRefusal::SeveralSettings,
-                22 => CliRefusal::NotASettingValue,
-                23 => CliRefusal::NoDirectoryToMake,
-                24 => CliRefusal::NoSuchRoot,
-                25 => CliRefusal::NoSuchCommand,
-                26 => CliRefusal::MachineFileIsNoCommand,
-                27 => CliRefusal::InlineMachineIsNoCommand,
-                28 => CliRefusal::BracketlessIsNoCommand,
-                29 => CliRefusal::FileIsNoCommand,
-                30 => CliRefusal::NearCommand,
-                31 => CliRefusal::CapabilityIsNoCommand,
-                32 => CliRefusal::NearCapability,
-                33 => CliRefusal::UnknownWord,
-                34 => CliRefusal::Line { r: <Refusal as ::lungo::LeanType<::lungo::RustBackend>>::from_lean(rt::lean_ctor_get(o, 0)) },
+                18 => CliRefusal::NotInstalledFrom,
+                19 => CliRefusal::NotAModelSpec { meant: ::lungo::__facade::from_small::<::lungo::RustBackend, bool>(rt::lean_ctor_get_uint8(o, 0) as usize) },
+                20 => CliRefusal::NotOnMachine { near: ::lungo::__facade::from_small::<::lungo::RustBackend, bool>(rt::lean_ctor_get_uint8(o, 0) as usize) },
+                21 => CliRefusal::NoSuchSetting,
+                22 => CliRefusal::SeveralSettings,
+                23 => CliRefusal::NotASettingValue,
+                24 => CliRefusal::NoDirectoryToMake,
+                25 => CliRefusal::NoSuchRoot,
+                26 => CliRefusal::NoSuchCommand,
+                27 => CliRefusal::MachineFileIsNoCommand,
+                28 => CliRefusal::InlineMachineIsNoCommand,
+                29 => CliRefusal::BracketlessIsNoCommand,
+                30 => CliRefusal::FileIsNoCommand,
+                31 => CliRefusal::NearCommand,
+                32 => CliRefusal::CapabilityIsNoCommand,
+                33 => CliRefusal::NearCapability,
+                34 => CliRefusal::UnknownWord,
+                35 => CliRefusal::Line { r: <Refusal as ::lungo::LeanType<::lungo::RustBackend>>::from_lean(rt::lean_ctor_get(o, 0)) },
                 tag => rt::lean_internal_panic(&::std::format!("invalid constructor tag {tag} for CapdagCli.CliRefusal")),
             }
         }
@@ -616,7 +625,7 @@ pub enum CliVerdict {
 }
 
 impl ::lungo::LeanLayout for CliVerdict {
-    const FINGERPRINT: &'static str = "817eef7b4049da1c61454fa1f8328ba1438da4f0edf0f8f26440cd4340a468e5";
+    const FINGERPRINT: &'static str = "00d58a04a324b3df012d44fdda49d8c49536e7d997ef82685dc0b4e4f6888b53";
 }
 
 #[allow(unused_imports, unused_unsafe)]
@@ -697,7 +706,7 @@ pub enum Command {
     Edit { m: Written, inputs: ::lungo::List<Positional>, w: World },
     CartridgeList,
     CartridgeInstall { target: InstallTarget },
-    CartridgeRemove { installed: bool, near: bool },
+    CartridgeRemove { installed: bool, near: bool, copies: Choices },
     ModelList,
     ModelSearch { pick: bool, found: Choices },
     ModelPull { spec_valid: bool, meant: bool },
@@ -716,7 +725,7 @@ pub enum Command {
 }
 
 impl ::lungo::LeanLayout for Command {
-    const FINGERPRINT: &'static str = "850e3cf7d027bd347f6cd010ab8c6e4acd3be061e267430fb563add9cba8b409";
+    const FINGERPRINT: &'static str = "1c98fa339f5f6925887d9621c2d95335dcd5ed3e2d48e9dd18c0eab5157770bc";
 }
 
 #[allow(unused_imports, unused_unsafe)]
@@ -778,10 +787,11 @@ unsafe impl ::lungo::LeanType<::lungo::RustBackend> for Command {
                     rt::lean_ctor_set(o, 0, ::lungo::LeanType::<::lungo::RustBackend>::into_lean(f0));
                     o
                 }
-                Command::CartridgeRemove { installed: f0, near: f1 } => {
-                    let o = ::lungo::__facade::alloc_ctor::<::lungo::RustBackend>(8, 0, 2);
+                Command::CartridgeRemove { installed: f0, near: f1, copies: f2 } => {
+                    let o = ::lungo::__facade::alloc_ctor::<::lungo::RustBackend>(8, 0, 3);
                     rt::lean_ctor_set_uint8(o, 0, ::lungo::__facade::to_small::<::lungo::RustBackend, _>(f0) as u8);
                     rt::lean_ctor_set_uint8(o, 1, ::lungo::__facade::to_small::<::lungo::RustBackend, _>(f1) as u8);
+                    rt::lean_ctor_set_uint8(o, 2, ::lungo::__facade::to_small::<::lungo::RustBackend, _>(f2) as u8);
                     o
                 }
                 Command::ModelList => {
@@ -868,7 +878,7 @@ unsafe impl ::lungo::LeanType<::lungo::RustBackend> for Command {
                 5 => Command::Edit { m: <Written as ::lungo::LeanType<::lungo::RustBackend>>::from_lean(rt::lean_ctor_get(o, 0)), inputs: <::lungo::List<Positional> as ::lungo::LeanType<::lungo::RustBackend>>::from_lean(rt::lean_ctor_get(o, 1)), w: <World as ::lungo::LeanType<::lungo::RustBackend>>::from_lean(rt::lean_ctor_get(o, 2)) },
                 6 => Command::CartridgeList,
                 7 => Command::CartridgeInstall { target: <InstallTarget as ::lungo::LeanType<::lungo::RustBackend>>::from_lean(rt::lean_ctor_get(o, 0)) },
-                8 => Command::CartridgeRemove { installed: ::lungo::__facade::from_small::<::lungo::RustBackend, bool>(rt::lean_ctor_get_uint8(o, 0) as usize), near: ::lungo::__facade::from_small::<::lungo::RustBackend, bool>(rt::lean_ctor_get_uint8(o, 1) as usize) },
+                8 => Command::CartridgeRemove { installed: ::lungo::__facade::from_small::<::lungo::RustBackend, bool>(rt::lean_ctor_get_uint8(o, 0) as usize), near: ::lungo::__facade::from_small::<::lungo::RustBackend, bool>(rt::lean_ctor_get_uint8(o, 1) as usize), copies: ::lungo::__facade::from_small::<::lungo::RustBackend, Choices>(rt::lean_ctor_get_uint8(o, 2) as usize) },
                 9 => Command::ModelList,
                 10 => Command::ModelSearch { pick: ::lungo::__facade::from_small::<::lungo::RustBackend, bool>(rt::lean_ctor_get_uint8(o, 0) as usize), found: ::lungo::__facade::from_small::<::lungo::RustBackend, Choices>(rt::lean_ctor_get_uint8(o, 1) as usize) },
                 11 => Command::ModelPull { spec_valid: ::lungo::__facade::from_small::<::lungo::RustBackend, bool>(rt::lean_ctor_get_uint8(o, 0) as usize), meant: ::lungo::__facade::from_small::<::lungo::RustBackend, bool>(rt::lean_ctor_get_uint8(o, 1) as usize) },
@@ -1147,7 +1157,7 @@ pub enum Invocation {
 }
 
 impl ::lungo::LeanLayout for Invocation {
-    const FINGERPRINT: &'static str = "b02fa5de74f7563b4fa89c5adeec7b50e8c78702bcf0a31fceb8fbb1a66641e2";
+    const FINGERPRINT: &'static str = "fc5386724c006bd3308532a5195c8ff960805a138b32640558b0d2cdc2f87ab6";
 }
 
 #[allow(unused_imports, unused_unsafe)]
@@ -1325,6 +1335,46 @@ unsafe impl ::lungo::LeanType<::lungo::RustBackend> for Positional {
                 1 => Positional::Live { r: <::lungo::Nat as ::lungo::LeanType<::lungo::RustBackend>>::from_lean(rt::lean_ctor_get(o, 0)) },
                 2 => Positional::Stdin,
                 tag => rt::lean_internal_panic(&::std::format!("invalid constructor tag {tag} for CapdagCli.Positional")),
+            }
+        }
+    }
+}
+
+/// Lean: `CapdagCli.ProgressFlag`
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum ProgressFlag {
+    Auto,
+    Live,
+    Plain,
+    None,
+}
+
+impl ::lungo::LeanLayout for ProgressFlag {
+    const FINGERPRINT: &'static str = "d9b397a86d3f033b2580c0fd5b6aafbc7d4227eccbda81f8396de38c5d38d0e4";
+}
+
+#[allow(unused_imports, unused_unsafe)]
+unsafe impl ::lungo::LeanType<::lungo::RustBackend> for ProgressFlag {
+    fn into_lean(self) -> ::lungo::__runtime::Obj {
+        use ::lungo::__runtime as rt;
+        unsafe {
+            match self {
+                ProgressFlag::Auto => rt::lean_box(0),
+                ProgressFlag::Live => rt::lean_box(1),
+                ProgressFlag::Plain => rt::lean_box(2),
+                ProgressFlag::None => rt::lean_box(3),
+            }
+        }
+    }
+    unsafe fn from_lean(o: ::lungo::__runtime::Obj) -> Self {
+        use ::lungo::__runtime as rt;
+        unsafe {
+            match rt::lean_obj_tag(o) {
+                0 => ProgressFlag::Auto,
+                1 => ProgressFlag::Live,
+                2 => ProgressFlag::Plain,
+                3 => ProgressFlag::None,
+                tag => rt::lean_internal_panic(&::std::format!("invalid constructor tag {tag} for CapdagCli.ProgressFlag")),
             }
         }
     }
@@ -1533,6 +1583,43 @@ unsafe impl ::lungo::LeanType<::lungo::RustBackend> for Refusal {
     }
 }
 
+/// Lean: `CapdagCli.RowPhase`
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum RowPhase {
+    Waiting,
+    Working,
+    Ended,
+}
+
+impl ::lungo::LeanLayout for RowPhase {
+    const FINGERPRINT: &'static str = "ba17fa1c6e94612dce037fa33b02b8744209f0fd7a972d572bf5a68c050c1e20";
+}
+
+#[allow(unused_imports, unused_unsafe)]
+unsafe impl ::lungo::LeanType<::lungo::RustBackend> for RowPhase {
+    fn into_lean(self) -> ::lungo::__runtime::Obj {
+        use ::lungo::__runtime as rt;
+        unsafe {
+            match self {
+                RowPhase::Waiting => rt::lean_box(0),
+                RowPhase::Working => rt::lean_box(1),
+                RowPhase::Ended => rt::lean_box(2),
+            }
+        }
+    }
+    unsafe fn from_lean(o: ::lungo::__runtime::Obj) -> Self {
+        use ::lungo::__runtime as rt;
+        unsafe {
+            match rt::lean_obj_tag(o) {
+                0 => RowPhase::Waiting,
+                1 => RowPhase::Working,
+                2 => RowPhase::Ended,
+                tag => rt::lean_internal_panic(&::std::format!("invalid constructor tag {tag} for CapdagCli.RowPhase")),
+            }
+        }
+    }
+}
+
 /// Lean: `CapdagCli.RunLine`
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct RunLine {
@@ -1616,6 +1703,55 @@ unsafe impl ::lungo::LeanType<::lungo::RustBackend> for RunMode {
     }
 }
 
+/// Lean: `CapdagCli.RunView`
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum RunView {
+    Block,
+    Lines,
+    Summary,
+    Records,
+    NeedsTerminal,
+    NeedsCursor,
+    NeedsStdout,
+}
+
+impl ::lungo::LeanLayout for RunView {
+    const FINGERPRINT: &'static str = "ce42e592ca1dd3b6ed3464ec1b39f99a63819f747328cdfaae76a615e41c7a75";
+}
+
+#[allow(unused_imports, unused_unsafe)]
+unsafe impl ::lungo::LeanType<::lungo::RustBackend> for RunView {
+    fn into_lean(self) -> ::lungo::__runtime::Obj {
+        use ::lungo::__runtime as rt;
+        unsafe {
+            match self {
+                RunView::Block => rt::lean_box(0),
+                RunView::Lines => rt::lean_box(1),
+                RunView::Summary => rt::lean_box(2),
+                RunView::Records => rt::lean_box(3),
+                RunView::NeedsTerminal => rt::lean_box(4),
+                RunView::NeedsCursor => rt::lean_box(5),
+                RunView::NeedsStdout => rt::lean_box(6),
+            }
+        }
+    }
+    unsafe fn from_lean(o: ::lungo::__runtime::Obj) -> Self {
+        use ::lungo::__runtime as rt;
+        unsafe {
+            match rt::lean_obj_tag(o) {
+                0 => RunView::Block,
+                1 => RunView::Lines,
+                2 => RunView::Summary,
+                3 => RunView::Records,
+                4 => RunView::NeedsTerminal,
+                5 => RunView::NeedsCursor,
+                6 => RunView::NeedsStdout,
+                tag => rt::lean_internal_panic(&::std::format!("invalid constructor tag {tag} for CapdagCli.RunView")),
+            }
+        }
+    }
+}
+
 /// Lean: `CapdagCli.Settled`
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Settled {
@@ -1657,6 +1793,44 @@ unsafe impl ::lungo::LeanType<::lungo::RustBackend> for Settled {
                 4 => Settled::Extra,
                 5 => Settled::Nothing,
                 tag => rt::lean_internal_panic(&::std::format!("invalid constructor tag {tag} for CapdagCli.Settled")),
+            }
+        }
+    }
+}
+
+/// Lean: `CapdagCli.Shown`
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Shown {
+    pub first: ::lungo::Nat,
+    pub count: ::lungo::Nat,
+    pub before: ::lungo::Nat,
+    pub after: ::lungo::Nat,
+}
+
+impl ::lungo::LeanLayout for Shown {
+    const FINGERPRINT: &'static str = "a24d176fe3a01c0eef6364bb5f8c2d2d8a21c2111554b588c1c8f11c05cc932d";
+}
+
+#[allow(unused_imports, unused_unsafe)]
+unsafe impl ::lungo::LeanType<::lungo::RustBackend> for Shown {
+    fn into_lean(self) -> ::lungo::__runtime::Obj {
+        use ::lungo::__runtime as rt;
+        unsafe {
+            let Shown { first: f0, count: f1, before: f2, after: f3 } = self;
+            let o = ::lungo::__facade::alloc_ctor::<::lungo::RustBackend>(0, 4, 0);
+            rt::lean_ctor_set(o, 0, ::lungo::LeanType::<::lungo::RustBackend>::into_lean(f0));
+            rt::lean_ctor_set(o, 1, ::lungo::LeanType::<::lungo::RustBackend>::into_lean(f1));
+            rt::lean_ctor_set(o, 2, ::lungo::LeanType::<::lungo::RustBackend>::into_lean(f2));
+            rt::lean_ctor_set(o, 3, ::lungo::LeanType::<::lungo::RustBackend>::into_lean(f3));
+            o
+        }
+    }
+    unsafe fn from_lean(o: ::lungo::__runtime::Obj) -> Self {
+        use ::lungo::__runtime as rt;
+        unsafe {
+            match rt::lean_obj_tag(o) {
+                0 => Shown { first: <::lungo::Nat as ::lungo::LeanType<::lungo::RustBackend>>::from_lean(rt::lean_ctor_get(o, 0)), count: <::lungo::Nat as ::lungo::LeanType<::lungo::RustBackend>>::from_lean(rt::lean_ctor_get(o, 1)), before: <::lungo::Nat as ::lungo::LeanType<::lungo::RustBackend>>::from_lean(rt::lean_ctor_get(o, 2)), after: <::lungo::Nat as ::lungo::LeanType<::lungo::RustBackend>>::from_lean(rt::lean_ctor_get(o, 3)) },
+                tag => rt::lean_internal_panic(&::std::format!("invalid constructor tag {tag} for CapdagCli.Shown")),
             }
         }
     }
@@ -1718,11 +1892,12 @@ pub enum Stage {
     Capability,
     Model,
     Provider,
+    Copy,
     Live { r: ::lungo::Nat },
 }
 
 impl ::lungo::LeanLayout for Stage {
-    const FINGERPRINT: &'static str = "51e9c98f4f2e9f6fb7b0a7e8b19aa94b8063cc44fe084972c0717716dd8dceaa";
+    const FINGERPRINT: &'static str = "95b0d3b6f46e550ea54892af53576ddc3961bf778299bf61e7a2b92e27ad12bf";
 }
 
 #[allow(unused_imports, unused_unsafe)]
@@ -1767,8 +1942,11 @@ unsafe impl ::lungo::LeanType<::lungo::RustBackend> for Stage {
                 Stage::Provider => {
                     rt::lean_box(9)
                 }
+                Stage::Copy => {
+                    rt::lean_box(10)
+                }
                 Stage::Live { r: f0 } => {
-                    let o = ::lungo::__facade::alloc_ctor::<::lungo::RustBackend>(10, 1, 0);
+                    let o = ::lungo::__facade::alloc_ctor::<::lungo::RustBackend>(11, 1, 0);
                     rt::lean_ctor_set(o, 0, ::lungo::LeanType::<::lungo::RustBackend>::into_lean(f0));
                     o
                 }
@@ -1789,8 +1967,46 @@ unsafe impl ::lungo::LeanType<::lungo::RustBackend> for Stage {
                 7 => Stage::Capability,
                 8 => Stage::Model,
                 9 => Stage::Provider,
-                10 => Stage::Live { r: <::lungo::Nat as ::lungo::LeanType<::lungo::RustBackend>>::from_lean(rt::lean_ctor_get(o, 0)) },
+                10 => Stage::Copy,
+                11 => Stage::Live { r: <::lungo::Nat as ::lungo::LeanType<::lungo::RustBackend>>::from_lean(rt::lean_ctor_get(o, 0)) },
                 tag => rt::lean_internal_panic(&::std::format!("invalid constructor tag {tag} for CapdagCli.Stage")),
+            }
+        }
+    }
+}
+
+/// Lean: `CapdagCli.StdoutGoes`
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum StdoutGoes {
+    Terminal,
+    Program,
+    File,
+}
+
+impl ::lungo::LeanLayout for StdoutGoes {
+    const FINGERPRINT: &'static str = "c486af4f1dcf5c4cbffb1bc3caba188023b715768e53c1d36c0dd30edd8cfb62";
+}
+
+#[allow(unused_imports, unused_unsafe)]
+unsafe impl ::lungo::LeanType<::lungo::RustBackend> for StdoutGoes {
+    fn into_lean(self) -> ::lungo::__runtime::Obj {
+        use ::lungo::__runtime as rt;
+        unsafe {
+            match self {
+                StdoutGoes::Terminal => rt::lean_box(0),
+                StdoutGoes::Program => rt::lean_box(1),
+                StdoutGoes::File => rt::lean_box(2),
+            }
+        }
+    }
+    unsafe fn from_lean(o: ::lungo::__runtime::Obj) -> Self {
+        use ::lungo::__runtime as rt;
+        unsafe {
+            match rt::lean_obj_tag(o) {
+                0 => StdoutGoes::Terminal,
+                1 => StdoutGoes::Program,
+                2 => StdoutGoes::File,
+                tag => rt::lean_internal_panic(&::std::format!("invalid constructor tag {tag} for CapdagCli.StdoutGoes")),
             }
         }
     }
@@ -1945,7 +2161,7 @@ pub enum Verdict {
 }
 
 impl ::lungo::LeanLayout for Verdict {
-    const FINGERPRINT: &'static str = "aebe8630a590d8f5000adda1de83ff379f5c8dd5c23bd737e19c6e6500b98fc3";
+    const FINGERPRINT: &'static str = "9fdb346d79cdc591cb97d32432b796447f526c02aadb1119e059c1bcd2e03e2f";
 }
 
 #[allow(unused_imports, unused_unsafe)]
@@ -2028,6 +2244,122 @@ unsafe impl ::lungo::LeanType<::lungo::RustBackend> for Verdict {
                 12 => Verdict::Version,
                 13 => Verdict::Opens,
                 tag => rt::lean_internal_panic(&::std::format!("invalid constructor tag {tag} for CapdagCli.Verdict")),
+            }
+        }
+    }
+}
+
+/// Lean: `CapdagCli.Way`
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Way {
+    pub steps: ::lungo::List<::lungo::Nat>,
+    pub kinds: ::lungo::List<::lungo::Nat>,
+    pub hosted: bool,
+    pub closest: bool,
+    pub merges: bool,
+}
+
+impl ::lungo::LeanLayout for Way {
+    const FINGERPRINT: &'static str = "ae5198a4f9f6eab7b072acc8c61e77b9395cb2c58ae38901dd1cfcaae10736d5";
+}
+
+#[allow(unused_imports, unused_unsafe)]
+unsafe impl ::lungo::LeanType<::lungo::RustBackend> for Way {
+    fn into_lean(self) -> ::lungo::__runtime::Obj {
+        use ::lungo::__runtime as rt;
+        unsafe {
+            let Way { steps: f0, kinds: f1, hosted: f2, closest: f3, merges: f4 } = self;
+            let o = ::lungo::__facade::alloc_ctor::<::lungo::RustBackend>(0, 2, 3);
+            rt::lean_ctor_set(o, 0, ::lungo::LeanType::<::lungo::RustBackend>::into_lean(f0));
+            rt::lean_ctor_set(o, 1, ::lungo::LeanType::<::lungo::RustBackend>::into_lean(f1));
+            rt::lean_ctor_set_uint8(o, 2 * ::core::mem::size_of::<usize>(), ::lungo::__facade::to_small::<::lungo::RustBackend, _>(f2) as u8);
+            rt::lean_ctor_set_uint8(o, 2 * ::core::mem::size_of::<usize>() + 1, ::lungo::__facade::to_small::<::lungo::RustBackend, _>(f3) as u8);
+            rt::lean_ctor_set_uint8(o, 2 * ::core::mem::size_of::<usize>() + 2, ::lungo::__facade::to_small::<::lungo::RustBackend, _>(f4) as u8);
+            o
+        }
+    }
+    unsafe fn from_lean(o: ::lungo::__runtime::Obj) -> Self {
+        use ::lungo::__runtime as rt;
+        unsafe {
+            match rt::lean_obj_tag(o) {
+                0 => Way { steps: <::lungo::List<::lungo::Nat> as ::lungo::LeanType<::lungo::RustBackend>>::from_lean(rt::lean_ctor_get(o, 0)), kinds: <::lungo::List<::lungo::Nat> as ::lungo::LeanType<::lungo::RustBackend>>::from_lean(rt::lean_ctor_get(o, 1)), hosted: ::lungo::__facade::from_small::<::lungo::RustBackend, bool>(rt::lean_ctor_get_uint8(o, 2 * ::core::mem::size_of::<usize>()) as usize), closest: ::lungo::__facade::from_small::<::lungo::RustBackend, bool>(rt::lean_ctor_get_uint8(o, 2 * ::core::mem::size_of::<usize>() + 1) as usize), merges: ::lungo::__facade::from_small::<::lungo::RustBackend, bool>(rt::lean_ctor_get_uint8(o, 2 * ::core::mem::size_of::<usize>() + 2) as usize) },
+                tag => rt::lean_internal_panic(&::std::format!("invalid constructor tag {tag} for CapdagCli.Way")),
+            }
+        }
+    }
+}
+
+/// Lean: `CapdagCli.Ways`
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Ways {
+    pub first: ::lungo::List<::lungo::Nat>,
+    pub more: ::lungo::List<::lungo::Nat>,
+    pub left_out: ::lungo::List<::lungo::Nat>,
+}
+
+impl ::lungo::LeanLayout for Ways {
+    const FINGERPRINT: &'static str = "c3c9a57689f271c5702bb890360b3652ad5bcb265dc1e678a8d1e90386c3821f";
+}
+
+#[allow(unused_imports, unused_unsafe)]
+unsafe impl ::lungo::LeanType<::lungo::RustBackend> for Ways {
+    fn into_lean(self) -> ::lungo::__runtime::Obj {
+        use ::lungo::__runtime as rt;
+        unsafe {
+            let Ways { first: f0, more: f1, left_out: f2 } = self;
+            let o = ::lungo::__facade::alloc_ctor::<::lungo::RustBackend>(0, 3, 0);
+            rt::lean_ctor_set(o, 0, ::lungo::LeanType::<::lungo::RustBackend>::into_lean(f0));
+            rt::lean_ctor_set(o, 1, ::lungo::LeanType::<::lungo::RustBackend>::into_lean(f1));
+            rt::lean_ctor_set(o, 2, ::lungo::LeanType::<::lungo::RustBackend>::into_lean(f2));
+            o
+        }
+    }
+    unsafe fn from_lean(o: ::lungo::__runtime::Obj) -> Self {
+        use ::lungo::__runtime as rt;
+        unsafe {
+            match rt::lean_obj_tag(o) {
+                0 => Ways { first: <::lungo::List<::lungo::Nat> as ::lungo::LeanType<::lungo::RustBackend>>::from_lean(rt::lean_ctor_get(o, 0)), more: <::lungo::List<::lungo::Nat> as ::lungo::LeanType<::lungo::RustBackend>>::from_lean(rt::lean_ctor_get(o, 1)), left_out: <::lungo::List<::lungo::Nat> as ::lungo::LeanType<::lungo::RustBackend>>::from_lean(rt::lean_ctor_get(o, 2)) },
+                tag => rt::lean_internal_panic(&::std::format!("invalid constructor tag {tag} for CapdagCli.Ways")),
+            }
+        }
+    }
+}
+
+/// Lean: `CapdagCli.Where`
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Where {
+    Name,
+    Title,
+    Description,
+    Nowhere,
+}
+
+impl ::lungo::LeanLayout for Where {
+    const FINGERPRINT: &'static str = "f2bd9c1beafe930e04d28465fd9a9fd69575e93ddf0aa9c478496c80d3979c00";
+}
+
+#[allow(unused_imports, unused_unsafe)]
+unsafe impl ::lungo::LeanType<::lungo::RustBackend> for Where {
+    fn into_lean(self) -> ::lungo::__runtime::Obj {
+        use ::lungo::__runtime as rt;
+        unsafe {
+            match self {
+                Where::Name => rt::lean_box(0),
+                Where::Title => rt::lean_box(1),
+                Where::Description => rt::lean_box(2),
+                Where::Nowhere => rt::lean_box(3),
+            }
+        }
+    }
+    unsafe fn from_lean(o: ::lungo::__runtime::Obj) -> Self {
+        use ::lungo::__runtime as rt;
+        unsafe {
+            match rt::lean_obj_tag(o) {
+                0 => Where::Name,
+                1 => Where::Title,
+                2 => Where::Description,
+                3 => Where::Nowhere,
+                tag => rt::lean_internal_panic(&::std::format!("invalid constructor tag {tag} for CapdagCli.Where")),
             }
         }
     }
@@ -2217,9 +2549,24 @@ unsafe impl ::lungo::LeanType<::lungo::RustBackend> for Written {
     }
 }
 
+/// Lean: `CapdagCli.arrange : Bool → List CapdagCli.Way → CapdagCli.Ways`
+/// 
+/// Source: CapdagCli/Ways.lean:92:1
+#[allow(unused_imports, unused_unsafe, clippy::all)]
+pub fn arrange(one: bool, ways: ::lungo::List<Way>) -> Ways {
+    use ::lungo::__runtime::{self as rt, Obj};
+    __lng::__initialize();
+    unsafe {
+        let __p0: u8 = ::lungo::__facade::to_small::<::lungo::RustBackend, _>(one) as u8;
+        let __p1: Obj = ::lungo::LeanType::<::lungo::RustBackend>::into_lean(ways);
+        let __r: Obj = __lng::l_CapdagCli_darrange(__p0, __p1);
+        ::lungo::__facade::take::<::lungo::RustBackend, Ways>(__r)
+    }
+}
+
 /// Lean: `CapdagCli.cli : CapdagCli.CliWorld → CapdagCli.Invocation → CapdagCli.CliVerdict`
 /// 
-/// Source: CapdagCli/Cli.lean:510:1
+/// Source: CapdagCli/Cli.lean:519:1
 #[allow(unused_imports, unused_unsafe, clippy::all)]
 pub fn cli(w: CliWorld, a: Invocation) -> CliVerdict {
     use ::lungo::__runtime::{self as rt, Obj};
@@ -2235,7 +2582,7 @@ pub fn cli(w: CliWorld, a: Invocation) -> CliVerdict {
 
 /// Lean: `CapdagCli.commandAliases : List (String × List String)`
 /// 
-/// Source: CapdagCli/Cli.lean:577:1
+/// Source: CapdagCli/Cli.lean:586:1
 #[allow(unused_imports, unused_unsafe, clippy::all)]
 pub fn command_aliases() -> ::lungo::List<(::std::string::String, ::lungo::List<::std::string::String>)> {
     use ::lungo::__runtime::{self as rt, Obj};
@@ -2248,7 +2595,7 @@ pub fn command_aliases() -> ::lungo::List<(::std::string::String, ::lungo::List<
 
 /// Lean: `CapdagCli.commandTable : List (List String × List String)`
 /// 
-/// Source: CapdagCli/Cli.lean:541:1
+/// Source: CapdagCli/Cli.lean:550:1
 #[allow(unused_imports, unused_unsafe, clippy::all)]
 pub fn command_table() -> ::lungo::List<(::lungo::List<::std::string::String>, ::lungo::List<::std::string::String>)> {
     use ::lungo::__runtime::{self as rt, Obj};
@@ -2261,7 +2608,7 @@ pub fn command_table() -> ::lungo::List<(::lungo::List<::std::string::String>, :
 
 /// Lean: `CapdagCli.decide_ : CapdagCli.CliWorld → CapdagCli.Stage → CapdagCli.Choices → CapdagCli.CliVerdict → CapdagCli.CliVerdict`
 /// 
-/// Source: CapdagCli/Cli.lean:362:1
+/// Source: CapdagCli/Cli.lean:368:1
 #[allow(unused_imports, unused_unsafe, clippy::all)]
 pub fn decide(w: CliWorld, s: Stage, c: Choices, then: CliVerdict) -> CliVerdict {
     use ::lungo::__runtime::{self as rt, Obj};
@@ -2280,7 +2627,7 @@ pub fn decide(w: CliWorld, s: Stage, c: Choices, then: CliVerdict) -> CliVerdict
 
 /// Lean: `CapdagCli.firstStop : Bool → List CapdagCli.Entry → Option CapdagCli.Verdict`
 /// 
-/// Source: CapdagCli/Line.lean:837:1
+/// Source: CapdagCli/Line.lean:904:1
 #[allow(unused_imports, unused_unsafe, clippy::all)]
 pub fn first_stop(can_ask: bool, a: ::lungo::List<(Stage, (bool, Choices))>) -> ::core::option::Option<Verdict> {
     use ::lungo::__runtime::{self as rt, Obj};
@@ -2293,9 +2640,40 @@ pub fn first_stop(can_ask: bool, a: ::lungo::List<(Stage, (bool, Choices))>) -> 
     }
 }
 
+/// Lean: `CapdagCli.focus : List CapdagCli.RowPhase → Option Nat → Nat`
+/// 
+/// Source: CapdagCli/Rows.lean:35:1
+#[allow(unused_imports, unused_unsafe, clippy::all)]
+pub fn focus(rows: ::lungo::List<RowPhase>, selected: ::core::option::Option<::lungo::Nat>) -> ::lungo::Nat {
+    use ::lungo::__runtime::{self as rt, Obj};
+    __lng::__initialize();
+    unsafe {
+        let __p0: Obj = ::lungo::LeanType::<::lungo::RustBackend>::into_lean(rows);
+        let __p1: Obj = ::lungo::LeanType::<::lungo::RustBackend>::into_lean(selected);
+        let __r: Obj = __lng::l_CapdagCli_dfocus(__p0, __p1);
+        ::lungo::__facade::dec::<::lungo::RustBackend>(__p0);
+        ::lungo::__facade::dec::<::lungo::RustBackend>(__p1);
+        ::lungo::__facade::take::<::lungo::RustBackend, ::lungo::Nat>(__r)
+    }
+}
+
+/// Lean: `CapdagCli.formRows : List Nat → List Nat`
+/// 
+/// Source: CapdagCli/Ways.lean:123:1
+#[allow(unused_imports, unused_unsafe, clippy::all)]
+pub fn form_rows(names: ::lungo::List<::lungo::Nat>) -> ::lungo::List<::lungo::Nat> {
+    use ::lungo::__runtime::{self as rt, Obj};
+    __lng::__initialize();
+    unsafe {
+        let __p0: Obj = ::lungo::LeanType::<::lungo::RustBackend>::into_lean(names);
+        let __r: Obj = __lng::l_CapdagCli_dformRows(__p0);
+        ::lungo::__facade::take::<::lungo::RustBackend, ::lungo::List<::lungo::Nat>>(__r)
+    }
+}
+
 /// Lean: `CapdagCli.freeze : CapdagCli.World → CapdagCli.RunLine → CapdagCli.RunLine`
 /// 
-/// Source: CapdagCli/Line.lean:1011:1
+/// Source: CapdagCli/Line.lean:1082:1
 #[allow(unused_imports, unused_unsafe, clippy::all)]
 pub fn freeze(w: World, l: RunLine) -> RunLine {
     use ::lungo::__runtime::{self as rt, Obj};
@@ -2310,7 +2688,7 @@ pub fn freeze(w: World, l: RunLine) -> RunLine {
 
 /// Lean: `CapdagCli.give : CapdagCli.World → CapdagCli.RunLine → CapdagCli.Stage → CapdagCli.Answer → CapdagCli.RunLine`
 /// 
-/// Source: CapdagCli/Line.lean:1041:1
+/// Source: CapdagCli/Line.lean:1112:1
 #[allow(unused_imports, unused_unsafe, clippy::all)]
 pub fn give(w: World, l: RunLine, s: Stage, a: Answer) -> RunLine {
     use ::lungo::__runtime::{self as rt, Obj};
@@ -2327,7 +2705,7 @@ pub fn give(w: World, l: RunLine, s: Stage, a: Answer) -> RunLine {
 
 /// Lean: `CapdagCli.globalFlags : List String`
 /// 
-/// Source: CapdagCli/Cli.lean:580:1
+/// Source: CapdagCli/Cli.lean:589:1
 #[allow(unused_imports, unused_unsafe, clippy::all)]
 pub fn global_flags() -> ::lungo::List<::std::string::String> {
     use ::lungo::__runtime::{self as rt, Obj};
@@ -2340,7 +2718,7 @@ pub fn global_flags() -> ::lungo::List<::std::string::String> {
 
 /// Lean: `CapdagCli.globalRefusal : CapdagCli.CliWorld → CapdagCli.Globals → Bool → Bool → Option CapdagCli.CliRefusal`
 /// 
-/// Source: CapdagCli/Cli.lean:414:1
+/// Source: CapdagCli/Cli.lean:420:1
 #[allow(unused_imports, unused_unsafe, clippy::all)]
 pub fn global_refusal(w: CliWorld, g: Globals, fetches: bool, reads_fabric: bool) -> ::core::option::Option<CliRefusal> {
     use ::lungo::__runtime::{self as rt, Obj};
@@ -2358,7 +2736,7 @@ pub fn global_refusal(w: CliWorld, g: Globals, fetches: bool, reads_fabric: bool
 
 /// Lean: `CapdagCli.hiddenCommands : List (List String)`
 /// 
-/// Source: CapdagCli/Cli.lean:573:1
+/// Source: CapdagCli/Cli.lean:582:1
 #[allow(unused_imports, unused_unsafe, clippy::all)]
 pub fn hidden_commands() -> ::lungo::List<::lungo::List<::std::string::String>> {
     use ::lungo::__runtime::{self as rt, Obj};
@@ -2371,7 +2749,7 @@ pub fn hidden_commands() -> ::lungo::List<::lungo::List<::std::string::String>> 
 
 /// Lean: `CapdagCli.ofLine : CapdagCli.Verdict → CapdagCli.CliVerdict`
 /// 
-/// Source: CapdagCli/Cli.lean:357:1
+/// Source: CapdagCli/Cli.lean:363:1
 #[allow(unused_imports, unused_unsafe, clippy::all)]
 pub fn of_line(a: Verdict) -> CliVerdict {
     use ::lungo::__runtime::{self as rt, Obj};
@@ -2385,7 +2763,7 @@ pub fn of_line(a: Verdict) -> CliVerdict {
 
 /// Lean: `CapdagCli.pathCandidates : CapdagCli.World → CapdagCli.Written → CapdagCli.RunLine → Nat → List Nat`
 /// 
-/// Source: CapdagCli/Line.lean:737:1
+/// Source: CapdagCli/Line.lean:804:1
 #[allow(unused_imports, unused_unsafe, clippy::all)]
 pub fn path_candidates(w: World, m: Written, l: RunLine, p: ::lungo::Nat) -> ::lungo::List<::lungo::Nat> {
     use ::lungo::__runtime::{self as rt, Obj};
@@ -2402,7 +2780,7 @@ pub fn path_candidates(w: World, m: Written, l: RunLine, p: ::lungo::Nat) -> ::l
 
 /// Lean: `CapdagCli.printsRerun : CapdagCli.World → CapdagCli.RunLine → CapdagCli.RunLine → Bool`
 /// 
-/// Source: CapdagCli/Line.lean:1081:1
+/// Source: CapdagCli/Line.lean:1153:1
 #[allow(unused_imports, unused_unsafe, clippy::all)]
 pub fn prints_rerun(w: World, typed: RunLine, final_: RunLine) -> bool {
     use ::lungo::__runtime::{self as rt, Obj};
@@ -2413,6 +2791,20 @@ pub fn prints_rerun(w: World, typed: RunLine, final_: RunLine) -> bool {
         let __p2: Obj = ::lungo::LeanType::<::lungo::RustBackend>::into_lean(final_);
         let __r: u8 = __lng::l_CapdagCli_dprintsRerun(__p0, __p1, __p2);
         ::lungo::__facade::from_small::<::lungo::RustBackend, bool>(__r as usize)
+    }
+}
+
+/// Lean: `CapdagCli.ranked : List (List CapdagCli.Where) → List Nat`
+/// 
+/// Source: CapdagCli/Search.lean:50:1
+#[allow(unused_imports, unused_unsafe, clippy::all)]
+pub fn ranked(things: ::lungo::List<::lungo::List<Where>>) -> ::lungo::List<::lungo::Nat> {
+    use ::lungo::__runtime::{self as rt, Obj};
+    __lng::__initialize();
+    unsafe {
+        let __p0: Obj = ::lungo::LeanType::<::lungo::RustBackend>::into_lean(things);
+        let __r: Obj = __lng::l_CapdagCli_dranked(__p0);
+        ::lungo::__facade::take::<::lungo::RustBackend, ::lungo::List<::lungo::Nat>>(__r)
     }
 }
 
@@ -2435,7 +2827,7 @@ pub fn reachable_for(stderr_terminal: bool, stdin_terminal: bool, controlling_te
 
 /// Lean: `CapdagCli.readArgs : Bool → List CapdagCli.Arg → Option CapdagCli.Written × List CapdagCli.Positional`
 /// 
-/// Source: CapdagCli/Line.lean:299:1
+/// Source: CapdagCli/Line.lean:366:1
 #[allow(unused_imports, unused_unsafe, clippy::all)]
 pub fn read_args(separated: bool, a: ::lungo::List<Arg>) -> (::core::option::Option<Written>, ::lungo::List<Positional>) {
     use ::lungo::__runtime::{self as rt, Obj};
@@ -2450,7 +2842,7 @@ pub fn read_args(separated: bool, a: ::lungo::List<Arg>) -> (::core::option::Opt
 
 /// Lean: `CapdagCli.refusal : CapdagCli.RunLine → Option CapdagCli.Refusal`
 /// 
-/// Source: CapdagCli/Line.lean:628:1
+/// Source: CapdagCli/Line.lean:695:1
 #[allow(unused_imports, unused_unsafe, clippy::all)]
 pub fn refusal(l: RunLine) -> ::core::option::Option<Refusal> {
     use ::lungo::__runtime::{self as rt, Obj};
@@ -2464,7 +2856,7 @@ pub fn refusal(l: RunLine) -> ::core::option::Option<Refusal> {
 
 /// Lean: `CapdagCli.refusals : CapdagCli.RunLine → List CapdagCli.Refusal`
 /// 
-/// Source: CapdagCli/Line.lean:612:1
+/// Source: CapdagCli/Line.lean:679:1
 #[allow(unused_imports, unused_unsafe, clippy::all)]
 pub fn refusals(l: RunLine) -> ::lungo::List<Refusal> {
     use ::lungo::__runtime::{self as rt, Obj};
@@ -2478,7 +2870,7 @@ pub fn refusals(l: RunLine) -> ::lungo::List<Refusal> {
 
 /// Lean: `CapdagCli.rerun : CapdagCli.World → CapdagCli.RunLine → CapdagCli.RunLine`
 /// 
-/// Source: CapdagCli/Line.lean:1070:1
+/// Source: CapdagCli/Line.lean:1142:1
 #[allow(unused_imports, unused_unsafe, clippy::all)]
 pub fn rerun(w: World, l: RunLine) -> RunLine {
     use ::lungo::__runtime::{self as rt, Obj};
@@ -2493,7 +2885,7 @@ pub fn rerun(w: World, l: RunLine) -> RunLine {
 
 /// Lean: `CapdagCli.resolve : CapdagCli.World → Bool → CapdagCli.RunLine → CapdagCli.Verdict`
 /// 
-/// Source: CapdagCli/Line.lean:926:1
+/// Source: CapdagCli/Line.lean:993:1
 #[allow(unused_imports, unused_unsafe, clippy::all)]
 pub fn resolve(w: World, offline: bool, l: RunLine) -> Verdict {
     use ::lungo::__runtime::{self as rt, Obj};
@@ -2507,9 +2899,43 @@ pub fn resolve(w: World, offline: bool, l: RunLine) -> Verdict {
     }
 }
 
+/// Lean: `CapdagCli.runView : CapdagCli.Terminal → Bool → Bool → CapdagCli.StdoutGoes → CapdagCli.ProgressFlag → CapdagCli.RunView`
+/// 
+/// Source: CapdagCli/Line.lean:156:1
+#[allow(unused_imports, unused_unsafe, clippy::all)]
+pub fn run_view(t: Terminal, stderr_terminal: bool, quiet: bool, stdout: StdoutGoes, p: ProgressFlag) -> RunView {
+    use ::lungo::__runtime::{self as rt, Obj};
+    __lng::__initialize();
+    unsafe {
+        let __p0: Obj = ::lungo::LeanType::<::lungo::RustBackend>::into_lean(t);
+        let __p1: u8 = ::lungo::__facade::to_small::<::lungo::RustBackend, _>(stderr_terminal) as u8;
+        let __p2: u8 = ::lungo::__facade::to_small::<::lungo::RustBackend, _>(quiet) as u8;
+        let __p3: u8 = ::lungo::__facade::to_small::<::lungo::RustBackend, _>(stdout) as u8;
+        let __p4: u8 = ::lungo::__facade::to_small::<::lungo::RustBackend, _>(p) as u8;
+        let __r: u8 = __lng::l_CapdagCli_drunView(__p0, __p1, __p2, __p3, __p4);
+        ::lungo::__facade::dec::<::lungo::RustBackend>(__p0);
+        ::lungo::__facade::from_small::<::lungo::RustBackend, RunView>(__r as usize)
+    }
+}
+
+/// Lean: `CapdagCli.search : List (List CapdagCli.Where) → List (List CapdagCli.Where) → List Nat`
+/// 
+/// Source: CapdagCli/Search.lean:54:1
+#[allow(unused_imports, unused_unsafe, clippy::all)]
+pub fn search(directed: ::lungo::List<::lungo::List<Where>>, plain: ::lungo::List<::lungo::List<Where>>) -> ::lungo::List<::lungo::Nat> {
+    use ::lungo::__runtime::{self as rt, Obj};
+    __lng::__initialize();
+    unsafe {
+        let __p0: Obj = ::lungo::LeanType::<::lungo::RustBackend>::into_lean(directed);
+        let __p1: Obj = ::lungo::LeanType::<::lungo::RustBackend>::into_lean(plain);
+        let __r: Obj = __lng::l_CapdagCli_dsearch(__p0, __p1);
+        ::lungo::__facade::take::<::lungo::RustBackend, ::lungo::List<::lungo::Nat>>(__r)
+    }
+}
+
 /// Lean: `CapdagCli.settle : Bool → Bool → CapdagCli.Choices → CapdagCli.Settled`
 /// 
-/// Source: CapdagCli/Line.lean:158:1
+/// Source: CapdagCli/Line.lean:222:1
 #[allow(unused_imports, unused_unsafe, clippy::all)]
 pub fn settle(said: bool, can_ask: bool, choices: Choices) -> Settled {
     use ::lungo::__runtime::{self as rt, Obj};
@@ -2523,9 +2949,24 @@ pub fn settle(said: bool, can_ask: bool, choices: Choices) -> Settled {
     }
 }
 
+/// Lean: `CapdagCli.sharedEnd : List (List Nat) → Option Nat`
+/// 
+/// Source: CapdagCli/Ways.lean:101:1
+#[allow(unused_imports, unused_unsafe, clippy::all)]
+pub fn shared_end(a: ::lungo::List<::lungo::List<::lungo::Nat>>) -> ::core::option::Option<::lungo::Nat> {
+    use ::lungo::__runtime::{self as rt, Obj};
+    __lng::__initialize();
+    unsafe {
+        let __p0: Obj = ::lungo::LeanType::<::lungo::RustBackend>::into_lean(a);
+        let __r: Obj = __lng::l_CapdagCli_dsharedEnd(__p0);
+        ::lungo::__facade::dec::<::lungo::RustBackend>(__p0);
+        ::lungo::__facade::take::<::lungo::RustBackend, ::core::option::Option<::lungo::Nat>>(__r)
+    }
+}
+
 /// Lean: `CapdagCli.shortFlags : List (String × String)`
 /// 
-/// Source: CapdagCli/Cli.lean:584:1
+/// Source: CapdagCli/Cli.lean:593:1
 #[allow(unused_imports, unused_unsafe, clippy::all)]
 pub fn short_flags() -> ::lungo::List<(::std::string::String, ::std::string::String)> {
     use ::lungo::__runtime::{self as rt, Obj};
@@ -2536,9 +2977,28 @@ pub fn short_flags() -> ::lungo::List<(::std::string::String, ::std::string::Str
     }
 }
 
+/// Lean: `CapdagCli.shownRows : List CapdagCli.RowPhase → Option Nat → Nat → CapdagCli.Shown`
+/// 
+/// Source: CapdagCli/Rows.lean:44:1
+#[allow(unused_imports, unused_unsafe, clippy::all)]
+pub fn shown_rows(rows: ::lungo::List<RowPhase>, selected: ::core::option::Option<::lungo::Nat>, height: ::lungo::Nat) -> Shown {
+    use ::lungo::__runtime::{self as rt, Obj};
+    __lng::__initialize();
+    unsafe {
+        let __p0: Obj = ::lungo::LeanType::<::lungo::RustBackend>::into_lean(rows);
+        let __p1: Obj = ::lungo::LeanType::<::lungo::RustBackend>::into_lean(selected);
+        let __p2: Obj = ::lungo::LeanType::<::lungo::RustBackend>::into_lean(height);
+        let __r: Obj = __lng::l_CapdagCli_dshownRows(__p0, __p1, __p2);
+        ::lungo::__facade::dec::<::lungo::RustBackend>(__p0);
+        ::lungo::__facade::dec::<::lungo::RustBackend>(__p1);
+        ::lungo::__facade::dec::<::lungo::RustBackend>(__p2);
+        ::lungo::__facade::take::<::lungo::RustBackend, Shown>(__r)
+    }
+}
+
 /// Lean: `CapdagCli.stdinCandidates : CapdagCli.World → CapdagCli.Written → CapdagCli.RunLine → List Nat`
 /// 
-/// Source: CapdagCli/Line.lean:747:1
+/// Source: CapdagCli/Line.lean:814:1
 #[allow(unused_imports, unused_unsafe, clippy::all)]
 pub fn stdin_candidates(w: World, m: Written, l: RunLine) -> ::lungo::List<::lungo::Nat> {
     use ::lungo::__runtime::{self as rt, Obj};
@@ -2552,10 +3012,40 @@ pub fn stdin_candidates(w: World, m: Written, l: RunLine) -> ::lungo::List<::lun
     }
 }
 
+/// Lean: `CapdagCli.strongest : List (List CapdagCli.Where) → List Nat`
+/// 
+/// Source: CapdagCli/Search.lean:61:1
+#[allow(unused_imports, unused_unsafe, clippy::all)]
+pub fn strongest(things: ::lungo::List<::lungo::List<Where>>) -> ::lungo::List<::lungo::Nat> {
+    use ::lungo::__runtime::{self as rt, Obj};
+    __lng::__initialize();
+    unsafe {
+        let __p0: Obj = ::lungo::LeanType::<::lungo::RustBackend>::into_lean(things);
+        let __r: Obj = __lng::l_CapdagCli_dstrongest(__p0);
+        ::lungo::__facade::take::<::lungo::RustBackend, ::lungo::List<::lungo::Nat>>(__r)
+    }
+}
+
+/// Lean: `CapdagCli.worded : Option Nat → List Nat → List Nat`
+/// 
+/// Source: CapdagCli/Ways.lean:110:1
+#[allow(unused_imports, unused_unsafe, clippy::all)]
+pub fn worded(shared: ::core::option::Option<::lungo::Nat>, steps: ::lungo::List<::lungo::Nat>) -> ::lungo::List<::lungo::Nat> {
+    use ::lungo::__runtime::{self as rt, Obj};
+    __lng::__initialize();
+    unsafe {
+        let __p0: Obj = ::lungo::LeanType::<::lungo::RustBackend>::into_lean(shared);
+        let __p1: Obj = ::lungo::LeanType::<::lungo::RustBackend>::into_lean(steps);
+        let __r: Obj = __lng::l_CapdagCli_dworded(__p0, __p1);
+        ::lungo::__facade::dec::<::lungo::RustBackend>(__p0);
+        ::lungo::__facade::take::<::lungo::RustBackend, ::lungo::List<::lungo::Nat>>(__r)
+    }
+}
+
 pub mod choices {
     /// Lean: `CapdagCli.Choices.ofCandidates : List Nat → List Nat → CapdagCli.Choices`
     /// 
-    /// Source: CapdagCli/Line.lean:134:1
+    /// Source: CapdagCli/Line.lean:198:1
     #[allow(unused_imports, unused_unsafe, clippy::all)]
     pub fn of_candidates(all: ::lungo::List<::lungo::Nat>, left: ::lungo::List<::lungo::Nat>) -> super::Choices {
         use ::lungo::__runtime::{self as rt, Obj};
@@ -2572,7 +3062,7 @@ pub mod choices {
 
     /// Lean: `CapdagCli.Choices.ofCount : Nat → CapdagCli.Choices`
     /// 
-    /// Source: CapdagCli/Line.lean:128:1
+    /// Source: CapdagCli/Line.lean:192:1
     #[allow(unused_imports, unused_unsafe, clippy::all)]
     pub fn of_count(a: ::lungo::Nat) -> super::Choices {
         use ::lungo::__runtime::{self as rt, Obj};
@@ -2589,7 +3079,7 @@ pub mod choices {
 pub mod cli_refusal {
     /// Lean: `CapdagCli.CliRefusal.says : CapdagCli.CliRefusal → String`
     /// 
-    /// Source: CapdagCli/Cli.lean:310:1
+    /// Source: CapdagCli/Cli.lean:315:1
     #[allow(unused_imports, unused_unsafe, clippy::all)]
     pub fn says(a: super::CliRefusal) -> ::std::string::String {
         use ::lungo::__runtime::{self as rt, Obj};
@@ -2606,7 +3096,7 @@ pub mod cli_refusal {
 pub mod cli_verdict {
     /// Lean: `CapdagCli.CliVerdict.exit : CapdagCli.CliVerdict → Option Nat`
     /// 
-    /// Source: CapdagCli/Cli.lean:531:1
+    /// Source: CapdagCli/Cli.lean:540:1
     #[allow(unused_imports, unused_unsafe, clippy::all)]
     pub fn exit(a: super::CliVerdict) -> ::core::option::Option<::lungo::Nat> {
         use ::lungo::__runtime::{self as rt, Obj};
@@ -2623,7 +3113,7 @@ pub mod cli_verdict {
 pub mod command {
     /// Lean: `CapdagCli.Command.fetches : CapdagCli.Command → Bool`
     /// 
-    /// Source: CapdagCli/Cli.lean:384:1
+    /// Source: CapdagCli/Cli.lean:390:1
     #[allow(unused_imports, unused_unsafe, clippy::all)]
     pub fn fetches(a: super::Command) -> bool {
         use ::lungo::__runtime::{self as rt, Obj};
@@ -2638,7 +3128,7 @@ pub mod command {
 
     /// Lean: `CapdagCli.Command.readsFabric : CapdagCli.Command → Bool`
     /// 
-    /// Source: CapdagCli/Cli.lean:394:1
+    /// Source: CapdagCli/Cli.lean:400:1
     #[allow(unused_imports, unused_unsafe, clippy::all)]
     pub fn reads_fabric(a: super::Command) -> bool {
         use ::lungo::__runtime::{self as rt, Obj};
@@ -2655,7 +3145,7 @@ pub mod command {
 pub mod refusal {
     /// Lean: `CapdagCli.Refusal.says : CapdagCli.Refusal → String`
     /// 
-    /// Source: CapdagCli/Line.lean:529:1
+    /// Source: CapdagCli/Line.lean:596:1
     #[allow(unused_imports, unused_unsafe, clippy::all)]
     pub fn says(a: super::Refusal) -> ::std::string::String {
         use ::lungo::__runtime::{self as rt, Obj};
@@ -2672,7 +3162,7 @@ pub mod refusal {
 pub mod run_line {
     /// Lean: `CapdagCli.RunLine.written : CapdagCli.World → CapdagCli.RunLine → CapdagCli.RunLine`
     /// 
-    /// Source: CapdagCli/Line.lean:1019:1
+    /// Source: CapdagCli/Line.lean:1090:1
     #[allow(unused_imports, unused_unsafe, clippy::all)]
     pub fn written(w: super::World, l: super::RunLine) -> super::RunLine {
         use ::lungo::__runtime::{self as rt, Obj};
@@ -2706,7 +3196,7 @@ pub mod terminal {
 pub mod verdict {
     /// Lean: `CapdagCli.Verdict.exit : CapdagCli.Verdict → Option Nat`
     /// 
-    /// Source: CapdagCli/Line.lean:949:1
+    /// Source: CapdagCli/Line.lean:1020:1
     #[allow(unused_imports, unused_unsafe, clippy::all)]
     pub fn exit(a: super::Verdict) -> ::core::option::Option<::lungo::Nat> {
         use ::lungo::__runtime::{self as rt, Obj};
@@ -2739,7 +3229,7 @@ pub mod __meta {
             lean_name: "CapdagCli.Choices.ofCandidates",
             module: "CapdagCli.Line",
             source_file: Some("CapdagCli/Line.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 134, column: 1 }, end: ::lungo::SourcePosition { line: 139, column: 35 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 198, column: 1 }, end: ::lungo::SourcePosition { line: 203, column: 35 } }),
             lean_type: "List Nat → List Nat → CapdagCli.Choices",
             compiled_signature: "(@& tobj, @& tobj) -> u8",
             rust_path: "choices::of_candidates",
@@ -2762,7 +3252,7 @@ pub mod __meta {
             lean_name: "CapdagCli.Choices.ofCount",
             module: "CapdagCli.Line",
             source_file: Some("CapdagCli/Line.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 128, column: 1 }, end: ::lungo::SourcePosition { line: 132, column: 19 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 192, column: 1 }, end: ::lungo::SourcePosition { line: 196, column: 19 } }),
             lean_type: "Nat → CapdagCli.Choices",
             compiled_signature: "(@& tobj) -> u8",
             rust_path: "choices::of_count",
@@ -2785,7 +3275,7 @@ pub mod __meta {
             lean_name: "CapdagCli.CliRefusal.says",
             module: "CapdagCli.Cli",
             source_file: Some("CapdagCli/Cli.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 310, column: 1 }, end: ::lungo::SourcePosition { line: 346, column: 22 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 315, column: 1 }, end: ::lungo::SourcePosition { line: 352, column: 22 } }),
             lean_type: "CapdagCli.CliRefusal → String",
             compiled_signature: "(@& tobj) -> obj",
             rust_path: "cli_refusal::says",
@@ -2808,7 +3298,7 @@ pub mod __meta {
             lean_name: "CapdagCli.CliVerdict.exit",
             module: "CapdagCli.Cli",
             source_file: Some("CapdagCli/Cli.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 531, column: 1 }, end: ::lungo::SourcePosition { line: 534, column: 20 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 540, column: 1 }, end: ::lungo::SourcePosition { line: 543, column: 20 } }),
             lean_type: "CapdagCli.CliVerdict → Option Nat",
             compiled_signature: "(@& obj) -> tobj",
             rust_path: "cli_verdict::exit",
@@ -2831,7 +3321,7 @@ pub mod __meta {
             lean_name: "CapdagCli.Command.fetches",
             module: "CapdagCli.Cli",
             source_file: Some("CapdagCli/Cli.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 384, column: 1 }, end: ::lungo::SourcePosition { line: 392, column: 15 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 390, column: 1 }, end: ::lungo::SourcePosition { line: 398, column: 15 } }),
             lean_type: "CapdagCli.Command → Bool",
             compiled_signature: "(@& tobj) -> u8",
             rust_path: "command::fetches",
@@ -2854,7 +3344,7 @@ pub mod __meta {
             lean_name: "CapdagCli.Command.readsFabric",
             module: "CapdagCli.Cli",
             source_file: Some("CapdagCli/Cli.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 394, column: 1 }, end: ::lungo::SourcePosition { line: 407, column: 15 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 400, column: 1 }, end: ::lungo::SourcePosition { line: 413, column: 15 } }),
             lean_type: "CapdagCli.Command → Bool",
             compiled_signature: "(@& tobj) -> u8",
             rust_path: "command::reads_fabric",
@@ -2877,7 +3367,7 @@ pub mod __meta {
             lean_name: "CapdagCli.Refusal.says",
             module: "CapdagCli.Line",
             source_file: Some("CapdagCli/Line.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 529, column: 1 }, end: ::lungo::SourcePosition { line: 560, column: 97 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 596, column: 1 }, end: ::lungo::SourcePosition { line: 627, column: 97 } }),
             lean_type: "CapdagCli.Refusal → String",
             compiled_signature: "(@& tobj) -> obj",
             rust_path: "refusal::says",
@@ -2900,7 +3390,7 @@ pub mod __meta {
             lean_name: "CapdagCli.RunLine.written",
             module: "CapdagCli.Line",
             source_file: Some("CapdagCli/Line.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 1019, column: 1 }, end: ::lungo::SourcePosition { line: 1025, column: 28 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 1090, column: 1 }, end: ::lungo::SourcePosition { line: 1096, column: 28 } }),
             lean_type: "CapdagCli.World → CapdagCli.RunLine → CapdagCli.RunLine",
             compiled_signature: "(obj, obj) -> obj",
             rust_path: "run_line::written",
@@ -2946,7 +3436,7 @@ pub mod __meta {
             lean_name: "CapdagCli.Verdict.exit",
             module: "CapdagCli.Line",
             source_file: Some("CapdagCli/Line.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 949, column: 1 }, end: ::lungo::SourcePosition { line: 971, column: 19 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 1020, column: 1 }, end: ::lungo::SourcePosition { line: 1042, column: 19 } }),
             lean_type: "CapdagCli.Verdict → Option Nat",
             compiled_signature: "(@& tobj) -> tobj",
             rust_path: "verdict::exit",
@@ -2966,10 +3456,33 @@ pub mod __meta {
             },
         },
         ::lungo::DeclarationInfo {
+            lean_name: "CapdagCli.arrange",
+            module: "CapdagCli.Ways",
+            source_file: Some("CapdagCli/Ways.lean"),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 92, column: 1 }, end: ::lungo::SourcePosition { line: 99, column: 66 } }),
+            lean_type: "Bool → List CapdagCli.Way → CapdagCli.Ways",
+            compiled_signature: "(u8, tobj) -> obj",
+            rust_path: "arrange",
+            trust: ::lungo::ExportTrust {
+                axioms: &[],
+                depends_on_sorry: false,
+                unsafe_dependencies: &[],
+                partial_dependencies: &[],
+                extern_dependencies: &["lean_nat_add", "lean_nat_dec_eq", "lean_nat_dec_lt"],
+            },
+            assurance: ::lungo::ExportAssurance {
+                claims: &["CapdagCli.arrange_first_ne_nil", "CapdagCli.arrange_more_not_first", "CapdagCli.arrange_offered_iff"],
+                assumptions: &[],
+                facilities: &[],
+                roles: &[],
+                asynchronous: false,
+            },
+        },
+        ::lungo::DeclarationInfo {
             lean_name: "CapdagCli.cli",
             module: "CapdagCli.Cli",
             source_file: Some("CapdagCli/Cli.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 510, column: 1 }, end: ::lungo::SourcePosition { line: 529, column: 34 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 519, column: 1 }, end: ::lungo::SourcePosition { line: 538, column: 34 } }),
             lean_type: "CapdagCli.CliWorld → CapdagCli.Invocation → CapdagCli.CliVerdict",
             compiled_signature: "(@& obj, tobj) -> obj",
             rust_path: "cli",
@@ -2992,7 +3505,7 @@ pub mod __meta {
             lean_name: "CapdagCli.commandAliases",
             module: "CapdagCli.Cli",
             source_file: Some("CapdagCli/Cli.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 577, column: 1 }, end: ::lungo::SourcePosition { line: 578, column: 75 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 586, column: 1 }, end: ::lungo::SourcePosition { line: 587, column: 75 } }),
             lean_type: "List (String × List String)",
             compiled_signature: "() -> tobj",
             rust_path: "command_aliases",
@@ -3015,7 +3528,7 @@ pub mod __meta {
             lean_name: "CapdagCli.commandTable",
             module: "CapdagCli.Cli",
             source_file: Some("CapdagCli/Cli.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 541, column: 1 }, end: ::lungo::SourcePosition { line: 571, column: 2 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 550, column: 1 }, end: ::lungo::SourcePosition { line: 580, column: 2 } }),
             lean_type: "List (List String × List String)",
             compiled_signature: "() -> tobj",
             rust_path: "command_table",
@@ -3038,7 +3551,7 @@ pub mod __meta {
             lean_name: "CapdagCli.decide_",
             module: "CapdagCli.Cli",
             source_file: Some("CapdagCli/Cli.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 362, column: 1 }, end: ::lungo::SourcePosition { line: 371, column: 33 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 368, column: 1 }, end: ::lungo::SourcePosition { line: 377, column: 33 } }),
             lean_type: "CapdagCli.CliWorld → CapdagCli.Stage → CapdagCli.Choices → CapdagCli.CliVerdict → CapdagCli.CliVerdict",
             compiled_signature: "(@& obj, tobj, u8, @& obj) -> obj",
             rust_path: "decide",
@@ -3061,7 +3574,7 @@ pub mod __meta {
             lean_name: "CapdagCli.firstStop",
             module: "CapdagCli.Line",
             source_file: Some("CapdagCli/Line.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 837, column: 1 }, end: ::lungo::SourcePosition { line: 843, column: 38 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 904, column: 1 }, end: ::lungo::SourcePosition { line: 910, column: 38 } }),
             lean_type: "Bool → List CapdagCli.Entry → Option CapdagCli.Verdict",
             compiled_signature: "(u8, tobj) -> tobj",
             rust_path: "first_stop",
@@ -3081,10 +3594,56 @@ pub mod __meta {
             },
         },
         ::lungo::DeclarationInfo {
+            lean_name: "CapdagCli.focus",
+            module: "CapdagCli.Rows",
+            source_file: Some("CapdagCli/Rows.lean"),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 35, column: 1 }, end: ::lungo::SourcePosition { line: 42, column: 71 } }),
+            lean_type: "List CapdagCli.RowPhase → Option Nat → Nat",
+            compiled_signature: "(@& tobj, @& tobj) -> tobj",
+            rust_path: "focus",
+            trust: ::lungo::ExportTrust {
+                axioms: &[],
+                depends_on_sorry: false,
+                unsafe_dependencies: &[],
+                partial_dependencies: &[],
+                extern_dependencies: &["lean_nat_add", "lean_nat_dec_eq", "lean_nat_dec_le", "lean_nat_sub"],
+            },
+            assurance: ::lungo::ExportAssurance {
+                claims: &["CapdagCli.focus_lt"],
+                assumptions: &[],
+                facilities: &[],
+                roles: &[],
+                asynchronous: false,
+            },
+        },
+        ::lungo::DeclarationInfo {
+            lean_name: "CapdagCli.formRows",
+            module: "CapdagCli.Ways",
+            source_file: Some("CapdagCli/Ways.lean"),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 123, column: 1 }, end: ::lungo::SourcePosition { line: 124, column: 70 } }),
+            lean_type: "List Nat → List Nat",
+            compiled_signature: "(tobj) -> tobj",
+            rust_path: "form_rows",
+            trust: ::lungo::ExportTrust {
+                axioms: &[],
+                depends_on_sorry: false,
+                unsafe_dependencies: &[],
+                partial_dependencies: &[],
+                extern_dependencies: &["lean_nat_add", "lean_nat_dec_eq"],
+            },
+            assurance: ::lungo::ExportAssurance {
+                claims: &["CapdagCli.formRows_lt"],
+                assumptions: &[],
+                facilities: &[],
+                roles: &[],
+                asynchronous: false,
+            },
+        },
+        ::lungo::DeclarationInfo {
             lean_name: "CapdagCli.freeze",
             module: "CapdagCli.Line",
             source_file: Some("CapdagCli/Line.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 1011, column: 1 }, end: ::lungo::SourcePosition { line: 1017, column: 98 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 1082, column: 1 }, end: ::lungo::SourcePosition { line: 1088, column: 98 } }),
             lean_type: "CapdagCli.World → CapdagCli.RunLine → CapdagCli.RunLine",
             compiled_signature: "(obj, obj) -> obj",
             rust_path: "freeze",
@@ -3107,7 +3666,7 @@ pub mod __meta {
             lean_name: "CapdagCli.give",
             module: "CapdagCli.Line",
             source_file: Some("CapdagCli/Line.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 1041, column: 1 }, end: ::lungo::SourcePosition { line: 1063, column: 59 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 1112, column: 1 }, end: ::lungo::SourcePosition { line: 1135, column: 59 } }),
             lean_type: "CapdagCli.World → CapdagCli.RunLine → CapdagCli.Stage → CapdagCli.Answer → CapdagCli.RunLine",
             compiled_signature: "(obj, obj, tobj, obj) -> obj",
             rust_path: "give",
@@ -3130,7 +3689,7 @@ pub mod __meta {
             lean_name: "CapdagCli.globalFlags",
             module: "CapdagCli.Cli",
             source_file: Some("CapdagCli/Cli.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 580, column: 1 }, end: ::lungo::SourcePosition { line: 582, column: 110 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 589, column: 1 }, end: ::lungo::SourcePosition { line: 591, column: 110 } }),
             lean_type: "List String",
             compiled_signature: "() -> tobj",
             rust_path: "global_flags",
@@ -3153,7 +3712,7 @@ pub mod __meta {
             lean_name: "CapdagCli.globalRefusal",
             module: "CapdagCli.Cli",
             source_file: Some("CapdagCli/Cli.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 414, column: 1 }, end: ::lungo::SourcePosition { line: 421, column: 12 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 420, column: 1 }, end: ::lungo::SourcePosition { line: 427, column: 12 } }),
             lean_type: "CapdagCli.CliWorld → CapdagCli.Globals → Bool → Bool → Option CapdagCli.CliRefusal",
             compiled_signature: "(@& obj, obj, u8, u8) -> tobj",
             rust_path: "global_refusal",
@@ -3176,7 +3735,7 @@ pub mod __meta {
             lean_name: "CapdagCli.hiddenCommands",
             module: "CapdagCli.Cli",
             source_file: Some("CapdagCli/Cli.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 573, column: 1 }, end: ::lungo::SourcePosition { line: 575, column: 119 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 582, column: 1 }, end: ::lungo::SourcePosition { line: 584, column: 119 } }),
             lean_type: "List (List String)",
             compiled_signature: "() -> tobj",
             rust_path: "hidden_commands",
@@ -3199,7 +3758,7 @@ pub mod __meta {
             lean_name: "CapdagCli.ofLine",
             module: "CapdagCli.Cli",
             source_file: Some("CapdagCli/Cli.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 357, column: 1 }, end: ::lungo::SourcePosition { line: 360, column: 15 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 363, column: 1 }, end: ::lungo::SourcePosition { line: 366, column: 15 } }),
             lean_type: "CapdagCli.Verdict → CapdagCli.CliVerdict",
             compiled_signature: "(tobj) -> obj",
             rust_path: "of_line",
@@ -3222,7 +3781,7 @@ pub mod __meta {
             lean_name: "CapdagCli.pathCandidates",
             module: "CapdagCli.Line",
             source_file: Some("CapdagCli/Line.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 737, column: 1 }, end: ::lungo::SourcePosition { line: 741, column: 59 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 804, column: 1 }, end: ::lungo::SourcePosition { line: 808, column: 59 } }),
             lean_type: "CapdagCli.World → CapdagCli.Written → CapdagCli.RunLine → Nat → List Nat",
             compiled_signature: "(obj, obj, obj, tobj) -> tobj",
             rust_path: "path_candidates",
@@ -3245,7 +3804,7 @@ pub mod __meta {
             lean_name: "CapdagCli.printsRerun",
             module: "CapdagCli.Line",
             source_file: Some("CapdagCli/Line.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 1081, column: 1 }, end: ::lungo::SourcePosition { line: 1084, column: 85 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 1153, column: 1 }, end: ::lungo::SourcePosition { line: 1156, column: 85 } }),
             lean_type: "CapdagCli.World → CapdagCli.RunLine → CapdagCli.RunLine → Bool",
             compiled_signature: "(obj, obj, obj) -> u8",
             rust_path: "prints_rerun",
@@ -3258,6 +3817,29 @@ pub mod __meta {
             },
             assurance: ::lungo::ExportAssurance {
                 claims: &["CapdagCli.nothing_chosen_prints_nothing"],
+                assumptions: &[],
+                facilities: &[],
+                roles: &[],
+                asynchronous: false,
+            },
+        },
+        ::lungo::DeclarationInfo {
+            lean_name: "CapdagCli.ranked",
+            module: "CapdagCli.Search",
+            source_file: Some("CapdagCli/Search.lean"),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 50, column: 1 }, end: ::lungo::SourcePosition { line: 52, column: 88 } }),
+            lean_type: "List (List CapdagCli.Where) → List Nat",
+            compiled_signature: "(tobj) -> tobj",
+            rust_path: "ranked",
+            trust: ::lungo::ExportTrust {
+                axioms: &["propext"],
+                depends_on_sorry: false,
+                unsafe_dependencies: &[],
+                partial_dependencies: &[],
+                extern_dependencies: &["lean_nat_add", "lean_nat_dec_eq"],
+            },
+            assurance: ::lungo::ExportAssurance {
+                claims: &["CapdagCli.ranked_iff"],
                 assumptions: &[],
                 facilities: &[],
                 roles: &[],
@@ -3291,7 +3873,7 @@ pub mod __meta {
             lean_name: "CapdagCli.readArgs",
             module: "CapdagCli.Line",
             source_file: Some("CapdagCli/Line.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 299, column: 1 }, end: ::lungo::SourcePosition { line: 309, column: 45 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 366, column: 1 }, end: ::lungo::SourcePosition { line: 376, column: 45 } }),
             lean_type: "Bool → List CapdagCli.Arg → Option CapdagCli.Written × List CapdagCli.Positional",
             compiled_signature: "(u8, tobj) -> obj",
             rust_path: "read_args",
@@ -3314,7 +3896,7 @@ pub mod __meta {
             lean_name: "CapdagCli.refusal",
             module: "CapdagCli.Line",
             source_file: Some("CapdagCli/Line.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 628, column: 1 }, end: ::lungo::SourcePosition { line: 629, column: 65 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 695, column: 1 }, end: ::lungo::SourcePosition { line: 696, column: 65 } }),
             lean_type: "CapdagCli.RunLine → Option CapdagCli.Refusal",
             compiled_signature: "(obj) -> tobj",
             rust_path: "refusal",
@@ -3337,7 +3919,7 @@ pub mod __meta {
             lean_name: "CapdagCli.refusals",
             module: "CapdagCli.Line",
             source_file: Some("CapdagCli/Line.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 612, column: 1 }, end: ::lungo::SourcePosition { line: 626, column: 75 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 679, column: 1 }, end: ::lungo::SourcePosition { line: 693, column: 75 } }),
             lean_type: "CapdagCli.RunLine → List CapdagCli.Refusal",
             compiled_signature: "(obj) -> tobj",
             rust_path: "refusals",
@@ -3360,7 +3942,7 @@ pub mod __meta {
             lean_name: "CapdagCli.rerun",
             module: "CapdagCli.Line",
             source_file: Some("CapdagCli/Line.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 1070, column: 1 }, end: ::lungo::SourcePosition { line: 1079, column: 69 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 1142, column: 1 }, end: ::lungo::SourcePosition { line: 1151, column: 69 } }),
             lean_type: "CapdagCli.World → CapdagCli.RunLine → CapdagCli.RunLine",
             compiled_signature: "(obj, obj) -> obj",
             rust_path: "rerun",
@@ -3383,7 +3965,7 @@ pub mod __meta {
             lean_name: "CapdagCli.resolve",
             module: "CapdagCli.Line",
             source_file: Some("CapdagCli/Line.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 926, column: 1 }, end: ::lungo::SourcePosition { line: 927, column: 98 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 993, column: 1 }, end: ::lungo::SourcePosition { line: 994, column: 98 } }),
             lean_type: "CapdagCli.World → Bool → CapdagCli.RunLine → CapdagCli.Verdict",
             compiled_signature: "(obj, u8, obj) -> tobj",
             rust_path: "resolve",
@@ -3403,10 +3985,56 @@ pub mod __meta {
             },
         },
         ::lungo::DeclarationInfo {
+            lean_name: "CapdagCli.runView",
+            module: "CapdagCli.Line",
+            source_file: Some("CapdagCli/Line.lean"),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 156, column: 1 }, end: ::lungo::SourcePosition { line: 173, column: 20 } }),
+            lean_type: "CapdagCli.Terminal → Bool → Bool → CapdagCli.StdoutGoes → CapdagCli.ProgressFlag → CapdagCli.RunView",
+            compiled_signature: "(@& obj, u8, u8, u8, u8) -> u8",
+            rust_path: "run_view",
+            trust: ::lungo::ExportTrust {
+                axioms: &[],
+                depends_on_sorry: false,
+                unsafe_dependencies: &[],
+                partial_dependencies: &[],
+                extern_dependencies: &[],
+            },
+            assurance: ::lungo::ExportAssurance {
+                claims: &["CapdagCli.runView_block_iff", "CapdagCli.runView_program", "CapdagCli.runView_refused"],
+                assumptions: &[],
+                facilities: &[],
+                roles: &[],
+                asynchronous: false,
+            },
+        },
+        ::lungo::DeclarationInfo {
+            lean_name: "CapdagCli.search",
+            module: "CapdagCli.Search",
+            source_file: Some("CapdagCli/Search.lean"),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 54, column: 1 }, end: ::lungo::SourcePosition { line: 59, column: 19 } }),
+            lean_type: "List (List CapdagCli.Where) → List (List CapdagCli.Where) → List Nat",
+            compiled_signature: "(tobj, tobj) -> tobj",
+            rust_path: "search",
+            trust: ::lungo::ExportTrust {
+                axioms: &["propext"],
+                depends_on_sorry: false,
+                unsafe_dependencies: &[],
+                partial_dependencies: &[],
+                extern_dependencies: &["lean_nat_add", "lean_nat_dec_eq"],
+            },
+            assurance: ::lungo::ExportAssurance {
+                claims: &["CapdagCli.search_nil"],
+                assumptions: &[],
+                facilities: &[],
+                roles: &[],
+                asynchronous: false,
+            },
+        },
+        ::lungo::DeclarationInfo {
             lean_name: "CapdagCli.settle",
             module: "CapdagCli.Line",
             source_file: Some("CapdagCli/Line.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 158, column: 1 }, end: ::lungo::SourcePosition { line: 167, column: 23 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 222, column: 1 }, end: ::lungo::SourcePosition { line: 231, column: 23 } }),
             lean_type: "Bool → Bool → CapdagCli.Choices → CapdagCli.Settled",
             compiled_signature: "(u8, u8, u8) -> u8",
             rust_path: "settle",
@@ -3426,10 +4054,33 @@ pub mod __meta {
             },
         },
         ::lungo::DeclarationInfo {
+            lean_name: "CapdagCli.sharedEnd",
+            module: "CapdagCli.Ways",
+            source_file: Some("CapdagCli/Ways.lean"),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 101, column: 1 }, end: ::lungo::SourcePosition { line: 108, column: 108 } }),
+            lean_type: "List (List Nat) → Option Nat",
+            compiled_signature: "(@& tobj) -> tobj",
+            rust_path: "shared_end",
+            trust: ::lungo::ExportTrust {
+                axioms: &[],
+                depends_on_sorry: false,
+                unsafe_dependencies: &[],
+                partial_dependencies: &[],
+                extern_dependencies: &["lean_nat_add", "lean_nat_dec_eq", "lean_nat_dec_lt"],
+            },
+            assurance: ::lungo::ExportAssurance {
+                claims: &["CapdagCli.sharedEnd_ends"],
+                assumptions: &[],
+                facilities: &[],
+                roles: &[],
+                asynchronous: false,
+            },
+        },
+        ::lungo::DeclarationInfo {
             lean_name: "CapdagCli.shortFlags",
             module: "CapdagCli.Cli",
             source_file: Some("CapdagCli/Cli.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 584, column: 1 }, end: ::lungo::SourcePosition { line: 586, column: 102 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 593, column: 1 }, end: ::lungo::SourcePosition { line: 595, column: 102 } }),
             lean_type: "List (String × String)",
             compiled_signature: "() -> tobj",
             rust_path: "short_flags",
@@ -3449,10 +4100,33 @@ pub mod __meta {
             },
         },
         ::lungo::DeclarationInfo {
+            lean_name: "CapdagCli.shownRows",
+            module: "CapdagCli.Rows",
+            source_file: Some("CapdagCli/Rows.lean"),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 44, column: 1 }, end: ::lungo::SourcePosition { line: 53, column: 86 } }),
+            lean_type: "List CapdagCli.RowPhase → Option Nat → Nat → CapdagCli.Shown",
+            compiled_signature: "(@& tobj, @& tobj, @& tobj) -> obj",
+            rust_path: "shown_rows",
+            trust: ::lungo::ExportTrust {
+                axioms: &[],
+                depends_on_sorry: false,
+                unsafe_dependencies: &[],
+                partial_dependencies: &[],
+                extern_dependencies: &["lean_nat_add", "lean_nat_dec_eq", "lean_nat_dec_le", "lean_nat_sub"],
+            },
+            assurance: ::lungo::ExportAssurance {
+                claims: &["CapdagCli.shownRows_all", "CapdagCli.shownRows_fits", "CapdagCli.shownRows_focus", "CapdagCli.shownRows_height", "CapdagCli.shownRows_order", "CapdagCli.shownRows_working"],
+                assumptions: &[],
+                facilities: &[],
+                roles: &[],
+                asynchronous: false,
+            },
+        },
+        ::lungo::DeclarationInfo {
             lean_name: "CapdagCli.stdinCandidates",
             module: "CapdagCli.Line",
             source_file: Some("CapdagCli/Line.lean"),
-            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 747, column: 1 }, end: ::lungo::SourcePosition { line: 750, column: 85 } }),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 814, column: 1 }, end: ::lungo::SourcePosition { line: 817, column: 85 } }),
             lean_type: "CapdagCli.World → CapdagCli.Written → CapdagCli.RunLine → List Nat",
             compiled_signature: "(obj, obj, obj) -> tobj",
             rust_path: "stdin_candidates",
@@ -3471,10 +4145,56 @@ pub mod __meta {
                 asynchronous: false,
             },
         },
+        ::lungo::DeclarationInfo {
+            lean_name: "CapdagCli.strongest",
+            module: "CapdagCli.Search",
+            source_file: Some("CapdagCli/Search.lean"),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 61, column: 1 }, end: ::lungo::SourcePosition { line: 68, column: 19 } }),
+            lean_type: "List (List CapdagCli.Where) → List Nat",
+            compiled_signature: "(tobj) -> tobj",
+            rust_path: "strongest",
+            trust: ::lungo::ExportTrust {
+                axioms: &["propext"],
+                depends_on_sorry: false,
+                unsafe_dependencies: &[],
+                partial_dependencies: &[],
+                extern_dependencies: &["lean_nat_add", "lean_nat_dec_eq"],
+            },
+            assurance: ::lungo::ExportAssurance {
+                claims: &["CapdagCli.strongest_found"],
+                assumptions: &[],
+                facilities: &[],
+                roles: &[],
+                asynchronous: false,
+            },
+        },
+        ::lungo::DeclarationInfo {
+            lean_name: "CapdagCli.worded",
+            module: "CapdagCli.Ways",
+            source_file: Some("CapdagCli/Ways.lean"),
+            range: Some(::lungo::SourceRange { start: ::lungo::SourcePosition { line: 110, column: 1 }, end: ::lungo::SourcePosition { line: 114, column: 102 } }),
+            lean_type: "Option Nat → List Nat → List Nat",
+            compiled_signature: "(@& tobj, tobj) -> tobj",
+            rust_path: "worded",
+            trust: ::lungo::ExportTrust {
+                axioms: &[],
+                depends_on_sorry: false,
+                unsafe_dependencies: &[],
+                partial_dependencies: &[],
+                extern_dependencies: &["lean_array_mk", "lean_array_pop", "lean_array_to_list", "lean_nat_add", "lean_nat_dec_eq", "lean_nat_dec_lt"],
+            },
+            assurance: ::lungo::ExportAssurance {
+                claims: &["CapdagCli.worded_ne_nil"],
+                assumptions: &[],
+                facilities: &[],
+                roles: &[],
+                asynchronous: false,
+            },
+        },
     ];
 
     /// The program's assurance document, as `assurance.json` holds it.
-    pub const ASSURANCE_JSON: &str = "{\n  \"schema_version\": 1,\n  \"program\": \"capdagCliFormal\",\n  \"provenance\": {\n    \"lean_version\": \"4.35.0\",\n    \"lean_githash\": \"eb6cafb7290e8bd5f2937522d8d804f58f02bafc\",\n    \"lungo_version\": \"1.138.192\",\n    \"bir_version\": 3,\n    \"runtime_abi\": 3\n  },\n  \"library\": {\n    \"package\": \"lungo\",\n    \"schema_version\": 1\n  },\n  \"specifications\": [],\n  \"facilities\": [],\n  \"assumptions\": [],\n  \"claims\": [\n    {\n      \"name\": \"CapdagCli.answers_end\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.give\",\n        \"CapdagCli.resolveC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine) (s : CapdagCli.Stage),\\n  CapdagCli.resolveC c w o l = CapdagCli.Verdict.asks s →\\n    s ≠ CapdagCli.Stage.provider →\\n      ∀ (a : CapdagCli.Answer),\\n        Prod.Lex (fun x1 x2 => x1 < x2) (fun x1 x2 => x1 < x2) (CapdagCli.openness w (CapdagCli.give w l s a))\\n          (CapdagCli.openness w l)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"c6172b4c23b372fc0d034c81b09dbe429dc96817a0a02f017fdd48d13cc49e93\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1391,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1482,\n          \"column\": 57\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.bracketless_none_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.bracketless\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine),\\n  CapdagCli.bracketless w l = none ↔\\n    l.machine.isSome = true ∨ ∀ (p : Nat), p ∈ l.paths → w.fileThere p = true ∨ w.fileIsNotation p = false\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"88ffafde521e245ce5aa9ed0abf7b142fdb55ef1fa0e86ab275f122ee4200f30\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 399,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 416,\n          \"column\": 47\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.bracketless_some\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.bracketless\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (p : Nat),\\n  CapdagCli.bracketless w l = some p →\\n    l.machine = none ∧ p ∈ l.paths ∧ w.fileThere p = false ∧ w.fileIsNotation p = true\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"4b15e3de4d67ac980cf4d35edb14a1ed7ace2cc49193f7d40c4f5f944323cf1b\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 383,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 397,\n          \"column\": 39\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.canAsk_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.Terminal.canAsk\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (t : CapdagCli.Terminal),\\n  t.canAsk = true ↔ t.reachable = true ∧ t.noInput = false ∧ t.json = false ∧ t.ci = false ∧ t.dumb = false\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"47d32559d005f6adb98bac8092dc41b28f46fe3f66188405a74f6922921fc05a\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 23,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 29,\n          \"column\": 103\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.cli_exit_usage_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.CliVerdict.exit\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (v : CapdagCli.CliVerdict),\\n  v.exit = some 2 ↔ (∃ r, v = CapdagCli.CliVerdict.refused r) ∨ ∃ u, v = CapdagCli.CliVerdict.is u ∧ u.exit = some 2\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"08d7a8b381d0c22691d74841374cf74929c4d8eb6e3800ab9a8655f6b1adc007\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 565,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 570,\n          \"column\": 37\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.cli_fits\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.cli\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (inv : CapdagCli.Invocation) (v : CapdagCli.Verdict),\\n  CapdagCli.cli w inv = CapdagCli.CliVerdict.is v → CapdagCli.Fits w v\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"401589147ec1bc5243913f4e34364ddd14f823716a5130b53314d9c8db1c0f23\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 239,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 257,\n          \"column\": 48\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.cli_refusal_says\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.CliRefusal.says\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (r : CapdagCli.CliRefusal), r.says ≠ \\\"\\\"\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"43d4bf20616e5958cabd22af24130d82c4f6ebab1cb7fd7c06ca565710deee89\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 572,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 577,\n          \"column\": 32\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.commandTable_well_named\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.commandTable\",\n        \"CapdagCli.globalFlags\",\n        \"CapdagCli.hiddenCommands\",\n        \"CapdagCli.commandAliases\",\n        \"CapdagCli.shortFlags\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"(List.map (fun x => x.fst) CapdagCli.commandTable).Nodup ∧\\n  CapdagCli.globalFlags.Nodup ∧\\n    (CapdagCli.commandTable.all fun x =>\\n          match x with\\n          | (fst, flags) => decide flags.Nodup && flags.all fun f => !CapdagCli.globalFlags.contains f) =\\n        true ∧\\n      (CapdagCli.hiddenCommands.all fun c => (List.map (fun x => x.fst) CapdagCli.commandTable).contains c) = true ∧\\n        (CapdagCli.commandAliases.all fun x =>\\n              match x with\\n              | (fst, c) => (List.map (fun x => x.fst) CapdagCli.commandTable).contains c) =\\n            true ∧\\n          (CapdagCli.shortFlags.all fun x =>\\n              match x with\\n              | (fst, long) =>\\n                CapdagCli.globalFlags.contains long ||\\n                  CapdagCli.commandTable.any fun x =>\\n                    match x with\\n                    | (fst, flags) => flags.contains long) =\\n            true\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"7676977c721a919ee978814e807cb6ab70d588b1529dab15cba64e19361fa7bf\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 581,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 592,\n          \"column\": 9\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.command_fits\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.command\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Globals) (c : CapdagCli.Command) (v : CapdagCli.Verdict),\\n  CapdagCli.command w g c = CapdagCli.CliVerdict.is v → CapdagCli.Fits w v\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"78884d0e624c992430546f1aba55c2562d0092a0596221a5d3a163dc0428bde2\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 126,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 237,\n          \"column\": 29\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.decide_cases\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.decide_\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (s : CapdagCli.Stage) (c : CapdagCli.Choices) (then_ : CapdagCli.CliVerdict),\\n  c = CapdagCli.Choices.one ∧ CapdagCli.decide_ w s c then_ = then_ ∨\\n    (c = CapdagCli.Choices.many ∨ c = CapdagCli.Choices.free) ∧\\n        w.canAsk = true ∧ CapdagCli.decide_ w s c then_ = CapdagCli.CliVerdict.is (CapdagCli.Verdict.asks s) ∨\\n      (c = CapdagCli.Choices.many ∨ c = CapdagCli.Choices.free) ∧\\n          w.canAsk = false ∧ CapdagCli.decide_ w s c then_ = CapdagCli.CliVerdict.is (CapdagCli.Verdict.names s) ∨\\n        c = CapdagCli.Choices.taken ∧\\n            CapdagCli.decide_ w s c then_ = CapdagCli.CliVerdict.is (CapdagCli.Verdict.extra s) ∨\\n          c = CapdagCli.Choices.none ∧\\n            CapdagCli.decide_ w s c then_ = CapdagCli.CliVerdict.is (CapdagCli.Verdict.nothing s)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"da1913dc6f98a262548c0f7eab033c76e3b644b9b9582fb4369743a2a3618173\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 80,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 91,\n          \"column\": 47\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.diagnose_fromForFile\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.diagnose\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (r : CapdagCli.Refusal),\\n  CapdagCli.refusal l = some r →\\n    CapdagCli.diagnose w l r = CapdagCli.Refusal.fromForFile →\\n      r = CapdagCli.Refusal.fromWithoutStdin ∧ w.stdinPiped = false ∧ l.paths ≠ []\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"2fd9f658b0278a7bf322523b75b1466d53b3148b14b54165fb52f6f755ad9795\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 558,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 565,\n          \"column\": 110\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.diagnose_keeps\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.diagnose\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (r : CapdagCli.Refusal),\\n  r ≠ CapdagCli.Refusal.nothingToRun ∧\\n      r ≠ CapdagCli.Refusal.fromWithoutStdin ∧\\n        r ≠ CapdagCli.Refusal.stdinTwice ∧\\n          r ≠ CapdagCli.Refusal.namedWithoutMachine ∧\\n            r ≠ CapdagCli.Refusal.argWithoutMachine ∧ r ≠ CapdagCli.Refusal.liveByPosition →\\n    CapdagCli.diagnose w l r = r\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"0b5903c2ff2a69955abea5e7ffd5e0f61545103f02a155e0bd849d8a52c26689\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 511,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 519,\n          \"column\": 34\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.diagnose_liveFor\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.diagnose\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (r : Nat) (js : List Nat),\\n  CapdagCli.diagnose w l CapdagCli.Refusal.liveByPosition = CapdagCli.Refusal.liveFor r js →\\n    ∃ m, l.machine = some m ∧ w.resolves m.base = true ∧ l.positionalLives.head? = some r ∧ js = w.liveFit m.base r\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"f2dcd72f0aabbb067a05ba59235e3ad9fa61453dc67f7ff92f2ff21de1feb68f\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 521,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 536,\n          \"column\": 14\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.diagnose_machineInFile\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.diagnose\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (r : CapdagCli.Refusal) (p : Nat),\\n  CapdagCli.refusal l = some r →\\n    CapdagCli.diagnose w l r = CapdagCli.Refusal.machineInFile p →\\n      (r = CapdagCli.Refusal.namedWithoutMachine ∨ r = CapdagCli.Refusal.argWithoutMachine) ∧\\n        l.inputs.head? = some (CapdagCli.Positional.path p) ∧ w.fileThere p = true ∧ w.fileHoldsMachine p = true\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"0c404211610942f85c5b8eac105d28553dffe306412dcf66b26672aecfde4645\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 591,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 617,\n          \"column\": 76\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.diagnose_stdinUnread\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.diagnose\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (r : CapdagCli.Refusal),\\n  CapdagCli.refusal l = some r →\\n    (CapdagCli.diagnose w l r = CapdagCli.Refusal.stdinUnread ↔\\n      w.stdinPiped = true ∧ (r = CapdagCli.Refusal.nothingToRun ∨ r = CapdagCli.Refusal.fromWithoutStdin))\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"25558086bd42c436ba83de8cad0ac826dfadde782f75f5a283e72eac2b7302e5\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 550,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 556,\n          \"column\": 100\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.diagnose_unquoted\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.diagnose\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (r : CapdagCli.Refusal) (p : Nat),\\n  CapdagCli.refusal l = some r →\\n    CapdagCli.diagnose w l r = CapdagCli.Refusal.unquotedMachine p →\\n      r = CapdagCli.Refusal.stdinTwice ∧\\n        (List.filter (fun x => x == CapdagCli.Positional.stdin) l.inputs).length ≥ 2 ∧\\n          p ∈ l.paths ∧ w.fileThere p = false\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"174817114bb0b653dc9e03ecbba2d274af76ed4a739083db239858fcb770dae8\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 567,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 589,\n          \"column\": 76\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.dryRunC_fits\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.dryRunC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (rw : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine),\\n  CapdagCli.Fits w (CapdagCli.dryRunC w.canAsk rw o l)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"b77ab1a4026b43780ff054ce07fd51d2d0e65968c1d258ebb668f2f84b3da57f\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 60,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 71,\n          \"column\": 57\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.dry_asks_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.dryRunC\",\n        \"CapdagCli.resolveC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine) (s : CapdagCli.Stage),\\n  CapdagCli.dryRunC c w o l = CapdagCli.Verdict.asks s ↔\\n    CapdagCli.resolveC c w o l = CapdagCli.Verdict.asks s ∧ s ≠ CapdagCli.Stage.provider\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"e6ae42fea05372bc5c1de43c8709a7d7f6cc523d5b286787bd8644d828b5abb4\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 778,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 788,\n          \"column\": 13\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.dry_cases\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.dryRunC\",\n        \"CapdagCli.resolveC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine),\\n  CapdagCli.dryRunC c w o l = CapdagCli.Verdict.answers ∧\\n      (CapdagCli.resolveC c w o l = CapdagCli.Verdict.runs ∨\\n        (∃ s, CapdagCli.resolveC c w o l = CapdagCli.Verdict.names s) ∨\\n          CapdagCli.resolveC c w o l = CapdagCli.Verdict.asks CapdagCli.Stage.provider) ∨\\n    CapdagCli.dryRunC c w o l = CapdagCli.resolveC c w o l\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"1c249826156bd356dbcd643a2b6d4a68b151eaec9aaf0a72e3318610f7ebe47b\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 790,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 803,\n          \"column\": 19\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.dry_never_names\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.dryRunC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine) (s : CapdagCli.Stage),\\n  CapdagCli.dryRunC c w o l ≠ CapdagCli.Verdict.names s\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"d2c560294414fb2bfd3a92ce8a6ccd5739d24f6394048c934534a3e16bba219e\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 770,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 776,\n          \"column\": 21\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.dry_never_runs\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.dryRunC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine),\\n  CapdagCli.dryRunC c w o l ≠ CapdagCli.Verdict.runs\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"8ba6fc92af394c9ba8d7b37b35588cc325f14a1fe3bfab19d358d8148eda7ebf\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 764,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 768,\n          \"column\": 21\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.edit_bracketless\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.command\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Globals) (m : CapdagCli.Written) (ins : List CapdagCli.Positional)\\n  (mw : CapdagCli.World),\\n  g.fabrics.eraseDups.length ≤ 1 →\\n    g.offline = false →\\n      m.inline = false →\\n        mw.output ≠ CapdagCli.OutputDir.isFile →\\n          mw.machineFile m.base = false →\\n            mw.machineIsNotation m.base = true →\\n              CapdagCli.command w g (CapdagCli.Command.edit m ins mw) =\\n                CapdagCli.CliVerdict.refused (CapdagCli.CliRefusal.line CapdagCli.Refusal.bracketlessMachine)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"d419256d7678026e3cb7ff87a59d8c49f0ab283c87e638d85c7c2e6375e3e037\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 327,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 335,\n          \"column\": 112\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.exit_declined\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.Verdict.exit\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"CapdagCli.Verdict.declined.exit = some 130\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"368a9cbcc7f0fe147467d2ffc4b0d2943722b109ab4583f5bd90753c6b96da51\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 833,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 835,\n          \"column\": 64\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.exit_usage_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.Verdict.exit\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (v : CapdagCli.Verdict),\\n  v.exit = some 2 ↔\\n    (∃ r, v = CapdagCli.Verdict.refused r) ∨\\n      (∃ s, v = CapdagCli.Verdict.names s) ∨ (∃ s, v = CapdagCli.Verdict.extra s) ∨ v = CapdagCli.Verdict.helpUsage\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"ad34be1d0b04a5477559ead35522387e136a7c67e2aa1b4669ba0ea06f2f46c4\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 824,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 831,\n          \"column\": 34\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.explain_bracketless\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.command\",\n        \"CapdagCli.bracketless\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Globals) (l : CapdagCli.RunLine) (pf : Bool) (rw : CapdagCli.World),\\n  g.fabrics.eraseDups.length ≤ 1 →\\n    g.offline = false →\\n      l.machine = none →\\n        CapdagCli.command w g (CapdagCli.Command.run l pf CapdagCli.RunMode.explain rw) =\\n          match CapdagCli.bracketless rw l with\\n          | some p => CapdagCli.CliVerdict.refused (CapdagCli.CliRefusal.line (CapdagCli.Refusal.bracketless p))\\n          | none =>\\n            match CapdagCli.machineInFileOf rw l with\\n            | some p => CapdagCli.CliVerdict.refused (CapdagCli.CliRefusal.line (CapdagCli.Refusal.machineInFile p))\\n            | none =>\\n              if l.inputs.isEmpty = true then CapdagCli.CliVerdict.refused CapdagCli.CliRefusal.explainWithoutMachine\\n              else CapdagCli.CliVerdict.refused CapdagCli.CliRefusal.explainOfInputs\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"fb6f6ae030b6f51ef79d250fc894ab0afd24ee9ee06e77ef4b518ffc809d92a9\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 310,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 325,\n          \"column\": 105\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.explain_shows\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.command\",\n        \"CapdagCli.RunLine.machineAlone\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Globals) (l : CapdagCli.RunLine) (pf : Bool) (rw : CapdagCli.World),\\n  (∀ (u : CapdagCli.Verdict),\\n      CapdagCli.command w g (CapdagCli.Command.run l pf CapdagCli.RunMode.explain rw) = CapdagCli.CliVerdict.is u →\\n        u = CapdagCli.Verdict.answers ∨ u = CapdagCli.Verdict.unresolved) ∧\\n    (g.fabrics.eraseDups.length ≤ 1 →\\n      g.offline = false →\\n        pf = false →\\n          l.machine.isSome = true →\\n            l.machineAlone = false →\\n              CapdagCli.command w g (CapdagCli.Command.run l pf CapdagCli.RunMode.explain rw) =\\n                CapdagCli.CliVerdict.refused CapdagCli.CliRefusal.explainWithLine)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"9bf8e6b825966f19eb27fad9c6f2f0e6f543dc4fefde62e24f86bcd495efcbef\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 268,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 296,\n          \"column\": 39\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.failure_before_question\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.writtenVerdictC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (m : CapdagCli.Written) (l : CapdagCli.RunLine) (v : CapdagCli.Verdict),\\n  w.resolves m.base = true →\\n    w.output ≠ CapdagCli.OutputDir.unwritable →\\n      CapdagCli.firstFailure c (CapdagCli.fixedStages w m l) = some v →\\n        CapdagCli.writtenVerdictC c w m l = v ∧ ∃ s, v = CapdagCli.Verdict.extra s ∨ v = CapdagCli.Verdict.nothing s\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"fd04f2f8e06c890c3330153098322d6f2eb5a7f2b4e76da1538b124fb67dcf3f\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 667,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 679,\n          \"column\": 31\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.fileCues_sound\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.fileCues\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (p : Nat),\\n  (CapdagCli.FileCue.capability ∈ CapdagCli.fileCues w l p →\\n      l.machine = none ∧ p ∈ l.paths ∧ w.fileIsCapability p = true) ∧\\n    (CapdagCli.FileCue.nearFile ∈ CapdagCli.fileCues w l p ↔ w.fileNear p = true) ∧\\n      (CapdagCli.FileCue.mediaType ∈ CapdagCli.fileCues w l p →\\n          l.machine = none ∧ l.targets = 0 ∧ p ∈ l.paths ∧ w.fileIsType p = true) ∧\\n        (CapdagCli.FileCue.home ∈ CapdagCli.fileCues w l p ↔ w.fileAtHome p = true) ∧\\n          (CapdagCli.FileCue.url ∈ CapdagCli.fileCues w l p ↔ w.fileIsUrl p = true)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"53f6eb0e6c8f7c96bcdef8c2dc25c0c5ac4d022e98d082e4a28b774aeaa60159\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 619,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 631,\n          \"column\": 102\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.firstFailure_at\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.firstFailure\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (a b : Bool) (l : List CapdagCli.Entry), CapdagCli.firstFailure b l = CapdagCli.firstFailure a l\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"e4755604c05be8f8a508d03808262076e79c33fa5a6ff6645510b474d3719c42\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 99,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 107,\n          \"column\": 96\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.firstFailure_none_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.firstFailure\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (canAsk : Bool) (l : List CapdagCli.Entry),\\n  CapdagCli.firstFailure canAsk l = none ↔\\n    ∀ (e : CapdagCli.Entry), e ∈ l → (CapdagCli.settle e.snd.fst canAsk e.snd.snd).fails = false\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"0cfee9b87a34f014cf3ffc0c729abd5de53dd533bf30a6caec77275876db2a9c\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 132,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 141,\n          \"column\": 72\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.firstFailure_some\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.firstFailure\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (canAsk : Bool) (l : List CapdagCli.Entry) (v : CapdagCli.Verdict),\\n  CapdagCli.firstFailure canAsk l = some v → ∃ s, v = CapdagCli.Verdict.extra s ∨ v = CapdagCli.Verdict.nothing s\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"117873051ef90af9382187ed3daeed22cdc2be46e584c1e11be8773801543e83\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 159,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 171,\n          \"column\": 39\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.firstStop_at\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.firstStop\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (a b : Bool) (l : List CapdagCli.Entry),\\n  CapdagCli.firstStop b l = Option.map (CapdagCli.Verdict.at b) (CapdagCli.firstStop a l)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"fb7999c634b1e97f98e85c20bfa2fe2edad173b78de89e213cf0a5b04a9a67a6\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 87,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 97,\n          \"column\": 51\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.firstStop_none_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.firstStop\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (canAsk : Bool) (l : List CapdagCli.Entry),\\n  CapdagCli.firstStop canAsk l = none ↔\\n    ∀ (e : CapdagCli.Entry), e ∈ l → (CapdagCli.settle e.snd.fst canAsk e.snd.snd).ok = true\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"daf280a7c68cc3fe19571a8b7eb87dc4c26c1b6a3b14b9f52f69ba296d63fe83\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 114,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 130,\n          \"column\": 18\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.firstStop_some\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.firstStop\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (canAsk : Bool) (l : List CapdagCli.Entry) (v : CapdagCli.Verdict),\\n  CapdagCli.firstStop canAsk l = some v →\\n    ∃ s,\\n      v = CapdagCli.Verdict.asks s ∧ canAsk = true ∨\\n        v = CapdagCli.Verdict.names s ∧ canAsk = false ∨ v = CapdagCli.Verdict.extra s ∨ v = CapdagCli.Verdict.nothing s\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"fb3e8242c0489c6068677c5a11e8dfe9cf7dbdc31df6001cc8ddd8513f3bbb88\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 143,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 157,\n          \"column\": 39\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.freeze_progress\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.freeze\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (m : CapdagCli.Written),\\n  l.machine = some m → CapdagCli.progress w m (CapdagCli.freeze w l) ≤ CapdagCli.progress w m l\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"f616c13c0f430e8bfba39892c5f2a82d4dbc281d93945f673c257fb363059aa9\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1105,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1116,\n          \"column\": 50\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.give_input_progress\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.giveWritten\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (m : CapdagCli.Written),\\n  l.machine = some m →\\n    ∀ (j : Nat),\\n      j ∈ CapdagCli.missing w m l →\\n        ∀ (a : CapdagCli.Answer),\\n          CapdagCli.progress w m (CapdagCli.giveWritten w l (CapdagCli.Stage.input j) a) < CapdagCli.progress w m l\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"bc9cf06e079bfb69a06e4eaf18785478d623326d9a1c9b991896b0580b7a1bee\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1225,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1259,\n          \"column\": 8\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.give_input_settles\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.giveWritten\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (m : CapdagCli.Written) (j : Nat) (a : CapdagCli.Answer),\\n  ¬j ∈ CapdagCli.missing w m (CapdagCli.giveWritten w l (CapdagCli.Stage.input j) a)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"b363c6bfe0346f980d8618e2865cb8e7b68c1db502bd59e2a722a76d0a4ef58f\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1485,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1491,\n          \"column\": 42\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.give_keeps_settled\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.giveWritten\",\n        \"CapdagCli.frozen\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (m : CapdagCli.Written),\\n  l.machine = some m →\\n    ∀ (s : CapdagCli.Stage) (a : CapdagCli.Answer) (x : Nat × CapdagCli.Value),\\n      x ∈ l.named ++ CapdagCli.frozen w m l → x ∈ (CapdagCli.giveWritten w l s a).named\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"7819af46e55c1bde0c29ae7e00feda25f7e5e4d15a28919627bc679c83737485\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1503,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1511,\n          \"column\": 54\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.give_option_progress\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.giveWritten\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (m : CapdagCli.Written),\\n  l.machine = some m →\\n    ∀ (j : Nat),\\n      j ∈ CapdagCli.openOptions w m l →\\n        ∀ (a : CapdagCli.Answer),\\n          CapdagCli.progress w m (CapdagCli.giveWritten w l (CapdagCli.Stage.option j) a) < CapdagCli.progress w m l\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"72762c91f67b418b142781477d727d94412a54c05b2aa33fd9436d5b13904727\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1261,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1285,\n          \"column\": 8\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.give_option_settles\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.giveWritten\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (m : CapdagCli.Written),\\n  l.machine = some m →\\n    ∀ (j : Nat) (a : CapdagCli.Answer),\\n      ¬j ∈ CapdagCli.openOptions w m (CapdagCli.giveWritten w l (CapdagCli.Stage.option j) a)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"6bdb20413605149726660ae9253e9ab438e27b73e5cef65846a19843f3488635\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1493,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1501,\n          \"column\": 21\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.give_path_progress\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.giveWritten\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (m : CapdagCli.Written),\\n  l.machine = some m →\\n    ∀ (p : Nat),\\n      CapdagCli.Positional.path p ∈ l.inputs →\\n        CapdagCli.only (CapdagCli.pathCandidates w m l p) = none →\\n          ∀ (a : CapdagCli.Answer),\\n            CapdagCli.progress w m (CapdagCli.giveWritten w l (CapdagCli.Stage.path p) a) < CapdagCli.progress w m l\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"773087fc474138e1f9f037e4289c6687fe157835379ff917f03953e29c96854a\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1193,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1207,\n          \"column\": 8\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.give_stdin_progress\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.giveWritten\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (m : CapdagCli.Written),\\n  l.machine = some m →\\n    CapdagCli.Positional.stdin ∈ l.inputs →\\n      CapdagCli.stdinBound w m l = [] →\\n        ∀ (a : CapdagCli.Answer),\\n          CapdagCli.progress w m (CapdagCli.giveWritten w l CapdagCli.Stage.stdin a) < CapdagCli.progress w m l\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"f5f20e3e00d37bc76cda242e0c5050407471e3a9d4a5ec32e4e083957ef6a4b3\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1209,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1223,\n          \"column\": 8\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.globalRefusal_first\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.globalRefusal\",\n        \"CapdagCli.cli\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Globals) (c : CapdagCli.Command) (r : CapdagCli.CliRefusal),\\n  CapdagCli.globalRefusal w g c.fetches c.readsFabric = some r →\\n    CapdagCli.cli w (CapdagCli.Invocation.command g c) = CapdagCli.CliVerdict.refused r\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"dc6c8f8947771deb6fa6fe98f9213cd77300beb97f342b7bb1625aba6edb7057\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 548,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 561,\n          \"column\": 18\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.help_command\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.cli\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (known : Bool),\\n  CapdagCli.cli w (CapdagCli.Invocation.helpCommand known) =\\n    if known = true then CapdagCli.CliVerdict.is CapdagCli.Verdict.help\\n    else CapdagCli.CliVerdict.refused CapdagCli.CliRefusal.noSuchCommand\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"d8f36b6c870e1f677b34a7118f0d628f74b0af6d829163e30c412ef8e2422739\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 356,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 361,\n          \"column\": 13\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.help_runs_nothing\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.cli\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (t : CapdagCli.HelpTopic),\\n  CapdagCli.cli w (CapdagCli.Invocation.helpFlag t) = CapdagCli.CliVerdict.is CapdagCli.Verdict.help\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"76b91a337da864e6bca0e531e28a4c6dc2582ed7ddcaf260a1b19493188d6094\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 261,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 266,\n          \"column\": 25\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.live_misfit_fails\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.writtenVerdictC\",\n        \"CapdagCli.RunLine.livesNamed\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (m : CapdagCli.Written) (l : CapdagCli.RunLine),\\n  w.resolves m.base = true →\\n    w.output ≠ CapdagCli.OutputDir.unwritable →\\n      ∀ (jr : Nat × Nat),\\n        jr ∈ l.livesNamed →\\n          (w.liveFit m.base jr.snd).contains jr.fst = false →\\n            ∃ s,\\n              CapdagCli.writtenVerdictC c w m l = CapdagCli.Verdict.extra s ∨\\n                CapdagCli.writtenVerdictC c w m l = CapdagCli.Verdict.nothing s\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"49ccd27731b8e85d97931ed5530911b1b58d7a918f79c6d9c71cdb6558ce56ca\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 703,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 720,\n          \"column\": 23\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.live_misfit_said\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.writtenVerdictC\",\n        \"CapdagCli.RunLine.livesNamed\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (m : CapdagCli.Written) (l : CapdagCli.RunLine),\\n  w.resolves m.base = true →\\n    w.output ≠ CapdagCli.OutputDir.unwritable →\\n      l.paths = [] →\\n        ∀ (j r : Nat),\\n          l.livesNamed = [(j, r)] →\\n            (w.liveFit m.base r).contains j = false →\\n              CapdagCli.writtenVerdictC c w m l = CapdagCli.Verdict.nothing (CapdagCli.Stage.live r)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"3c560feffd53809edbd1095c98ddb844cf5869da7e145c3bf915e13325ab48b4\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 722,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 734,\n          \"column\": 62\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.missing_unresolved_names_nothing\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.missingThing\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine) (m : CapdagCli.Written),\\n  l.machine = some m →\\n    w.resolves m.base = false →\\n      ∀ (r : CapdagCli.Refusal), CapdagCli.missingThing w o l = some r → r.namesOfMachine = false\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"b11b2ea6acdc15a3a18cca6af14014ab482a4027597d694f2489de450f2a5434\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 736,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 751,\n          \"column\": 23\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.nameCues_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.nameCues\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (near : Bool) (count : Nat),\\n  (CapdagCli.NameCue.near ∈ CapdagCli.nameCues near count ↔ near = true) ∧\\n    (CapdagCli.NameCue.onlyOne ∈ CapdagCli.nameCues near count ↔ count = 1)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"71d6f62f6ca503299c481bf905fac6889b5c21d5eccdee21a63cc254b0efb035\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 753,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 760,\n          \"column\": 55\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.named_refusals_carry_cues\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.command\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Globals) (nc : Bool) (cs : List CapdagCli.InfoCue) (meant near : Bool),\\n  g.fabrics.eraseDups.length ≤ 1 →\\n    g.offline = false →\\n      CapdagCli.command w g (CapdagCli.Command.info false nc cs) =\\n          CapdagCli.CliVerdict.refused (CapdagCli.CliRefusal.noSuchName cs) ∧\\n        CapdagCli.command w g (CapdagCli.Command.modelPull false meant) =\\n            CapdagCli.CliVerdict.refused (CapdagCli.CliRefusal.notAModelSpec meant) ∧\\n          CapdagCli.command w g (CapdagCli.Command.cartridgeRemove false meant) =\\n              CapdagCli.CliVerdict.refused (CapdagCli.CliRefusal.notInstalled meant) ∧\\n            CapdagCli.command w g (CapdagCli.Command.cartridgeInstall (CapdagCli.InstallTarget.unknown near)) =\\n                CapdagCli.CliVerdict.refused\\n                  (CapdagCli.CliRefusal.noSuchName (if near = true then [CapdagCli.InfoCue.near] else [])) ∧\\n              CapdagCli.command w g (CapdagCli.Command.modelRemove true meant false near) =\\n                CapdagCli.CliVerdict.refused (CapdagCli.CliRefusal.notOnMachine near)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"b1c57c34980852dd257a86afb7935e76320e02f974ebd22dad8cc127d3751afb\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 337,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 354,\n          \"column\": 25\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.nothing_chosen_prints_nothing\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.printsRerun\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (m : CapdagCli.Written),\\n  l.machine = some m → CapdagCli.openOptions w m l = [] → CapdagCli.printsRerun w l l = false\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"125e58615827ce57bd19e003ab8eb5ea5c09659db297edbdc119962d9c19f477\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 993,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1001,\n          \"column\": 27\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.nothing_named_is_usage\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.cli\",\n        \"CapdagCli.CliVerdict.exit\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Group),\\n  CapdagCli.cli w CapdagCli.Invocation.bare = CapdagCli.CliVerdict.is CapdagCli.Verdict.helpUsage ∧\\n    CapdagCli.cli w (CapdagCli.Invocation.group g) = CapdagCli.CliVerdict.is CapdagCli.Verdict.helpUsage ∧\\n      (CapdagCli.cli w CapdagCli.Invocation.bare).exit = some 2 ∧\\n        (CapdagCli.cli w (CapdagCli.Invocation.group g)).exit = some 2\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"4daf6338e437d9135e05a5d94e90813546a49e40d27a4502fcbe7b5e1e1ea2a9\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 367,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 373,\n          \"column\": 44\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.ofCandidates_cases\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.Choices.ofCandidates\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (all left : List Nat),\\n  (CapdagCli.Choices.ofCandidates all left = CapdagCli.Choices.none ↔ all = []) ∧\\n    (CapdagCli.Choices.ofCandidates all left = CapdagCli.Choices.taken ↔ all ≠ [] ∧ left = []) ∧\\n      (CapdagCli.Choices.ofCandidates all left = CapdagCli.Choices.one ↔ all ≠ [] ∧ left.length = 1)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"e1185045c669fa120e1b585528a9760b52c5c85ac03dbb982c29b6e7febc9730\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 56,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 69,\n          \"column\": 55\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.ofCount_one_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.Choices.ofCount\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (n : Nat), CapdagCli.Choices.ofCount n = CapdagCli.Choices.one ↔ n = 1\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"dcb7bb423284bcaff9dc8739c756347851798f13be771fedde325559d2ec5a93\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 48,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 54,\n          \"column\": 36\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.ofLine_is\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.ofLine\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (u v : CapdagCli.Verdict), CapdagCli.ofLine u = CapdagCli.CliVerdict.is v → u = v\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"5ffaa6efde88827a516cc77da2908ed091d8071678d8bb716d3d379eed057811\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 75,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 78,\n          \"column\": 46\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.offline_fetches_nothing\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.cli\",\n        \"CapdagCli.Command.fetches\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Globals) (c : CapdagCli.Command),\\n  g.fabrics.eraseDups.length ≤ 1 →\\n    g.offline = true →\\n      c.fetches = true →\\n        CapdagCli.cli w (CapdagCli.Invocation.command g c) = CapdagCli.CliVerdict.refused CapdagCli.CliRefusal.offline\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"060440971b4b5d3affdd9175de5cb544d0c370e4925437f024c95ef435879a7d\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 488,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 494,\n          \"column\": 37\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.offline_uncached_refused\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.cli\",\n        \"CapdagCli.Command.readsFabric\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Globals) (c : CapdagCli.Command),\\n  g.fabrics.eraseDups.length ≤ 1 →\\n    g.offline = true →\\n      c.fetches = false →\\n        c.readsFabric = true →\\n          w.fabricCached = false →\\n            CapdagCli.cli w (CapdagCli.Invocation.command g c) =\\n              CapdagCli.CliVerdict.refused CapdagCli.CliRefusal.fabricNotCached\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"a53793523a7af38c9235f3393440eb1dc5b079c8e224feb436e284aa64a56b24\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 496,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 503,\n          \"column\": 51\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.openOptions_closed\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.openOptions\",\n        \"CapdagCli.argsFor\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (m : CapdagCli.Written) (l : CapdagCli.RunLine),\\n  CapdagCli.openOptions w m\\n      { machine := l.machine, inputs := l.inputs, named := l.named, args := l.args ++ CapdagCli.argsFor w m l,\\n        targets := l.targets, hasFrom := l.hasFrom, hasSelector := l.hasSelector, selectorReads := l.selectorReads } =\\n    []\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"d54afba342ca31ae464e033131da5523f804793c5081f772719ab464ce29f441\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 847,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 863,\n          \"column\": 15\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.pathCandidates_fit\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.pathCandidates\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (m : CapdagCli.Written) (l : CapdagCli.RunLine) (p j : Nat),\\n  j ∈ CapdagCli.pathCandidates w m l p → j ∈ w.fit m.base p ∧ ¬j ∈ l.liveNamed\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"ad491eb8a6a7f14856ad6d8a3dbfdaab030189b6e27974534d2b7b283271fe7c\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1122,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1128,\n          \"column\": 34\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.reachableFor_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.reachableFor\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (stderrTerminal stdinTerminal controllingTerminal stdinIsData : Bool),\\n  CapdagCli.reachableFor stderrTerminal stdinTerminal controllingTerminal stdinIsData = true ↔\\n    stderrTerminal = true ∧ (stdinTerminal = true ∨ controllingTerminal = true ∧ stdinIsData = true)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"5beed405824cdaa5c347c3167afe7852ed4dc9cbc2043532565fe4def6d4557a\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 13,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 21,\n          \"column\": 24\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.readArgs_machine_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.readArgs\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (separated : Bool) (a : CapdagCli.Arg) (rest : List CapdagCli.Arg),\\n  (CapdagCli.readArgs separated (a :: rest)).fst.isSome = (a.spelling.isMachine && !separated)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"5d376d7a42eaae61af204adccaed88bcb2a6eab7c48cf608a946aa790f7ec663\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 807,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 814,\n          \"column\": 62\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.readArgs_separated\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.readArgs\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (args : List CapdagCli.Arg), CapdagCli.readArgs true args = (none, List.map CapdagCli.Arg.input args)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"13d56d45242c3ea372f9548bfd34facfa40079417e3865bd927ccb3279dc9a0e\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 816,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 820,\n          \"column\": 33\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.refusal_first\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.refusal\",\n        \"CapdagCli.refusals\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (l : CapdagCli.RunLine), CapdagCli.refusal l = (CapdagCli.refusals l).head?\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"3a8235799cf857e7e33c5aa1afd04e92240f24e50a06d6c3f72080a4be1bd5dc\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 175,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 178,\n          \"column\": 76\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.refusal_says\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.Refusal.says\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (r : CapdagCli.Refusal), r.says ≠ \\\"\\\"\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"7237b93f275db29bd67288a60f2e37f2262491b82f76770818e5db36580fb12a\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 226,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 229,\n          \"column\": 34\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.refusals_nil_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.refusals\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (l : CapdagCli.RunLine),\\n  CapdagCli.refusals l = [] ↔\\n    (l.machine.isSome = true ∨ l.inputs ≠ [] ∨ l.named ≠ []) ∧\\n      (l.machine.isSome = true → l.targets = 0 ∧ l.hasFrom = false ∧ l.positionalLives = []) ∧\\n        (l.hasFrom = true → l.stdinCount ≠ 0) ∧\\n          l.stdinCount ≤ 1 ∧\\n            (l.machine.isNone = true → l.named = [] ∧ l.args = []) ∧\\n              l.liveSharesInput = false ∧ (l.hasSelector = true → l.lives.length = 1 ∧ l.selectorReads = true)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"937365d93ecbc9104fd9c487ce9b78ea8188b6543910d79169d85918d945229c\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 199,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 224,\n          \"column\": 83\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.rerun_asks_nothing\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.rerun\",\n        \"CapdagCli.resolve\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine) (t : CapdagCli.Terminal),\\n  CapdagCli.resolve w o l = CapdagCli.Verdict.runs →\\n    CapdagCli.resolve (w.at t) o (CapdagCli.rerun w l) = CapdagCli.Verdict.runs\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"f9133b6575819f070a48c219c7c8b34fafac0267912a3e98c423694ca15b3898\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 951,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 969,\n          \"column\": 104\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.rerun_rerun\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.rerun\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine), CapdagCli.rerun w (CapdagCli.rerun w l) = CapdagCli.rerun w l\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"ec4fe7c48caa515ad3d934cedc25547d35b67f5de81307bc7d02ad00757f1041\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 977,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 991,\n          \"column\": 22\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.rerun_written\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.rerun\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine), (CapdagCli.rerun w l).machine.isSome = true\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"c329572c3bb5a6f491ef980e23d3dfacbb9f217b0c159dacc0d2bc6cde576b37\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 971,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 975,\n          \"column\": 53\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.resolveC_at\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.resolveC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (a b : Bool) (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine),\\n  CapdagCli.resolveC b w o l = CapdagCli.Verdict.at b (CapdagCli.resolveC a w o l)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"a9d5a6261445a6a7f737351199838434825c3e4349e20049b7e0d53ad4d9d5ff\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 249,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 278,\n          \"column\": 57\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.resolveC_bracketless\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.resolveC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine) (p : Nat),\\n  CapdagCli.bracketless w l = some p →\\n    CapdagCli.resolveC c w o l = CapdagCli.Verdict.refused (CapdagCli.Refusal.bracketless p)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"dd242bb735d339245b1e9563bddf7ddc555db0df78d2d1519c567b4b6d625eee\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 418,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 423,\n          \"column\": 21\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.resolveC_bracketless_only\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.resolveC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine) (p : Nat),\\n  CapdagCli.resolveC c w o l = CapdagCli.Verdict.refused (CapdagCli.Refusal.bracketless p) →\\n    l.machine = none ∧ p ∈ l.paths ∧ w.fileThere p = false ∧ w.fileIsNotation p = true\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"e2a52ab3a1409f9b1ac956b750ddafb7ad557c1c8c4927ca51192224059878c2\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 450,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 507,\n          \"column\": 62\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.resolveC_cases\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.resolveC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine),\\n  have v := CapdagCli.resolveC c w o l;\\n  (∃ r, v = CapdagCli.Verdict.refused r) ∨\\n    v = CapdagCli.Verdict.unresolved ∨\\n      v = CapdagCli.Verdict.outputUnwritable ∨\\n        v = CapdagCli.Verdict.runs ∨\\n          (∃ s, v = CapdagCli.Verdict.asks s ∧ c = true) ∨\\n            (∃ s, v = CapdagCli.Verdict.names s ∧ c = false) ∨\\n              (∃ s, v = CapdagCli.Verdict.extra s) ∨ ∃ s, v = CapdagCli.Verdict.nothing s\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"3f44315759b62607dcbf92b14236f364c15fbaee0f230387030c1f774a06f50d\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 329,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 379,\n          \"column\": 36\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.resolveC_fits\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.resolveC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (rw : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine),\\n  CapdagCli.Fits w (CapdagCli.resolveC w.canAsk rw o l)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"73fb7f51fc8cfa23005a601a76e844af0e33995d94a3922b24b61c64ffe1c6e3\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 45,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 58,\n          \"column\": 35\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.resolve_at\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.resolve\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (t : CapdagCli.Terminal) (o : Bool) (l : CapdagCli.RunLine),\\n  CapdagCli.resolve (w.at t) o l = CapdagCli.Verdict.at t.canAsk (CapdagCli.resolve w o l)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"f326287d73aec9c55f4e9f3cf2f86fd53c277b4c4e46b941db32aed018ccb843\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 283,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 289,\n          \"column\": 51\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.resolve_from_no_source\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.resolve\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine),\\n  CapdagCli.bracketless w l = none →\\n    CapdagCli.refusal l = none →\\n      w.typesKnown = true →\\n        l.hasFrom = true →\\n          w.fromSource = false → CapdagCli.resolve w o l = CapdagCli.Verdict.refused CapdagCli.Refusal.fromNoSource\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"3f3e127a5739550403dded98564db4248c3a279013cb72c4e5d443cbf6148405\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 189,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 196,\n          \"column\": 60\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.resolve_refused\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.resolve\",\n        \"CapdagCli.diagnose\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine) (r : CapdagCli.Refusal),\\n  CapdagCli.bracketless w l = none →\\n    CapdagCli.refusal l = some r → CapdagCli.resolve w o l = CapdagCli.Verdict.refused (CapdagCli.diagnose w l r)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"cc3b640040bad809ee7d591e459ac2a84a9371ab41e22b1976cff1dde8d939d2\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 180,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 187,\n          \"column\": 34\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.resolve_runs_any_terminal\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.resolve\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (t : CapdagCli.Terminal) (o : Bool) (l : CapdagCli.RunLine),\\n  CapdagCli.resolve (w.at t) o l = CapdagCli.Verdict.runs ↔ CapdagCli.resolve w o l = CapdagCli.Verdict.runs\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"c1ed0984d074c1d948a154a4d07d16f956978765779c6fd65c61352213f4cdea\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 291,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 296,\n          \"column\": 63\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.runs_bound_by_name\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.freeze\",\n        \"CapdagCli.RunLine.written\",\n        \"CapdagCli.resolveC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine),\\n  CapdagCli.resolveC c w o l = CapdagCli.Verdict.runs → (CapdagCli.freeze w (CapdagCli.RunLine.written w l)).inputs = []\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"69a984e5907843f10a18f7f4879b9745bb9376b3ab0c61a61760d2ff74f74a76\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1183,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1191,\n          \"column\": 58\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.runs_only_run\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.cli\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (inv : CapdagCli.Invocation),\\n  CapdagCli.cli w inv = CapdagCli.CliVerdict.is CapdagCli.Verdict.runs →\\n    ∃ g l pf rw, inv = CapdagCli.Invocation.command g (CapdagCli.Command.run l pf CapdagCli.RunMode.run rw)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"2afc9e13f819d6a3911b3950234f6e1cdb2bcc9d0be05010a019a14b8bcc283f\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 469,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 486,\n          \"column\": 31\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.setting_named_refusals\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.cli\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Globals) (valid : Bool),\\n  CapdagCli.globalRefusal w g false true = none →\\n    CapdagCli.cli w (CapdagCli.Invocation.command g (CapdagCli.Command.settingSet CapdagCli.Choices.none valid)) =\\n        CapdagCli.CliVerdict.refused CapdagCli.CliRefusal.noSuchSetting ∧\\n      CapdagCli.cli w (CapdagCli.Invocation.command g (CapdagCli.Command.settingSet CapdagCli.Choices.many valid)) =\\n          CapdagCli.CliVerdict.refused CapdagCli.CliRefusal.severalSettings ∧\\n        CapdagCli.cli w (CapdagCli.Invocation.command g (CapdagCli.Command.settingSet CapdagCli.Choices.one false)) =\\n            CapdagCli.CliVerdict.refused CapdagCli.CliRefusal.notASettingValue ∧\\n          CapdagCli.cli w (CapdagCli.Invocation.command g (CapdagCli.Command.settingUnset CapdagCli.Choices.none)) =\\n              CapdagCli.CliVerdict.refused CapdagCli.CliRefusal.noSuchSetting ∧\\n            CapdagCli.cli w (CapdagCli.Invocation.command g (CapdagCli.Command.settingUnset CapdagCli.Choices.many)) =\\n                CapdagCli.CliVerdict.refused CapdagCli.CliRefusal.severalSettings ∧\\n              CapdagCli.cli w (CapdagCli.Invocation.command g (CapdagCli.Command.settingUnset CapdagCli.Choices.one)) =\\n                CapdagCli.CliVerdict.is CapdagCli.Verdict.answers\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"5db588a39787060adce7831cb68c7f620c5bb3d4dcb58974b0f867d79b27485d\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 528,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 540,\n          \"column\": 82\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.setting_set_answers_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.cli\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Globals) (found : CapdagCli.Choices) (valid : Bool),\\n  CapdagCli.globalRefusal w g false true = none →\\n    (CapdagCli.cli w (CapdagCli.Invocation.command g (CapdagCli.Command.settingSet found valid)) =\\n        CapdagCli.CliVerdict.is CapdagCli.Verdict.answers ↔\\n      found = CapdagCli.Choices.one ∧ valid = true)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"cbf515a2ed625ce563ce191cf56d4c88153da9dc66517224cd0d6237a6dfa654\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 516,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 526,\n          \"column\": 84\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.settle_ambiguous\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.settle\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (canAsk : Bool) (c : CapdagCli.Choices),\\n  c = CapdagCli.Choices.many ∨ c = CapdagCli.Choices.free →\\n    CapdagCli.settle false canAsk c = if canAsk = true then CapdagCli.Settled.ask else CapdagCli.Settled.name\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"9c550dba6f2c312854cfb9e650a893210718b1907d702d6a0b4d66651d021326\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 30,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 36,\n          \"column\": 55\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.settle_fails_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.settle\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (said canAsk : Bool) (c : CapdagCli.Choices),\\n  (CapdagCli.settle said canAsk c).fails = true ↔\\n    said = false ∧ (c = CapdagCli.Choices.none ∨ c = CapdagCli.Choices.taken)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"29601e54940fba4d8021eb6f6bdf8d2d2d8dbaa90eb020d345cb65d504a8adcf\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 23,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 28,\n          \"column\": 75\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.settle_none\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.settle\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (canAsk : Bool), CapdagCli.settle false canAsk CapdagCli.Choices.none = CapdagCli.Settled.nothing\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"718f91605a0bb73543ed0c013dca98d17ca46fa701f07671457e3f5a23e27107\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 43,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 46,\n          \"column\": 23\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.settle_ok_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.settle\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (said canAsk : Bool) (c : CapdagCli.Choices),\\n  (CapdagCli.settle said canAsk c).ok = true ↔ said = true ∨ c = CapdagCli.Choices.one\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"da914ebb3418c7b1eb02d46c50dd64e1eda982feef2b5b379fe7624015645fa5\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 17,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 21,\n          \"column\": 72\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.settle_said\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.settle\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (canAsk : Bool) (c : CapdagCli.Choices), CapdagCli.settle true canAsk c = CapdagCli.Settled.given\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"cd403cbaf0f508250c97aca78e39c5ab0d42f5c0bfff8b57ed47468d078282f6\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 12,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 15,\n          \"column\": 16\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.settle_taken\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.settle\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (canAsk : Bool), CapdagCli.settle false canAsk CapdagCli.Choices.taken = CapdagCli.Settled.extra\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"1b39127cf474fe3dbfa415c0dfd429ba57a209dda98b659d01b63ae7f749e1f7\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 38,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 41,\n          \"column\": 23\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.showing_missing\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.showing\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (mw : CapdagCli.World) (m : CapdagCli.Written) (t : CapdagCli.CliVerdict),\\n  m.inline = false →\\n    mw.machineFile m.base = false →\\n      CapdagCli.showing mw m t =\\n        CapdagCli.CliVerdict.refused\\n          (CapdagCli.CliRefusal.line\\n            (if mw.machineIsNotation m.base = true then CapdagCli.Refusal.bracketlessMachine\\n            else\\n              if mw.machineNear m.base = true then CapdagCli.Refusal.nearMachine else CapdagCli.Refusal.noSuchMachine))\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"2792ed4c9b8d89b9e86c667d41cb55de71b9aabee9b239713abf1fe20bd954b1\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 298,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 308,\n          \"column\": 57\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.stdinCandidates_open\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.stdinCandidates\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (m : CapdagCli.Written) (l : CapdagCli.RunLine) (j : Nat),\\n  j ∈ CapdagCli.stdinCandidates w m l →\\n    j < w.inputs m.base ∧ ¬j ∈ l.namedInputs ∧ ∀ (p : Nat), p ∈ l.paths → ¬j ∈ w.fit m.base p\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"b56782894a9d639855201c061b33f6b3e4ef767b176913174091b1f85e85f1d1\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1130,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1138,\n          \"column\": 67\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.stopOf_at\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.settle\",\n        \"CapdagCli.stopOf\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (s : CapdagCli.Stage) (said a b : Bool) (c : CapdagCli.Choices),\\n  CapdagCli.stopOf s (CapdagCli.settle said b c) =\\n    Option.map (CapdagCli.Verdict.at b) (CapdagCli.stopOf s (CapdagCli.settle said a c))\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"b6666d88c97b9824718f5309d773b2d56a4bf78c03e1d0400be9d02054e0c76e\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 80,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 85,\n          \"column\": 57\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.two_fabrics_refused\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.cli\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Globals) (c : CapdagCli.Command),\\n  g.fabrics.eraseDups.length > 1 →\\n    CapdagCli.cli w (CapdagCli.Invocation.command g c) = CapdagCli.CliVerdict.refused CapdagCli.CliRefusal.twoFabrics\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"de0e4633f1ab1dce075a8addcde016ba5e04a04326539fb677b5ccba9b833869\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 542,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 546,\n          \"column\": 27\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.version_shown\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.cli\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld),\\n  CapdagCli.cli w CapdagCli.Invocation.version = CapdagCli.CliVerdict.is CapdagCli.Verdict.version\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"6bb3423184ba10a4e8ed5713b231306e1946e97cb900e05d25ab56bd5ae8b192\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 363,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 365,\n          \"column\": 76\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.writtenVerdictC_at\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.writtenVerdictC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (a b : Bool) (w : CapdagCli.World) (m : CapdagCli.Written) (l : CapdagCli.RunLine),\\n  CapdagCli.writtenVerdictC b w m l = CapdagCli.Verdict.at b (CapdagCli.writtenVerdictC a w m l)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"a9abc162dbde7a86ac98b03ec86a3b0c59ad16c3d928c12375469308c09af6c2\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 233,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 247,\n          \"column\": 26\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.writtenVerdictC_cases\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.writtenVerdictC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (m : CapdagCli.Written) (l : CapdagCli.RunLine),\\n  have v := CapdagCli.writtenVerdictC c w m l;\\n  v = CapdagCli.Verdict.unresolved ∨\\n    v = CapdagCli.Verdict.outputUnwritable ∨\\n      v = CapdagCli.Verdict.runs ∨\\n        (∃ s, v = CapdagCli.Verdict.asks s ∧ c = true) ∨\\n          (∃ s, v = CapdagCli.Verdict.names s ∧ c = false) ∨\\n            (∃ s, v = CapdagCli.Verdict.extra s) ∨ ∃ s, v = CapdagCli.Verdict.nothing s\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"4417bafc28d20745a7b99fe0376eb786945b273492dc0de605c2d8bae1790623\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 300,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 327,\n          \"column\": 17\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.writtenVerdictC_runs_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.writtenVerdictC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (m : CapdagCli.Written) (l : CapdagCli.RunLine),\\n  CapdagCli.writtenVerdictC c w m l = CapdagCli.Verdict.runs ↔\\n    w.resolves m.base = true ∧\\n      w.output ≠ CapdagCli.OutputDir.unwritable ∧\\n        CapdagCli.firstFailure c (CapdagCli.fixedStages w m l) = none ∧\\n          CapdagCli.firstStop c (CapdagCli.machineStages w m l) = none\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"bfdd730ed3f44c749390f0b677f1790630a3b276cae348b16b2a29a064a25c11\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 633,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 655,\n          \"column\": 19\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.written_answer_progress\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.giveWritten\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (m : CapdagCli.Written) (l : CapdagCli.RunLine),\\n  l.machine = some m →\\n    ∀ (s : CapdagCli.Stage),\\n      CapdagCli.writtenVerdictC c w m l = CapdagCli.Verdict.asks s →\\n        s ≠ CapdagCli.Stage.provider →\\n          ∀ (a : CapdagCli.Answer), CapdagCli.progress w m (CapdagCli.giveWritten w l s a) < CapdagCli.progress w m l\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"cb6d1cb3d4a0277580a5a6c6000422a53be9d35fd38f90996f53488c125e9251\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1351,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1364,\n          \"column\": 46\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.written_asked\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.writtenVerdictC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (m : CapdagCli.Written) (l : CapdagCli.RunLine) (s : CapdagCli.Stage),\\n  CapdagCli.writtenVerdictC c w m l = CapdagCli.Verdict.asks s → CapdagCli.Asked w m l s\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"7177f87a6967cb05a6e535933aa46abf5721c8049bd6bc3e4fe76fd405b84471\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1319,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1349,\n          \"column\": 14\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.written_runs_lives_fit\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.writtenVerdictC\",\n        \"CapdagCli.RunLine.livesNamed\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (m : CapdagCli.Written) (l : CapdagCli.RunLine),\\n  CapdagCli.writtenVerdictC c w m l = CapdagCli.Verdict.runs →\\n    ∀ (jr : Nat × Nat), jr ∈ l.livesNamed → (w.liveFit m.base jr.snd).contains jr.fst = true\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"65a9b9bf30d072ecaf205d0ba3e636204d6824502a9175590b9a53544bdce960\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 689,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 701,\n          \"column\": 8\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.written_runs_settled\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.writtenVerdictC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (m : CapdagCli.Written) (l : CapdagCli.RunLine),\\n  CapdagCli.writtenVerdictC c w m l = CapdagCli.Verdict.runs →\\n    ∀ (e : CapdagCli.Entry), e ∈ CapdagCli.machineStages w m l → e.snd.fst = true ∨ e.snd.snd = CapdagCli.Choices.one\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"b2d1f2eea42a9cc3ffe01fc99eafd4de217fadfa0af9144fc9848b17fb617c7c\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 657,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 665,\n          \"column\": 71\n        }\n      }\n    }\n  ],\n  \"roles\": [],\n  \"exports\": [\n    {\n      \"name\": \"CapdagCli.Choices.ofCandidates\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_nat_add\",\n          \"lean_nat_dec_eq\",\n          \"lean_nat_sub\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.ofCandidates_cases\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 134,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 139,\n          \"column\": 35\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.Choices.ofCount\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_nat_dec_eq\",\n          \"lean_nat_sub\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.ofCount_one_iff\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 128,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 132,\n          \"column\": 19\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.CliRefusal.says\",\n      \"module\": \"CapdagCli.Cli\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.cli_refusal_says\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Cli.lean\",\n        \"start\": {\n          \"line\": 310,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 346,\n          \"column\": 22\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.CliVerdict.exit\",\n      \"module\": \"CapdagCli.Cli\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.cli_exit_usage_iff\",\n        \"CapdagCli.nothing_named_is_usage\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Cli.lean\",\n        \"start\": {\n          \"line\": 531,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 534,\n          \"column\": 20\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.Command.fetches\",\n      \"module\": \"CapdagCli.Cli\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.offline_fetches_nothing\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Cli.lean\",\n        \"start\": {\n          \"line\": 384,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 392,\n          \"column\": 15\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.Command.readsFabric\",\n      \"module\": \"CapdagCli.Cli\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.offline_uncached_refused\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Cli.lean\",\n        \"start\": {\n          \"line\": 394,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 407,\n          \"column\": 15\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.Refusal.says\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.refusal_says\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 529,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 560,\n          \"column\": 97\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.RunLine.written\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.runs_bound_by_name\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 1019,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1025,\n          \"column\": 28\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.Terminal.canAsk\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.canAsk_iff\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 107,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 109,\n          \"column\": 59\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.Verdict.exit\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.exit_declined\",\n        \"CapdagCli.exit_usage_iff\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 949,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 971,\n          \"column\": 19\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.cli\",\n      \"module\": \"CapdagCli.Cli\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_array_push\",\n          \"lean_array_to_list\",\n          \"lean_mk_empty_array_with_capacity\",\n          \"lean_nat_add\",\n          \"lean_nat_dec_eq\",\n          \"lean_nat_dec_le\",\n          \"lean_nat_dec_lt\",\n          \"lean_nat_sub\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.cli_fits\",\n        \"CapdagCli.globalRefusal_first\",\n        \"CapdagCli.help_command\",\n        \"CapdagCli.help_runs_nothing\",\n        \"CapdagCli.nothing_named_is_usage\",\n        \"CapdagCli.offline_fetches_nothing\",\n        \"CapdagCli.offline_uncached_refused\",\n        \"CapdagCli.runs_only_run\",\n        \"CapdagCli.setting_named_refusals\",\n        \"CapdagCli.setting_set_answers_iff\",\n        \"CapdagCli.two_fabrics_refused\",\n        \"CapdagCli.version_shown\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Cli.lean\",\n        \"start\": {\n          \"line\": 510,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 529,\n          \"column\": 34\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.commandAliases\",\n      \"module\": \"CapdagCli.Cli\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.commandTable_well_named\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Cli.lean\",\n        \"start\": {\n          \"line\": 577,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 578,\n          \"column\": 75\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.commandTable\",\n      \"module\": \"CapdagCli.Cli\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.commandTable_well_named\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Cli.lean\",\n        \"start\": {\n          \"line\": 541,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 571,\n          \"column\": 2\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.decide_\",\n      \"module\": \"CapdagCli.Cli\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.decide_cases\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Cli.lean\",\n        \"start\": {\n          \"line\": 362,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 371,\n          \"column\": 33\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.firstStop\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.firstStop_at\",\n        \"CapdagCli.firstStop_none_iff\",\n        \"CapdagCli.firstStop_some\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 837,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 843,\n          \"column\": 38\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.freeze\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_array_push\",\n          \"lean_array_to_list\",\n          \"lean_mk_empty_array_with_capacity\",\n          \"lean_nat_dec_eq\",\n          \"lean_nat_sub\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.freeze_progress\",\n        \"CapdagCli.runs_bound_by_name\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 1011,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1017,\n          \"column\": 98\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.give\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_array_push\",\n          \"lean_array_to_list\",\n          \"lean_mk_empty_array_with_capacity\",\n          \"lean_nat_dec_eq\",\n          \"lean_nat_sub\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.answers_end\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 1041,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1063,\n          \"column\": 59\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.globalFlags\",\n      \"module\": \"CapdagCli.Cli\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.commandTable_well_named\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Cli.lean\",\n        \"start\": {\n          \"line\": 580,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 582,\n          \"column\": 110\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.globalRefusal\",\n      \"module\": \"CapdagCli.Cli\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_nat_add\",\n          \"lean_nat_dec_eq\",\n          \"lean_nat_dec_lt\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.globalRefusal_first\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Cli.lean\",\n        \"start\": {\n          \"line\": 414,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 421,\n          \"column\": 12\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.hiddenCommands\",\n      \"module\": \"CapdagCli.Cli\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.commandTable_well_named\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Cli.lean\",\n        \"start\": {\n          \"line\": 573,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 575,\n          \"column\": 119\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.ofLine\",\n      \"module\": \"CapdagCli.Cli\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.ofLine_is\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Cli.lean\",\n        \"start\": {\n          \"line\": 357,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 360,\n          \"column\": 15\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.pathCandidates\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_array_push\",\n          \"lean_array_to_list\",\n          \"lean_mk_empty_array_with_capacity\",\n          \"lean_nat_dec_eq\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.pathCandidates_fit\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 737,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 741,\n          \"column\": 59\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.printsRerun\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_nat_dec_eq\",\n          \"lean_nat_sub\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.nothing_chosen_prints_nothing\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 1081,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1084,\n          \"column\": 85\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.reachableFor\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.reachableFor_iff\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 86,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 91,\n          \"column\": 76\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.readArgs\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_nat_dec_eq\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.readArgs_machine_iff\",\n        \"CapdagCli.readArgs_separated\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 299,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 309,\n          \"column\": 45\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.refusal\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_array_push\",\n          \"lean_array_to_list\",\n          \"lean_mk_empty_array_with_capacity\",\n          \"lean_nat_add\",\n          \"lean_nat_dec_eq\",\n          \"lean_nat_dec_lt\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.refusal_first\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 628,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 629,\n          \"column\": 65\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.refusals\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_array_push\",\n          \"lean_array_to_list\",\n          \"lean_mk_empty_array_with_capacity\",\n          \"lean_nat_add\",\n          \"lean_nat_dec_eq\",\n          \"lean_nat_dec_lt\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.refusal_first\",\n        \"CapdagCli.refusals_nil_iff\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 612,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 626,\n          \"column\": 75\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.rerun\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_nat_dec_eq\",\n          \"lean_nat_sub\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.rerun_asks_nothing\",\n        \"CapdagCli.rerun_rerun\",\n        \"CapdagCli.rerun_written\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 1070,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1079,\n          \"column\": 69\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.resolve\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_array_push\",\n          \"lean_array_to_list\",\n          \"lean_mk_empty_array_with_capacity\",\n          \"lean_nat_add\",\n          \"lean_nat_dec_eq\",\n          \"lean_nat_dec_le\",\n          \"lean_nat_dec_lt\",\n          \"lean_nat_sub\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.rerun_asks_nothing\",\n        \"CapdagCli.resolve_at\",\n        \"CapdagCli.resolve_from_no_source\",\n        \"CapdagCli.resolve_refused\",\n        \"CapdagCli.resolve_runs_any_terminal\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 926,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 927,\n          \"column\": 98\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.settle\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.settle_ambiguous\",\n        \"CapdagCli.settle_fails_iff\",\n        \"CapdagCli.settle_none\",\n        \"CapdagCli.settle_ok_iff\",\n        \"CapdagCli.settle_said\",\n        \"CapdagCli.settle_taken\",\n        \"CapdagCli.stopOf_at\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 158,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 167,\n          \"column\": 23\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.shortFlags\",\n      \"module\": \"CapdagCli.Cli\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.commandTable_well_named\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Cli.lean\",\n        \"start\": {\n          \"line\": 584,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 586,\n          \"column\": 102\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.stdinCandidates\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_array_push\",\n          \"lean_array_to_list\",\n          \"lean_mk_empty_array_with_capacity\",\n          \"lean_nat_dec_eq\",\n          \"lean_nat_sub\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.stdinCandidates_open\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 747,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 750,\n          \"column\": 85\n        }\n      }\n    }\n  ]\n}\n";
+    pub const ASSURANCE_JSON: &str = "{\n  \"schema_version\": 1,\n  \"program\": \"capdagCliFormal\",\n  \"provenance\": {\n    \"lean_version\": \"4.35.0\",\n    \"lean_githash\": \"eb6cafb7290e8bd5f2937522d8d804f58f02bafc\",\n    \"lungo_version\": \"1.138.192\",\n    \"bir_version\": 3,\n    \"runtime_abi\": 3\n  },\n  \"library\": {\n    \"package\": \"lungo\",\n    \"schema_version\": 1\n  },\n  \"specifications\": [],\n  \"facilities\": [],\n  \"assumptions\": [],\n  \"claims\": [\n    {\n      \"name\": \"CapdagCli.answers_end\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.give\",\n        \"CapdagCli.resolveC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine) (s : CapdagCli.Stage),\\n  CapdagCli.resolveC c w o l = CapdagCli.Verdict.asks s →\\n    s ≠ CapdagCli.Stage.provider →\\n      ∀ (a : CapdagCli.Answer),\\n        Prod.Lex (fun x1 x2 => x1 < x2) (fun x1 x2 => x1 < x2) (CapdagCli.openness w (CapdagCli.give w l s a))\\n          (CapdagCli.openness w l)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"f0e14298143aad16c89d5a748a6caa3129a8e251123ffc80a2faa3f422b52e99\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1393,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1484,\n          \"column\": 57\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.arrange_first_ne_nil\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.arrange\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (one : Bool) (ways : List CapdagCli.Way),\\n  List.filter (fun x => x.snd.hosted) (CapdagCli.numbered 0 ways) ≠ [] → (CapdagCli.arrange one ways).first ≠ []\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"90d171fea4c912463b8a9af20a1aabc10568806c9e5fb887438d333b9c419237\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Ways.lean\",\n        \"start\": {\n          \"line\": 62,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 67,\n          \"column\": 24\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.arrange_more_not_first\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.arrange\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (one : Bool) (ways : List CapdagCli.Way) (i : Nat),\\n  i ∈ (CapdagCli.arrange one ways).more → ¬i ∈ (CapdagCli.arrange one ways).first\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"e0ba3fcc4e260059a7394ad164e68ae19bccdda9b6abdbe032f22d3da5642b9b\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Ways.lean\",\n        \"start\": {\n          \"line\": 85,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 90,\n          \"column\": 18\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.arrange_offered_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.arrange\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (one : Bool) (ways : List CapdagCli.Way) (i : Nat),\\n  i ∈ (CapdagCli.arrange one ways).first ∨ i ∈ (CapdagCli.arrange one ways).more ↔\\n    ∃ w, (i, w) ∈ CapdagCli.numbered 0 ways ∧ w.hosted = true\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"0480b877ebd62cda95a7f66adb722a1d04b4160fa583d55071d1ce1f564b53d2\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Ways.lean\",\n        \"start\": {\n          \"line\": 69,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 83,\n          \"column\": 77\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.bracketless_none_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.bracketless\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine),\\n  CapdagCli.bracketless w l = none ↔\\n    l.machine.isSome = true ∨ ∀ (p : Nat), p ∈ l.paths → w.fileThere p = true ∨ w.fileIsNotation p = false\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"88ffafde521e245ce5aa9ed0abf7b142fdb55ef1fa0e86ab275f122ee4200f30\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 399,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 416,\n          \"column\": 47\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.bracketless_some\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.bracketless\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (p : Nat),\\n  CapdagCli.bracketless w l = some p →\\n    l.machine = none ∧ p ∈ l.paths ∧ w.fileThere p = false ∧ w.fileIsNotation p = true\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"4b15e3de4d67ac980cf4d35edb14a1ed7ace2cc49193f7d40c4f5f944323cf1b\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 383,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 397,\n          \"column\": 39\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.canAsk_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.Terminal.canAsk\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (t : CapdagCli.Terminal),\\n  t.canAsk = true ↔ t.reachable = true ∧ t.noInput = false ∧ t.json = false ∧ t.ci = false ∧ t.dumb = false\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"47d32559d005f6adb98bac8092dc41b28f46fe3f66188405a74f6922921fc05a\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 23,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 29,\n          \"column\": 103\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.cli_exit_usage_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.CliVerdict.exit\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (v : CapdagCli.CliVerdict),\\n  v.exit = some 2 ↔ (∃ r, v = CapdagCli.CliVerdict.refused r) ∨ ∃ u, v = CapdagCli.CliVerdict.is u ∧ u.exit = some 2\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"df58bc13571f3c0e906f64f8b89d10c7a37652822546d1c398c014085670807e\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 628,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 633,\n          \"column\": 37\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.cli_fits\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.cli\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (inv : CapdagCli.Invocation) (v : CapdagCli.Verdict),\\n  CapdagCli.cli w inv = CapdagCli.CliVerdict.is v → CapdagCli.Fits w v\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"025e4d30c4afa194878eb7da2d6710951dc341fb8c6dbfab492a78d497e1ac95\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 283,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 301,\n          \"column\": 48\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.cli_refusal_says\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.CliRefusal.says\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (r : CapdagCli.CliRefusal), r.says ≠ \\\"\\\"\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"6749a40bafb9df126fbb8f01dc937f2e8eae31dd1a3e48a6b19b60ab6b851827\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 635,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 640,\n          \"column\": 32\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.commandTable_well_named\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.commandTable\",\n        \"CapdagCli.globalFlags\",\n        \"CapdagCli.hiddenCommands\",\n        \"CapdagCli.commandAliases\",\n        \"CapdagCli.shortFlags\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"(List.map (fun x => x.fst) CapdagCli.commandTable).Nodup ∧\\n  CapdagCli.globalFlags.Nodup ∧\\n    (CapdagCli.commandTable.all fun x =>\\n          match x with\\n          | (fst, flags) => decide flags.Nodup && flags.all fun f => !CapdagCli.globalFlags.contains f) =\\n        true ∧\\n      (CapdagCli.hiddenCommands.all fun c => (List.map (fun x => x.fst) CapdagCli.commandTable).contains c) = true ∧\\n        (CapdagCli.commandAliases.all fun x =>\\n              match x with\\n              | (fst, c) => (List.map (fun x => x.fst) CapdagCli.commandTable).contains c) =\\n            true ∧\\n          (CapdagCli.shortFlags.all fun x =>\\n              match x with\\n              | (fst, long) =>\\n                CapdagCli.globalFlags.contains long ||\\n                  CapdagCli.commandTable.any fun x =>\\n                    match x with\\n                    | (fst, flags) => flags.contains long) =\\n            true\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"0ff6d835958aa552d62f53f793db62c7c683a04544ecd2a6bcb5137e0520d555\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 644,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 655,\n          \"column\": 9\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.command_fits\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.command\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Globals) (c : CapdagCli.Command) (v : CapdagCli.Verdict),\\n  CapdagCli.command w g c = CapdagCli.CliVerdict.is v → CapdagCli.Fits w v\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"49d0c8c3341d4bef762a38be2660180ca1d7742a637f81f36e4c20d15f93af3b\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 169,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 281,\n          \"column\": 29\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.decide_cases\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.decide_\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (s : CapdagCli.Stage) (c : CapdagCli.Choices) (then_ : CapdagCli.CliVerdict),\\n  c = CapdagCli.Choices.one ∧ CapdagCli.decide_ w s c then_ = then_ ∨\\n    (c = CapdagCli.Choices.many ∨ c = CapdagCli.Choices.free) ∧\\n        w.canAsk = true ∧ CapdagCli.decide_ w s c then_ = CapdagCli.CliVerdict.is (CapdagCli.Verdict.asks s) ∨\\n      (c = CapdagCli.Choices.many ∨ c = CapdagCli.Choices.free) ∧\\n          w.canAsk = false ∧ CapdagCli.decide_ w s c then_ = CapdagCli.CliVerdict.is (CapdagCli.Verdict.names s) ∨\\n        c = CapdagCli.Choices.taken ∧\\n            CapdagCli.decide_ w s c then_ = CapdagCli.CliVerdict.is (CapdagCli.Verdict.extra s) ∨\\n          c = CapdagCli.Choices.none ∧\\n            CapdagCli.decide_ w s c then_ = CapdagCli.CliVerdict.is (CapdagCli.Verdict.nothing s)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"234a46a24c177e26a250e42a3e26e2b91d521b829ce2e654477eb8fba16c8cd8\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 123,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 134,\n          \"column\": 47\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.diagnose_fromForFile\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.diagnose\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (r : CapdagCli.Refusal),\\n  CapdagCli.refusal l = some r →\\n    CapdagCli.diagnose w l r = CapdagCli.Refusal.fromForFile →\\n      r = CapdagCli.Refusal.fromWithoutStdin ∧ w.stdinPiped = false ∧ l.paths ≠ []\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"2fd9f658b0278a7bf322523b75b1466d53b3148b14b54165fb52f6f755ad9795\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 558,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 565,\n          \"column\": 110\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.diagnose_keeps\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.diagnose\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (r : CapdagCli.Refusal),\\n  r ≠ CapdagCli.Refusal.nothingToRun ∧\\n      r ≠ CapdagCli.Refusal.fromWithoutStdin ∧\\n        r ≠ CapdagCli.Refusal.stdinTwice ∧\\n          r ≠ CapdagCli.Refusal.namedWithoutMachine ∧\\n            r ≠ CapdagCli.Refusal.argWithoutMachine ∧ r ≠ CapdagCli.Refusal.liveByPosition →\\n    CapdagCli.diagnose w l r = r\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"0b5903c2ff2a69955abea5e7ffd5e0f61545103f02a155e0bd849d8a52c26689\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 511,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 519,\n          \"column\": 34\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.diagnose_liveFor\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.diagnose\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (r : Nat) (js : List Nat),\\n  CapdagCli.diagnose w l CapdagCli.Refusal.liveByPosition = CapdagCli.Refusal.liveFor r js →\\n    ∃ m, l.machine = some m ∧ w.resolves m.base = true ∧ l.positionalLives.head? = some r ∧ js = w.liveFit m.base r\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"f2dcd72f0aabbb067a05ba59235e3ad9fa61453dc67f7ff92f2ff21de1feb68f\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 521,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 536,\n          \"column\": 14\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.diagnose_machineInFile\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.diagnose\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (r : CapdagCli.Refusal) (p : Nat),\\n  CapdagCli.refusal l = some r →\\n    CapdagCli.diagnose w l r = CapdagCli.Refusal.machineInFile p →\\n      (r = CapdagCli.Refusal.namedWithoutMachine ∨ r = CapdagCli.Refusal.argWithoutMachine) ∧\\n        l.inputs.head? = some (CapdagCli.Positional.path p) ∧ w.fileThere p = true ∧ w.fileHoldsMachine p = true\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"0c404211610942f85c5b8eac105d28553dffe306412dcf66b26672aecfde4645\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 591,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 617,\n          \"column\": 76\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.diagnose_stdinUnread\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.diagnose\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (r : CapdagCli.Refusal),\\n  CapdagCli.refusal l = some r →\\n    (CapdagCli.diagnose w l r = CapdagCli.Refusal.stdinUnread ↔\\n      w.stdinPiped = true ∧ (r = CapdagCli.Refusal.nothingToRun ∨ r = CapdagCli.Refusal.fromWithoutStdin))\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"25558086bd42c436ba83de8cad0ac826dfadde782f75f5a283e72eac2b7302e5\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 550,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 556,\n          \"column\": 100\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.diagnose_unquoted\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.diagnose\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (r : CapdagCli.Refusal) (p : Nat),\\n  CapdagCli.refusal l = some r →\\n    CapdagCli.diagnose w l r = CapdagCli.Refusal.unquotedMachine p →\\n      r = CapdagCli.Refusal.stdinTwice ∧\\n        (List.filter (fun x => x == CapdagCli.Positional.stdin) l.inputs).length ≥ 2 ∧\\n          p ∈ l.paths ∧ w.fileThere p = false\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"174817114bb0b653dc9e03ecbba2d274af76ed4a739083db239858fcb770dae8\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 567,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 589,\n          \"column\": 76\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.dryRunC_fits\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.dryRunC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (rw : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine),\\n  CapdagCli.Fits w (CapdagCli.dryRunC w.canAsk rw o l)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"35554a96a9ff05b2d962d9844a33b3dbdedade6d6ef02923b5278d18c9d16ad1\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 102,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 114,\n          \"column\": 57\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.dry_asks_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.dryRunC\",\n        \"CapdagCli.resolveC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine) (s : CapdagCli.Stage),\\n  CapdagCli.dryRunC c w o l = CapdagCli.Verdict.asks s ↔\\n    CapdagCli.resolveC c w o l = CapdagCli.Verdict.asks s ∧ s ≠ CapdagCli.Stage.provider\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"464d40b39c1582ba1ef48dc6187bd95e5a2c9427b7233d52af95f1c81bbcdb66\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 782,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 790,\n          \"column\": 73\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.dry_cases\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.dryRunC\",\n        \"CapdagCli.resolveC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine),\\n  CapdagCli.dryRunC c w o l = CapdagCli.Verdict.answers ∧\\n      (CapdagCli.resolveC c w o l = CapdagCli.Verdict.runs ∨\\n        (∃ s, CapdagCli.resolveC c w o l = CapdagCli.Verdict.names s) ∨\\n          CapdagCli.resolveC c w o l = CapdagCli.Verdict.asks CapdagCli.Stage.provider) ∨\\n    CapdagCli.dryRunC c w o l = CapdagCli.resolveC c w o l\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"369b9e439cedefbcde72b3a686030eeeb76928cb6264f0ca0c0901b93f58561d\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 792,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 805,\n          \"column\": 19\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.dry_names_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.dryRunC\",\n        \"CapdagCli.resolveC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine) (s : CapdagCli.Stage),\\n  CapdagCli.dryRunC c w o l = CapdagCli.Verdict.names s ↔\\n    CapdagCli.resolveC c w o l = CapdagCli.Verdict.names s ∧ s = CapdagCli.Stage.machine\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"983028aa011f168a04717793c0f788a48c812f028c12fa32dd6f7f0db8cefb6c\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 770,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 780,\n          \"column\": 36\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.dry_never_runs\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.dryRunC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine),\\n  CapdagCli.dryRunC c w o l ≠ CapdagCli.Verdict.runs\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"f40bc2f3a9fce73dc8d5850f513901147090826cde0916052cdeb30ad3609ed2\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 764,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 768,\n          \"column\": 21\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.edit_bracketless\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.command\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Globals) (m : CapdagCli.Written) (ins : List CapdagCli.Positional)\\n  (mw : CapdagCli.World),\\n  g.fabrics.eraseDups.length ≤ 1 →\\n    g.offline = false →\\n      m.inline = false →\\n        mw.output ≠ CapdagCli.OutputDir.isFile →\\n          mw.machineFile m.base = false →\\n            mw.machineIsNotation m.base = true →\\n              CapdagCli.command w g (CapdagCli.Command.edit m ins mw) =\\n                CapdagCli.CliVerdict.refused (CapdagCli.CliRefusal.line CapdagCli.Refusal.bracketlessMachine)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"abc703a4b17d46f6d61a2a126413e246db58f752b5ad2927b071d80b08113406\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 371,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 379,\n          \"column\": 112\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.exit_declined\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.Verdict.exit\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"CapdagCli.Verdict.declined.exit = some 130\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"a9816bd989fc3bc0ba12e060d5a79a24b27813b41cc03073ed22edf0622b59d8\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 835,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 837,\n          \"column\": 64\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.exit_usage_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.Verdict.exit\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (v : CapdagCli.Verdict),\\n  v.exit = some 2 ↔\\n    (∃ r, v = CapdagCli.Verdict.refused r) ∨\\n      (∃ s, v = CapdagCli.Verdict.names s) ∨ (∃ s, v = CapdagCli.Verdict.extra s) ∨ v = CapdagCli.Verdict.helpUsage\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"720b6ece629489376510d85ccaa387bd455c08b3c1eab83540bdc7c1e219af88\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 826,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 833,\n          \"column\": 34\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.explain_bracketless\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.command\",\n        \"CapdagCli.bracketless\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Globals) (l : CapdagCli.RunLine) (pf : Bool) (rw : CapdagCli.World),\\n  g.fabrics.eraseDups.length ≤ 1 →\\n    g.offline = false →\\n      l.machine = none →\\n        CapdagCli.command w g (CapdagCli.Command.run l pf CapdagCli.RunMode.explain rw) =\\n          match CapdagCli.bracketless rw l with\\n          | some p => CapdagCli.CliVerdict.refused (CapdagCli.CliRefusal.line (CapdagCli.Refusal.bracketless p))\\n          | none =>\\n            match CapdagCli.machineInFileOf rw l with\\n            | some p => CapdagCli.CliVerdict.refused (CapdagCli.CliRefusal.line (CapdagCli.Refusal.machineInFile p))\\n            | none =>\\n              if l.inputs.isEmpty = true then CapdagCli.CliVerdict.refused CapdagCli.CliRefusal.explainWithoutMachine\\n              else CapdagCli.CliVerdict.refused CapdagCli.CliRefusal.explainOfInputs\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"b96a42b2e51a8ed04786d0f5d1291314701386ec19d69cb80d5abe5de3bfb04b\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 354,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 369,\n          \"column\": 105\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.explain_shows\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.command\",\n        \"CapdagCli.RunLine.machineAlone\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Globals) (l : CapdagCli.RunLine) (pf : Bool) (rw : CapdagCli.World),\\n  (∀ (u : CapdagCli.Verdict),\\n      CapdagCli.command w g (CapdagCli.Command.run l pf CapdagCli.RunMode.explain rw) = CapdagCli.CliVerdict.is u →\\n        u = CapdagCli.Verdict.answers ∨ u = CapdagCli.Verdict.unresolved) ∧\\n    (g.fabrics.eraseDups.length ≤ 1 →\\n      g.offline = false →\\n        pf = false →\\n          l.machine.isSome = true →\\n            l.machineAlone = false →\\n              CapdagCli.command w g (CapdagCli.Command.run l pf CapdagCli.RunMode.explain rw) =\\n                CapdagCli.CliVerdict.refused CapdagCli.CliRefusal.explainWithLine)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"506d78adc8c2892f50854aa6349fe5c3063523a88c3464c01383c9b19aea4d32\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 312,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 340,\n          \"column\": 39\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.failure_before_question\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.writtenVerdictC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (m : CapdagCli.Written) (l : CapdagCli.RunLine) (v : CapdagCli.Verdict),\\n  w.resolves m.base = true →\\n    w.output ≠ CapdagCli.OutputDir.unwritable →\\n      CapdagCli.firstFailure c (CapdagCli.fixedStages w m l) = some v →\\n        CapdagCli.writtenVerdictC c w m l = v ∧ ∃ s, v = CapdagCli.Verdict.extra s ∨ v = CapdagCli.Verdict.nothing s\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"1dc9c3908c1bd5266919a4afe1267d3a1569108fdae51854f622cdf6a03fb069\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 667,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 679,\n          \"column\": 31\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.fileCues_sound\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.fileCues\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (p : Nat),\\n  (CapdagCli.FileCue.capability ∈ CapdagCli.fileCues w l p →\\n      l.machine = none ∧ p ∈ l.paths ∧ w.fileIsCapability p = true) ∧\\n    (CapdagCli.FileCue.nearFile ∈ CapdagCli.fileCues w l p ↔ w.fileNear p = true) ∧\\n      (CapdagCli.FileCue.mediaType ∈ CapdagCli.fileCues w l p →\\n          l.machine = none ∧ l.targets = 0 ∧ p ∈ l.paths ∧ w.fileIsType p = true) ∧\\n        (CapdagCli.FileCue.home ∈ CapdagCli.fileCues w l p ↔ w.fileAtHome p = true) ∧\\n          (CapdagCli.FileCue.url ∈ CapdagCli.fileCues w l p ↔ w.fileIsUrl p = true)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"53f6eb0e6c8f7c96bcdef8c2dc25c0c5ac4d022e98d082e4a28b774aeaa60159\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 619,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 631,\n          \"column\": 102\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.firstFailure_at\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.firstFailure\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (a b : Bool) (l : List CapdagCli.Entry), CapdagCli.firstFailure b l = CapdagCli.firstFailure a l\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"cdd88b2b19f7cdbfdc74f67e4a65e84f845313128c588bbca21b08ebd4e19b7d\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 99,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 107,\n          \"column\": 96\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.firstFailure_none_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.firstFailure\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (canAsk : Bool) (l : List CapdagCli.Entry),\\n  CapdagCli.firstFailure canAsk l = none ↔\\n    ∀ (e : CapdagCli.Entry), e ∈ l → (CapdagCli.settle e.snd.fst canAsk e.snd.snd).fails = false\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"93f4f9ee352d84f986d40f92ce81047e01272d74764c3959b9ab0fd55e42619c\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 132,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 141,\n          \"column\": 72\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.firstFailure_some\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.firstFailure\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (canAsk : Bool) (l : List CapdagCli.Entry) (v : CapdagCli.Verdict),\\n  CapdagCli.firstFailure canAsk l = some v → ∃ s, v = CapdagCli.Verdict.extra s ∨ v = CapdagCli.Verdict.nothing s\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"731c1673abe29390f6cc346123ab6ab8d0f4ee5596a97335d465de84c9a20b93\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 159,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 171,\n          \"column\": 39\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.firstStop_at\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.firstStop\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (a b : Bool) (l : List CapdagCli.Entry),\\n  CapdagCli.firstStop b l = Option.map (CapdagCli.Verdict.at b) (CapdagCli.firstStop a l)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"a0144b4c24783c03cf999adbee3f6bcbb5aa82c39ee80b46150f32259a423731\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 87,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 97,\n          \"column\": 51\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.firstStop_none_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.firstStop\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (canAsk : Bool) (l : List CapdagCli.Entry),\\n  CapdagCli.firstStop canAsk l = none ↔\\n    ∀ (e : CapdagCli.Entry), e ∈ l → (CapdagCli.settle e.snd.fst canAsk e.snd.snd).ok = true\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"2c10e453b1d3442481f5c0031e559d60560c4da1f22808aaaec00bc644941bef\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 114,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 130,\n          \"column\": 18\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.firstStop_some\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.firstStop\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (canAsk : Bool) (l : List CapdagCli.Entry) (v : CapdagCli.Verdict),\\n  CapdagCli.firstStop canAsk l = some v →\\n    ∃ s,\\n      v = CapdagCli.Verdict.asks s ∧ canAsk = true ∨\\n        v = CapdagCli.Verdict.names s ∧ canAsk = false ∨ v = CapdagCli.Verdict.extra s ∨ v = CapdagCli.Verdict.nothing s\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"058b012c30fe96df7ee96f2a0e23656b294525645b55f7cf79b0adffbde06c81\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 143,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 157,\n          \"column\": 39\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.focus_lt\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.focus\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (rows : List CapdagCli.RowPhase) (selected : Option Nat),\\n  0 < rows.length → CapdagCli.focus rows selected < rows.length\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"4eb1eeccf6b2699903ebadabad9f2e419f899aa5f7c34ca25c5343e69f25d4ba\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Rows.lean\",\n        \"start\": {\n          \"line\": 59,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 71,\n          \"column\": 74\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.formRows_lt\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.formRows\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (names : List Nat) (i : Nat), i ∈ CapdagCli.formRows names → i < names.length\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"fa0625ee8d45a68ccc2f4be30e69cb7e03237bc9d4010fcc948ae1ade9e1ca2b\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Ways.lean\",\n        \"start\": {\n          \"line\": 139,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 142,\n          \"column\": 8\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.freeze_progress\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.freeze\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (m : CapdagCli.Written),\\n  l.machine = some m → CapdagCli.progress w m (CapdagCli.freeze w l) ≤ CapdagCli.progress w m l\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"f616c13c0f430e8bfba39892c5f2a82d4dbc281d93945f673c257fb363059aa9\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1107,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1118,\n          \"column\": 50\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.give_input_progress\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.giveWritten\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (m : CapdagCli.Written),\\n  l.machine = some m →\\n    ∀ (j : Nat),\\n      j ∈ CapdagCli.missing w m l →\\n        ∀ (a : CapdagCli.Answer),\\n          CapdagCli.progress w m (CapdagCli.giveWritten w l (CapdagCli.Stage.input j) a) < CapdagCli.progress w m l\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"c69aacb5c13b475c858f9c73bac293614b15382e703bbcd67e55b7100c3aee47\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1227,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1261,\n          \"column\": 8\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.give_input_settles\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.giveWritten\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (m : CapdagCli.Written) (j : Nat) (a : CapdagCli.Answer),\\n  ¬j ∈ CapdagCli.missing w m (CapdagCli.giveWritten w l (CapdagCli.Stage.input j) a)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"789e8c0a29e2f01145dd4bbab1e33b19553642a2549fa6990eab66708d0edc0e\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1487,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1493,\n          \"column\": 42\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.give_keeps_settled\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.giveWritten\",\n        \"CapdagCli.frozen\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (m : CapdagCli.Written),\\n  l.machine = some m →\\n    ∀ (s : CapdagCli.Stage) (a : CapdagCli.Answer) (x : Nat × CapdagCli.Value),\\n      x ∈ l.named ++ CapdagCli.frozen w m l → x ∈ (CapdagCli.giveWritten w l s a).named\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"1c4cd50532f4b3b5a498694911c114b401e28c294aaf625ec10f8d091592e47f\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1505,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1513,\n          \"column\": 54\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.give_option_progress\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.giveWritten\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (m : CapdagCli.Written),\\n  l.machine = some m →\\n    ∀ (j : Nat),\\n      j ∈ CapdagCli.openOptions w m l →\\n        ∀ (a : CapdagCli.Answer),\\n          CapdagCli.progress w m (CapdagCli.giveWritten w l (CapdagCli.Stage.option j) a) < CapdagCli.progress w m l\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"790a677f013c1df1f2f382c7e1edb727be9e3b1bf2a08e3fb7c3edd216864b4f\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1263,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1287,\n          \"column\": 8\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.give_option_settles\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.giveWritten\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (m : CapdagCli.Written),\\n  l.machine = some m →\\n    ∀ (j : Nat) (a : CapdagCli.Answer),\\n      ¬j ∈ CapdagCli.openOptions w m (CapdagCli.giveWritten w l (CapdagCli.Stage.option j) a)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"89871a44bb8fce64842bd45c8c31d4c9043a0fb90b2d0daf3642ba31443ef436\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1495,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1503,\n          \"column\": 21\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.give_path_progress\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.giveWritten\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (m : CapdagCli.Written),\\n  l.machine = some m →\\n    ∀ (p : Nat),\\n      CapdagCli.Positional.path p ∈ l.inputs →\\n        CapdagCli.only (CapdagCli.pathCandidates w m l p) = none →\\n          ∀ (a : CapdagCli.Answer),\\n            CapdagCli.progress w m (CapdagCli.giveWritten w l (CapdagCli.Stage.path p) a) < CapdagCli.progress w m l\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"54549c81054adec5c51072fbc1a1d44e44f2a842b5f573fd07747b1e4c1d3106\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1195,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1209,\n          \"column\": 8\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.give_stdin_progress\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.giveWritten\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (m : CapdagCli.Written),\\n  l.machine = some m →\\n    CapdagCli.Positional.stdin ∈ l.inputs →\\n      CapdagCli.stdinBound w m l = [] →\\n        ∀ (a : CapdagCli.Answer),\\n          CapdagCli.progress w m (CapdagCli.giveWritten w l CapdagCli.Stage.stdin a) < CapdagCli.progress w m l\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"a393765771229b3a7b7649dbe141d75648cde923671070d6bf375e72b7946d34\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1211,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1225,\n          \"column\": 8\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.globalRefusal_first\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.globalRefusal\",\n        \"CapdagCli.cli\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Globals) (c : CapdagCli.Command) (r : CapdagCli.CliRefusal),\\n  CapdagCli.globalRefusal w g c.fetches c.readsFabric = some r →\\n    CapdagCli.cli w (CapdagCli.Invocation.command g c) = CapdagCli.CliVerdict.refused r\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"bf7713c1e28e258cc655a72edabdc6d2eb6f70022abb562b4494b8e03c77e2bc\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 611,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 624,\n          \"column\": 18\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.help_command\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.cli\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (known : Bool),\\n  CapdagCli.cli w (CapdagCli.Invocation.helpCommand known) =\\n    if known = true then CapdagCli.CliVerdict.is CapdagCli.Verdict.help\\n    else CapdagCli.CliVerdict.refused CapdagCli.CliRefusal.noSuchCommand\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"ebddd41ba953163add5069a4bea82581d5c0f54a97f1da79277f9072eb153f64\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 415,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 420,\n          \"column\": 13\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.help_runs_nothing\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.cli\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (t : CapdagCli.HelpTopic),\\n  CapdagCli.cli w (CapdagCli.Invocation.helpFlag t) = CapdagCli.CliVerdict.is CapdagCli.Verdict.help\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"b09fbc9885fb71f3359f12b6224d1ea8713d9b858b936e71f363f0416e05db38\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 305,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 310,\n          \"column\": 25\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.live_misfit_fails\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.writtenVerdictC\",\n        \"CapdagCli.RunLine.livesNamed\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (m : CapdagCli.Written) (l : CapdagCli.RunLine),\\n  w.resolves m.base = true →\\n    w.output ≠ CapdagCli.OutputDir.unwritable →\\n      ∀ (jr : Nat × Nat),\\n        jr ∈ l.livesNamed →\\n          (w.liveFit m.base jr.snd).contains jr.fst = false →\\n            ∃ s,\\n              CapdagCli.writtenVerdictC c w m l = CapdagCli.Verdict.extra s ∨\\n                CapdagCli.writtenVerdictC c w m l = CapdagCli.Verdict.nothing s\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"f6bd0307ba91973269d4bdeb7198dbb80857a1df49f26970b1e62d6337e8c0dc\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 703,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 720,\n          \"column\": 23\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.live_misfit_said\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.writtenVerdictC\",\n        \"CapdagCli.RunLine.livesNamed\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (m : CapdagCli.Written) (l : CapdagCli.RunLine),\\n  w.resolves m.base = true →\\n    w.output ≠ CapdagCli.OutputDir.unwritable →\\n      l.paths = [] →\\n        ∀ (j r : Nat),\\n          l.livesNamed = [(j, r)] →\\n            (w.liveFit m.base r).contains j = false →\\n              CapdagCli.writtenVerdictC c w m l = CapdagCli.Verdict.nothing (CapdagCli.Stage.live r)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"baa9242fc4a5ecb6ba26add86f1e9fd6b4088e7359d79dfb273e7b64c0ed58dd\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 722,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 734,\n          \"column\": 62\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.missing_unresolved_names_nothing\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.missingThing\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine) (m : CapdagCli.Written),\\n  l.machine = some m →\\n    w.resolves m.base = false →\\n      ∀ (r : CapdagCli.Refusal), CapdagCli.missingThing w o l = some r → r.namesOfMachine = false\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"b11b2ea6acdc15a3a18cca6af14014ab482a4027597d694f2489de450f2a5434\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 736,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 751,\n          \"column\": 23\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.nameCues_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.nameCues\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (near : Bool) (count : Nat),\\n  (CapdagCli.NameCue.near ∈ CapdagCli.nameCues near count ↔ near = true) ∧\\n    (CapdagCli.NameCue.onlyOne ∈ CapdagCli.nameCues near count ↔ count = 1)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"71d6f62f6ca503299c481bf905fac6889b5c21d5eccdee21a63cc254b0efb035\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 753,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 760,\n          \"column\": 55\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.named_refusals_carry_cues\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.command\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Globals) (nc : Bool) (cs : List CapdagCli.InfoCue) (meant near : Bool)\\n  (copies : CapdagCli.Choices),\\n  g.fabrics.eraseDups.length ≤ 1 →\\n    g.offline = false →\\n      CapdagCli.command w g (CapdagCli.Command.info false nc cs) =\\n          CapdagCli.CliVerdict.refused (CapdagCli.CliRefusal.noSuchName cs) ∧\\n        CapdagCli.command w g (CapdagCli.Command.modelPull false meant) =\\n            CapdagCli.CliVerdict.refused (CapdagCli.CliRefusal.notAModelSpec meant) ∧\\n          CapdagCli.command w g (CapdagCli.Command.cartridgeRemove false meant copies) =\\n              CapdagCli.CliVerdict.refused (CapdagCli.CliRefusal.notInstalled meant) ∧\\n            CapdagCli.command w g (CapdagCli.Command.cartridgeInstall (CapdagCli.InstallTarget.unknown near)) =\\n                CapdagCli.CliVerdict.refused\\n                  (CapdagCli.CliRefusal.noSuchName (if near = true then [CapdagCli.InfoCue.near] else [])) ∧\\n              CapdagCli.command w g (CapdagCli.Command.modelRemove true meant false near) =\\n                CapdagCli.CliVerdict.refused (CapdagCli.CliRefusal.notOnMachine near)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"d5905dabfe555ef7a8f53bb7c57db45b281ef04d6c45bf02a35f91a7d02d8121\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 381,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 399,\n          \"column\": 25\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.nothing_chosen_prints_nothing\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.printsRerun\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine) (m : CapdagCli.Written),\\n  l.machine = some m → CapdagCli.openOptions w m l = [] → CapdagCli.printsRerun w l l = false\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"125e58615827ce57bd19e003ab8eb5ea5c09659db297edbdc119962d9c19f477\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 995,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1003,\n          \"column\": 27\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.nothing_named_is_usage\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.cli\",\n        \"CapdagCli.CliVerdict.exit\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Group),\\n  CapdagCli.cli w CapdagCli.Invocation.bare = CapdagCli.CliVerdict.is CapdagCli.Verdict.helpUsage ∧\\n    CapdagCli.cli w (CapdagCli.Invocation.group g) = CapdagCli.CliVerdict.is CapdagCli.Verdict.helpUsage ∧\\n      (CapdagCli.cli w CapdagCli.Invocation.bare).exit = some 2 ∧\\n        (CapdagCli.cli w (CapdagCli.Invocation.group g)).exit = some 2\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"7c5080301d315bef55db2c24e68e981464d2df2606f6efa6141800928633beaa\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 426,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 432,\n          \"column\": 44\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.ofCandidates_cases\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.Choices.ofCandidates\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (all left : List Nat),\\n  (CapdagCli.Choices.ofCandidates all left = CapdagCli.Choices.none ↔ all = []) ∧\\n    (CapdagCli.Choices.ofCandidates all left = CapdagCli.Choices.taken ↔ all ≠ [] ∧ left = []) ∧\\n      (CapdagCli.Choices.ofCandidates all left = CapdagCli.Choices.one ↔ all ≠ [] ∧ left.length = 1)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"e1185045c669fa120e1b585528a9760b52c5c85ac03dbb982c29b6e7febc9730\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 56,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 69,\n          \"column\": 55\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.ofCount_one_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.Choices.ofCount\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (n : Nat), CapdagCli.Choices.ofCount n = CapdagCli.Choices.one ↔ n = 1\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"dcb7bb423284bcaff9dc8739c756347851798f13be771fedde325559d2ec5a93\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 48,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 54,\n          \"column\": 36\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.ofLine_is\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.ofLine\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (u v : CapdagCli.Verdict), CapdagCli.ofLine u = CapdagCli.CliVerdict.is v → u = v\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"f2ddde74250e38cef5573729e156ebeb7604b8190028a14dfd07c8911cfcdbb2\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 118,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 121,\n          \"column\": 46\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.offline_fetches_nothing\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.cli\",\n        \"CapdagCli.Command.fetches\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Globals) (c : CapdagCli.Command),\\n  g.fabrics.eraseDups.length ≤ 1 →\\n    g.offline = true →\\n      c.fetches = true →\\n        CapdagCli.cli w (CapdagCli.Invocation.command g c) = CapdagCli.CliVerdict.refused CapdagCli.CliRefusal.offline\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"9338ebe0405dcdfcdea88abad342128d90e7e3b533586a7d628b5fcbda397772\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 551,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 557,\n          \"column\": 37\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.offline_uncached_refused\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.cli\",\n        \"CapdagCli.Command.readsFabric\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Globals) (c : CapdagCli.Command),\\n  g.fabrics.eraseDups.length ≤ 1 →\\n    g.offline = true →\\n      c.fetches = false →\\n        c.readsFabric = true →\\n          w.fabricCached = false →\\n            CapdagCli.cli w (CapdagCli.Invocation.command g c) =\\n              CapdagCli.CliVerdict.refused CapdagCli.CliRefusal.fabricNotCached\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"ccfc452e6eeccc19f2fee80f78fa8287f170efdbb8947334931adf844a23808a\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 559,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 566,\n          \"column\": 51\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.openOptions_closed\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.openOptions\",\n        \"CapdagCli.argsFor\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (m : CapdagCli.Written) (l : CapdagCli.RunLine),\\n  CapdagCli.openOptions w m\\n      { machine := l.machine, inputs := l.inputs, named := l.named, args := l.args ++ CapdagCli.argsFor w m l,\\n        targets := l.targets, hasFrom := l.hasFrom, hasSelector := l.hasSelector, selectorReads := l.selectorReads } =\\n    []\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"d54afba342ca31ae464e033131da5523f804793c5081f772719ab464ce29f441\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 849,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 865,\n          \"column\": 15\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.pathCandidates_fit\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.pathCandidates\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (m : CapdagCli.Written) (l : CapdagCli.RunLine) (p j : Nat),\\n  j ∈ CapdagCli.pathCandidates w m l p → j ∈ w.fit m.base p ∧ ¬j ∈ l.liveNamed\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"ad491eb8a6a7f14856ad6d8a3dbfdaab030189b6e27974534d2b7b283271fe7c\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1124,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1130,\n          \"column\": 34\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.ranked_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.ranked\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (things : List (List CapdagCli.Where)) (i : Nat),\\n  i ∈ CapdagCli.ranked things ↔ ∃ t, things[i]? = some t ∧ ¬CapdagCli.Where.nowhere ∈ t\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"00185568a464287a4718b18c60868cf70cdf234eba3120770e9b8333bc05b897\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Search.lean\",\n        \"start\": {\n          \"line\": 48,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 63,\n          \"column\": 35\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.reachableFor_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.reachableFor\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (stderrTerminal stdinTerminal controllingTerminal stdinIsData : Bool),\\n  CapdagCli.reachableFor stderrTerminal stdinTerminal controllingTerminal stdinIsData = true ↔\\n    stderrTerminal = true ∧ (stdinTerminal = true ∨ controllingTerminal = true ∧ stdinIsData = true)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"5beed405824cdaa5c347c3167afe7852ed4dc9cbc2043532565fe4def6d4557a\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 13,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 21,\n          \"column\": 24\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.readArgs_machine_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.readArgs\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (separated : Bool) (a : CapdagCli.Arg) (rest : List CapdagCli.Arg),\\n  (CapdagCli.readArgs separated (a :: rest)).fst.isSome = (a.spelling.isMachine && !separated)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"5d376d7a42eaae61af204adccaed88bcb2a6eab7c48cf608a946aa790f7ec663\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 809,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 816,\n          \"column\": 62\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.readArgs_separated\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.readArgs\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (args : List CapdagCli.Arg), CapdagCli.readArgs true args = (none, List.map CapdagCli.Arg.input args)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"13d56d45242c3ea372f9548bfd34facfa40079417e3865bd927ccb3279dc9a0e\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 818,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 822,\n          \"column\": 33\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.refusal_first\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.refusal\",\n        \"CapdagCli.refusals\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (l : CapdagCli.RunLine), CapdagCli.refusal l = (CapdagCli.refusals l).head?\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"3a8235799cf857e7e33c5aa1afd04e92240f24e50a06d6c3f72080a4be1bd5dc\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 175,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 178,\n          \"column\": 76\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.refusal_says\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.Refusal.says\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (r : CapdagCli.Refusal), r.says ≠ \\\"\\\"\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"0b5887fa3066b3cdb5b61c596d7196a8956ba28b5873e60a201e8a93ec586822\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 226,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 229,\n          \"column\": 34\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.refusals_nil_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.refusals\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (l : CapdagCli.RunLine),\\n  CapdagCli.refusals l = [] ↔\\n    (l.machine.isSome = true ∨ l.inputs ≠ [] ∨ l.named ≠ []) ∧\\n      (l.machine.isSome = true → l.targets = 0 ∧ l.hasFrom = false ∧ l.positionalLives = []) ∧\\n        (l.hasFrom = true → l.stdinCount ≠ 0) ∧\\n          l.stdinCount ≤ 1 ∧\\n            (l.machine.isNone = true → l.named = [] ∧ l.args = []) ∧\\n              l.liveSharesInput = false ∧ (l.hasSelector = true → l.lives.length = 1 ∧ l.selectorReads = true)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"937365d93ecbc9104fd9c487ce9b78ea8188b6543910d79169d85918d945229c\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 199,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 224,\n          \"column\": 83\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.remove_never_guesses\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.command\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Globals) (near : Bool),\\n  g.fabrics.eraseDups.length ≤ 1 →\\n    g.offline = false →\\n      CapdagCli.command w g (CapdagCli.Command.cartridgeRemove true near CapdagCli.Choices.many) =\\n          CapdagCli.CliVerdict.is\\n            (if w.canAsk = true then CapdagCli.Verdict.asks CapdagCli.Stage.copy\\n            else CapdagCli.Verdict.names CapdagCli.Stage.copy) ∧\\n        CapdagCli.command w g (CapdagCli.Command.cartridgeRemove true near CapdagCli.Choices.one) =\\n            CapdagCli.CliVerdict.is CapdagCli.Verdict.answers ∧\\n          CapdagCli.command w g (CapdagCli.Command.cartridgeRemove true near CapdagCli.Choices.none) =\\n            CapdagCli.CliVerdict.refused CapdagCli.CliRefusal.notInstalledFrom\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"47e5cf45d2b90684b9bfd19178047bfd6008bc0e7ad888241ba0857468db8146\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 401,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 413,\n          \"column\": 72\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.rerun_asks_nothing\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.rerun\",\n        \"CapdagCli.resolve\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine) (t : CapdagCli.Terminal),\\n  CapdagCli.resolve w o l = CapdagCli.Verdict.runs →\\n    CapdagCli.resolve (w.at t) o (CapdagCli.rerun w l) = CapdagCli.Verdict.runs\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"f0988a24ffd4aad1c23f3b9a97ce6666e16e74f82dd1d91dd8fee365ef85e8b7\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 953,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 971,\n          \"column\": 104\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.rerun_rerun\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.rerun\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine), CapdagCli.rerun w (CapdagCli.rerun w l) = CapdagCli.rerun w l\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"ec4fe7c48caa515ad3d934cedc25547d35b67f5de81307bc7d02ad00757f1041\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 979,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 993,\n          \"column\": 22\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.rerun_written\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.rerun\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (l : CapdagCli.RunLine), (CapdagCli.rerun w l).machine.isSome = true\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"c329572c3bb5a6f491ef980e23d3dfacbb9f217b0c159dacc0d2bc6cde576b37\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 973,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 977,\n          \"column\": 53\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.resolveC_at\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.resolveC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (a b : Bool) (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine),\\n  CapdagCli.resolveC b w o l = CapdagCli.Verdict.at b (CapdagCli.resolveC a w o l)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"a391d5cd2adaa514db43397e10a01d6566835dc3e4c897b03cbd7b169cb32651\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 249,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 278,\n          \"column\": 57\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.resolveC_bracketless\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.resolveC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine) (p : Nat),\\n  CapdagCli.bracketless w l = some p →\\n    CapdagCli.resolveC c w o l = CapdagCli.Verdict.refused (CapdagCli.Refusal.bracketless p)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"f28c8b8184edaac54eebfccf37a776b2182b90143734d8c1a9a6c71c6d4f855b\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 418,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 423,\n          \"column\": 21\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.resolveC_bracketless_only\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.resolveC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine) (p : Nat),\\n  CapdagCli.resolveC c w o l = CapdagCli.Verdict.refused (CapdagCli.Refusal.bracketless p) →\\n    l.machine = none ∧ p ∈ l.paths ∧ w.fileThere p = false ∧ w.fileIsNotation p = true\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"c53592c9dca67ba6ba02e54be1558b09a63755bab7244377b37cfbfe2eed2ef8\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 450,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 507,\n          \"column\": 62\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.resolveC_cases\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.resolveC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine),\\n  have v := CapdagCli.resolveC c w o l;\\n  (∃ r, v = CapdagCli.Verdict.refused r) ∨\\n    v = CapdagCli.Verdict.unresolved ∨\\n      v = CapdagCli.Verdict.outputUnwritable ∨\\n        v = CapdagCli.Verdict.runs ∨\\n          (∃ s, v = CapdagCli.Verdict.asks s ∧ c = true) ∨\\n            (∃ s, v = CapdagCli.Verdict.names s ∧ c = false) ∨\\n              (∃ s, v = CapdagCli.Verdict.extra s) ∨ ∃ s, v = CapdagCli.Verdict.nothing s\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"bc97531df0c7751aaeee43cf03314ba58007dbfc88ae6343de8088914fb55964\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 329,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 379,\n          \"column\": 36\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.resolveC_fits\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.resolveC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (rw : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine),\\n  CapdagCli.Fits w (CapdagCli.resolveC w.canAsk rw o l)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"ae93f52e4cc9a66d35dee328021aef1e3b30aed570f5235317974c797adc2e25\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 87,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 100,\n          \"column\": 35\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.resolve_at\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.resolve\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (t : CapdagCli.Terminal) (o : Bool) (l : CapdagCli.RunLine),\\n  CapdagCli.resolve (w.at t) o l = CapdagCli.Verdict.at t.canAsk (CapdagCli.resolve w o l)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"b6e3224494029afe25ec11a3d37d6949adc4b293b963f7421049d4d89f27d1ae\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 283,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 289,\n          \"column\": 51\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.resolve_from_no_source\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.resolve\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine),\\n  CapdagCli.bracketless w l = none →\\n    CapdagCli.refusal l = none →\\n      w.typesKnown = true →\\n        l.hasFrom = true →\\n          w.fromSource = false → CapdagCli.resolve w o l = CapdagCli.Verdict.refused CapdagCli.Refusal.fromNoSource\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"904237ce236462e41761a284cd51f8b5452a7c96f9afb54fac78b9d696668f2e\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 189,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 196,\n          \"column\": 60\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.resolve_refused\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.resolve\",\n        \"CapdagCli.diagnose\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine) (r : CapdagCli.Refusal),\\n  CapdagCli.bracketless w l = none →\\n    CapdagCli.refusal l = some r → CapdagCli.resolve w o l = CapdagCli.Verdict.refused (CapdagCli.diagnose w l r)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"a2dc613ed61e582a4d2b2a70026a5e62204fff99395249a72a238a9b3b8fc0a7\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 180,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 187,\n          \"column\": 34\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.resolve_runs_any_terminal\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.resolve\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (t : CapdagCli.Terminal) (o : Bool) (l : CapdagCli.RunLine),\\n  CapdagCli.resolve (w.at t) o l = CapdagCli.Verdict.runs ↔ CapdagCli.resolve w o l = CapdagCli.Verdict.runs\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"2276b46227b6e13d0afffb087af26d3547947466b714fb30a6c3655d64dea033\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 291,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 296,\n          \"column\": 63\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.runView_block_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.runView\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (t : CapdagCli.Terminal) (stderrTerminal quiet : Bool) (stdout : CapdagCli.StdoutGoes) (p : CapdagCli.ProgressFlag),\\n  CapdagCli.runView t stderrTerminal quiet stdout p = CapdagCli.RunView.block ↔\\n    t.json = false ∧\\n      stderrTerminal = true ∧\\n        stdout ≠ CapdagCli.StdoutGoes.program ∧\\n          (p = CapdagCli.ProgressFlag.auto ∧ t.canAsk = true ∨ p = CapdagCli.ProgressFlag.live ∧ t.dumb = false)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"b1d7ef49be9061d438a101382bf3478c9ee2acb7defba3f2022b627064fc978c\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 33,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 44,\n          \"column\": 71\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.runView_program\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.runView\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (t : CapdagCli.Terminal) (stderrTerminal quiet : Bool) (p : CapdagCli.ProgressFlag),\\n  CapdagCli.runView t stderrTerminal quiet CapdagCli.StdoutGoes.program p ≠ CapdagCli.RunView.block\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"5077983354104bad33a652331bb617f4c7d8014d865d649d01e7b4a62eb48912\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 46,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 52,\n          \"column\": 79\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.runView_refused\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.runView\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (t : CapdagCli.Terminal) (stderrTerminal quiet : Bool) (stdout : CapdagCli.StdoutGoes) (p : CapdagCli.ProgressFlag),\\n  CapdagCli.runView t stderrTerminal quiet stdout p = CapdagCli.RunView.needsTerminal ∨\\n      CapdagCli.runView t stderrTerminal quiet stdout p = CapdagCli.RunView.needsCursor ∨\\n        CapdagCli.runView t stderrTerminal quiet stdout p = CapdagCli.RunView.needsStdout →\\n    p = CapdagCli.ProgressFlag.live\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"30031073c9894fb94a1e121a241561d655bcec0acf7f864bc836dbb0ac7b63eb\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 54,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 71,\n          \"column\": 60\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.runs_bound_by_name\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.freeze\",\n        \"CapdagCli.RunLine.written\",\n        \"CapdagCli.resolveC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine),\\n  CapdagCli.resolveC c w o l = CapdagCli.Verdict.runs → (CapdagCli.freeze w (CapdagCli.RunLine.written w l)).inputs = []\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"9044d95982dcdd749ea2140b041b552daa00b8b9a58bae3bfb4ad080be3ba26d\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1185,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1193,\n          \"column\": 58\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.runs_only_run\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.cli\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (inv : CapdagCli.Invocation),\\n  CapdagCli.cli w inv = CapdagCli.CliVerdict.is CapdagCli.Verdict.runs →\\n    ∃ g l pf rw, inv = CapdagCli.Invocation.command g (CapdagCli.Command.run l pf CapdagCli.RunMode.run rw)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"bd250ac08596c3da0e94576694df90245908550299603a99a54457f5db8507a1\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 532,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 549,\n          \"column\": 31\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.search_nil\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.search\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (directed plain : List (List CapdagCli.Where)),\\n  CapdagCli.search directed plain = [] → CapdagCli.ranked directed = [] ∧ CapdagCli.ranked plain = []\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"2feb9d665c81ca4b68c7f8e9cd60ef68bc0cdb8851288bcdba884a8ffdd1d974\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Search.lean\",\n        \"start\": {\n          \"line\": 65,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 74,\n          \"column\": 22\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.setting_named_refusals\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.cli\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Globals) (valid : Bool),\\n  CapdagCli.globalRefusal w g false true = none →\\n    CapdagCli.cli w (CapdagCli.Invocation.command g (CapdagCli.Command.settingSet CapdagCli.Choices.none valid)) =\\n        CapdagCli.CliVerdict.refused CapdagCli.CliRefusal.noSuchSetting ∧\\n      CapdagCli.cli w (CapdagCli.Invocation.command g (CapdagCli.Command.settingSet CapdagCli.Choices.many valid)) =\\n          CapdagCli.CliVerdict.refused CapdagCli.CliRefusal.severalSettings ∧\\n        CapdagCli.cli w (CapdagCli.Invocation.command g (CapdagCli.Command.settingSet CapdagCli.Choices.one false)) =\\n            CapdagCli.CliVerdict.refused CapdagCli.CliRefusal.notASettingValue ∧\\n          CapdagCli.cli w (CapdagCli.Invocation.command g (CapdagCli.Command.settingUnset CapdagCli.Choices.none)) =\\n              CapdagCli.CliVerdict.refused CapdagCli.CliRefusal.noSuchSetting ∧\\n            CapdagCli.cli w (CapdagCli.Invocation.command g (CapdagCli.Command.settingUnset CapdagCli.Choices.many)) =\\n                CapdagCli.CliVerdict.refused CapdagCli.CliRefusal.severalSettings ∧\\n              CapdagCli.cli w (CapdagCli.Invocation.command g (CapdagCli.Command.settingUnset CapdagCli.Choices.one)) =\\n                CapdagCli.CliVerdict.is CapdagCli.Verdict.answers\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"88286bad25acb45c4259700e4d61396247d124a6cce5af420fa26dd7b18629b6\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 591,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 603,\n          \"column\": 82\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.setting_set_answers_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.cli\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Globals) (found : CapdagCli.Choices) (valid : Bool),\\n  CapdagCli.globalRefusal w g false true = none →\\n    (CapdagCli.cli w (CapdagCli.Invocation.command g (CapdagCli.Command.settingSet found valid)) =\\n        CapdagCli.CliVerdict.is CapdagCli.Verdict.answers ↔\\n      found = CapdagCli.Choices.one ∧ valid = true)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"08c2f53ef3130638a68190c4876db816afde6a31bc2572fa6c6944b06d1628ef\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 579,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 589,\n          \"column\": 84\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.settle_ambiguous\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.settle\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (canAsk : Bool) (c : CapdagCli.Choices),\\n  c = CapdagCli.Choices.many ∨ c = CapdagCli.Choices.free →\\n    CapdagCli.settle false canAsk c = if canAsk = true then CapdagCli.Settled.ask else CapdagCli.Settled.name\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"9c550dba6f2c312854cfb9e650a893210718b1907d702d6a0b4d66651d021326\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 30,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 36,\n          \"column\": 55\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.settle_fails_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.settle\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (said canAsk : Bool) (c : CapdagCli.Choices),\\n  (CapdagCli.settle said canAsk c).fails = true ↔\\n    said = false ∧ (c = CapdagCli.Choices.none ∨ c = CapdagCli.Choices.taken)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"29601e54940fba4d8021eb6f6bdf8d2d2d8dbaa90eb020d345cb65d504a8adcf\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 23,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 28,\n          \"column\": 75\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.settle_none\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.settle\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (canAsk : Bool), CapdagCli.settle false canAsk CapdagCli.Choices.none = CapdagCli.Settled.nothing\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"718f91605a0bb73543ed0c013dca98d17ca46fa701f07671457e3f5a23e27107\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 43,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 46,\n          \"column\": 23\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.settle_ok_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.settle\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (said canAsk : Bool) (c : CapdagCli.Choices),\\n  (CapdagCli.settle said canAsk c).ok = true ↔ said = true ∨ c = CapdagCli.Choices.one\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"da914ebb3418c7b1eb02d46c50dd64e1eda982feef2b5b379fe7624015645fa5\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 17,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 21,\n          \"column\": 72\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.settle_said\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.settle\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (canAsk : Bool) (c : CapdagCli.Choices), CapdagCli.settle true canAsk c = CapdagCli.Settled.given\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"cd403cbaf0f508250c97aca78e39c5ab0d42f5c0bfff8b57ed47468d078282f6\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 12,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 15,\n          \"column\": 16\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.settle_taken\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.settle\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (canAsk : Bool), CapdagCli.settle false canAsk CapdagCli.Choices.taken = CapdagCli.Settled.extra\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"1b39127cf474fe3dbfa415c0dfd429ba57a209dda98b659d01b63ae7f749e1f7\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 38,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 41,\n          \"column\": 23\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.sharedEnd_ends\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.sharedEnd\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ {ways : List (List Nat)} {e : Nat},\\n  CapdagCli.sharedEnd ways = some e → ∀ (s : List Nat), s ∈ ways → 1 < s.length ∧ s.getLast? = some e\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"f910e1baf6831a598a1b3984f128fe2aa5645411b39b4ff861ec889010605648\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Ways.lean\",\n        \"start\": {\n          \"line\": 92,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 108,\n          \"column\": 18\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.showing_missing\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.showing\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (mw : CapdagCli.World) (m : CapdagCli.Written) (t : CapdagCli.CliVerdict),\\n  m.inline = false →\\n    mw.machineFile m.base = false →\\n      CapdagCli.showing mw m t =\\n        CapdagCli.CliVerdict.refused\\n          (CapdagCli.CliRefusal.line\\n            (if mw.machineIsNotation m.base = true then CapdagCli.Refusal.bracketlessMachine\\n            else\\n              if mw.machineNear m.base = true then CapdagCli.Refusal.nearMachine else CapdagCli.Refusal.noSuchMachine))\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"4b1e9e043f8fd0eb439c68225697afe23d2ffc991d7f0cd19f442cdfcc684300\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 342,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 352,\n          \"column\": 57\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.shownRows_all\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.shownRows\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (rows : List CapdagCli.RowPhase) (selected : Option Nat) (height : Nat),\\n  have s := CapdagCli.shownRows rows selected height;\\n  s.before + s.count + s.after = rows.length\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"1038c0064cb20ade09f5fbe8001e52d82b31b7bc5809c9f6fc520714a3a2173f\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Rows.lean\",\n        \"start\": {\n          \"line\": 19,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 28,\n          \"column\": 22\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.shownRows_fits\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.shownRows\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (rows : List CapdagCli.RowPhase) (selected : Option Nat) {height : Nat},\\n  rows.length ≤ height →\\n    CapdagCli.shownRows rows selected height = { first := 0, count := rows.length, before := 0, after := 0 }\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"c341b1c5884ee1aa21eb74034b5664896f5d08f43d0db002ee1a51e1441f504c\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Rows.lean\",\n        \"start\": {\n          \"line\": 42,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 46,\n          \"column\": 22\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.shownRows_focus\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.shownRows\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (rows : List CapdagCli.RowPhase) (selected : Option Nat) (height : Nat),\\n  0 < rows.length →\\n    have s := CapdagCli.shownRows rows selected height;\\n    s.first ≤ CapdagCli.focus rows selected ∧ CapdagCli.focus rows selected < s.first + s.count\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"d5e9e4000d677e9ef1d7b4d457ceb25007769799b23d7a8d117bfefb4b55f6bc\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Rows.lean\",\n        \"start\": {\n          \"line\": 73,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 83,\n          \"column\": 32\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.shownRows_height\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.shownRows\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (rows : List CapdagCli.RowPhase) (selected : Option Nat) {height : Nat},\\n  2 ≤ height →\\n    have s := CapdagCli.shownRows rows selected height;\\n    (s.count + if s.before + s.after = 0 then 0 else 1) ≤ height\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"742e84744b7f35ace34b7c91c33ccfa7f58c19063d04603c90b0ac7eb0e47e3b\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Rows.lean\",\n        \"start\": {\n          \"line\": 48,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 57,\n          \"column\": 42\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.shownRows_order\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.shownRows\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (rows : List CapdagCli.RowPhase) (selected : Option Nat) (height : Nat),\\n  have s := CapdagCli.shownRows rows selected height;\\n  List.take s.before rows ++ List.take s.count (List.drop s.first rows) ++ List.drop s.count (List.drop s.first rows) =\\n      rows ∧\\n    s.before = s.first\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"66371bbc4ef2f9d4bd70fb2e61fd53a3d5b74659714775ca927a0b82de57b365\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Rows.lean\",\n        \"start\": {\n          \"line\": 30,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 40,\n          \"column\": 75\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.shownRows_working\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.shownRows\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (rows : List CapdagCli.RowPhase) (height : Nat),\\n  CapdagCli.RowPhase.working ∈ rows →\\n    have s := CapdagCli.shownRows rows none height;\\n    ∃ i, rows[i]? = some CapdagCli.RowPhase.working ∧ s.first ≤ i ∧ i < s.first + s.count\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Classical.choice\",\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"a8c01d537c5f9b17efe57c7f0a73d6727cda1fa460cc13e2e9c1fedd65871ec7\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Rows.lean\",\n        \"start\": {\n          \"line\": 85,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 101,\n          \"column\": 17\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.stdinCandidates_open\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.stdinCandidates\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.World) (m : CapdagCli.Written) (l : CapdagCli.RunLine) (j : Nat),\\n  j ∈ CapdagCli.stdinCandidates w m l →\\n    j < w.inputs m.base ∧ ¬j ∈ l.namedInputs ∧ ∀ (p : Nat), p ∈ l.paths → ¬j ∈ w.fit m.base p\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"b56782894a9d639855201c061b33f6b3e4ef767b176913174091b1f85e85f1d1\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1132,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1140,\n          \"column\": 67\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.stopOf_at\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.settle\",\n        \"CapdagCli.stopOf\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (s : CapdagCli.Stage) (said a b : Bool) (c : CapdagCli.Choices),\\n  CapdagCli.stopOf s (CapdagCli.settle said b c) =\\n    Option.map (CapdagCli.Verdict.at b) (CapdagCli.stopOf s (CapdagCli.settle said a c))\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"ee59db59255c6d0e21dbe1d55bb431ef2a00d83430fb03c37d2aff0c0b2c5aed\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 80,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 85,\n          \"column\": 57\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.strongest_found\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.strongest\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (things : List (List CapdagCli.Where)) (i : Nat), i ∈ CapdagCli.strongest things → i ∈ CapdagCli.ranked things\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"9c835ddf25448cb7488fd1c741da74c17302e616323b5abc347b5810dba6e6a2\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Search.lean\",\n        \"start\": {\n          \"line\": 76,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 86,\n          \"column\": 24\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.two_fabrics_refused\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.cli\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Globals) (c : CapdagCli.Command),\\n  g.fabrics.eraseDups.length > 1 →\\n    CapdagCli.cli w (CapdagCli.Invocation.command g c) = CapdagCli.CliVerdict.refused CapdagCli.CliRefusal.twoFabrics\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"13e08ddfc096495623987fa7886ca597e007d387d1dbe5400cedcaf6b1e69d40\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 605,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 609,\n          \"column\": 27\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.version_shown\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.cli\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (w : CapdagCli.CliWorld),\\n  CapdagCli.cli w CapdagCli.Invocation.version = CapdagCli.CliVerdict.is CapdagCli.Verdict.version\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"71b1ec53f4224734a85009922d22745424089d220ec7b2dc124ee1cf504290ef\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Cli.lean\",\n        \"start\": {\n          \"line\": 422,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 424,\n          \"column\": 76\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.worded_ne_nil\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.worded\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (shared : Option Nat) {steps : List Nat}, steps ≠ [] → CapdagCli.worded shared steps ≠ []\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"c97f0d7e42ea228ebcf850d566408f8b597f2580b0e8b3fa768d24440877f1f2\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Ways.lean\",\n        \"start\": {\n          \"line\": 110,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 123,\n          \"column\": 14\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.writtenVerdictC_at\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.writtenVerdictC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (a b : Bool) (w : CapdagCli.World) (m : CapdagCli.Written) (l : CapdagCli.RunLine),\\n  CapdagCli.writtenVerdictC b w m l = CapdagCli.Verdict.at b (CapdagCli.writtenVerdictC a w m l)\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"8cd6b134d897ac0ec65fe3c0ef0ef38fe8ede9bd4afdbea9a6bc737824c2aa8e\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 233,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 247,\n          \"column\": 26\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.writtenVerdictC_cases\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.writtenVerdictC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (m : CapdagCli.Written) (l : CapdagCli.RunLine),\\n  have v := CapdagCli.writtenVerdictC c w m l;\\n  v = CapdagCli.Verdict.unresolved ∨\\n    v = CapdagCli.Verdict.outputUnwritable ∨\\n      v = CapdagCli.Verdict.runs ∨\\n        (∃ s, v = CapdagCli.Verdict.asks s ∧ c = true) ∨\\n          (∃ s, v = CapdagCli.Verdict.names s ∧ c = false) ∨\\n            (∃ s, v = CapdagCli.Verdict.extra s) ∨ ∃ s, v = CapdagCli.Verdict.nothing s\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"68c664e23c0b9c087837f226ee24b16956259c833c2d3bc18697698d1780cdec\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 300,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 327,\n          \"column\": 17\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.writtenVerdictC_runs_iff\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.writtenVerdictC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (m : CapdagCli.Written) (l : CapdagCli.RunLine),\\n  CapdagCli.writtenVerdictC c w m l = CapdagCli.Verdict.runs ↔\\n    w.resolves m.base = true ∧\\n      w.output ≠ CapdagCli.OutputDir.unwritable ∧\\n        CapdagCli.firstFailure c (CapdagCli.fixedStages w m l) = none ∧\\n          CapdagCli.firstStop c (CapdagCli.machineStages w m l) = none\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"cafd076526275f7120a1b0fe8685bdc5b9897647a59993104371f208f70318ed\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 633,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 655,\n          \"column\": 19\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.written_answer_progress\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.giveWritten\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (m : CapdagCli.Written) (l : CapdagCli.RunLine),\\n  l.machine = some m →\\n    ∀ (s : CapdagCli.Stage),\\n      CapdagCli.writtenVerdictC c w m l = CapdagCli.Verdict.asks s →\\n        s ≠ CapdagCli.Stage.provider →\\n          ∀ (a : CapdagCli.Answer), CapdagCli.progress w m (CapdagCli.giveWritten w l s a) < CapdagCli.progress w m l\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"d27a19148abcd08199380e26bf70b040f0273d20e9f6902aed9f0bd89a73ab5f\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1353,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1366,\n          \"column\": 46\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.written_asked\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.writtenVerdictC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (m : CapdagCli.Written) (l : CapdagCli.RunLine) (s : CapdagCli.Stage),\\n  CapdagCli.writtenVerdictC c w m l = CapdagCli.Verdict.asks s → CapdagCli.Asked w m l s\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"09f8e7eb2f3026dcfe26dd3b3e4ddf6fcdee471643d8559c5d4d6125e607253f\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 1321,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1351,\n          \"column\": 14\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.written_runs_lives_fit\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.writtenVerdictC\",\n        \"CapdagCli.RunLine.livesNamed\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (m : CapdagCli.Written) (l : CapdagCli.RunLine),\\n  CapdagCli.writtenVerdictC c w m l = CapdagCli.Verdict.runs →\\n    ∀ (jr : Nat × Nat), jr ∈ l.livesNamed → (w.liveFit m.base jr.snd).contains jr.fst = true\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"0f5bfaf9e0179fa50e8b049100afe868c5e02d39f67aeb3e03c22cd62353ef97\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 689,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 701,\n          \"column\": 8\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.written_runs_settled\",\n      \"relation\": \"lungo.law\",\n      \"subjects\": [\n        \"CapdagCli.writtenVerdictC\"\n      ],\n      \"specifications\": [],\n      \"statement\": \"∀ (c : Bool) (w : CapdagCli.World) (m : CapdagCli.Written) (l : CapdagCli.RunLine),\\n  CapdagCli.writtenVerdictC c w m l = CapdagCli.Verdict.runs →\\n    ∀ (e : CapdagCli.Entry), e ∈ CapdagCli.machineStages w m l → e.snd.fst = true ∨ e.snd.snd = CapdagCli.Choices.one\",\n      \"status\": \"proved\",\n      \"evidence_trust\": {\n        \"axioms\": [\n          \"Quot.sound\",\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false\n      },\n      \"assumptions\": [],\n      \"package\": \"capdagCliFormal\",\n      \"fingerprint\": \"49f2b16c7ec3160343bc4015b923a2586c5d1a49844598ee860ba85711934af2\",\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Laws/Line.lean\",\n        \"start\": {\n          \"line\": 657,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 665,\n          \"column\": 71\n        }\n      }\n    }\n  ],\n  \"roles\": [],\n  \"exports\": [\n    {\n      \"name\": \"CapdagCli.Choices.ofCandidates\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_nat_add\",\n          \"lean_nat_dec_eq\",\n          \"lean_nat_sub\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.ofCandidates_cases\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 198,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 203,\n          \"column\": 35\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.Choices.ofCount\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_nat_dec_eq\",\n          \"lean_nat_sub\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.ofCount_one_iff\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 192,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 196,\n          \"column\": 19\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.CliRefusal.says\",\n      \"module\": \"CapdagCli.Cli\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.cli_refusal_says\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Cli.lean\",\n        \"start\": {\n          \"line\": 315,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 352,\n          \"column\": 22\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.CliVerdict.exit\",\n      \"module\": \"CapdagCli.Cli\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.cli_exit_usage_iff\",\n        \"CapdagCli.nothing_named_is_usage\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Cli.lean\",\n        \"start\": {\n          \"line\": 540,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 543,\n          \"column\": 20\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.Command.fetches\",\n      \"module\": \"CapdagCli.Cli\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.offline_fetches_nothing\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Cli.lean\",\n        \"start\": {\n          \"line\": 390,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 398,\n          \"column\": 15\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.Command.readsFabric\",\n      \"module\": \"CapdagCli.Cli\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.offline_uncached_refused\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Cli.lean\",\n        \"start\": {\n          \"line\": 400,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 413,\n          \"column\": 15\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.Refusal.says\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.refusal_says\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 596,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 627,\n          \"column\": 97\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.RunLine.written\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.runs_bound_by_name\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 1090,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1096,\n          \"column\": 28\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.Terminal.canAsk\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.canAsk_iff\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 107,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 109,\n          \"column\": 59\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.Verdict.exit\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.exit_declined\",\n        \"CapdagCli.exit_usage_iff\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 1020,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1042,\n          \"column\": 19\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.arrange\",\n      \"module\": \"CapdagCli.Ways\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_nat_add\",\n          \"lean_nat_dec_eq\",\n          \"lean_nat_dec_lt\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.arrange_first_ne_nil\",\n        \"CapdagCli.arrange_more_not_first\",\n        \"CapdagCli.arrange_offered_iff\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Ways.lean\",\n        \"start\": {\n          \"line\": 92,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 99,\n          \"column\": 66\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.cli\",\n      \"module\": \"CapdagCli.Cli\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_array_push\",\n          \"lean_array_to_list\",\n          \"lean_mk_empty_array_with_capacity\",\n          \"lean_nat_add\",\n          \"lean_nat_dec_eq\",\n          \"lean_nat_dec_le\",\n          \"lean_nat_dec_lt\",\n          \"lean_nat_sub\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.cli_fits\",\n        \"CapdagCli.globalRefusal_first\",\n        \"CapdagCli.help_command\",\n        \"CapdagCli.help_runs_nothing\",\n        \"CapdagCli.nothing_named_is_usage\",\n        \"CapdagCli.offline_fetches_nothing\",\n        \"CapdagCli.offline_uncached_refused\",\n        \"CapdagCli.runs_only_run\",\n        \"CapdagCli.setting_named_refusals\",\n        \"CapdagCli.setting_set_answers_iff\",\n        \"CapdagCli.two_fabrics_refused\",\n        \"CapdagCli.version_shown\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Cli.lean\",\n        \"start\": {\n          \"line\": 519,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 538,\n          \"column\": 34\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.commandAliases\",\n      \"module\": \"CapdagCli.Cli\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.commandTable_well_named\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Cli.lean\",\n        \"start\": {\n          \"line\": 586,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 587,\n          \"column\": 75\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.commandTable\",\n      \"module\": \"CapdagCli.Cli\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.commandTable_well_named\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Cli.lean\",\n        \"start\": {\n          \"line\": 550,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 580,\n          \"column\": 2\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.decide_\",\n      \"module\": \"CapdagCli.Cli\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.decide_cases\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Cli.lean\",\n        \"start\": {\n          \"line\": 368,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 377,\n          \"column\": 33\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.firstStop\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.firstStop_at\",\n        \"CapdagCli.firstStop_none_iff\",\n        \"CapdagCli.firstStop_some\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 904,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 910,\n          \"column\": 38\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.focus\",\n      \"module\": \"CapdagCli.Rows\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_nat_add\",\n          \"lean_nat_dec_eq\",\n          \"lean_nat_dec_le\",\n          \"lean_nat_sub\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.focus_lt\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Rows.lean\",\n        \"start\": {\n          \"line\": 35,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 42,\n          \"column\": 71\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.formRows\",\n      \"module\": \"CapdagCli.Ways\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_nat_add\",\n          \"lean_nat_dec_eq\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.formRows_lt\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Ways.lean\",\n        \"start\": {\n          \"line\": 123,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 124,\n          \"column\": 70\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.freeze\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_array_push\",\n          \"lean_array_to_list\",\n          \"lean_mk_empty_array_with_capacity\",\n          \"lean_nat_dec_eq\",\n          \"lean_nat_sub\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.freeze_progress\",\n        \"CapdagCli.runs_bound_by_name\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 1082,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1088,\n          \"column\": 98\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.give\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_array_push\",\n          \"lean_array_to_list\",\n          \"lean_mk_empty_array_with_capacity\",\n          \"lean_nat_dec_eq\",\n          \"lean_nat_sub\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.answers_end\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 1112,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1135,\n          \"column\": 59\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.globalFlags\",\n      \"module\": \"CapdagCli.Cli\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.commandTable_well_named\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Cli.lean\",\n        \"start\": {\n          \"line\": 589,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 591,\n          \"column\": 110\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.globalRefusal\",\n      \"module\": \"CapdagCli.Cli\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_nat_add\",\n          \"lean_nat_dec_eq\",\n          \"lean_nat_dec_lt\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.globalRefusal_first\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Cli.lean\",\n        \"start\": {\n          \"line\": 420,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 427,\n          \"column\": 12\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.hiddenCommands\",\n      \"module\": \"CapdagCli.Cli\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.commandTable_well_named\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Cli.lean\",\n        \"start\": {\n          \"line\": 582,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 584,\n          \"column\": 119\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.ofLine\",\n      \"module\": \"CapdagCli.Cli\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.ofLine_is\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Cli.lean\",\n        \"start\": {\n          \"line\": 363,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 366,\n          \"column\": 15\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.pathCandidates\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_array_push\",\n          \"lean_array_to_list\",\n          \"lean_mk_empty_array_with_capacity\",\n          \"lean_nat_dec_eq\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.pathCandidates_fit\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 804,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 808,\n          \"column\": 59\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.printsRerun\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_nat_dec_eq\",\n          \"lean_nat_sub\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.nothing_chosen_prints_nothing\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 1153,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1156,\n          \"column\": 85\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.ranked\",\n      \"module\": \"CapdagCli.Search\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_nat_add\",\n          \"lean_nat_dec_eq\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.ranked_iff\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Search.lean\",\n        \"start\": {\n          \"line\": 50,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 52,\n          \"column\": 88\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.reachableFor\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.reachableFor_iff\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 86,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 91,\n          \"column\": 76\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.readArgs\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_nat_dec_eq\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.readArgs_machine_iff\",\n        \"CapdagCli.readArgs_separated\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 366,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 376,\n          \"column\": 45\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.refusal\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_array_push\",\n          \"lean_array_to_list\",\n          \"lean_mk_empty_array_with_capacity\",\n          \"lean_nat_add\",\n          \"lean_nat_dec_eq\",\n          \"lean_nat_dec_lt\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.refusal_first\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 695,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 696,\n          \"column\": 65\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.refusals\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_array_push\",\n          \"lean_array_to_list\",\n          \"lean_mk_empty_array_with_capacity\",\n          \"lean_nat_add\",\n          \"lean_nat_dec_eq\",\n          \"lean_nat_dec_lt\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.refusal_first\",\n        \"CapdagCli.refusals_nil_iff\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 679,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 693,\n          \"column\": 75\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.rerun\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_nat_dec_eq\",\n          \"lean_nat_sub\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.rerun_asks_nothing\",\n        \"CapdagCli.rerun_rerun\",\n        \"CapdagCli.rerun_written\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 1142,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 1151,\n          \"column\": 69\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.resolve\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_array_push\",\n          \"lean_array_to_list\",\n          \"lean_mk_empty_array_with_capacity\",\n          \"lean_nat_add\",\n          \"lean_nat_dec_eq\",\n          \"lean_nat_dec_le\",\n          \"lean_nat_dec_lt\",\n          \"lean_nat_sub\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.rerun_asks_nothing\",\n        \"CapdagCli.resolve_at\",\n        \"CapdagCli.resolve_from_no_source\",\n        \"CapdagCli.resolve_refused\",\n        \"CapdagCli.resolve_runs_any_terminal\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 993,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 994,\n          \"column\": 98\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.runView\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.runView_block_iff\",\n        \"CapdagCli.runView_program\",\n        \"CapdagCli.runView_refused\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 156,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 173,\n          \"column\": 20\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.search\",\n      \"module\": \"CapdagCli.Search\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_nat_add\",\n          \"lean_nat_dec_eq\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.search_nil\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Search.lean\",\n        \"start\": {\n          \"line\": 54,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 59,\n          \"column\": 19\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.settle\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.settle_ambiguous\",\n        \"CapdagCli.settle_fails_iff\",\n        \"CapdagCli.settle_none\",\n        \"CapdagCli.settle_ok_iff\",\n        \"CapdagCli.settle_said\",\n        \"CapdagCli.settle_taken\",\n        \"CapdagCli.stopOf_at\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 222,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 231,\n          \"column\": 23\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.sharedEnd\",\n      \"module\": \"CapdagCli.Ways\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_nat_add\",\n          \"lean_nat_dec_eq\",\n          \"lean_nat_dec_lt\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.sharedEnd_ends\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Ways.lean\",\n        \"start\": {\n          \"line\": 101,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 108,\n          \"column\": 108\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.shortFlags\",\n      \"module\": \"CapdagCli.Cli\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": []\n      },\n      \"claims\": [\n        \"CapdagCli.commandTable_well_named\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Cli.lean\",\n        \"start\": {\n          \"line\": 593,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 595,\n          \"column\": 102\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.shownRows\",\n      \"module\": \"CapdagCli.Rows\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_nat_add\",\n          \"lean_nat_dec_eq\",\n          \"lean_nat_dec_le\",\n          \"lean_nat_sub\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.shownRows_all\",\n        \"CapdagCli.shownRows_fits\",\n        \"CapdagCli.shownRows_focus\",\n        \"CapdagCli.shownRows_height\",\n        \"CapdagCli.shownRows_order\",\n        \"CapdagCli.shownRows_working\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Rows.lean\",\n        \"start\": {\n          \"line\": 44,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 53,\n          \"column\": 86\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.stdinCandidates\",\n      \"module\": \"CapdagCli.Line\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_array_push\",\n          \"lean_array_to_list\",\n          \"lean_mk_empty_array_with_capacity\",\n          \"lean_nat_dec_eq\",\n          \"lean_nat_sub\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.stdinCandidates_open\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Line.lean\",\n        \"start\": {\n          \"line\": 814,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 817,\n          \"column\": 85\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.strongest\",\n      \"module\": \"CapdagCli.Search\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [\n          \"propext\"\n        ],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_nat_add\",\n          \"lean_nat_dec_eq\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.strongest_found\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Search.lean\",\n        \"start\": {\n          \"line\": 61,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 68,\n          \"column\": 19\n        }\n      }\n    },\n    {\n      \"name\": \"CapdagCli.worded\",\n      \"module\": \"CapdagCli.Ways\",\n      \"async\": false,\n      \"trust\": {\n        \"axioms\": [],\n        \"depends_on_sorry\": false,\n        \"unsafe_dependencies\": [],\n        \"partial_dependencies\": [],\n        \"extern_dependencies\": [\n          \"lean_array_mk\",\n          \"lean_array_pop\",\n          \"lean_array_to_list\",\n          \"lean_nat_add\",\n          \"lean_nat_dec_eq\",\n          \"lean_nat_dec_lt\"\n        ]\n      },\n      \"claims\": [\n        \"CapdagCli.worded_ne_nil\"\n      ],\n      \"assumptions\": [],\n      \"facilities\": [],\n      \"roles\": [],\n      \"source\": {\n        \"package\": \"capdagCliFormal\",\n        \"file\": \"CapdagCli/Ways.lean\",\n        \"start\": {\n          \"line\": 110,\n          \"column\": 1\n        },\n        \"end\": {\n          \"line\": 114,\n          \"column\": 102\n        }\n      }\n    }\n  ]\n}\n";
 
     static ASSURANCE: ::lungo::Assurance = ::lungo::Assurance {
         schema_version: 1,
@@ -3496,7 +4216,43 @@ pub mod __meta {
                 evidence_axioms: &["Classical.choice", "Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "c6172b4c23b372fc0d034c81b09dbe429dc96817a0a02f017fdd48d13cc49e93",
+                fingerprint: "f0e14298143aad16c89d5a748a6caa3129a8e251123ffc80a2faa3f422b52e99",
+            },
+            ::lungo::Claim {
+                name: "CapdagCli.arrange_first_ne_nil",
+                relation: "lungo.law",
+                subjects: &["CapdagCli.arrange"],
+                specifications: &[],
+                statement: "∀ (one : Bool) (ways : List CapdagCli.Way),\n  List.filter (fun x => x.snd.hosted) (CapdagCli.numbered 0 ways) ≠ [] → (CapdagCli.arrange one ways).first ≠ []",
+                status: ::lungo::ClaimStatus::Proved,
+                evidence_axioms: &["Quot.sound", "propext"],
+                assumptions: &[],
+                package: Some("capdagCliFormal"),
+                fingerprint: "90d171fea4c912463b8a9af20a1aabc10568806c9e5fb887438d333b9c419237",
+            },
+            ::lungo::Claim {
+                name: "CapdagCli.arrange_more_not_first",
+                relation: "lungo.law",
+                subjects: &["CapdagCli.arrange"],
+                specifications: &[],
+                statement: "∀ (one : Bool) (ways : List CapdagCli.Way) (i : Nat),\n  i ∈ (CapdagCli.arrange one ways).more → ¬i ∈ (CapdagCli.arrange one ways).first",
+                status: ::lungo::ClaimStatus::Proved,
+                evidence_axioms: &["Quot.sound", "propext"],
+                assumptions: &[],
+                package: Some("capdagCliFormal"),
+                fingerprint: "e0ba3fcc4e260059a7394ad164e68ae19bccdda9b6abdbe032f22d3da5642b9b",
+            },
+            ::lungo::Claim {
+                name: "CapdagCli.arrange_offered_iff",
+                relation: "lungo.law",
+                subjects: &["CapdagCli.arrange"],
+                specifications: &[],
+                statement: "∀ (one : Bool) (ways : List CapdagCli.Way) (i : Nat),\n  i ∈ (CapdagCli.arrange one ways).first ∨ i ∈ (CapdagCli.arrange one ways).more ↔\n    ∃ w, (i, w) ∈ CapdagCli.numbered 0 ways ∧ w.hosted = true",
+                status: ::lungo::ClaimStatus::Proved,
+                evidence_axioms: &["Quot.sound", "propext"],
+                assumptions: &[],
+                package: Some("capdagCliFormal"),
+                fingerprint: "0480b877ebd62cda95a7f66adb722a1d04b4160fa583d55071d1ce1f564b53d2",
             },
             ::lungo::Claim {
                 name: "CapdagCli.bracketless_none_iff",
@@ -3544,7 +4300,7 @@ pub mod __meta {
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "08d7a8b381d0c22691d74841374cf74929c4d8eb6e3800ab9a8655f6b1adc007",
+                fingerprint: "df58bc13571f3c0e906f64f8b89d10c7a37652822546d1c398c014085670807e",
             },
             ::lungo::Claim {
                 name: "CapdagCli.cli_fits",
@@ -3556,7 +4312,7 @@ pub mod __meta {
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "401589147ec1bc5243913f4e34364ddd14f823716a5130b53314d9c8db1c0f23",
+                fingerprint: "025e4d30c4afa194878eb7da2d6710951dc341fb8c6dbfab492a78d497e1ac95",
             },
             ::lungo::Claim {
                 name: "CapdagCli.cli_refusal_says",
@@ -3568,7 +4324,7 @@ pub mod __meta {
                 evidence_axioms: &["Classical.choice", "Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "43d4bf20616e5958cabd22af24130d82c4f6ebab1cb7fd7c06ca565710deee89",
+                fingerprint: "6749a40bafb9df126fbb8f01dc937f2e8eae31dd1a3e48a6b19b60ab6b851827",
             },
             ::lungo::Claim {
                 name: "CapdagCli.commandTable_well_named",
@@ -3580,7 +4336,7 @@ pub mod __meta {
                 evidence_axioms: &[],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "7676977c721a919ee978814e807cb6ab70d588b1529dab15cba64e19361fa7bf",
+                fingerprint: "0ff6d835958aa552d62f53f793db62c7c683a04544ecd2a6bcb5137e0520d555",
             },
             ::lungo::Claim {
                 name: "CapdagCli.command_fits",
@@ -3592,7 +4348,7 @@ pub mod __meta {
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "78884d0e624c992430546f1aba55c2562d0092a0596221a5d3a163dc0428bde2",
+                fingerprint: "49d0c8c3341d4bef762a38be2660180ca1d7742a637f81f36e4c20d15f93af3b",
             },
             ::lungo::Claim {
                 name: "CapdagCli.decide_cases",
@@ -3604,7 +4360,7 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "da1913dc6f98a262548c0f7eab033c76e3b644b9b9582fb4369743a2a3618173",
+                fingerprint: "234a46a24c177e26a250e42a3e26e2b91d521b829ce2e654477eb8fba16c8cd8",
             },
             ::lungo::Claim {
                 name: "CapdagCli.diagnose_fromForFile",
@@ -3688,7 +4444,7 @@ pub mod __meta {
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "b77ab1a4026b43780ff054ce07fd51d2d0e65968c1d258ebb668f2f84b3da57f",
+                fingerprint: "35554a96a9ff05b2d962d9844a33b3dbdedade6d6ef02923b5278d18c9d16ad1",
             },
             ::lungo::Claim {
                 name: "CapdagCli.dry_asks_iff",
@@ -3700,7 +4456,7 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "e6ae42fea05372bc5c1de43c8709a7d7f6cc523d5b286787bd8644d828b5abb4",
+                fingerprint: "464d40b39c1582ba1ef48dc6187bd95e5a2c9427b7233d52af95f1c81bbcdb66",
             },
             ::lungo::Claim {
                 name: "CapdagCli.dry_cases",
@@ -3712,19 +4468,19 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "1c249826156bd356dbcd643a2b6d4a68b151eaec9aaf0a72e3318610f7ebe47b",
+                fingerprint: "369b9e439cedefbcde72b3a686030eeeb76928cb6264f0ca0c0901b93f58561d",
             },
             ::lungo::Claim {
-                name: "CapdagCli.dry_never_names",
+                name: "CapdagCli.dry_names_iff",
                 relation: "lungo.law",
-                subjects: &["CapdagCli.dryRunC"],
+                subjects: &["CapdagCli.dryRunC", "CapdagCli.resolveC"],
                 specifications: &[],
-                statement: "∀ (c : Bool) (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine) (s : CapdagCli.Stage),\n  CapdagCli.dryRunC c w o l ≠ CapdagCli.Verdict.names s",
+                statement: "∀ (c : Bool) (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine) (s : CapdagCli.Stage),\n  CapdagCli.dryRunC c w o l = CapdagCli.Verdict.names s ↔\n    CapdagCli.resolveC c w o l = CapdagCli.Verdict.names s ∧ s = CapdagCli.Stage.machine",
                 status: ::lungo::ClaimStatus::Proved,
-                evidence_axioms: &["Quot.sound", "propext"],
+                evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "d2c560294414fb2bfd3a92ce8a6ccd5739d24f6394048c934534a3e16bba219e",
+                fingerprint: "983028aa011f168a04717793c0f788a48c812f028c12fa32dd6f7f0db8cefb6c",
             },
             ::lungo::Claim {
                 name: "CapdagCli.dry_never_runs",
@@ -3736,7 +4492,7 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "8ba6fc92af394c9ba8d7b37b35588cc325f14a1fe3bfab19d358d8148eda7ebf",
+                fingerprint: "f40bc2f3a9fce73dc8d5850f513901147090826cde0916052cdeb30ad3609ed2",
             },
             ::lungo::Claim {
                 name: "CapdagCli.edit_bracketless",
@@ -3748,7 +4504,7 @@ pub mod __meta {
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "d419256d7678026e3cb7ff87a59d8c49f0ab283c87e638d85c7c2e6375e3e037",
+                fingerprint: "abc703a4b17d46f6d61a2a126413e246db58f752b5ad2927b071d80b08113406",
             },
             ::lungo::Claim {
                 name: "CapdagCli.exit_declined",
@@ -3760,7 +4516,7 @@ pub mod __meta {
                 evidence_axioms: &[],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "368a9cbcc7f0fe147467d2ffc4b0d2943722b109ab4583f5bd90753c6b96da51",
+                fingerprint: "a9816bd989fc3bc0ba12e060d5a79a24b27813b41cc03073ed22edf0622b59d8",
             },
             ::lungo::Claim {
                 name: "CapdagCli.exit_usage_iff",
@@ -3772,7 +4528,7 @@ pub mod __meta {
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "ad34be1d0b04a5477559ead35522387e136a7c67e2aa1b4669ba0ea06f2f46c4",
+                fingerprint: "720b6ece629489376510d85ccaa387bd455c08b3c1eab83540bdc7c1e219af88",
             },
             ::lungo::Claim {
                 name: "CapdagCli.explain_bracketless",
@@ -3784,7 +4540,7 @@ pub mod __meta {
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "fb6f6ae030b6f51ef79d250fc894ab0afd24ee9ee06e77ef4b518ffc809d92a9",
+                fingerprint: "b96a42b2e51a8ed04786d0f5d1291314701386ec19d69cb80d5abe5de3bfb04b",
             },
             ::lungo::Claim {
                 name: "CapdagCli.explain_shows",
@@ -3796,7 +4552,7 @@ pub mod __meta {
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "9bf8e6b825966f19eb27fad9c6f2f0e6f543dc4fefde62e24f86bcd495efcbef",
+                fingerprint: "506d78adc8c2892f50854aa6349fe5c3063523a88c3464c01383c9b19aea4d32",
             },
             ::lungo::Claim {
                 name: "CapdagCli.failure_before_question",
@@ -3808,7 +4564,7 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "fd04f2f8e06c890c3330153098322d6f2eb5a7f2b4e76da1538b124fb67dcf3f",
+                fingerprint: "1dc9c3908c1bd5266919a4afe1267d3a1569108fdae51854f622cdf6a03fb069",
             },
             ::lungo::Claim {
                 name: "CapdagCli.fileCues_sound",
@@ -3832,7 +4588,7 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "e4755604c05be8f8a508d03808262076e79c33fa5a6ff6645510b474d3719c42",
+                fingerprint: "cdd88b2b19f7cdbfdc74f67e4a65e84f845313128c588bbca21b08ebd4e19b7d",
             },
             ::lungo::Claim {
                 name: "CapdagCli.firstFailure_none_iff",
@@ -3844,7 +4600,7 @@ pub mod __meta {
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "0cfee9b87a34f014cf3ffc0c729abd5de53dd533bf30a6caec77275876db2a9c",
+                fingerprint: "93f4f9ee352d84f986d40f92ce81047e01272d74764c3959b9ab0fd55e42619c",
             },
             ::lungo::Claim {
                 name: "CapdagCli.firstFailure_some",
@@ -3856,7 +4612,7 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "117873051ef90af9382187ed3daeed22cdc2be46e584c1e11be8773801543e83",
+                fingerprint: "731c1673abe29390f6cc346123ab6ab8d0f4ee5596a97335d465de84c9a20b93",
             },
             ::lungo::Claim {
                 name: "CapdagCli.firstStop_at",
@@ -3868,7 +4624,7 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "fb7999c634b1e97f98e85c20bfa2fe2edad173b78de89e213cf0a5b04a9a67a6",
+                fingerprint: "a0144b4c24783c03cf999adbee3f6bcbb5aa82c39ee80b46150f32259a423731",
             },
             ::lungo::Claim {
                 name: "CapdagCli.firstStop_none_iff",
@@ -3880,7 +4636,7 @@ pub mod __meta {
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "daf280a7c68cc3fe19571a8b7eb87dc4c26c1b6a3b14b9f52f69ba296d63fe83",
+                fingerprint: "2c10e453b1d3442481f5c0031e559d60560c4da1f22808aaaec00bc644941bef",
             },
             ::lungo::Claim {
                 name: "CapdagCli.firstStop_some",
@@ -3892,7 +4648,31 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "fb3e8242c0489c6068677c5a11e8dfe9cf7dbdc31df6001cc8ddd8513f3bbb88",
+                fingerprint: "058b012c30fe96df7ee96f2a0e23656b294525645b55f7cf79b0adffbde06c81",
+            },
+            ::lungo::Claim {
+                name: "CapdagCli.focus_lt",
+                relation: "lungo.law",
+                subjects: &["CapdagCli.focus"],
+                specifications: &[],
+                statement: "∀ (rows : List CapdagCli.RowPhase) (selected : Option Nat),\n  0 < rows.length → CapdagCli.focus rows selected < rows.length",
+                status: ::lungo::ClaimStatus::Proved,
+                evidence_axioms: &["Classical.choice", "Quot.sound", "propext"],
+                assumptions: &[],
+                package: Some("capdagCliFormal"),
+                fingerprint: "4eb1eeccf6b2699903ebadabad9f2e419f899aa5f7c34ca25c5343e69f25d4ba",
+            },
+            ::lungo::Claim {
+                name: "CapdagCli.formRows_lt",
+                relation: "lungo.law",
+                subjects: &["CapdagCli.formRows"],
+                specifications: &[],
+                statement: "∀ (names : List Nat) (i : Nat), i ∈ CapdagCli.formRows names → i < names.length",
+                status: ::lungo::ClaimStatus::Proved,
+                evidence_axioms: &["Classical.choice", "Quot.sound", "propext"],
+                assumptions: &[],
+                package: Some("capdagCliFormal"),
+                fingerprint: "fa0625ee8d45a68ccc2f4be30e69cb7e03237bc9d4010fcc948ae1ade9e1ca2b",
             },
             ::lungo::Claim {
                 name: "CapdagCli.freeze_progress",
@@ -3916,7 +4696,7 @@ pub mod __meta {
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "bc9cf06e079bfb69a06e4eaf18785478d623326d9a1c9b991896b0580b7a1bee",
+                fingerprint: "c69aacb5c13b475c858f9c73bac293614b15382e703bbcd67e55b7100c3aee47",
             },
             ::lungo::Claim {
                 name: "CapdagCli.give_input_settles",
@@ -3928,7 +4708,7 @@ pub mod __meta {
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "b363c6bfe0346f980d8618e2865cb8e7b68c1db502bd59e2a722a76d0a4ef58f",
+                fingerprint: "789e8c0a29e2f01145dd4bbab1e33b19553642a2549fa6990eab66708d0edc0e",
             },
             ::lungo::Claim {
                 name: "CapdagCli.give_keeps_settled",
@@ -3940,7 +4720,7 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "7819af46e55c1bde0c29ae7e00feda25f7e5e4d15a28919627bc679c83737485",
+                fingerprint: "1c4cd50532f4b3b5a498694911c114b401e28c294aaf625ec10f8d091592e47f",
             },
             ::lungo::Claim {
                 name: "CapdagCli.give_option_progress",
@@ -3952,7 +4732,7 @@ pub mod __meta {
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "72762c91f67b418b142781477d727d94412a54c05b2aa33fd9436d5b13904727",
+                fingerprint: "790a677f013c1df1f2f382c7e1edb727be9e3b1bf2a08e3fb7c3edd216864b4f",
             },
             ::lungo::Claim {
                 name: "CapdagCli.give_option_settles",
@@ -3964,7 +4744,7 @@ pub mod __meta {
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "6bdb20413605149726660ae9253e9ab438e27b73e5cef65846a19843f3488635",
+                fingerprint: "89871a44bb8fce64842bd45c8c31d4c9043a0fb90b2d0daf3642ba31443ef436",
             },
             ::lungo::Claim {
                 name: "CapdagCli.give_path_progress",
@@ -3976,7 +4756,7 @@ pub mod __meta {
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "773087fc474138e1f9f037e4289c6687fe157835379ff917f03953e29c96854a",
+                fingerprint: "54549c81054adec5c51072fbc1a1d44e44f2a842b5f573fd07747b1e4c1d3106",
             },
             ::lungo::Claim {
                 name: "CapdagCli.give_stdin_progress",
@@ -3988,7 +4768,7 @@ pub mod __meta {
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "f5f20e3e00d37bc76cda242e0c5050407471e3a9d4a5ec32e4e083957ef6a4b3",
+                fingerprint: "a393765771229b3a7b7649dbe141d75648cde923671070d6bf375e72b7946d34",
             },
             ::lungo::Claim {
                 name: "CapdagCli.globalRefusal_first",
@@ -4000,7 +4780,7 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "dc6c8f8947771deb6fa6fe98f9213cd77300beb97f342b7bb1625aba6edb7057",
+                fingerprint: "bf7713c1e28e258cc655a72edabdc6d2eb6f70022abb562b4494b8e03c77e2bc",
             },
             ::lungo::Claim {
                 name: "CapdagCli.help_command",
@@ -4012,7 +4792,7 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "d8f36b6c870e1f677b34a7118f0d628f74b0af6d829163e30c412ef8e2422739",
+                fingerprint: "ebddd41ba953163add5069a4bea82581d5c0f54a97f1da79277f9072eb153f64",
             },
             ::lungo::Claim {
                 name: "CapdagCli.help_runs_nothing",
@@ -4024,7 +4804,7 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "76b91a337da864e6bca0e531e28a4c6dc2582ed7ddcaf260a1b19493188d6094",
+                fingerprint: "b09fbc9885fb71f3359f12b6224d1ea8713d9b858b936e71f363f0416e05db38",
             },
             ::lungo::Claim {
                 name: "CapdagCli.live_misfit_fails",
@@ -4036,7 +4816,7 @@ pub mod __meta {
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "49ccd27731b8e85d97931ed5530911b1b58d7a918f79c6d9c71cdb6558ce56ca",
+                fingerprint: "f6bd0307ba91973269d4bdeb7198dbb80857a1df49f26970b1e62d6337e8c0dc",
             },
             ::lungo::Claim {
                 name: "CapdagCli.live_misfit_said",
@@ -4048,7 +4828,7 @@ pub mod __meta {
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "3c560feffd53809edbd1095c98ddb844cf5869da7e145c3bf915e13325ab48b4",
+                fingerprint: "baa9242fc4a5ecb6ba26add86f1e9fd6b4088e7359d79dfb273e7b64c0ed58dd",
             },
             ::lungo::Claim {
                 name: "CapdagCli.missing_unresolved_names_nothing",
@@ -4079,12 +4859,12 @@ pub mod __meta {
                 relation: "lungo.law",
                 subjects: &["CapdagCli.command"],
                 specifications: &[],
-                statement: "∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Globals) (nc : Bool) (cs : List CapdagCli.InfoCue) (meant near : Bool),\n  g.fabrics.eraseDups.length ≤ 1 →\n    g.offline = false →\n      CapdagCli.command w g (CapdagCli.Command.info false nc cs) =\n          CapdagCli.CliVerdict.refused (CapdagCli.CliRefusal.noSuchName cs) ∧\n        CapdagCli.command w g (CapdagCli.Command.modelPull false meant) =\n            CapdagCli.CliVerdict.refused (CapdagCli.CliRefusal.notAModelSpec meant) ∧\n          CapdagCli.command w g (CapdagCli.Command.cartridgeRemove false meant) =\n              CapdagCli.CliVerdict.refused (CapdagCli.CliRefusal.notInstalled meant) ∧\n            CapdagCli.command w g (CapdagCli.Command.cartridgeInstall (CapdagCli.InstallTarget.unknown near)) =\n                CapdagCli.CliVerdict.refused\n                  (CapdagCli.CliRefusal.noSuchName (if near = true then [CapdagCli.InfoCue.near] else [])) ∧\n              CapdagCli.command w g (CapdagCli.Command.modelRemove true meant false near) =\n                CapdagCli.CliVerdict.refused (CapdagCli.CliRefusal.notOnMachine near)",
+                statement: "∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Globals) (nc : Bool) (cs : List CapdagCli.InfoCue) (meant near : Bool)\n  (copies : CapdagCli.Choices),\n  g.fabrics.eraseDups.length ≤ 1 →\n    g.offline = false →\n      CapdagCli.command w g (CapdagCli.Command.info false nc cs) =\n          CapdagCli.CliVerdict.refused (CapdagCli.CliRefusal.noSuchName cs) ∧\n        CapdagCli.command w g (CapdagCli.Command.modelPull false meant) =\n            CapdagCli.CliVerdict.refused (CapdagCli.CliRefusal.notAModelSpec meant) ∧\n          CapdagCli.command w g (CapdagCli.Command.cartridgeRemove false meant copies) =\n              CapdagCli.CliVerdict.refused (CapdagCli.CliRefusal.notInstalled meant) ∧\n            CapdagCli.command w g (CapdagCli.Command.cartridgeInstall (CapdagCli.InstallTarget.unknown near)) =\n                CapdagCli.CliVerdict.refused\n                  (CapdagCli.CliRefusal.noSuchName (if near = true then [CapdagCli.InfoCue.near] else [])) ∧\n              CapdagCli.command w g (CapdagCli.Command.modelRemove true meant false near) =\n                CapdagCli.CliVerdict.refused (CapdagCli.CliRefusal.notOnMachine near)",
                 status: ::lungo::ClaimStatus::Proved,
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "b1c57c34980852dd257a86afb7935e76320e02f974ebd22dad8cc127d3751afb",
+                fingerprint: "d5905dabfe555ef7a8f53bb7c57db45b281ef04d6c45bf02a35f91a7d02d8121",
             },
             ::lungo::Claim {
                 name: "CapdagCli.nothing_chosen_prints_nothing",
@@ -4108,7 +4888,7 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "4daf6338e437d9135e05a5d94e90813546a49e40d27a4502fcbe7b5e1e1ea2a9",
+                fingerprint: "7c5080301d315bef55db2c24e68e981464d2df2606f6efa6141800928633beaa",
             },
             ::lungo::Claim {
                 name: "CapdagCli.ofCandidates_cases",
@@ -4144,7 +4924,7 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "5ffaa6efde88827a516cc77da2908ed091d8071678d8bb716d3d379eed057811",
+                fingerprint: "f2ddde74250e38cef5573729e156ebeb7604b8190028a14dfd07c8911cfcdbb2",
             },
             ::lungo::Claim {
                 name: "CapdagCli.offline_fetches_nothing",
@@ -4156,7 +4936,7 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "060440971b4b5d3affdd9175de5cb544d0c370e4925437f024c95ef435879a7d",
+                fingerprint: "9338ebe0405dcdfcdea88abad342128d90e7e3b533586a7d628b5fcbda397772",
             },
             ::lungo::Claim {
                 name: "CapdagCli.offline_uncached_refused",
@@ -4168,7 +4948,7 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "a53793523a7af38c9235f3393440eb1dc5b079c8e224feb436e284aa64a56b24",
+                fingerprint: "ccfc452e6eeccc19f2fee80f78fa8287f170efdbb8947334931adf844a23808a",
             },
             ::lungo::Claim {
                 name: "CapdagCli.openOptions_closed",
@@ -4193,6 +4973,18 @@ pub mod __meta {
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
                 fingerprint: "ad491eb8a6a7f14856ad6d8a3dbfdaab030189b6e27974534d2b7b283271fe7c",
+            },
+            ::lungo::Claim {
+                name: "CapdagCli.ranked_iff",
+                relation: "lungo.law",
+                subjects: &["CapdagCli.ranked"],
+                specifications: &[],
+                statement: "∀ (things : List (List CapdagCli.Where)) (i : Nat),\n  i ∈ CapdagCli.ranked things ↔ ∃ t, things[i]? = some t ∧ ¬CapdagCli.Where.nowhere ∈ t",
+                status: ::lungo::ClaimStatus::Proved,
+                evidence_axioms: &["Quot.sound", "propext"],
+                assumptions: &[],
+                package: Some("capdagCliFormal"),
+                fingerprint: "00185568a464287a4718b18c60868cf70cdf234eba3120770e9b8333bc05b897",
             },
             ::lungo::Claim {
                 name: "CapdagCli.reachableFor_iff",
@@ -4252,7 +5044,7 @@ pub mod __meta {
                 evidence_axioms: &["Classical.choice", "Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "7237b93f275db29bd67288a60f2e37f2262491b82f76770818e5db36580fb12a",
+                fingerprint: "0b5887fa3066b3cdb5b61c596d7196a8956ba28b5873e60a201e8a93ec586822",
             },
             ::lungo::Claim {
                 name: "CapdagCli.refusals_nil_iff",
@@ -4267,6 +5059,18 @@ pub mod __meta {
                 fingerprint: "937365d93ecbc9104fd9c487ce9b78ea8188b6543910d79169d85918d945229c",
             },
             ::lungo::Claim {
+                name: "CapdagCli.remove_never_guesses",
+                relation: "lungo.law",
+                subjects: &["CapdagCli.command"],
+                specifications: &[],
+                statement: "∀ (w : CapdagCli.CliWorld) (g : CapdagCli.Globals) (near : Bool),\n  g.fabrics.eraseDups.length ≤ 1 →\n    g.offline = false →\n      CapdagCli.command w g (CapdagCli.Command.cartridgeRemove true near CapdagCli.Choices.many) =\n          CapdagCli.CliVerdict.is\n            (if w.canAsk = true then CapdagCli.Verdict.asks CapdagCli.Stage.copy\n            else CapdagCli.Verdict.names CapdagCli.Stage.copy) ∧\n        CapdagCli.command w g (CapdagCli.Command.cartridgeRemove true near CapdagCli.Choices.one) =\n            CapdagCli.CliVerdict.is CapdagCli.Verdict.answers ∧\n          CapdagCli.command w g (CapdagCli.Command.cartridgeRemove true near CapdagCli.Choices.none) =\n            CapdagCli.CliVerdict.refused CapdagCli.CliRefusal.notInstalledFrom",
+                status: ::lungo::ClaimStatus::Proved,
+                evidence_axioms: &["Quot.sound", "propext"],
+                assumptions: &[],
+                package: Some("capdagCliFormal"),
+                fingerprint: "47e5cf45d2b90684b9bfd19178047bfd6008bc0e7ad888241ba0857468db8146",
+            },
+            ::lungo::Claim {
                 name: "CapdagCli.rerun_asks_nothing",
                 relation: "lungo.law",
                 subjects: &["CapdagCli.rerun", "CapdagCli.resolve"],
@@ -4276,7 +5080,7 @@ pub mod __meta {
                 evidence_axioms: &["Classical.choice", "Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "f9133b6575819f070a48c219c7c8b34fafac0267912a3e98c423694ca15b3898",
+                fingerprint: "f0988a24ffd4aad1c23f3b9a97ce6666e16e74f82dd1d91dd8fee365ef85e8b7",
             },
             ::lungo::Claim {
                 name: "CapdagCli.rerun_rerun",
@@ -4312,7 +5116,7 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "a9d5a6261445a6a7f737351199838434825c3e4349e20049b7e0d53ad4d9d5ff",
+                fingerprint: "a391d5cd2adaa514db43397e10a01d6566835dc3e4c897b03cbd7b169cb32651",
             },
             ::lungo::Claim {
                 name: "CapdagCli.resolveC_bracketless",
@@ -4324,7 +5128,7 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "dd242bb735d339245b1e9563bddf7ddc555db0df78d2d1519c567b4b6d625eee",
+                fingerprint: "f28c8b8184edaac54eebfccf37a776b2182b90143734d8c1a9a6c71c6d4f855b",
             },
             ::lungo::Claim {
                 name: "CapdagCli.resolveC_bracketless_only",
@@ -4336,7 +5140,7 @@ pub mod __meta {
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "e2a52ab3a1409f9b1ac956b750ddafb7ad557c1c8c4927ca51192224059878c2",
+                fingerprint: "c53592c9dca67ba6ba02e54be1558b09a63755bab7244377b37cfbfe2eed2ef8",
             },
             ::lungo::Claim {
                 name: "CapdagCli.resolveC_cases",
@@ -4348,7 +5152,7 @@ pub mod __meta {
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "3f44315759b62607dcbf92b14236f364c15fbaee0f230387030c1f774a06f50d",
+                fingerprint: "bc97531df0c7751aaeee43cf03314ba58007dbfc88ae6343de8088914fb55964",
             },
             ::lungo::Claim {
                 name: "CapdagCli.resolveC_fits",
@@ -4360,7 +5164,7 @@ pub mod __meta {
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "73fb7f51fc8cfa23005a601a76e844af0e33995d94a3922b24b61c64ffe1c6e3",
+                fingerprint: "ae93f52e4cc9a66d35dee328021aef1e3b30aed570f5235317974c797adc2e25",
             },
             ::lungo::Claim {
                 name: "CapdagCli.resolve_at",
@@ -4372,7 +5176,7 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "f326287d73aec9c55f4e9f3cf2f86fd53c277b4c4e46b941db32aed018ccb843",
+                fingerprint: "b6e3224494029afe25ec11a3d37d6949adc4b293b963f7421049d4d89f27d1ae",
             },
             ::lungo::Claim {
                 name: "CapdagCli.resolve_from_no_source",
@@ -4384,7 +5188,7 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "3f3e127a5739550403dded98564db4248c3a279013cb72c4e5d443cbf6148405",
+                fingerprint: "904237ce236462e41761a284cd51f8b5452a7c96f9afb54fac78b9d696668f2e",
             },
             ::lungo::Claim {
                 name: "CapdagCli.resolve_refused",
@@ -4396,7 +5200,7 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "cc3b640040bad809ee7d591e459ac2a84a9371ab41e22b1976cff1dde8d939d2",
+                fingerprint: "a2dc613ed61e582a4d2b2a70026a5e62204fff99395249a72a238a9b3b8fc0a7",
             },
             ::lungo::Claim {
                 name: "CapdagCli.resolve_runs_any_terminal",
@@ -4408,7 +5212,43 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "c1ed0984d074c1d948a154a4d07d16f956978765779c6fd65c61352213f4cdea",
+                fingerprint: "2276b46227b6e13d0afffb087af26d3547947466b714fb30a6c3655d64dea033",
+            },
+            ::lungo::Claim {
+                name: "CapdagCli.runView_block_iff",
+                relation: "lungo.law",
+                subjects: &["CapdagCli.runView"],
+                specifications: &[],
+                statement: "∀ (t : CapdagCli.Terminal) (stderrTerminal quiet : Bool) (stdout : CapdagCli.StdoutGoes) (p : CapdagCli.ProgressFlag),\n  CapdagCli.runView t stderrTerminal quiet stdout p = CapdagCli.RunView.block ↔\n    t.json = false ∧\n      stderrTerminal = true ∧\n        stdout ≠ CapdagCli.StdoutGoes.program ∧\n          (p = CapdagCli.ProgressFlag.auto ∧ t.canAsk = true ∨ p = CapdagCli.ProgressFlag.live ∧ t.dumb = false)",
+                status: ::lungo::ClaimStatus::Proved,
+                evidence_axioms: &["Classical.choice", "Quot.sound", "propext"],
+                assumptions: &[],
+                package: Some("capdagCliFormal"),
+                fingerprint: "b1d7ef49be9061d438a101382bf3478c9ee2acb7defba3f2022b627064fc978c",
+            },
+            ::lungo::Claim {
+                name: "CapdagCli.runView_program",
+                relation: "lungo.law",
+                subjects: &["CapdagCli.runView"],
+                specifications: &[],
+                statement: "∀ (t : CapdagCli.Terminal) (stderrTerminal quiet : Bool) (p : CapdagCli.ProgressFlag),\n  CapdagCli.runView t stderrTerminal quiet CapdagCli.StdoutGoes.program p ≠ CapdagCli.RunView.block",
+                status: ::lungo::ClaimStatus::Proved,
+                evidence_axioms: &["Classical.choice", "Quot.sound", "propext"],
+                assumptions: &[],
+                package: Some("capdagCliFormal"),
+                fingerprint: "5077983354104bad33a652331bb617f4c7d8014d865d649d01e7b4a62eb48912",
+            },
+            ::lungo::Claim {
+                name: "CapdagCli.runView_refused",
+                relation: "lungo.law",
+                subjects: &["CapdagCli.runView"],
+                specifications: &[],
+                statement: "∀ (t : CapdagCli.Terminal) (stderrTerminal quiet : Bool) (stdout : CapdagCli.StdoutGoes) (p : CapdagCli.ProgressFlag),\n  CapdagCli.runView t stderrTerminal quiet stdout p = CapdagCli.RunView.needsTerminal ∨\n      CapdagCli.runView t stderrTerminal quiet stdout p = CapdagCli.RunView.needsCursor ∨\n        CapdagCli.runView t stderrTerminal quiet stdout p = CapdagCli.RunView.needsStdout →\n    p = CapdagCli.ProgressFlag.live",
+                status: ::lungo::ClaimStatus::Proved,
+                evidence_axioms: &["propext"],
+                assumptions: &[],
+                package: Some("capdagCliFormal"),
+                fingerprint: "30031073c9894fb94a1e121a241561d655bcec0acf7f864bc836dbb0ac7b63eb",
             },
             ::lungo::Claim {
                 name: "CapdagCli.runs_bound_by_name",
@@ -4420,7 +5260,7 @@ pub mod __meta {
                 evidence_axioms: &["Classical.choice", "Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "69a984e5907843f10a18f7f4879b9745bb9376b3ab0c61a61760d2ff74f74a76",
+                fingerprint: "9044d95982dcdd749ea2140b041b552daa00b8b9a58bae3bfb4ad080be3ba26d",
             },
             ::lungo::Claim {
                 name: "CapdagCli.runs_only_run",
@@ -4432,7 +5272,19 @@ pub mod __meta {
                 evidence_axioms: &["Classical.choice", "Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "2afc9e13f819d6a3911b3950234f6e1cdb2bcc9d0be05010a019a14b8bcc283f",
+                fingerprint: "bd250ac08596c3da0e94576694df90245908550299603a99a54457f5db8507a1",
+            },
+            ::lungo::Claim {
+                name: "CapdagCli.search_nil",
+                relation: "lungo.law",
+                subjects: &["CapdagCli.search"],
+                specifications: &[],
+                statement: "∀ (directed plain : List (List CapdagCli.Where)),\n  CapdagCli.search directed plain = [] → CapdagCli.ranked directed = [] ∧ CapdagCli.ranked plain = []",
+                status: ::lungo::ClaimStatus::Proved,
+                evidence_axioms: &["propext"],
+                assumptions: &[],
+                package: Some("capdagCliFormal"),
+                fingerprint: "2feb9d665c81ca4b68c7f8e9cd60ef68bc0cdb8851288bcdba884a8ffdd1d974",
             },
             ::lungo::Claim {
                 name: "CapdagCli.setting_named_refusals",
@@ -4444,7 +5296,7 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "5db588a39787060adce7831cb68c7f620c5bb3d4dcb58974b0f867d79b27485d",
+                fingerprint: "88286bad25acb45c4259700e4d61396247d124a6cce5af420fa26dd7b18629b6",
             },
             ::lungo::Claim {
                 name: "CapdagCli.setting_set_answers_iff",
@@ -4456,7 +5308,7 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "cbf515a2ed625ce563ce191cf56d4c88153da9dc66517224cd0d6237a6dfa654",
+                fingerprint: "08c2f53ef3130638a68190c4876db816afde6a31bc2572fa6c6944b06d1628ef",
             },
             ::lungo::Claim {
                 name: "CapdagCli.settle_ambiguous",
@@ -4531,6 +5383,18 @@ pub mod __meta {
                 fingerprint: "1b39127cf474fe3dbfa415c0dfd429ba57a209dda98b659d01b63ae7f749e1f7",
             },
             ::lungo::Claim {
+                name: "CapdagCli.sharedEnd_ends",
+                relation: "lungo.law",
+                subjects: &["CapdagCli.sharedEnd"],
+                specifications: &[],
+                statement: "∀ {ways : List (List Nat)} {e : Nat},\n  CapdagCli.sharedEnd ways = some e → ∀ (s : List Nat), s ∈ ways → 1 < s.length ∧ s.getLast? = some e",
+                status: ::lungo::ClaimStatus::Proved,
+                evidence_axioms: &["Quot.sound", "propext"],
+                assumptions: &[],
+                package: Some("capdagCliFormal"),
+                fingerprint: "f910e1baf6831a598a1b3984f128fe2aa5645411b39b4ff861ec889010605648",
+            },
+            ::lungo::Claim {
                 name: "CapdagCli.showing_missing",
                 relation: "lungo.law",
                 subjects: &["CapdagCli.showing"],
@@ -4540,7 +5404,79 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "2792ed4c9b8d89b9e86c667d41cb55de71b9aabee9b239713abf1fe20bd954b1",
+                fingerprint: "4b1e9e043f8fd0eb439c68225697afe23d2ffc991d7f0cd19f442cdfcc684300",
+            },
+            ::lungo::Claim {
+                name: "CapdagCli.shownRows_all",
+                relation: "lungo.law",
+                subjects: &["CapdagCli.shownRows"],
+                specifications: &[],
+                statement: "∀ (rows : List CapdagCli.RowPhase) (selected : Option Nat) (height : Nat),\n  have s := CapdagCli.shownRows rows selected height;\n  s.before + s.count + s.after = rows.length",
+                status: ::lungo::ClaimStatus::Proved,
+                evidence_axioms: &["Quot.sound", "propext"],
+                assumptions: &[],
+                package: Some("capdagCliFormal"),
+                fingerprint: "1038c0064cb20ade09f5fbe8001e52d82b31b7bc5809c9f6fc520714a3a2173f",
+            },
+            ::lungo::Claim {
+                name: "CapdagCli.shownRows_fits",
+                relation: "lungo.law",
+                subjects: &["CapdagCli.shownRows"],
+                specifications: &[],
+                statement: "∀ (rows : List CapdagCli.RowPhase) (selected : Option Nat) {height : Nat},\n  rows.length ≤ height →\n    CapdagCli.shownRows rows selected height = { first := 0, count := rows.length, before := 0, after := 0 }",
+                status: ::lungo::ClaimStatus::Proved,
+                evidence_axioms: &["propext"],
+                assumptions: &[],
+                package: Some("capdagCliFormal"),
+                fingerprint: "c341b1c5884ee1aa21eb74034b5664896f5d08f43d0db002ee1a51e1441f504c",
+            },
+            ::lungo::Claim {
+                name: "CapdagCli.shownRows_focus",
+                relation: "lungo.law",
+                subjects: &["CapdagCli.shownRows"],
+                specifications: &[],
+                statement: "∀ (rows : List CapdagCli.RowPhase) (selected : Option Nat) (height : Nat),\n  0 < rows.length →\n    have s := CapdagCli.shownRows rows selected height;\n    s.first ≤ CapdagCli.focus rows selected ∧ CapdagCli.focus rows selected < s.first + s.count",
+                status: ::lungo::ClaimStatus::Proved,
+                evidence_axioms: &["Classical.choice", "Quot.sound", "propext"],
+                assumptions: &[],
+                package: Some("capdagCliFormal"),
+                fingerprint: "d5e9e4000d677e9ef1d7b4d457ceb25007769799b23d7a8d117bfefb4b55f6bc",
+            },
+            ::lungo::Claim {
+                name: "CapdagCli.shownRows_height",
+                relation: "lungo.law",
+                subjects: &["CapdagCli.shownRows"],
+                specifications: &[],
+                statement: "∀ (rows : List CapdagCli.RowPhase) (selected : Option Nat) {height : Nat},\n  2 ≤ height →\n    have s := CapdagCli.shownRows rows selected height;\n    (s.count + if s.before + s.after = 0 then 0 else 1) ≤ height",
+                status: ::lungo::ClaimStatus::Proved,
+                evidence_axioms: &["Quot.sound", "propext"],
+                assumptions: &[],
+                package: Some("capdagCliFormal"),
+                fingerprint: "742e84744b7f35ace34b7c91c33ccfa7f58c19063d04603c90b0ac7eb0e47e3b",
+            },
+            ::lungo::Claim {
+                name: "CapdagCli.shownRows_order",
+                relation: "lungo.law",
+                subjects: &["CapdagCli.shownRows"],
+                specifications: &[],
+                statement: "∀ (rows : List CapdagCli.RowPhase) (selected : Option Nat) (height : Nat),\n  have s := CapdagCli.shownRows rows selected height;\n  List.take s.before rows ++ List.take s.count (List.drop s.first rows) ++ List.drop s.count (List.drop s.first rows) =\n      rows ∧\n    s.before = s.first",
+                status: ::lungo::ClaimStatus::Proved,
+                evidence_axioms: &["propext"],
+                assumptions: &[],
+                package: Some("capdagCliFormal"),
+                fingerprint: "66371bbc4ef2f9d4bd70fb2e61fd53a3d5b74659714775ca927a0b82de57b365",
+            },
+            ::lungo::Claim {
+                name: "CapdagCli.shownRows_working",
+                relation: "lungo.law",
+                subjects: &["CapdagCli.shownRows"],
+                specifications: &[],
+                statement: "∀ (rows : List CapdagCli.RowPhase) (height : Nat),\n  CapdagCli.RowPhase.working ∈ rows →\n    have s := CapdagCli.shownRows rows none height;\n    ∃ i, rows[i]? = some CapdagCli.RowPhase.working ∧ s.first ≤ i ∧ i < s.first + s.count",
+                status: ::lungo::ClaimStatus::Proved,
+                evidence_axioms: &["Classical.choice", "Quot.sound", "propext"],
+                assumptions: &[],
+                package: Some("capdagCliFormal"),
+                fingerprint: "a8c01d537c5f9b17efe57c7f0a73d6727cda1fa460cc13e2e9c1fedd65871ec7",
             },
             ::lungo::Claim {
                 name: "CapdagCli.stdinCandidates_open",
@@ -4564,7 +5500,19 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "b6666d88c97b9824718f5309d773b2d56a4bf78c03e1d0400be9d02054e0c76e",
+                fingerprint: "ee59db59255c6d0e21dbe1d55bb431ef2a00d83430fb03c37d2aff0c0b2c5aed",
+            },
+            ::lungo::Claim {
+                name: "CapdagCli.strongest_found",
+                relation: "lungo.law",
+                subjects: &["CapdagCli.strongest"],
+                specifications: &[],
+                statement: "∀ (things : List (List CapdagCli.Where)) (i : Nat), i ∈ CapdagCli.strongest things → i ∈ CapdagCli.ranked things",
+                status: ::lungo::ClaimStatus::Proved,
+                evidence_axioms: &["propext"],
+                assumptions: &[],
+                package: Some("capdagCliFormal"),
+                fingerprint: "9c835ddf25448cb7488fd1c741da74c17302e616323b5abc347b5810dba6e6a2",
             },
             ::lungo::Claim {
                 name: "CapdagCli.two_fabrics_refused",
@@ -4576,7 +5524,7 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "de0e4633f1ab1dce075a8addcde016ba5e04a04326539fb677b5ccba9b833869",
+                fingerprint: "13e08ddfc096495623987fa7886ca597e007d387d1dbe5400cedcaf6b1e69d40",
             },
             ::lungo::Claim {
                 name: "CapdagCli.version_shown",
@@ -4588,7 +5536,19 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "6bb3423184ba10a4e8ed5713b231306e1946e97cb900e05d25ab56bd5ae8b192",
+                fingerprint: "71b1ec53f4224734a85009922d22745424089d220ec7b2dc124ee1cf504290ef",
+            },
+            ::lungo::Claim {
+                name: "CapdagCli.worded_ne_nil",
+                relation: "lungo.law",
+                subjects: &["CapdagCli.worded"],
+                specifications: &[],
+                statement: "∀ (shared : Option Nat) {steps : List Nat}, steps ≠ [] → CapdagCli.worded shared steps ≠ []",
+                status: ::lungo::ClaimStatus::Proved,
+                evidence_axioms: &["Quot.sound", "propext"],
+                assumptions: &[],
+                package: Some("capdagCliFormal"),
+                fingerprint: "c97f0d7e42ea228ebcf850d566408f8b597f2580b0e8b3fa768d24440877f1f2",
             },
             ::lungo::Claim {
                 name: "CapdagCli.writtenVerdictC_at",
@@ -4600,7 +5560,7 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "a9abc162dbde7a86ac98b03ec86a3b0c59ad16c3d928c12375469308c09af6c2",
+                fingerprint: "8cd6b134d897ac0ec65fe3c0ef0ef38fe8ede9bd4afdbea9a6bc737824c2aa8e",
             },
             ::lungo::Claim {
                 name: "CapdagCli.writtenVerdictC_cases",
@@ -4612,7 +5572,7 @@ pub mod __meta {
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "4417bafc28d20745a7b99fe0376eb786945b273492dc0de605c2d8bae1790623",
+                fingerprint: "68c664e23c0b9c087837f226ee24b16956259c833c2d3bc18697698d1780cdec",
             },
             ::lungo::Claim {
                 name: "CapdagCli.writtenVerdictC_runs_iff",
@@ -4624,7 +5584,7 @@ pub mod __meta {
                 evidence_axioms: &["propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "bfdd730ed3f44c749390f0b677f1790630a3b276cae348b16b2a29a064a25c11",
+                fingerprint: "cafd076526275f7120a1b0fe8685bdc5b9897647a59993104371f208f70318ed",
             },
             ::lungo::Claim {
                 name: "CapdagCli.written_answer_progress",
@@ -4636,7 +5596,7 @@ pub mod __meta {
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "cb6d1cb3d4a0277580a5a6c6000422a53be9d35fd38f90996f53488c125e9251",
+                fingerprint: "d27a19148abcd08199380e26bf70b040f0273d20e9f6902aed9f0bd89a73ab5f",
             },
             ::lungo::Claim {
                 name: "CapdagCli.written_asked",
@@ -4648,7 +5608,7 @@ pub mod __meta {
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "7177f87a6967cb05a6e535933aa46abf5721c8049bd6bc3e4fe76fd405b84471",
+                fingerprint: "09f8e7eb2f3026dcfe26dd3b3e4ddf6fcdee471643d8559c5d4d6125e607253f",
             },
             ::lungo::Claim {
                 name: "CapdagCli.written_runs_lives_fit",
@@ -4660,7 +5620,7 @@ pub mod __meta {
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "65a9b9bf30d072ecaf205d0ba3e636204d6824502a9175590b9a53544bdce960",
+                fingerprint: "0f5bfaf9e0179fa50e8b049100afe868c5e02d39f67aeb3e03c22cd62353ef97",
             },
             ::lungo::Claim {
                 name: "CapdagCli.written_runs_settled",
@@ -4672,7 +5632,7 @@ pub mod __meta {
                 evidence_axioms: &["Quot.sound", "propext"],
                 assumptions: &[],
                 package: Some("capdagCliFormal"),
-                fingerprint: "b2d1f2eea42a9cc3ffe01fc99eafd4de217fadfa0af9144fc9848b17fb617c7c",
+                fingerprint: "49f2b16c7ec3160343bc4015b923a2586c5d1a49844598ee860ba85711934af2",
             },
         ],
         roles: &[

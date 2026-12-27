@@ -75,7 +75,7 @@ fn runs_as_printed(hint: &str, dir: &Path) {
     let asked = play(
         &args,
         Mode::Inline,
-        serde_json::json!([{ "wait": "Choose" }, { "press": "Enter" }]),
+        serde_json::json!([{ "wait": "Enter choose" }, { "press": "Enter" }]),
         dir,
     );
     assert_eq!(asked.code, Some(0), "the hint `{hint}` runs at a terminal, the first choice taken\n{}", asked.shown);
@@ -131,10 +131,10 @@ fn first_listed(played: &Played) -> String {
 #[test]
 fn test23350_a_csv_to_json_saves_every_machines_json_as_a_file() {
     let dir = tempfile::tempdir().expect("a working directory");
-    let value = play(&["run", "people.csv", "--to", "json", "--dry-run"], Mode::Json, serde_json::json!([]), dir.path());
+    let value = play_on("tables", &["run", "people.csv", "--to", "json", "--dry-run"], Mode::Json, serde_json::json!([]), dir.path());
     assert_eq!(value.code, Some(2), "several ways, and nobody to ask\n{}", value.shown);
     let records =
-        play(&["run", "people.csv", "--to", "json-records", "--dry-run"], Mode::Json, serde_json::json!([]), dir.path());
+        play_on("tables", &["run", "people.csv", "--to", "json-records", "--dry-run"], Mode::Json, serde_json::json!([]), dir.path());
     assert_eq!(records.code, Some(2), "several ways, and nobody to ask\n{}", records.shown);
 
     for (to, played) in [("json", &value), ("json-records", &records)] {

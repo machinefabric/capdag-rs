@@ -4974,6 +4974,150 @@
     ]
   },
   {
+    "lean_name": "CapDAG.Registry.Serve.Source.bundle.elim",
+    "file": "CapDAG/Registry/Serve.lean",
+    "start": [
+      33,
+      3
+    ],
+    "end": [
+      34,
+      11
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Serve.Source.ctorElim",
+    "file": "CapDAG/Registry/Serve.lean",
+    "start": [
+      29,
+      1
+    ],
+    "end": [
+      39,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Serve.Source.ctorIdx",
+    "file": "CapDAG/Registry/Serve.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Registry.Serve.Source.dev.elim",
+    "file": "CapDAG/Registry/Serve.lean",
+    "start": [
+      31,
+      3
+    ],
+    "end": [
+      32,
+      8
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Serve.Source.ofNat",
+    "file": "CapDAG/Registry/Serve.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Registry.Serve.Source.otherRegistry.elim",
+    "file": "CapDAG/Registry/Serve.lean",
+    "start": [
+      37,
+      3
+    ],
+    "end": [
+      38,
+      18
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Serve.Source.registry.elim",
+    "file": "CapDAG/Registry/Serve.lean",
+    "start": [
+      35,
+      3
+    ],
+    "end": [
+      36,
+      13
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Serve.instDecidableEqSource",
+    "file": "CapDAG/Registry/Serve.lean",
+    "start": [
+      39,
+      18
+    ],
+    "end": [
+      39,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Serve.instReprSource",
+    "file": "CapDAG/Registry/Serve.lean",
+    "start": [
+      39,
+      12
+    ],
+    "end": [
+      39,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Serve.instReprSource.repr",
+    "file": "CapDAG/Registry/Serve.lean",
+    "start": [
+      39,
+      12
+    ],
+    "end": [
+      39,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Serve.order",
+    "file": "CapDAG/Registry/Serve.lean",
+    "start": [
+      45,
+      1
+    ],
+    "end": [
+      48,
+      82
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Serve.positions",
+    "file": "CapDAG/Registry/Serve.lean",
+    "start": [
+      41,
+      1
+    ],
+    "end": [
+      43,
+      74
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Serve.serves",
+    "file": "CapDAG/Registry/Serve.lean",
+    "start": [
+      50,
+      1
+    ],
+    "end": [
+      52,
+      71
+    ]
+  },
+  {
     "lean_name": "CapDAG.RouteKey.cmp",
     "file": "CapDAG/PlanRank.lean",
     "start": [

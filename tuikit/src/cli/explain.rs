@@ -116,7 +116,9 @@ pub async fn explain(ctx: &Ctx, world: &mut World<'_>, state: &RunState, plannin
 /// dev cartridge may), a text that does not read as a machine, or anything
 /// else. What to do about the first two is known where the machine was given.
 pub enum Unresolved {
-    UndefinedAlias { alias: String, error: Unhinted },
+    /// A step is no capability. Where the machine also gives one of its values
+    /// that name, `misplaced` says so, for a name near no capability.
+    UndefinedAlias { alias: String, error: Unhinted, misplaced: Option<Unhinted> },
     Unreadable(Mistake),
     Other(CliError),
 }
@@ -170,15 +172,14 @@ fn not_a_machine(registry: &FabricRegistry, path: Option<&Path>, notation: &str,
         // An included machine's step is in another text: it has no place in
         // this one.
         let at = mistake::step_named(notation, alias);
-        let problem = match at {
-            Some((_, true)) => format!("{alias} is a value of this machine, and stands where a step belongs: [input -> step -> output]"),
-            _ => said,
+        let placed = |problem: &str| match at {
+            Some((at, _)) => in_lines(problem).context(mistake::place(notation, at)),
+            None => in_lines(problem),
         };
-        let mut failed = in_lines(&problem);
-        if let Some((at, _)) = at {
-            failed = failed.context(mistake::place(notation, at));
-        }
-        return Unresolved::UndefinedAlias { alias: alias.clone(), error: failed };
+        let misplaced = at.is_some_and(|(_, a_value)| a_value).then(|| {
+            placed(&format!("{alias} is a value of this machine, and stands where a step belongs: [input -> step -> output]"))
+        });
+        return Unresolved::UndefinedAlias { alias: alias.clone(), error: placed(&said), misplaced };
     }
     if let MachineParseError::Resolution(MachineAbstractionError::DefinitionUnavailable { error, .. }) = error {
         let why = super::ctx::registry_failure(error.clone());

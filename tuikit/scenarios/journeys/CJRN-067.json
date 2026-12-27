@@ -5,6 +5,7 @@
     "caps",
     "--pick",
     "render",
+    "pdf",
     "page",
     "images"
   ],

@@ -405,7 +405,7 @@ mod tests {
     #[test]
     fn test20277_names_come_before_titles_and_titles_before_descriptions() {
         let things = [
-            thing("bind", "txt", "pdf", "Make a Book", "Text pages become one pdf"),
+            thing("bind", "txt text", "pdf", "Make a Book", "Text pages become one pdf"),
             thing("disbind-pdf", "pdf", "page text", "Extract Text", ""),
             thing("read-filing", "pdf", "json", "Read a Filing", "Finds the book value"),
             thing("book-list", "json", "json", "List", ""),

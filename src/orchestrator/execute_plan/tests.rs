@@ -3748,13 +3748,13 @@ async fn test24727_a_feed_loses_nothing_while_a_maps_body_starts() {
 // what it would have given is absent. The run ends stopped.
 #[tokio::test]
 async fn test20244_a_dropped_download_leaves_the_rest_of_the_run_to_finish() {
-    let built = build("[doc -> upper -> big][doc -> single -> out]", &[]).await;
+    let built = build("[doc -> upper -> big][doc -> exclaim -> out]", &[]).await;
     let runtime = Scripted::new();
     let control = Arc::new(RunControl::new());
     let stopping = control.clone();
-    runtime.on("single", move |_| {
+    runtime.on("exclaim", move |_| {
         assert_eq!(stopping.ask(RunAsk::Stop), RunAct::Stop);
-        Reply { after: Duration::ZERO, result: Err(ExecutionError::NotFetched { what: "singlecartridge".to_string() }) }
+        Reply { after: Duration::ZERO, result: Err(ExecutionError::NotFetched { what: "exclaimcartridge".to_string() }) }
     });
     runtime.on("upper", |_| Reply { after: Duration::from_millis(200), result: Ok(vec![("", Emit::Value("DOC".to_string()))]) });
     let reports: Arc<Mutex<Vec<StepReport>>> = Arc::default();
