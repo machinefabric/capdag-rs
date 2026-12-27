@@ -1,6 +1,7 @@
 $ capdag --json run download-fails.machine in.txt --dev-bin <cartridge>
 exit: 1
 --- stdout ---
+{"index":0,"items":null,"progress":0.0,"run":0,"state":"running","step":"ask","strand":0,"token":"<token>","type":"step"}
 {"label":"in.txt","outcome":"failed","outputs":[],"run":0,"seconds":"<time>","strand":0,"type":"run_finished"}
 {"exit":1,"outcome":"failed","type":"finished"}
 {"context":["the connection was reset after 1.0 of 2.5 GB"],"exit":1,"failure":{"arg_urn":null,"class":"environment","code":"MODEL_DOWNLOAD_FAILED","hint":null,"message":"the connection was reset after 1.0 of 2.5 GB","step":"ask","urn":"cap:in=\"media:enc=utf8\";out=\"media:dag-asked;enc=utf8\";test-dag-ask"},"hint":"check the connection, and run it again: what was downloaded is kept","problem":"ask could not download its model","type":"error"}

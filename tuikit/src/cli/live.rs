@@ -14,8 +14,9 @@
 //!   above the block as ordinary lines; when the runs end the block is
 //!   cleared, so the scrollback keeps what happened and nothing else, with
 //!   no blank rows where the block was.
-//! - **Plain** (`auto` on a pipe, or `plain`): one line when a step starts,
-//!   ends or fails, and its progress at most once a second.
+//! - **Plain** (`auto` on a pipe, or `plain`): a line for a step when what
+//!   it shows changes: it starts, ends or fails, or its progress moves (at
+//!   most once a second).
 //! - **JSON** (`--json`): every change as a record on stdout.
 //! - **None** (`--progress none`): only the summary.
 
@@ -76,7 +77,7 @@ pub enum ViewKey {
 pub enum Shower {
     Live(LiveView),
     Plain(PlainLines),
-    Json,
+    Json(JsonRecords),
     /// No progress: the summary, and what the run's steps log.
     Quiet(Style),
     /// A lookup's run (a model search, the models listed): nothing of it is
@@ -90,7 +91,7 @@ impl Shower {
     pub fn new(term: &Term, choice: Option<ProgressChoice>) -> CliResult<Self> {
         let Some(choice) = choice else { return Ok(Shower::Silent) };
         if term.json {
-            return Ok(Shower::Json);
+            return Ok(Shower::Json(JsonRecords::default()));
         }
         Ok(match choice {
             ProgressChoice::None => Shower::Quiet(term.style),
@@ -129,7 +130,12 @@ impl Shower {
     pub fn changed(&mut self, watch: &Watch, key: RunKey, changed: Changed) {
         let Some(run) = watch.runs.get(&key) else { return };
         let log = changed.log.map(|index| &run.logs[index]);
-        let note = changed.note.map(|index| &run.notes[index]);
+        // The live view draws a live input in its block, with its keys,
+        // rather than saying it above.
+        let note = changed
+            .note
+            .map(|index| &run.notes[index])
+            .filter(|note| !(matches!(self, Shower::Live(_)) && matches!(note, NoteLine::LiveInput { .. })));
         let said = |style: &Style| {
             let log = log.map(|log| frame_line(&log.level, log.step.as_deref().unwrap_or("machine"), &log.message, style));
             let note = note.map(note_line);
@@ -154,11 +160,11 @@ impl Shower {
                 if let Some(text) = said(&lines.style) {
                     eprint!("{text}");
                 }
-                lines.changed(watch, run, changed);
+                lines.changed(run, changed);
             }
-            Shower::Json => {
-                if let Some(index) = changed.row {
-                    emit_record(&row_record(run, index));
+            Shower::Json(records) => {
+                if let Some(record) = changed.row.and_then(|index| records.step(run, index)) {
+                    emit_record(&record);
                 }
                 if let Some(log) = changed.log.map(|index| &run.logs[index]) {
                     emit_record(&serde_json::json!({
@@ -179,7 +185,7 @@ impl Shower {
         match self {
             Shower::Live(view) => view.say(line),
             Shower::Plain(_) | Shower::Quiet(_) | Shower::Silent => eprintln!("{line}"),
-            Shower::Json => emit_record(&record),
+            Shower::Json(_) => emit_record(&record),
         }
     }
 
@@ -230,7 +236,7 @@ impl Shower {
         let named: &[String] = if names_outputs { outputs } else { &[] };
         match self {
             Shower::Silent => {}
-            Shower::Json => {
+            Shower::Json(_) => {
                 let (outcome, elapsed) = run.ended.clone().expect("a run is shown ended once it is");
                 emit_record(&serde_json::json!({
                     "type": "run_finished",
@@ -318,6 +324,9 @@ fn items_text(map: &MapItems) -> String {
 /// step did when it did not simply complete, and where the outputs went.
 pub fn summary(run: &RunWatch, outputs: &[String], style: &Style) -> Vec<String> {
     let Some((outcome, elapsed)) = run.ended.clone() else { return Vec::new() };
+    // A run a person stopped or aborted names what each step did, what ran
+    // as well as what did not; any other, only what did not simply complete.
+    let every = matches!(outcome, RunOutcome::Stopped | RunOutcome::Aborted);
     let mark = match outcome {
         RunOutcome::Completed => style.good(style.glyph("✓", "+")),
         RunOutcome::Tolerated => style.warning(style.glyph("✓", "+")),
@@ -344,7 +353,7 @@ pub fn summary(run: &RunWatch, outputs: &[String], style: &Style) -> Vec<String>
     let mut lines = vec![head];
     for row in &run.rows {
         let said = match row.state {
-            StepState::Done | StepState::Waiting | StepState::Running => continue,
+            StepState::Done if !every => continue,
             ref other => state_word(other),
         };
         let items = row.map.as_ref().map(|m| format!(" ({})", items_text(m))).unwrap_or_default();
@@ -360,6 +369,10 @@ pub fn summary(run: &RunWatch, outputs: &[String], style: &Style) -> Vec<String>
 /// never a log line.
 pub fn note_line(note: &NoteLine) -> String {
     match note {
+        NoteLine::LiveInput { input, urn, step, .. } => {
+            let read = step.as_ref().map(|step| format!(", read by {step} until it is stopped")).unwrap_or_default();
+            format!("{input} is live ({urn}){read}: Ctrl-C once stops it, and the run finishes and writes what it captured\n")
+        }
         NoteLine::FeedGap { input, item, lost } => {
             format!("{input}: the live feed dropped {lost} item(s) before item {}\n", item + 1)
         }
@@ -371,6 +384,10 @@ pub fn note_line(note: &NoteLine) -> String {
 /// What the run itself observed, as its `--json` record.
 pub fn note_record(key: RunKey, note: &NoteLine) -> serde_json::Value {
     match note {
+        NoteLine::LiveInput { input, urn, step, token } => serde_json::json!({
+            "type": "live_input", "run": key.run, "strand": key.strand,
+            "input": input, "urn": urn, "step": step, "token": token,
+        }),
         NoteLine::FeedGap { input, item, lost } => serde_json::json!({
             "type": "feed_gap", "run": key.run, "strand": key.strand,
             "input": input, "item": item, "lost": lost,
@@ -386,11 +403,35 @@ pub fn note_record(key: RunKey, note: &NoteLine) -> serde_json::Value {
     }
 }
 
-/// One line per change on stderr: a step starting, ending, failing, and its
-/// progress at most once a second.
+/// A `step` record for a row each time what it says changes: a signal that
+/// touches a row without changing its state, progress or items (a log line,
+/// a progress figure said again) writes nothing.
+#[derive(Default)]
+pub struct JsonRecords {
+    /// The record last written of each row.
+    written: HashMap<(RunKey, usize), serde_json::Value>,
+}
+
+impl JsonRecords {
+    /// The record a change to row `index` writes, if it says something the
+    /// last one of that row did not.
+    fn step(&mut self, run: &RunWatch, index: usize) -> Option<serde_json::Value> {
+        let record = row_record(run, index);
+        let key = (run.key, index);
+        if self.written.get(&key) == Some(&record) {
+            return None;
+        }
+        self.written.insert(key, record.clone());
+        Some(record)
+    }
+}
+
+/// One line on stderr for a step each time what it shows changes: it
+/// starts, ends or fails, or its progress moves, at most once a second.
 pub struct PlainLines {
     style: Style,
-    shown: HashMap<(RunKey, usize), (String, Instant)>,
+    /// What was last said of each row: its line, its state, and when.
+    shown: HashMap<(RunKey, usize), (String, StepState, Instant)>,
 }
 
 impl PlainLines {
@@ -401,48 +442,57 @@ impl PlainLines {
         }
     }
 
-    /// A line for a row whose state changed, or that has gone on a second.
-    fn changed(&mut self, _watch: &Watch, run: &RunWatch, changed: Changed) {
-        let Some(index) = changed.row else { return };
-        let r = &run.rows[index];
-        let state = state_word(&r.state).to_string();
-        let now = Instant::now();
-        let key = (run.key, index);
-        let detail = match &r.map {
-            Some(map) => items_text(map),
-            None if r.state == StepState::Running => format!("{:>3.0}%", r.progress * 100.0),
-            None => String::new(),
-        };
-        let line = format!(
-            "[{}/{}] {}  {}{}",
-            index + 1,
-            run.rows.len(),
-            r.name,
-            if r.state == StepState::Running { detail.clone() } else { state.clone() },
-            if r.state != StepState::Running && !detail.is_empty() && r.map.is_some() {
-                format!(" ({detail})")
-            } else {
-                String::new()
-            }
-        );
-        let say = match self.shown.get(&key) {
-            None => true,
-            Some((last_state, at)) => *last_state != state || now.duration_since(*at) >= Duration::from_secs(1),
-        };
-        if say {
-            let line = match r.state {
-                StepState::Failed => self.style.bad(&line),
-                _ => line,
-            };
+    /// A line for a row when what it shows changed: at once when its state
+    /// did, and a second after its last line when only its progress did.
+    fn changed(&mut self, run: &RunWatch, changed: Changed) {
+        for line in self.said(run, changed, Instant::now()) {
             eprintln!("{line}");
-            if let Some(said) = &r.last {
-                if r.state == StepState::Failed {
-                    eprintln!("    {said}");
-                }
-            }
-            self.shown.insert(key, (state, now));
         }
     }
+
+    /// What a change to a row says, at `now`: its line, and for a step that
+    /// failed, the last thing its cartridge said.
+    fn said(&mut self, run: &RunWatch, changed: Changed, now: Instant) -> Vec<String> {
+        let Some(index) = changed.row else { return Vec::new() };
+        let r = &run.rows[index];
+        let key = (run.key, index);
+        let line = plain_line(run, index);
+        let say = match self.shown.get(&key) {
+            None => true,
+            Some((last, state, at)) => {
+                *last != line && (*state != r.state || now.duration_since(*at) >= Duration::from_secs(1))
+            }
+        };
+        if !say {
+            return Vec::new();
+        }
+        let mut said = vec![match r.state {
+            StepState::Failed => self.style.bad(&line),
+            _ => line.clone(),
+        }];
+        if let (StepState::Failed, Some(last)) = (&r.state, &r.last) {
+            said.push(format!("    {last}"));
+        }
+        self.shown.insert(key, (line, r.state.clone(), now));
+        said
+    }
+}
+
+/// A row as a plain line: `[2/4] transcribe-candle  50%`, what it waits on
+/// in place of its progress while a live input it reads is open, and its
+/// state once it is not running.
+pub fn plain_line(run: &RunWatch, index: usize) -> String {
+    let r = &run.rows[index];
+    let waits = run.waits_on(r);
+    let shown = match (&r.map, &r.state, &waits) {
+        (Some(map), StepState::Running, Some(waits)) => format!("{} {waits}", items_text(map)),
+        (Some(map), StepState::Running, None) => items_text(map),
+        (Some(map), other, _) => format!("{} ({})", state_word(other), items_text(map)),
+        (None, StepState::Running, Some(waits)) => format!("running {waits}"),
+        (None, StepState::Running, None) => format!("{:>3.0}%", r.progress * 100.0),
+        (None, other, _) => state_word(other).to_string(),
+    };
+    format!("[{}/{}] {}  {shown}", index + 1, run.rows.len(), r.name)
 }
 
 /// The inline block: drawn in the scrollback under the command.
@@ -616,6 +666,14 @@ fn block_lines(watch: &Watch, phase: RunPhase, viewing: &mut Viewing, style: Sty
         Span::styled(run.label.clone(), bold),
         Span::raw(format!("{counter}  {elapsed:.1} s")),
     ])];
+    // Each live input the run reads, while it is open: what stops it.
+    for live in run.live_open() {
+        lines.push(Line::from(vec![
+            Span::styled(format!("{} ", style.glyph("●", "*")), paint(Color::Red)),
+            Span::styled(live.name.clone(), bold),
+            Span::raw(format!(" is live{}Ctrl-C stops it, and the run finishes what it captured", style.glyph(" · ", ", "))),
+        ]));
+    }
     // The run shown changes as runs end: what was selected in one is kept
     // within the next one's steps.
     viewing.selected = viewing.selected.min(run.rows.len().saturating_sub(1));
@@ -642,10 +700,12 @@ fn run_lines(run: &RunWatch, viewing: Viewing, style: Style, width: u16) -> Vec<
             StepState::NotRun => (style.glyph("–", "-"), Color::DarkGray),
             StepState::Cancelled => (style.glyph("✗", "x"), Color::Yellow),
         };
-        let detail = match (&row.map, &row.state) {
-            (Some(map), _) => items_text(map),
-            (None, StepState::Running) => bar(row.progress, 10, &style),
-            (None, other) => state_word(other).to_string(),
+        let detail = match (&row.map, &row.state, run.waits_on(row)) {
+            (Some(map), _, Some(waits)) => format!("{} {waits}", items_text(map)),
+            (Some(map), _, None) => items_text(map),
+            (None, _, Some(waits)) => waits,
+            (None, StepState::Running, None) => bar(row.progress, 10, &style),
+            (None, other, None) => state_word(other).to_string(),
         };
         let pointer = if index == viewing.selected { style.glyph("›", ">") } else { " " };
         let name_width = (width as usize).saturating_sub(detail.chars().count() + 6).clamp(8, 40);
@@ -702,8 +762,10 @@ fn keys_line(phase: RunPhase, run: &RunWatch, viewing: Viewing, style: Style, wi
         };
         does.map(|does| (does, next.phase))
     };
+    // The stop a run with a live input open waits for is that input's.
+    let live = matches!(phase, RunPhase::Running) && run.live_open().next().is_some();
     if let Some((does, then)) = interrupt(phase) {
-        said.push(format!("Ctrl-C {does}"));
+        said.push(format!("Ctrl-C {does}{}", if live { " the live input" } else { "" }));
         if let Some((again, _)) = interrupt(then) {
             said.push(format!("Ctrl-C twice {again}"));
         }
@@ -763,11 +825,14 @@ mod tests {
                     last: None,
                     changed: Instant::now(),
                     body: Vec::new(),
+                    reads: Vec::new(),
                 })
                 .collect(),
             logs: Vec::new(),
             heard: Default::default(),
             notes: Vec::new(),
+            live: Vec::new(),
+            node_names: HashMap::new(),
             started: Instant::now(),
             ended: None,
         }
@@ -834,6 +899,220 @@ mod tests {
         for (phase, keys) in phases {
             assert_eq!(keys_line(phase, &quiet, Viewing::default(), style, 100), keys);
         }
+    }
+
+    /// A live transcription, watched: `mic` is the
+    /// microphone, read by frames2wav, transcribed, collected and saved.
+    async fn live_transcription() -> (Watch, RunKey, String) {
+        use capdag::orchestrator::machine_plan::{ResolvedNotation, RunInputs};
+        let scenarios = crate::scenario::world::Scenarios::bundled();
+        let world = scenarios.world("ordinary").expect("the ordinary world");
+        let fabric = scenarios.fabric(&world.fabric).expect("its fabric");
+        let host = crate::scenario::host::ScenarioHost::new("ordinary", world, fabric, std::path::Path::new("/nonexistent"), 1.0)
+            .expect("the world is served");
+        let registry = host.registry();
+        let notation = "[mic -> frames2wav -> wav][wav -> transcribe-candle -> windows]\
+                        [windows -> collect-json2array -> list][list -> save-as-json -> transcript]";
+        let resolved = ResolvedNotation::resolve(notation, registry.clone()).await.expect("the machine resolves");
+        let inputs = RunInputs { sequences: ["mic".to_string()].into(), media: HashMap::new() };
+        let strand = resolved.plan(0, &inputs).await.expect("the machine plans with mic live");
+        let mic = strand.input_slots()["mic"].clone();
+        let key = RunKey { run: 0, strand: 0 };
+        let mut watch = Watch::new(0);
+        watch.add_run(key, "transcribe".into(), &strand, &registry).expect("the run is watched");
+        (watch, key, mic)
+    }
+
+    fn token(watch: &Watch, key: RunKey, step: &str) -> String {
+        watch.runs[&key].rows.iter().find(|row| row.name == step).expect("the step is a row").token.clone()
+    }
+
+    fn progress(key: RunKey, token: &str, progress: f32) -> capdag::orchestrator::observe::RunEvent {
+        capdag::orchestrator::observe::RunEvent {
+            key,
+            signal: capdag::orchestrator::observe::RunSignal::StepProgress {
+                token_id: token.to_string(),
+                cap_urn: String::new(),
+                progress,
+            },
+        }
+    }
+
+    fn opened(key: RunKey, token: &str, mic: &str) -> capdag::orchestrator::observe::RunEvent {
+        capdag::orchestrator::observe::RunEvent {
+            key,
+            signal: capdag::orchestrator::observe::RunSignal::Note(capdag::RunNote::LiveInput {
+                step_token_id: token.parse().expect("a step token"),
+                input: mic.to_string(),
+                reference_urn: "media:audio;live;microphone".to_string(),
+            }),
+        }
+    }
+
+    // TEST8979: a run with a live input, on plain lines, says once as the
+    // input opens which input is live and that one Ctrl-C stops it; shows
+    // the step reading it, and each step after it, running until the input
+    // is stopped, once each however often their progress repeats; and once
+    // the input is stopped, shows progress again. Its summary, stopped,
+    // names what ran: every step done, none "not run".
+    #[tokio::test]
+    async fn test8979_a_live_input_run_says_what_is_live_and_its_summary_names_what_ran() {
+        let (mut watch, key, mic) = live_transcription().await;
+        let steps = ["frames2wav", "transcribe-candle", "collect-json2array", "save-as-json"];
+        let names: Vec<&str> = watch.runs[&key].rows.iter().map(|row| row.name.as_str()).collect();
+        assert_eq!(names, steps);
+        let tokens: Vec<String> = steps.iter().map(|step| token(&watch, key, step)).collect();
+        let mut lines = PlainLines::new(Style::plain());
+        let start = Instant::now();
+        let mut said: Vec<String> = Vec::new();
+        let mut play = |watch: &mut Watch, event: capdag::orchestrator::observe::RunEvent, at: u64| {
+            let changed = watch.apply(&event).expect("the signal folds in");
+            let run = &watch.runs[&key];
+            if let Some(note) = changed.note {
+                said.push(note_line(&run.notes[note]).trim_end().to_string());
+            }
+            said.extend(lines.said(run, changed, start + Duration::from_secs(at)));
+        };
+        // The executor starts every step of the chain, and the head's
+        // request carries the live reference.
+        play(&mut watch, opened(key, &tokens[0], &mic), 0);
+        for token in &tokens {
+            play(&mut watch, progress(key, token, 0.0), 0);
+        }
+        // The transcriber's own progress, and its keepalive repeating 50%
+        // every few seconds while the microphone stays open.
+        for (at, value) in [(1, 0.0), (2, 0.05), (4, 0.5), (9, 0.5), (14, 0.5), (19, 0.5)] {
+            play(&mut watch, progress(key, &tokens[1], value), at);
+        }
+        // Ctrl-C: the live input closes; what started finishes.
+        watch.close_live_inputs();
+        play(&mut watch, progress(key, &tokens[1], 0.5), 25);
+        play(&mut watch, progress(key, &tokens[1], 1.0), 27);
+        assert_eq!(
+            said,
+            [
+                "mic is live (media:audio;live;microphone), read by frames2wav until it is stopped: Ctrl-C once \
+                 stops it, and the run finishes and writes what it captured",
+                "[1/4] frames2wav  running until mic is stopped",
+                "[2/4] transcribe-candle  running until mic is stopped",
+                "[3/4] collect-json2array  running until mic is stopped",
+                "[4/4] save-as-json  running until mic is stopped",
+                "[2/4] transcribe-candle   50%",
+                "[2/4] transcribe-candle  done",
+            ]
+        );
+        watch.end_run(key, RunOutcome::Stopped).expect("the run ends");
+        let summary = summary(&watch.runs[&key], &[], &Style::plain());
+        assert!(summary[0].ends_with("· stopped"), "{summary:?}");
+        assert_eq!(
+            &summary[1..],
+            ["  frames2wav done", "  transcribe-candle done", "  collect-json2array done", "  save-as-json done"]
+        );
+    }
+
+    // TEST8980: the live input as the other modes show it: under --json, one
+    // `live_input` record naming the input, its source and the step reading
+    // it; in the live view, a line in the block while it is open and the
+    // keys that stop it, both gone once it is stopped, and the step reading
+    // it shown running until it is stopped.
+    #[tokio::test]
+    async fn test8980_json_and_the_live_view_show_the_live_input() {
+        let (mut watch, key, mic) = live_transcription().await;
+        let frames = token(&watch, key, "frames2wav");
+        let changed = watch.apply(&opened(key, &frames, &mic)).expect("the note folds in");
+        watch.apply(&progress(key, &frames, 0.0)).expect("the start folds in");
+        let run = &watch.runs[&key];
+        assert_eq!(
+            note_record(key, &run.notes[changed.note.expect("a note")]),
+            serde_json::json!({
+                "type": "live_input", "run": 0, "strand": 0, "input": "mic",
+                "urn": "media:audio;live;microphone", "step": "frames2wav", "token": frames,
+            })
+        );
+        let block = |watch: &Watch| -> Vec<String> {
+            block_lines(watch, RunPhase::Running, &mut Viewing::default(), Style::plain(), 120)
+                .into_iter()
+                .map(|line| line.spans.iter().map(|span| span.content.to_string()).collect::<String>())
+                .collect()
+        };
+        let open = block(&watch);
+        assert_eq!(open[1], "● mic is live · Ctrl-C stops it, and the run finishes what it captured", "{open:?}");
+        assert!(open[2].contains("frames2wav") && open[2].ends_with("until mic is stopped"), "{open:?}");
+        assert_eq!(open.last().unwrap(), "Ctrl-C stop the live input · Ctrl-C twice abort · ↓ step");
+        watch.close_live_inputs();
+        let closed = block(&watch);
+        assert!(closed.iter().all(|line| !line.contains("is live") && !line.contains("until mic")), "{closed:?}");
+        assert_eq!(closed.last().unwrap(), "Ctrl-C stop · Ctrl-C twice abort · ↓ step");
+    }
+
+    // TEST24882: an input is live only while it can still give: one whose
+    // feed ended by itself is no longer waited on, and one a step starts to
+    // read after the run was asked to stop is never said to be live.
+    #[tokio::test]
+    async fn test24882_an_input_that_ended_or_opens_after_a_stop_is_not_live() {
+        use capdag::orchestrator::observe::{RunEvent, RunSignal};
+        let (mut watch, key, mic) = live_transcription().await;
+        let frames = token(&watch, key, "frames2wav");
+        watch.apply(&opened(key, &frames, &mic)).expect("the note folds in");
+        watch.apply(&progress(key, &frames, 0.0)).expect("the start folds in");
+        assert_eq!(watch.runs[&key].waits_on(&watch.runs[&key].rows[0]).as_deref(), Some("until mic is stopped"));
+        let tally = capdag::bifaci::live_feed::LiveFeedTally {
+            reference_urn: "media:audio;live;microphone".to_string(),
+            device: None,
+            items: 2,
+            bytes: 8,
+            overruns: 0,
+        };
+        let ended = RunEvent { key, signal: RunSignal::Note(capdag::RunNote::LiveFeedEnded { input: mic.clone(), tally }) };
+        watch.apply(&ended).expect("the end folds in");
+        assert_eq!(watch.runs[&key].live_open().count(), 0);
+        assert_eq!(watch.runs[&key].waits_on(&watch.runs[&key].rows[0]), None);
+
+        let (mut watch, key, mic) = live_transcription().await;
+        let frames = token(&watch, key, "frames2wav");
+        watch.close_live_inputs();
+        let changed = watch.apply(&opened(key, &frames, &mic)).expect("the note folds in");
+        assert_eq!(changed, Changed::NOTHING, "nothing says Ctrl-C stops what is already stopped");
+        assert_eq!(watch.runs[&key].live_open().count(), 0);
+    }
+
+    // TEST8981: under --json a step record is written each time what it
+    // says changes and at no other time: the start the executor reports and
+    // the cartridge's own progress 0 after it, a keepalive repeating 50%, and
+    // a warning the step logs, write one record each for what is new.
+    #[tokio::test]
+    async fn test8981_json_writes_a_step_record_only_when_it_changes() {
+        let (mut watch, key, _) = live_transcription().await;
+        let transcribe = token(&watch, key, "transcribe-candle");
+        let warning = capdag::orchestrator::observe::RunEvent {
+            key,
+            signal: capdag::orchestrator::observe::RunSignal::Log(capdag::PipelineLogRecord {
+                step_token_id: Some(transcribe.parse().expect("a step token")),
+                cap_urn: None,
+                level: "warn".into(),
+                attribution_class: capdag::failure::AttributionClass::Input,
+                message: "the window is short".into(),
+                meta: None,
+                body_index: None,
+                arg_urn: None,
+            }),
+        };
+        let mut records = JsonRecords::default();
+        let mut written: Vec<(String, f64)> = Vec::new();
+        let events = [0.0, 0.0, 0.05, 0.5, 0.5, 0.5]
+            .into_iter()
+            .map(|value| progress(key, &transcribe, value))
+            .chain([warning])
+            .chain([progress(key, &transcribe, 0.5), progress(key, &transcribe, 1.0)]);
+        for event in events {
+            let changed = watch.apply(&event).expect("the signal folds in");
+            let run = &watch.runs[&key];
+            if let Some(record) = changed.row.and_then(|index| records.step(run, index)) {
+                written.push((record["state"].as_str().unwrap().to_string(), record["progress"].as_f64().unwrap()));
+            }
+        }
+        let said: Vec<(&str, f64)> = written.iter().map(|(state, progress)| (state.as_str(), *progress)).collect();
+        assert_eq!(said, [("running", 0.0), ("running", 0.05f32 as f64), ("running", 0.5), ("done", 1.0)]);
     }
 
     // TEST20117: the progress bar fills in proportion and states the percent,

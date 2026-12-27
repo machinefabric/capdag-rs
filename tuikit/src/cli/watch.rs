@@ -43,6 +43,9 @@ pub struct Row {
     /// For a map, its body's steps' tokens: a log line one of them says is
     /// the map's.
     pub body: Vec<String>,
+    /// The machine's inputs it reads, itself or through the steps before
+    /// it: the plan's input nodes, by id.
+    pub reads: Vec<String>,
 }
 
 /// A map's items: how many were started, ended, failed, and of how many.
@@ -78,6 +81,10 @@ pub struct LogLine {
 /// a cartridge's log line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NoteLine {
+    /// A live input opened: `input` (its name in the machine), the live
+    /// source `urn`, read by the row `step` (none when the step reading it is
+    /// inside a map's body) until the run is stopped.
+    LiveInput { input: String, urn: String, step: Option<String>, token: String },
     /// A live feed dropped `lost` items at its capture edge before item `item`
     /// (from 0) of `input`.
     FeedGap { input: String, item: usize, lost: u64 },
@@ -105,8 +112,24 @@ pub struct RunWatch {
     /// whatever the verbosity: the log the live view shows on request.
     pub heard: VecDeque<LogLine>,
     pub notes: Vec<NoteLine>,
+    /// The live inputs the run reads, in the order they opened.
+    pub live: Vec<LiveRead>,
+    /// What the plan names its nodes: an input by its name in the machine.
+    pub node_names: HashMap<String, String>,
     pub started: Instant,
     pub ended: Option<(RunOutcome, Duration)>,
+}
+
+/// A live input a run reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveRead {
+    /// The plan's input node, by id.
+    pub node: String,
+    /// Its name in the machine.
+    pub name: String,
+    /// Open until it ends, or the run is stopped or aborted: it then closes,
+    /// and what it captured is finished.
+    pub open: bool,
 }
 
 impl RunWatch {
@@ -132,6 +155,8 @@ pub enum WatchError {
     UnknownRun { run: usize, strand: usize },
     #[error("the run reports step {token}, which its plan does not have")]
     UnknownStep { token: String },
+    #[error("the run reports its input {node}, which its plan does not name")]
+    UnnamedInput { node: String },
     #[error("the run reports {report:?} for step '{name}', which is {state:?}: a step in that state cannot have it")]
     Refused { name: String, state: StepState, report: model::StepReport },
 }
@@ -162,6 +187,9 @@ pub struct Watch {
     pub runs: BTreeMap<RunKey, RunWatch>,
     /// Lowest log level shown: 0 warnings and errors, 1 info, 2 debug.
     verbosity: i8,
+    /// Whether the runs were asked to stop, or to abort: no input is live
+    /// from then on.
+    stopping: bool,
 }
 
 impl Watch {
@@ -169,6 +197,7 @@ impl Watch {
         Self {
             runs: BTreeMap::new(),
             verbosity,
+            stopping: false,
         }
     }
 
@@ -188,6 +217,8 @@ impl Watch {
                 logs: Vec::new(),
                 heard: VecDeque::new(),
                 notes: Vec::new(),
+                live: Vec::new(),
+                node_names: strand.node_names.clone(),
                 started: now,
                 ended: None,
             },
@@ -199,6 +230,7 @@ impl Watch {
     /// it added.
     pub fn apply(&mut self, event: &RunEvent) -> Result<Changed, WatchError> {
         let verbosity = self.verbosity;
+        let stopping = self.stopping;
         let run = self.runs.get_mut(&event.key).ok_or(WatchError::UnknownRun {
             run: event.key.run,
             strand: event.key.strand,
@@ -300,7 +332,10 @@ impl Watch {
             }
             // How a device feed the host opened ended: said as a cartridge's
             // report of a feed it opened is, one info line of the machine.
-            RunSignal::Note(RunNote::LiveFeedEnded { tally, .. }) => {
+            RunSignal::Note(RunNote::LiveFeedEnded { input, tally }) => {
+                for live in run.live.iter_mut().filter(|live| live.node == *input) {
+                    live.open = false;
+                }
                 let line = LogLine {
                     step: None,
                     level: "info".to_string(),
@@ -310,13 +345,33 @@ impl Watch {
                 Ok(run.hear(line).map_or(Changed::NOTHING, |log| Changed { row: None, log: Some(log), note: None }))
             }
             RunSignal::Note(note) => {
+                // The run reads a live input from now on, whatever is said;
+                // unless it was already asked to stop, which closed it.
+                if let RunNote::LiveInput { input, .. } = note {
+                    let name = run.name_of_input(input)?;
+                    if stopping {
+                        return Ok(Changed::NOTHING);
+                    }
+                    if run.live.iter().all(|live| live.node != *input) {
+                        run.live.push(LiveRead { node: input.clone(), name, open: true });
+                    }
+                }
                 // Not failures: -q says none of them.
                 if verbosity < 0 {
                     return Ok(Changed::NOTHING);
                 }
                 let line = match note {
+                    RunNote::LiveInput { step_token_id, input, reference_urn } => {
+                        let token = step_token_id.as_str().to_string();
+                        NoteLine::LiveInput {
+                            input: run.name_of_input(input)?,
+                            urn: reference_urn.clone(),
+                            step: run.rows.iter().find(|row| row.token == token).map(|row| row.name.clone()),
+                            token,
+                        }
+                    }
                     RunNote::FeedGap { input, item, lost, .. } => {
-                        NoteLine::FeedGap { input: input.clone(), item: *item, lost: *lost }
+                        NoteLine::FeedGap { input: run.name_of_input(input)?, item: *item, lost: *lost }
                     }
                     RunNote::Stalled { step_token_id, seconds, .. } => {
                         let token = step_token_id.as_str().to_string();
@@ -356,6 +411,17 @@ impl Watch {
         Ok(())
     }
 
+    /// The runs were asked to stop, or to abort: every live input they read
+    /// closes, and no step waits on one any more.
+    pub fn close_live_inputs(&mut self) {
+        self.stopping = true;
+        for run in self.runs.values_mut() {
+            for live in &mut run.live {
+                live.open = false;
+            }
+        }
+    }
+
     /// A run ended: no row is left waiting or running.
     pub fn end_run(&mut self, key: RunKey, outcome: RunOutcome) -> Result<(), WatchError> {
         let Some(run) = self.runs.get_mut(&key) else {
@@ -377,6 +443,35 @@ impl Watch {
 }
 
 impl RunWatch {
+    /// What a running row waits on: the live inputs it reads that are still
+    /// open, as "until <input> is stopped". None for a row in any other
+    /// state, or that reads none.
+    pub fn waits_on(&self, row: &Row) -> Option<String> {
+        if row.state != StepState::Running {
+            return None;
+        }
+        let names: Vec<&str> = self
+            .live
+            .iter()
+            .filter(|live| live.open && row.reads.contains(&live.node))
+            .map(|live| live.name.as_str())
+            .collect();
+        (!names.is_empty()).then(|| format!("until {} {} stopped", names.join(" and "), if names.len() == 1 { "is" } else { "are" }))
+    }
+
+    /// The live inputs still open.
+    pub fn live_open(&self) -> impl Iterator<Item = &LiveRead> {
+        self.live.iter().filter(|live| live.open)
+    }
+
+    /// An input of the run by its name in the machine.
+    fn name_of_input(&self, node: &str) -> Result<String, WatchError> {
+        self.node_names
+            .get(node)
+            .cloned()
+            .ok_or_else(|| WatchError::UnnamedInput { node: node.to_string() })
+    }
+
     fn row(&self, token: &str) -> Result<usize, WatchError> {
         self.rows
             .iter()
@@ -429,6 +524,29 @@ fn rows_of(
             _ => None,
         })
         .collect::<CliResult<_>>()?;
+    // What each node is computed from, to find the inputs a row reads.
+    let mut from: HashMap<&str, Vec<&str>> = HashMap::new();
+    for edge in &plan.edges {
+        from.entry(edge.to_node.as_str()).or_default().push(edge.from_node.as_str());
+    }
+    let reads = |id: &str| -> Vec<String> {
+        let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        let mut todo = vec![id];
+        let mut inputs = Vec::new();
+        while let Some(node) = todo.pop() {
+            if !seen.insert(node) {
+                continue;
+            }
+            if let Some(found) = plan.nodes.get(node) {
+                if matches!(found.node_type, ExecutionNodeType::InputSlot { .. }) {
+                    inputs.push(node.to_string());
+                }
+            }
+            todo.extend(from.get(node).into_iter().flatten().copied());
+        }
+        inputs.sort();
+        inputs
+    };
     let mut rows = Vec::new();
     for id in order {
         if in_a_body.contains(id) {
@@ -445,6 +563,7 @@ fn rows_of(
                 last: None,
                 changed: now,
                 body: Vec::new(),
+                reads: reads(id),
             }),
             ExecutionNodeType::ForEach { token_id, sources, body } => {
                 let body_ids: std::collections::HashSet<&str> = body.iter().map(String::as_str).collect();
@@ -479,6 +598,7 @@ fn rows_of(
                             _ => None,
                         })
                         .collect(),
+                    reads: reads(id),
                 });
             }
             _ => {}
@@ -629,12 +749,14 @@ mod tests {
         let registry = FabricRegistry::new_for_test();
         let key = RunKey { run: 0, strand: 1 };
         let mut watch = Watch::new(0);
-        let strand = StrandPlan { strand: 1, plan: MachinePlan::new("m"), node_names: HashMap::new() };
+        // The plan names its input: the run reports it by the node's id.
+        let node_names = HashMap::from([("input_slot_0".to_string(), "camera".to_string())]);
+        let strand = StrandPlan { strand: 1, plan: MachinePlan::new("m"), node_names };
         watch.add_run(key, "in.txt".into(), &strand, &registry).unwrap();
         let token: capdag::planner::StepToken = "step_map".parse().unwrap();
         let gap = RunEvent {
             key,
-            signal: RunSignal::Note(RunNote::FeedGap { step_token_id: token.clone(), input: "camera".into(), item: 4, lost: 2 }),
+            signal: RunSignal::Note(RunNote::FeedGap { step_token_id: token.clone(), input: "input_slot_0".into(), item: 4, lost: 2 }),
         };
         let stall = RunEvent {
             key,
