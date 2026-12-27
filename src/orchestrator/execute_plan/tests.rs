@@ -940,7 +940,7 @@ async fn run(
     runtime: &Arc<Scripted>,
     inputs: &[(&str, Given<'_>)],
 ) -> Result<PipelineResult, ExecutionError> {
-    run_with(built, runtime, inputs, RunCallbacks::default()).await
+    run_with(built, runtime, inputs, RunCallbacks::hearing_maps(MapReports::Unheard)).await
 }
 
 /// The items produced at the machine output `name`, as text, with whether it
@@ -1071,7 +1071,7 @@ async fn test12773_a_plan_is_given_exactly_its_inputs() {
                 inputs,
                 flags,
                 ledger,
-                RunCallbacks::default(),
+                RunCallbacks::hearing_maps(MapReports::Unheard),
                 Arc::new(RunControl::new()),
             )
             .await
@@ -1124,7 +1124,7 @@ async fn test12774_a_map_collects_in_item_order_whatever_finishes_first() {
             );
             Ok(())
         })),
-        ..Default::default()
+        ..RunCallbacks::hearing_maps(MapReports::Unheard)
     };
     let result = run_with(&built, &runtime, &[("doc", Given::One("one two three"))], callbacks)
         .await
@@ -1181,7 +1181,7 @@ fn disbinding() -> (Arc<Scripted>, Arc<Mutex<Vec<RunNote>>>, RunCallbacks) {
     let sink = notes.clone();
     let callbacks = RunCallbacks {
         note: Some(Arc::new(move |note| sink.lock().unwrap().push(note))),
-        ..Default::default()
+        ..RunCallbacks::hearing_maps(MapReports::Unheard)
     };
     (runtime, notes, callbacks)
 }
@@ -1340,7 +1340,7 @@ async fn test8522_items_and_labels_are_held_to_each_other_and_to_the_slot() {
                 HashMap::from([(slot.clone(), input)]),
                 HashMap::from([(slot, true)]),
                 ledger,
-                RunCallbacks::default(),
+                RunCallbacks::hearing_maps(MapReports::Unheard),
                 Arc::new(RunControl::new()),
             )
             .await
@@ -1852,7 +1852,7 @@ async fn test24721_a_step_fed_a_live_source_is_attempted_once() {
             )]),
             HashMap::from([(slot, true)]),
             Arc::new(RunArgumentLedger::new(&built.plan, HashMap::new()).unwrap()),
-            RunCallbacks::default(),
+            RunCallbacks::hearing_maps(MapReports::Unheard),
             Arc::new(RunControl::new()),
         )
         .await
@@ -2035,7 +2035,7 @@ async fn test12786_a_runs_progress_never_goes_down_and_ends_at_one() {
     let sink = seen.clone();
     let callbacks = RunCallbacks {
         progress: Some(Arc::new(move |p: f32, _: &str, _: &str| sink.lock().unwrap().push(p))),
-        ..Default::default()
+        ..RunCallbacks::hearing_maps(MapReports::Unheard)
     };
     run_with(&built, &runtime, &[("a", Given::One("a")), ("b", Given::One("b"))], callbacks)
         .await
@@ -2072,7 +2072,7 @@ async fn test7119_a_maps_progress_is_reported_under_its_own_token() {
                 sink.lock().unwrap().push((p, token.to_string()));
             })),
             progress: with_overall.then(|| Arc::new(|_: f32, _: &str, _: &str| {}) as CapProgressFn),
-            ..Default::default()
+            ..RunCallbacks::hearing_maps(MapReports::Unheard)
         };
         run_with(&built, &Scripted::new(), &[("doc", Given::One("a b c d"))], callbacks)
             .await
@@ -2127,7 +2127,7 @@ async fn test24887_a_map_is_whole_only_once_every_item_has_ended() {
                     ended.lock().unwrap().push(Err(outcomes.len()));
                     Ok(())
                 })),
-                ..Default::default()
+                ..RunCallbacks::hearing_maps(MapReports::Unheard)
             },
             Arc::new(RunControl::new()),
         )
@@ -2137,6 +2137,65 @@ async fn test24887_a_map_is_whole_only_once_every_item_has_ended() {
         assert_eq!(said.iter().filter(|said| **said == Ok(1.0)).count(), 1, "{given}: {said:?}");
         assert_eq!(said.last(), Some(&Ok(1.0)), "{given}: the whole is said last: {said:?}");
         assert!(said.contains(&Err(3)), "{given}: three items ended: {said:?}");
+    }
+}
+
+// TEST20262: a map over a sequence says how many items it has before it runs
+// the first, and never another number; over a live feed, whose length nothing
+// knows, it says none. Each step of its body starts and ends once an item.
+#[tokio::test(start_paused = true)]
+async fn test20262_a_map_says_its_total_first_and_each_step_of_each_item() {
+    let built = build("[feed -> upper -> loud][loud -> exclaim -> out]", &["feed"]).await;
+    let slot = built.slot("feed");
+    let sequence = PlanInput::Items {
+        items: (0..40).map(|n| format!("item {n}").into_bytes()).collect(),
+        labels: vec![crate::MediaUrn::from_string(TEXT).unwrap(); 40],
+    };
+    let live = PlanInput::LiveReference {
+        reference_urn: "media:live;synthetic".to_string(),
+        selector: br#"{"params":{"items":3,"interval_ms":0,"item_bytes":8}}"#.to_vec(),
+    };
+    for (input, total, items) in [(sequence, Some(40), 40), (live, None, 3)] {
+        let runtime = Scripted::new();
+        runtime.on("upper", |_| value("loud"));
+        runtime.on("exclaim", |_| value("loud!"));
+        let said: Arc<Mutex<Vec<MapReport>>> = Arc::default();
+        let sink = said.clone();
+        execute_plan(
+            &built.plan,
+            runtime.clone() as Arc<dyn EngineRuntime>,
+            HashMap::from([(slot.clone(), input)]),
+            HashMap::from([(slot.clone(), true)]),
+            Arc::new(RunArgumentLedger::new(&built.plan, HashMap::new()).unwrap()),
+            RunCallbacks {
+                ..RunCallbacks::hearing_maps(MapReports::To(Arc::new(move |report: &MapReport| {
+                    sink.lock().unwrap().push(report.clone())
+                })))
+            },
+            Arc::new(RunControl::new()),
+        )
+        .await
+        .expect("the map runs");
+        let said = said.lock().unwrap().clone();
+        assert!(matches!(&said[0], MapReport::Opened { total: first, .. } if *first == total), "{:?}", said[0]);
+        assert_eq!(said.iter().filter(|report| matches!(report, MapReport::Opened { .. })).count(), 1);
+        let mut started: HashMap<(String, usize), usize> = HashMap::new();
+        let mut ended: HashMap<(String, usize), usize> = HashMap::new();
+        for report in &said[1..] {
+            match report {
+                MapReport::StepStarted { step_token_id, body } => {
+                    *started.entry((step_token_id.to_string(), body.body_index)).or_default() += 1;
+                }
+                MapReport::StepEnded { step_token_id, body, end } => {
+                    assert_eq!(*end, BodyStepEnd::Completed);
+                    *ended.entry((step_token_id.to_string(), body.body_index)).or_default() += 1;
+                }
+                other => panic!("said once: {other:?}"),
+            }
+        }
+        assert_eq!(started.len(), 2 * items, "two steps for each item");
+        assert!(started.values().chain(ended.values()).all(|times| *times == 1), "each once");
+        assert_eq!(started, ended);
     }
 }
 
@@ -2180,7 +2239,7 @@ async fn test12787_an_argument_update_lands_between_dispatches() {
                 HashMap::from([(slot.clone(), PlanInput::Bytes(b"a b c".to_vec()))]),
                 HashMap::from([(slot, false)]),
                 ledger,
-                RunCallbacks::default(),
+                RunCallbacks::hearing_maps(MapReports::Unheard),
                 Arc::new(RunControl::new()),
             )
             .await
@@ -2249,7 +2308,7 @@ async fn run_feed(
         ledger,
         RunCallbacks {
             note: Some(Arc::new(move |note| said.lock().unwrap().push(note))),
-            ..Default::default()
+            ..RunCallbacks::hearing_maps(MapReports::Unheard)
         },
         control,
     )
@@ -2352,7 +2411,7 @@ async fn test7465_a_cap_that_cannot_take_a_device_feed_is_refused_before_any_dev
             )]),
             HashMap::from([(slot.clone(), false)]),
             ledger,
-            RunCallbacks::default(),
+            RunCallbacks::hearing_maps(MapReports::Unheard),
             Arc::new(RunControl::new()),
         )
         .await
@@ -2451,7 +2510,7 @@ async fn test1454_live_source_drives_a_map_host_side() {
                 sink.lock().unwrap().extend(items.iter().map(|i| (i.body_index, i.item_byte_count)));
                 Ok(())
             })),
-            ..Default::default()
+            ..RunCallbacks::hearing_maps(MapReports::Unheard)
         },
         Arc::new(RunControl::new()),
     )
@@ -2489,7 +2548,7 @@ async fn test24740_a_run_given_a_camera_is_refused_before_anything_opens() {
         ]),
         HashMap::from([(camera, true), (other, true)]),
         Arc::new(RunArgumentLedger::new(&built.plan, HashMap::new()).unwrap()),
-        RunCallbacks::default(),
+        RunCallbacks::hearing_maps(MapReports::Unheard),
         Arc::new(RunControl::new()),
     )
     .await
@@ -2546,7 +2605,7 @@ async fn test8976_a_live_input_is_said_once_as_it_is_read() {
             Arc::new(RunArgumentLedger::new(&built.plan, HashMap::new()).unwrap()),
             RunCallbacks {
                 note: Some(Arc::new(move |note| sink.lock().unwrap().push(note))),
-                ..Default::default()
+                ..RunCallbacks::hearing_maps(MapReports::Unheard)
             },
             Arc::new(RunControl::new()),
         )
@@ -2573,7 +2632,7 @@ async fn test8978_every_step_is_reported_started_when_it_is_sent() {
         step_progress: Some(Arc::new(move |p: f32, _cap: &str, token: &str| {
             sink.lock().unwrap().push((p, token.to_string()));
         })),
-        ..Default::default()
+        ..RunCallbacks::hearing_maps(MapReports::Unheard)
     };
     run_with(&built, &Scripted::new(), &[("doc", Given::One("a b"))], callbacks).await.unwrap();
     let seen = seen.lock().unwrap().clone();
@@ -2711,7 +2770,7 @@ async fn test7441_a_feed_a_map_and_a_whole_reader_share_is_one_feed() {
         )]),
         HashMap::from([(slot.clone(), true)]),
         ledger,
-        RunCallbacks::default(),
+        RunCallbacks::hearing_maps(MapReports::Unheard),
         Arc::new(RunControl::new()),
     )
     .await
@@ -2766,7 +2825,7 @@ async fn test1456_a_spooled_value_drives_a_map_and_is_removed_at_the_end() {
                 sink.lock().unwrap().extend(items.iter().map(|i| i.item_byte_count));
                 Ok(())
             })),
-            ..Default::default()
+            ..RunCallbacks::hearing_maps(MapReports::Unheard)
         },
     )
     .await
@@ -2891,7 +2950,7 @@ async fn test1460_a_node_recorded_on_disk_and_in_memory_is_refused() {
         HashMap::from([(slot.clone(), PlanInput::Bytes(b"doc".to_vec()))]),
         HashMap::from([(slot, false)]),
         ledger,
-        RunCallbacks::default(),
+        RunCallbacks::hearing_maps(MapReports::Unheard),
         Arc::new(RunControl::new()),
     )
     .await
@@ -3144,7 +3203,7 @@ async fn run_shape_then_pass(runtime: Arc<InProcess>) -> (Result<PipelineResult,
         [(format!("input_slot_{doc}"), PlanInput::Bytes(br#"[{"a":1}]"#.to_vec()))].into(),
         [(format!("input_slot_{doc}"), false)].into(),
         ledger,
-        RunCallbacks::default(),
+        RunCallbacks::hearing_maps(MapReports::Unheard),
         Arc::new(RunControl::new()),
     )
     .await;
@@ -3526,7 +3585,7 @@ async fn run_fed(runtime: Arc<Fed>, op: &str, selector: &str) -> (Result<Pipelin
         .into(),
         [(slot, true)].into(),
         ledger,
-        RunCallbacks::default(),
+        RunCallbacks::hearing_maps(MapReports::Unheard),
         Arc::new(RunControl::new()),
     )
     .await;
@@ -3702,7 +3761,7 @@ async fn test20244_a_dropped_download_leaves_the_rest_of_the_run_to_finish() {
     let heard = reports.clone();
     let callbacks = RunCallbacks {
         step_report: Some(Arc::new(move |report: &StepReport| heard.lock().unwrap().push(report.clone()))),
-        ..RunCallbacks::default()
+        ..RunCallbacks::hearing_maps(MapReports::Unheard)
     };
     let slot = built.slot("doc");
     let result = execute_plan(
@@ -3724,4 +3783,72 @@ async fn test20244_a_dropped_download_leaves_the_rest_of_the_run_to_finish() {
         "the step whose download was dropped did not run: {reports:?}"
     );
     assert_eq!(control.outcome(false, false), RunOutcome::Stopped);
+}
+
+// TEST20263: a stop that arrives while the cartridge of a map's step is still
+// being downloaded leaves the items waiting on it unfinished: none ends as a
+// success, in what is told while the run goes on or in its result, and what
+// reads the map after it is given the items that finished and no other.
+#[tokio::test]
+async fn test20263_an_item_a_stop_dropped_has_not_succeeded() {
+    let built = build("[docs -> upper -> big][big -> slow -> each][each -> join -> out]", &["docs"]).await;
+    let runtime = Scripted::new();
+    let control = Arc::new(RunControl::new());
+    let stopping = control.clone();
+    runtime.on("upper", |call| value(call.main().to_uppercase()));
+    // The first item is through before the stop; the second and third are
+    // still waiting for the cartridge when it comes.
+    runtime.on("slow", move |call| {
+        let item = call.body.as_ref().expect("it runs in the map").body_index;
+        if item == 0 {
+            return value(format!("{}.", call.main()));
+        }
+        stopping.ask(RunAsk::Stop);
+        Reply {
+            after: Duration::from_millis(50),
+            result: Err(ExecutionError::NotFetched { what: "slowcartridge".to_string() }),
+        }
+    });
+    let told: Arc<Mutex<Vec<BodyOutcome>>> = Arc::default();
+    let ends: Arc<Mutex<Vec<(usize, BodyStepEnd)>>> = Arc::default();
+    let (hears, sees) = (told.clone(), ends.clone());
+    let callbacks = RunCallbacks {
+        body_outcome: Some(Arc::new(move |outcomes: &[BodyOutcome]| {
+            *hears.lock().unwrap() = outcomes.to_vec();
+            Ok(())
+        })),
+        ..RunCallbacks::hearing_maps(MapReports::To(Arc::new(move |report: &MapReport| {
+            if let MapReport::StepEnded { body, end, .. } = report {
+                sees.lock().unwrap().push((body.body_index, *end));
+            }
+        })))
+    };
+    let slot = built.slot("docs");
+    let docs = PlanInput::Items {
+        items: ["a", "b", "c"].iter().map(|text| text.as_bytes().to_vec()).collect(),
+        labels: vec![crate::MediaUrn::from_string(TEXT).unwrap(); 3],
+    };
+    let result = execute_plan(
+        &built.plan,
+        runtime.clone() as Arc<dyn EngineRuntime>,
+        HashMap::from([(slot.clone(), docs)]),
+        HashMap::from([(slot, true)]),
+        Arc::new(RunArgumentLedger::new(&built.plan, HashMap::new()).unwrap()),
+        callbacks,
+        control.clone(),
+    )
+    .await
+    .expect("a stopped run completes with what it has");
+    for outcomes in [told.lock().unwrap().clone(), result.body_outcomes.clone()] {
+        let mut ended: Vec<(usize, bool, bool)> =
+            outcomes.iter().map(|o| (o.body_index, o.success, o.error.is_some())).collect();
+        ended.sort();
+        assert_eq!(ended[0], (0, true, false), "the first item finished");
+        assert!(ended.len() > 1, "an item was waiting for the cartridge when the stop came");
+        assert!(ended[1..].iter().all(|(_, success, why)| !success && *why), "none dropped succeeded: {ended:?}");
+    }
+    let ends = ends.lock().unwrap();
+    assert!(ends.iter().any(|(item, end)| *item > 0 && *end == BodyStepEnd::Stopped), "{ends:?}");
+    assert_eq!(produced(&result, &built, "out").0, texts(&["A."]), "the fold is given what finished");
+    assert_eq!(control.outcome(false, result.verdict != RunVerdict::Completed), RunOutcome::Stopped);
 }

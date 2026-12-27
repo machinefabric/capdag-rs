@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use tokio::sync::mpsc;
 
-use crate::orchestrator::execute_plan::{ForEachItemSnapshot, RunCallbacks, StepReport};
+use crate::orchestrator::execute_plan::{ForEachItemSnapshot, MapReport, RunCallbacks, StepReport};
 use crate::orchestrator::executor::ExecutionError;
 use crate::orchestrator::stream_io::{PipelineLogRecord, RunNote};
 use crate::planner::BodyOutcome;
@@ -71,6 +71,8 @@ pub enum RunSignal {
     },
     /// What became of a step that did not simply run once and complete.
     StepReport(StepReport),
+    /// How many items a map runs, and how far each step of its body is.
+    MapReport(MapReport),
 }
 
 /// A signal and the run it is of.
@@ -182,6 +184,13 @@ impl RunObserver {
             }) as super::StepReportFn
         };
 
+        let map_report = {
+            let deliver = deliver.clone();
+            Arc::new(move |report: &MapReport| {
+                let _ = deliver(RunSignal::MapReport(report.clone()));
+            }) as super::MapReportFn
+        };
+
         RunCallbacks {
             progress: Some(progress),
             step_progress: Some(step_progress),
@@ -190,6 +199,7 @@ impl RunObserver {
             body_outcome: Some(body_outcome),
             foreach_items: Some(foreach_items),
             step_report: Some(step_report),
+            map_report: super::MapReports::To(map_report),
         }
     }
 }
@@ -245,10 +255,13 @@ mod tests {
             body: None,
             outcome: StepOutcome::Skipped { absent: vec!["node-7".into()] },
         });
+        let opened = MapReport::Opened { foreach_token_id: step.clone(), enclosing: Vec::new(), total: Some(400) };
+        let super::super::MapReports::To(map_report) = &a.map_report else { panic!("an observer hears every signal") };
+        map_report(&opened);
 
         let events = drain(&mut receiver);
         let keys: Vec<RunKey> = events.iter().map(|event| event.key).collect();
-        assert_eq!(keys, [first, second, first, second, first, second]);
+        assert_eq!(keys, [first, second, first, second, first, second, first]);
         match &events[0].signal {
             RunSignal::Progress { progress, cap_urn, message } => {
                 assert_eq!((*progress, cap_urn.as_str(), message.as_str()), (0.25, "cap:a", "starting"));
@@ -288,6 +301,10 @@ mod tests {
                 assert_eq!(report.outcome, StepOutcome::Skipped { absent: vec!["node-7".into()] });
             }
             other => panic!("sixth signal is {other:?}"),
+        }
+        match &events[6].signal {
+            RunSignal::MapReport(report) => assert_eq!(report, &opened),
+            other => panic!("seventh signal is {other:?}"),
         }
         assert!(!observer.lost(), "every signal was delivered");
     }
