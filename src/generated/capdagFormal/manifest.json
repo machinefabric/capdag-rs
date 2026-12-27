@@ -676,6 +676,7 @@
     "CapDAG.Query",
     "CapDAG.Ranking",
     "CapDAG.Route",
+    "CapDAG.Whole",
     "CapDAG.RouteOrder",
     "CapDAG.Save",
     "CapDAG.PlanRank",
@@ -694,7 +695,7 @@
     "Lean.Elab.Structure",
     "Lungo.Attr.Names"
   ],
-  "declarations": 2810,
+  "declarations": 2948,
   "exports": [
     {
       "lean_name": "CapDAG.Bifaci.Credit.Gate.acquire",
@@ -1177,28 +1178,28 @@
       "module": "CapDAG.Exec",
       "rust_path": "exec::plan_near",
       "lean_type": "List TaggedUrn.Exec.Wf → List TaggedUrn.Exec.Wf → Nat × Nat",
-      "source": "CapDAG/Exec.lean:1119:1"
+      "source": "CapDAG/Exec.lean:1187:1"
     },
     {
       "lean_name": "CapDAG.Exec.planRank",
       "module": "CapDAG.Exec",
       "rust_path": "exec::plan_rank",
       "lean_type": "CapDAG.RankPolicy → CapDAG.Reading → List CapDAG.PlanCost → List Nat",
-      "source": "CapDAG/Exec.lean:1130:1"
+      "source": "CapDAG/Exec.lean:1198:1"
     },
     {
       "lean_name": "CapDAG.Exec.planRequestReading",
       "module": "CapDAG.Exec",
       "rust_path": "exec::plan_request_reading",
       "lean_type": "Bool → List CapDAG.Reading → CapDAG.Reading",
-      "source": "CapDAG/Exec.lean:1094:1"
+      "source": "CapDAG/Exec.lean:1162:1"
     },
     {
       "lean_name": "CapDAG.Exec.planSourceReading",
       "module": "CapDAG.Exec",
       "rust_path": "exec::plan_source_reading",
       "lean_type": "Option CapDAG.RouteKey → Option CapDAG.RouteKey → CapDAG.Reading",
-      "source": "CapDAG/Exec.lean:1082:1"
+      "source": "CapDAG/Exec.lean:1150:1"
     },
     {
       "lean_name": "CapDAG.Exec.queryAdmits",
@@ -1275,14 +1276,28 @@
       "module": "CapDAG.Exec",
       "rust_path": "exec::route_nearness",
       "lean_type": "TaggedUrn.Exec.Wf → TaggedUrn.Exec.Wf → Nat × Nat",
-      "source": "CapDAG/Exec.lean:1107:1"
+      "source": "CapDAG/Exec.lean:1175:1"
+    },
+    {
+      "lean_name": "CapDAG.Exec.routeStepUse",
+      "module": "CapDAG.Exec",
+      "rust_path": "exec::route_step_use",
+      "lean_type": "Bool → List CapDAG.Exec.RouteStep → TaggedUrn.Exec.Wf → CapDAG.Exec.RouteStep → CapDAG.StepUse",
+      "source": "CapDAG/Exec.lean:1061:1"
+    },
+    {
+      "lean_name": "CapDAG.Exec.routeWork",
+      "module": "CapDAG.Exec",
+      "rust_path": "exec::route_work",
+      "lean_type": "Bool → List CapDAG.Exec.RouteStep → Nat",
+      "source": "CapDAG/Exec.lean:1094:1"
     },
     {
       "lean_name": "CapDAG.Exec.routesInOrder",
       "module": "CapDAG.Exec",
       "rust_path": "exec::routes_in_order",
-      "lean_type": "TaggedUrn.Exec.Wf → List (List CapDAG.Exec.WfCap × TaggedUrn.Exec.Wf) → List Nat",
-      "source": "CapDAG/Exec.lean:1053:1"
+      "lean_type": "Bool → TaggedUrn.Exec.Wf → List (List CapDAG.Exec.RouteStep × TaggedUrn.Exec.Wf) → List Nat",
+      "source": "CapDAG/Exec.lean:1102:1"
     },
     {
       "lean_name": "CapDAG.Exec.select",
@@ -1318,6 +1333,13 @@
       "rust_path": "exec::splits",
       "lean_type": "TaggedUrn.Exec.Wf → List TaggedUrn.Exec.Wf",
       "source": "CapDAG/Exec.lean:585:1"
+    },
+    {
+      "lean_name": "CapDAG.Exec.stepReaches",
+      "module": "CapDAG.Exec",
+      "rust_path": "exec::step_reaches",
+      "lean_type": "Bool → Bool → TaggedUrn.Exec.Wf → CapDAG.Exec.RouteStep → Bool",
+      "source": "CapDAG/Exec.lean:1077:1"
     },
     {
       "lean_name": "CapDAG.Exec.targetHoldsFile",

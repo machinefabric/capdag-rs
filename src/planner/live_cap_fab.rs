@@ -48,6 +48,8 @@ use std::sync::Arc;
 
 use crate::cap::registry::FabricRegistry;
 use crate::fabric::registry::FabricRegistryError;
+use crate::formal::exec::RouteStep;
+use crate::formal::StepUse;
 use crate::planner::plan_space::PlanError;
 
 use crate::urn::cap_urn::CapUrn;
@@ -309,6 +311,21 @@ pub(crate) fn arrives_as_sequence_after_cap(
 }
 
 impl LiveMachinePlanEdge {
+    /// The edge as the model reads a step of a route; `None` for a Collect,
+    /// which the model does not hold and no search synthesizes.
+    fn route_step(&self) -> Option<RouteStep> {
+        match &self.edge_type {
+            LiveMachinePlanEdgeType::Cap { cap_urn, input_is_sequence, output_is_sequence, .. } => Some(RouteStep::Cap {
+                c: cap_urn.formal().clone(),
+                gives: self.to_spec.formal().clone(),
+                takes_many: *input_is_sequence,
+                gives_many: *output_is_sequence,
+            }),
+            LiveMachinePlanEdgeType::ForEach => Some(RouteStep::ForEach),
+            LiveMachinePlanEdgeType::Collect => None,
+        }
+    }
+
     /// The cap this edge runs, when the edge gives the cap's main output.
     fn main_cap(&self) -> Option<&CapUrn> {
         match &self.edge_type {
@@ -547,6 +564,21 @@ pub struct StrandStep {
 }
 
 impl StrandStep {
+    /// The step as the model reads a step of a route; `None` for a Collect,
+    /// which the model does not hold.
+    fn route_step(&self) -> Option<RouteStep> {
+        match &self.step_type {
+            StrandStepType::Cap { cap_urn, input_is_sequence, output_is_sequence, .. } => Some(RouteStep::Cap {
+                c: cap_urn.formal().clone(),
+                gives: self.to_spec.formal().clone(),
+                takes_many: *input_is_sequence,
+                gives_many: *output_is_sequence,
+            }),
+            StrandStepType::ForEach { .. } => Some(RouteStep::ForEach),
+            StrandStepType::Collect { .. } => None,
+        }
+    }
+
     /// The cap this step runs and what it takes, when the step gives the cap's
     /// main output.
     fn main_cap(&self) -> Option<(&CapUrn, &MediaUrn)> {
@@ -624,6 +656,21 @@ pub struct Strand {
 }
 
 impl Strand {
+    /// The strand's steps as the model reads them.
+    fn route_steps(&self) -> lungo::List<RouteStep> {
+        self.steps.iter().filter_map(StrandStep::route_step).collect()
+    }
+
+    /// How many caps this route is counted by where routes and plans are
+    /// ordered (the model's `route_work`), its source one value or a sequence:
+    /// all of them, but for the joins of a route that gives one result for the
+    /// whole of each value given.
+    pub(crate) fn work(&self, is_sequence: bool) -> usize {
+        crate::formal::exec::route_work(is_sequence, self.route_steps())
+            .to_u64()
+            .expect("a route's cap count fits in u64") as usize
+    }
+
     /// Convert this resolved strand into a single-strand
     /// `Machine`. Each `Cap` step becomes one resolved
     /// `MachineEdge`; `ForEach` sets `is_loop` on the next cap;
@@ -1318,6 +1365,12 @@ impl LiveCapFab {
         if cap.is_abstract {
             return;
         }
+        // Nor is a cap whose main input is an instruction: nothing in a text's
+        // type tells a prompt from a report, so the planner never takes such a
+        // cap as a step by itself. A machine that names it runs it as any other.
+        if cap.takes_instruction() {
+            return;
+        }
 
         let in_spec_str = cap.urn.in_spec();
         let out_spec_str = cap.urn.out_spec();
@@ -1808,6 +1861,14 @@ impl LiveCapFab {
                 if pending_foreach && !Self::can_follow_foreach(&edge) {
                     continue;
                 }
+                // A join of one value is no step, and a step that gives back
+                // the type and count in hand reaches nothing else.
+                let alone = !current_is_seq && !arrives_seq;
+                if edge.route_step().is_some_and(|step| {
+                    !crate::formal::exec::step_reaches(current_is_seq, alone, current.formal().clone(), step)
+                }) {
+                    continue;
+                }
                 if !restricted && !self.names(&edge.to_spec) {
                     unnamed.push(edge.to_spec.clone());
                 }
@@ -2003,6 +2064,7 @@ impl LiveCapFab {
             self.iddfs_find_paths(
                 source,
                 asked,
+                is_sequence,
                 source,
                 is_sequence,
                 step_title_query,
@@ -2030,7 +2092,7 @@ impl LiveCapFab {
             }
         }
 
-        self.in_route_order(target, all_paths)
+        self.in_route_order(target, is_sequence, all_paths)
     }
 
     /// Find paths with streaming progress reporting.
@@ -2108,6 +2170,7 @@ impl LiveCapFab {
             self.iddfs_find_paths(
                 source,
                 asked,
+                is_sequence,
                 source,
                 is_sequence,
                 step_title_query,
@@ -2145,7 +2208,7 @@ impl LiveCapFab {
             }
         }
 
-        let all_paths = self.in_route_order(target, all_paths);
+        let all_paths = self.in_route_order(target, is_sequence, all_paths);
 
         on_event(PathFindingEvent::Complete {
             total_paths: all_paths.len(),
@@ -2169,6 +2232,7 @@ impl LiveCapFab {
         &self,
         source: &MediaUrn,
         asked: Asked<'_>,
+        source_is_sequence: bool,
         current: &MediaUrn,
         is_sequence: bool,
         step_title_query: Option<&str>,
@@ -2235,14 +2299,15 @@ impl LiveCapFab {
             return;
         }
 
-        // A route is loop-free: it never steps into a state equivalent to
-        // one it has been at, its start included, so it never returns to the
-        // source's own type.
+        // A route never steps into a state equivalent to one it has been at,
+        // its start included, but for a last step that keeps the type and
+        // count in hand (`StepUse::Last`, below).
         let visit_key: SearchState = (current.clone(), is_sequence, pending_foreach);
         visited.insert(visit_key.clone());
 
         // The steps a route through the next state has left to reach the target.
         let steps_left = depth_limit - current_path.len() - 1;
+        let taken: lungo::List<RouteStep> = current_path.iter().filter_map(StrandStep::route_step).collect();
         for (edge, next_is_seq) in self.get_outgoing_edges(current, is_sequence) {
             if pending_foreach && !Self::can_follow_foreach(&edge) {
                 continue;
@@ -2261,7 +2326,19 @@ impl LiveCapFab {
                 continue;
             }
 
-            if !visited.contains(&next_state) {
+            // What the planner makes of the step (the model's `route_step_use`):
+            // none where it would join one value or use a cap again; where it
+            // keeps the type and count in hand, the last of a route that ends
+            // the plan, since what a leg reaches goes on to another cap.
+            let step_use = edge.route_step().map_or(StepUse::GoesOn, |step| {
+                crate::formal::exec::route_step_use(source_is_sequence, taken.clone(), current.formal().clone(), step)
+            });
+            let takes = match step_use {
+                StepUse::Refused => false,
+                StepUse::Last => steps_left == 0 && asked.end == RouteEnd::Plan,
+                StepUse::GoesOn => !visited.contains(&next_state),
+            };
+            if takes {
                 // A fabricated cap's single input is its MAIN (stdin) input, fed by the
                 // previous cap in the path being built, or by the strand input when
                 // this is the first cap. Path finding routes solely on main input→
@@ -2316,6 +2393,7 @@ impl LiveCapFab {
                 self.iddfs_find_paths(
                     source,
                     asked,
+                    source_is_sequence,
                     &edge.to_spec,
                     next_is_seq,
                     step_title_query,
@@ -2368,22 +2446,20 @@ impl LiveCapFab {
     /// (`routes_in_order`): the nearest to what was asked first, measured as
     /// dispatch ranks caps (exactly as specific, then the nearest more
     /// specific, then the nearest less specific) by what of the route answers
-    /// the target ([`route_answer`](Self::route_answer)), then fewer cap steps,
-    /// then the higher total specificity. Routes equal in all three keep
+    /// the target ([`route_answer`](Self::route_answer)); then fewer cap steps,
+    /// the joins of a route that gives one result for the whole not counted;
+    /// then one result for the whole before one for each part; then the higher
+    /// total specificity. Routes equal in all of these keep
     /// [`compare_paths`](Self::compare_paths)' structural order, which they
     /// are handed to the model in.
-    fn in_route_order(&self, target: &MediaUrn, mut routes: Vec<Strand>) -> Vec<Strand> {
+    fn in_route_order(&self, target: &MediaUrn, is_sequence: bool, mut routes: Vec<Strand>) -> Vec<Strand> {
         routes.sort_by(Self::compare_paths);
-        let given: lungo::List<(lungo::List<crate::formal::exec::WfCap>, tagged_urn::FormalUrn)> = routes
+        let given: lungo::List<(lungo::List<RouteStep>, tagged_urn::FormalUrn)> = routes
             .iter()
-            .map(|route| {
-                let caps: lungo::List<crate::formal::exec::WfCap> =
-                    route.steps.iter().filter_map(|step| step.cap_urn()).map(|cap| cap.formal().clone()).collect();
-                (caps, self.route_answer(route, target).formal().clone())
-            })
+            .map(|route| (route.route_steps(), self.route_answer(route, target).formal().clone()))
             .collect();
         let mut slots: Vec<Option<Strand>> = routes.into_iter().map(Some).collect();
-        crate::formal::exec::routes_in_order(target.formal().clone(), given)
+        crate::formal::exec::routes_in_order(is_sequence, target.formal().clone(), given)
             .iter()
             .map(|index| {
                 let index = index.to_u64().expect("a route's index fits in u64") as usize;
@@ -3461,6 +3537,94 @@ mod tests {
         let targets = graph.get_reachable_targets(&wav, false, 6).expect("a file type").targets;
         assert!(!targets.is_empty());
         assert!(targets.iter().all(|t| !t.bookends.is_empty()), "only files are listed");
+    }
+
+    const PAGED: &str = "media:document;ext=pdf";
+    const PROSE: &str = "media:enc=utf8;text=prose";
+    const PROSE_FILE: &str = "media:enc=utf8;ext=txt;text=prose";
+
+    /// A document taken apart into pages of prose, prose joined, text of any
+    /// kind joined into prose, prose summed up, and prose written from a prompt,
+    /// which says so when `marked`.
+    fn paged_graph(marked: bool) -> LiveCapFab {
+        let mut take_pages = make_test_cap(PAGED, PROSE_FILE, "take-pages", "Pages");
+        take_pages.outputs = vec![crate::cap::definition::CapOutput::new(PROSE_FILE.to_string(), "output", "o".to_string())];
+        take_pages.outputs[0].is_sequence = true;
+        let mut join = make_test_cap(PROSE, PROSE_FILE, "join", "Join");
+        join.args[0].is_sequence = true;
+        let mut join_pdfs = make_test_cap(PAGED, PAGED, "merge", "Merge");
+        join_pdfs.args[0].is_sequence = true;
+        let mut write = make_test_cap(PROSE, PROSE_FILE, "write", "Write");
+        if marked {
+            write.metadata.insert("main_input".to_string(), "instruction".to_string());
+        }
+        let caps = [take_pages, join, join_pdfs, make_test_cap(PROSE, PROSE_FILE, "sum-up", "Sum Up"), write];
+        let mut graph = LiveCapFab::new();
+        graph.sync_from_caps(&caps, &[PAGED, PROSE_FILE].iter().map(|f| MediaUrn::from_string(f).unwrap()).collect());
+        graph
+    }
+
+    fn routes_to_prose(graph: &LiveCapFab, source: &str, is_sequence: bool) -> Vec<String> {
+        let source = MediaUrn::from_string(source).unwrap();
+        titles(&graph.find_paths_to_exact_target(&source, &MediaUrn::from_string(PROSE_FILE).unwrap(), is_sequence, 6, 50).expect("a file type"))
+    }
+
+    /// TEST7497: One result for the whole of what was given comes before one for
+    /// each part: a document's text, then the text of each page, then the summary of
+    /// the document, then a summary of each page. Several documents are each taken
+    /// whole.
+    #[test]
+    fn test7497_the_whole_comes_before_its_parts() {
+        let graph = paged_graph(true);
+        assert_eq!(
+            routes_to_prose(&graph, PAGED, false),
+            ["Pages > Join", "Pages", "Pages > Join > Sum Up", "Pages > ForEach > Sum Up"]
+        );
+        let each = routes_to_prose(&graph, PAGED, true);
+        assert_eq!(each[..2], ["ForEach > Pages > Join", "ForEach > Pages"]);
+    }
+
+    /// TEST7498: A route may end with one step that keeps the type and count in
+    /// hand, making something else of the same form: a text's summary is a text.
+    /// Nothing follows it, no route uses a cap twice, and a leg to a node the plan
+    /// goes on from has no such step.
+    #[test]
+    fn test7498_a_last_step_may_keep_the_type_in_hand() {
+        let graph = paged_graph(true);
+        assert_eq!(routes_to_prose(&graph, PROSE_FILE, false), ["Sum Up"]);
+        for route in routes_to_prose(&graph, PAGED, true) {
+            assert!(route.matches("Join").count() <= 1 && route.matches("Sum Up").count() <= 1, "{route}");
+            assert!(!route.contains("Sum Up >"), "{route}");
+        }
+        let prose = MediaUrn::from_string(PROSE_FILE).unwrap();
+        assert!(graph.paths_to_target(&prose, &prose, false, 6, 50, None, RouteEnd::Leg).is_empty());
+    }
+
+    /// TEST7499: A cap that takes several values and gives one inside what it takes
+    /// is no step where there is one value alone, in the routes to a target and in
+    /// what a source can become; the parts a step made of it are joined, and so are
+    /// the values given together.
+    #[test]
+    fn test7499_one_value_is_not_joined() {
+        let mut graph = LiveCapFab::new();
+        let mut join = make_test_cap("media:enc=utf8", PROSE_FILE, "join-any", "Join Any");
+        join.args[0].is_sequence = true;
+        let table = "media:enc=utf8;ext=csv;fmt=csv";
+        graph.sync_from_caps(&[join], &[table, PROSE_FILE].iter().map(|f| MediaUrn::from_string(f).unwrap()).collect());
+        assert_eq!(routes_to_prose(&graph, table, false), Vec::<String>::new());
+        assert_eq!(routes_to_prose(&graph, table, true), ["Join Any"]);
+        let table = MediaUrn::from_string(table).unwrap();
+        assert!(graph.get_reachable_targets(&table, false, 4).expect("a file type").targets.is_empty());
+        assert_eq!(graph.get_reachable_targets(&table, true, 4).expect("a file type").targets.len(), 1);
+        assert_eq!(routes_to_prose(&paged_graph(true), PAGED, false)[0], "Pages > Join");
+    }
+
+    /// TEST7500: A cap whose definition says that its main input is an instruction
+    /// is in no route the planner finds; one that says nothing is.
+    #[test]
+    fn test7500_a_cap_given_an_instruction_is_no_step_of_the_planner() {
+        assert!(!routes_to_prose(&paged_graph(true), PROSE_FILE, false).contains(&"Write".to_string()));
+        assert!(routes_to_prose(&paged_graph(false), PROSE_FILE, false).contains(&"Write".to_string()));
     }
 
     // TEST8583: A leg goes on to another cap, so it ends at the transcript
@@ -5335,9 +5499,9 @@ mod tests {
             .iter()
             .map(|p| p.steps.iter().map(|s| s.title()).collect())
             .collect();
-        assert_eq!(paths.len(), 2, "render, and thumbnail on the text itself: {titles:?}");
+        // Render, thumbnail on the text itself, and a thumbnail of what was rendered.
+        assert_eq!(titles, [vec!["Render"], vec!["Thumbnail"], vec!["Render", "Thumbnail"]]);
         for path in &paths {
-            assert_eq!(path.steps.len(), 1, "{titles:?}");
             for step in &path.steps {
                 assert!(!step.to_spec.is_void(), "a step to media:void: {titles:?}");
             }
