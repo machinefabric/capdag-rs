@@ -429,6 +429,7 @@ mod tests {
         let ours = CliError::failed("the machine that ran is not known").ours();
         let hint = ours.hint().expect("it says what to do");
         assert!(hint.contains("a mistake in capdag, not in what you typed"), "{hint}");
+        assert!(hint.contains("less what is private in it"), "a report is public: {hint}");
         assert!(
             hint.ends_with("https://github.com/machinefabric/capdag-rs/issues"),
             "{hint}"
