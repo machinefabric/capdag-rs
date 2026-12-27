@@ -77,7 +77,7 @@ pub struct Args {
     /// What - holds, when no machine is given
     #[arg(long, value_name = "TYPE")]
     pub from: Option<String>,
-    /// What a live source captures, as JSON ('{"duration_ms":5000}')
+    /// What a live source captures, as JSON ('{"stop":{"duration_ms":5000}}')
     #[arg(long, value_name = "JSON")]
     pub selector: Option<String>,
     /// Write every result as a file in this directory. Without it, a single result goes to stdout (on a terminal, only text) and the rest are written in the working directory
@@ -986,7 +986,7 @@ fn selector_bytes(given: Option<&str>) -> CliResult<Vec<u8>> {
             capdag::bifaci::live_feed::LiveFeedSelector::parse(raw.as_bytes()).map_err(|e| {
                 CliError::usage("--selector is not a valid live-feed selector")
                     .context(e.to_string())
-                    .hint("for example: --selector '{\"duration_ms\":5000}'")
+                    .hint("for example: --selector '{\"stop\":{\"duration_ms\":5000}}'")
             })?;
             Ok(raw.as_bytes().to_vec())
         }
@@ -1788,6 +1788,29 @@ fn one_line(message: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // TEST8985: every example of a `--selector` the command shows — in the
+    // option's help, in the refusal of one that is no selector, and in the hint
+    // of one that is no live feed's — is a selector that stops the capture.
+    #[test]
+    fn test8985_every_selector_the_command_shows_is_one_it_takes() {
+        use clap::CommandFactory;
+        let command = super::super::Cli::command();
+        let run = command.find_subcommand("run").expect("the command has run");
+        let help = run
+            .get_arguments()
+            .find(|arg| arg.get_id() == "selector")
+            .and_then(|arg| arg.get_help())
+            .expect("--selector has a help text")
+            .to_string();
+        let hint = selector_bytes(Some("{not a selector")).err().and_then(|e| e.hint).expect("a refused selector has a hint");
+        for shown in [help, f::refusal::says(f::Refusal::SelectorUnread), hint] {
+            let example = shown.split('\'').nth(1).unwrap_or_else(|| panic!("no quoted example in: {shown}"));
+            let selector = capdag::bifaci::live_feed::LiveFeedSelector::parse(example.as_bytes())
+                .unwrap_or_else(|e| panic!("the example {example} is refused: {e}"));
+            assert_eq!(selector.stop.duration_ms, Some(5000), "{example}");
+        }
+    }
 
     // TEST8570: a live source's results are named by the machine input it was
     // given to, as the notation names it, never by its media URN made into a

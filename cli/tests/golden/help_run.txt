@@ -58,7 +58,7 @@ Options:
           What - holds, when no machine is given
 
       --selector <JSON>
-          What a live source captures, as JSON ('{"duration_ms":5000}')
+          What a live source captures, as JSON ('{"stop":{"duration_ms":5000}}')
 
   -v, --verbose...
           Say more: -v adds info logs and URNs, -vv debug logs
