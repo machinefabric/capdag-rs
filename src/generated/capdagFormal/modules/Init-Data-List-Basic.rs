@@ -89,6 +89,46 @@ pub(crate) unsafe extern "C" fn l_List_ddecidableBAll_d__redArg(mut x_1: Obj, mu
     }
 }
 
+// Lean: List.decidableBEx._redArg
+// Compiled from: List.decidableBEx
+// Source: <lean>/Init/Data/List/Basic.lean:875:1
+pub(crate) unsafe extern "C" fn l_List_ddecidableBEx_d__redArg(mut x_1: Obj, mut x_2: Obj) -> u8 {
+    'tail: loop {
+        match rt::lean_obj_tag(x_2) {
+            0 => {
+                rt::lean_dec_ref(x_1);
+                let x_3: u8 = 0u8;
+                return x_3;
+            }
+            _ => {
+                let x_4: Obj = rt::lean_ctor_get(x_2, 0);
+                rt::lean_inc(x_4);
+                let x_5: Obj = rt::lean_ctor_get(x_2, 1);
+                rt::lean_inc(x_5);
+                rt::lean_dec_ref(x_2);
+                rt::lean_inc_ref(x_1);
+                let x_6: Obj = rt::lean_apply_1(x_1, x_4);
+                let x_7: u8 = rt::lean_unbox(x_6) as u8;
+                match x_7 {
+                    0 => {
+                        let t_0: Obj = x_1;
+                        let t_1: Obj = x_5;
+                        x_1 = t_0;
+                        x_2 = t_1;
+                        continue 'tail;
+                    }
+                    _ => {
+                        rt::lean_dec(x_5);
+                        rt::lean_dec_ref(x_1);
+                        let x_9: u8 = rt::lean_unbox(x_6) as u8;
+                        return x_9;
+                    }
+                }
+            }
+        }
+    }
+}
+
 // Lean: List.drop._redArg
 // Compiled from: List.drop
 // Source: <lean>/Init/Data/List/Basic.lean:924:1

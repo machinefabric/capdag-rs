@@ -592,7 +592,7 @@ impl MediaUrn {
     }
 
     /// A media URN the generated model gave back for media URNs it was handed.
-    fn from_formal_media(formal: &tagged_urn::FormalUrn) -> MediaUrn {
+    pub(crate) fn from_formal_media(formal: &tagged_urn::FormalUrn) -> MediaUrn {
         MediaUrn(
             TaggedUrn::from_formal(formal)
                 .expect("the model gives back well-formed URNs for well-formed URNs"),

@@ -65,7 +65,8 @@ pub(crate) type SearchState = (MediaUrn, bool, bool);
 
 /// Where a searched route ends. A route that ends the plan arrives at its
 /// target ([`LiveCapFab::arrives`]): inside it, ending on bookends or on a
-/// live output. A leg ends inside the plan, where the plan goes on (at a
+/// live output; or it saves a value of a target no file type is inside
+/// ([`LiveCapFab::answer`]). A leg ends inside the plan, where the plan goes on (at a
 /// convergence apex, or at the argument of a merge cap): it ends where what it
 /// gives is inside the node it is searched to ([`LiveCapFab::reaches`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +75,17 @@ pub(crate) enum RouteEnd {
     Plan,
     /// The route is a leg that ends inside the plan.
     Leg,
+}
+
+/// What a search is asked: a target, how a route to it ends, and whether some
+/// file type is inside the target, asked of the proved model once for a search
+/// (`targetHoldsFile`). A target no file type is inside, such as a transcript,
+/// is also answered by the value a route's last cap saves.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Asked<'a> {
+    target: &'a MediaUrn,
+    end: RouteEnd,
+    holds_file: bool,
 }
 
 /// Type of edge in the capability graph.
@@ -297,6 +309,14 @@ pub(crate) fn arrives_as_sequence_after_cap(
 }
 
 impl LiveMachinePlanEdge {
+    /// The cap this edge runs, when the edge gives the cap's main output.
+    fn main_cap(&self) -> Option<&CapUrn> {
+        match &self.edge_type {
+            LiveMachinePlanEdgeType::Cap { cap_urn, output_urn: None, .. } => Some(cap_urn),
+            _ => None,
+        }
+    }
+
     /// Get the title for this edge (for display purposes)
     pub fn title(&self) -> String {
         match &self.edge_type {
@@ -527,6 +547,15 @@ pub struct StrandStep {
 }
 
 impl StrandStep {
+    /// The cap this step runs and what it takes, when the step gives the cap's
+    /// main output.
+    fn main_cap(&self) -> Option<(&CapUrn, &MediaUrn)> {
+        match &self.step_type {
+            StrandStepType::Cap { cap_urn, output_urn: None, .. } => Some((cap_urn, &self.from_spec)),
+            _ => None,
+        }
+    }
+
     /// Create a step, minting its stable `token_id`. This is the ONLY way a step
     /// is born in production, so every step in a resolved strand carries an id
     /// from creation; deserialization preserves the stored id verbatim.
@@ -772,13 +801,80 @@ impl LiveCapFab {
         Self::reaches(node, target) && (self.is_bookend(node) || (is_sequence && self.output_fed(node).is_some()))
     }
 
-    /// Whether a route searched to `target`, ending as `end` says, ends at
-    /// `node`, holding a sequence when `is_sequence`.
-    pub(crate) fn ends_at(&self, node: &MediaUrn, is_sequence: bool, target: &MediaUrn, end: RouteEnd) -> bool {
-        match end {
-            RouteEnd::Plan => self.arrives(node, is_sequence, target),
-            RouteEnd::Leg => Self::reaches(node, target),
+    /// What a search for routes to `target` ending as `end` says asks.
+    pub(crate) fn asked<'a>(&self, target: &'a MediaUrn, end: RouteEnd) -> Asked<'a> {
+        let holds_file = match &self.bookends {
+            Ok(bookends) => crate::formal::exec::target_holds_file(
+                bookends.iter().map(|bookend| bookend.formal().clone()).collect(),
+                target.formal().clone(),
+            ),
+            // Nothing is searched from a graph without its file types: it admits no source.
+            Err(_) => true,
+        };
+        Asked { target, end, holds_file }
+    }
+
+    /// What of a route that ends at `node`, holding a sequence when
+    /// `is_sequence`, answers what is asked; `None` when it does not end there.
+    ///
+    /// A leg is answered by what it gives. A route that ends the plan
+    /// ([`arrives`](Self::arrives)) is too; and when no file type is inside
+    /// the target, one whose last step is a save cap, read from its
+    /// declaration, is answered by the value that cap takes, inside the target:
+    /// the transcript a `.json` file is saved from. The proved model decides
+    /// both (`routeAnswer`). `last` is that step's cap and what it takes; none
+    /// for a step that gives another output of its cap than the main one.
+    pub(crate) fn answer(
+        &self,
+        node: &MediaUrn,
+        is_sequence: bool,
+        last: Option<(&CapUrn, &MediaUrn)>,
+        asked: Asked<'_>,
+    ) -> Option<MediaUrn> {
+        if asked.end == RouteEnd::Leg {
+            return Self::reaches(node, asked.target).then(|| node.clone());
         }
+        if self.live_outputs.iter().any(|(reference, _)| reference.is_equivalent(asked.target)) {
+            return self.arrives(node, is_sequence, asked.target).then(|| node.clone());
+        }
+        if !self.is_bookend(node) && !(is_sequence && self.output_fed(node).is_some()) {
+            return None;
+        }
+        let saved = last.filter(|_| !asked.holds_file).map(|(cap, taken)| (cap.formal().clone(), taken.formal().clone()));
+        crate::formal::exec::route_answer(
+            asked.holds_file,
+            asked.target.formal().clone(),
+            node.formal().clone(),
+            saved,
+        )
+        .map(|answer| MediaUrn::from_formal_media(&answer))
+    }
+
+    /// What of `route`, found for `target` as a plan's end, answers it: what
+    /// the route gives, or the value its last cap saves.
+    pub(crate) fn route_answer(&self, route: &Strand, target: &MediaUrn) -> MediaUrn {
+        if Self::reaches(&route.target_media_urn, target) {
+            return route.target_media_urn.clone();
+        }
+        match route.steps.last().and_then(StrandStep::main_cap) {
+            Some((_, taken)) if Self::reaches(taken, target) => taken.clone(),
+            // A target that names a live output is its content, which the route gives.
+            _ => route.target_media_urn.clone(),
+        }
+    }
+
+    /// Whether one save of `node`, item by item when it is a sequence, answers
+    /// what is asked.
+    pub(crate) fn a_save_answers(&self, node: &MediaUrn, asked: Asked<'_>) -> bool {
+        asked.end == RouteEnd::Plan
+            && !asked.holds_file
+            && Self::reaches(node, asked.target)
+            && self.get_outgoing_edges(node, false).iter().any(|(edge, next_is_seq)| {
+                edge.main_cap().is_some_and(|cap| {
+                    self.answer(&edge.to_spec, *next_is_seq, Some((cap, node)), asked)
+                        .is_some_and(|answer| !answer.is_equivalent(&edge.to_spec))
+                })
+            })
     }
 
     /// The live output a route ending at `node` feeds, by its reference: the
@@ -1507,28 +1603,32 @@ impl LiveCapFab {
     /// so the outputs `effect=none` and `effect=patch` give, which are not
     /// stored edge endpoints, are found too — and the distances backward over
     /// those same steps from the states that reach the target
-    /// ([`reaches`](Self::reaches)). A state missing
-    /// from the map cannot reach the target; one at distance `d` cannot reach
-    /// it in fewer than `d` steps.
+    /// ([`answer`](Self::answer)), and from those one save of which answers it
+    /// ([`a_save_answers`](Self::a_save_answers)), one step away. A state missing
+    /// from the map cannot reach the target but by the save that answers it;
+    /// one at distance `d` cannot reach it in fewer than `d` steps.
     pub(crate) fn distances_to_exact_target(
         &self,
         source: &MediaUrn,
-        target: &MediaUrn,
+        asked: Asked<'_>,
         is_sequence: bool,
         max_depth: usize,
-        end: RouteEnd,
     ) -> Option<HashMap<SearchState, usize>> {
         let start: SearchState = (source.clone(), is_sequence, false);
         let mut steps_into: HashMap<SearchState, Vec<SearchState>> = HashMap::new();
         let mut reached_by_a_step: HashSet<SearchState> = HashSet::new();
         let mut queue = VecDeque::from([(start.clone(), 0usize)]);
         let mut seen: HashSet<SearchState> = HashSet::from([start]);
+        let mut saved_from: Vec<SearchState> = Vec::new();
 
         while let Some(((current, current_is_seq, pending_foreach), depth)) = queue.pop_front() {
             if depth >= max_depth {
                 continue;
             }
             let from: SearchState = (current.clone(), current_is_seq, pending_foreach);
+            if !current_is_seq && self.a_save_answers(&current, asked) {
+                saved_from.push(from.clone());
+            }
             for (edge, next_is_seq) in self.get_outgoing_edges(&current, current_is_seq) {
                 if pending_foreach && !Self::can_follow_foreach(&edge) {
                     continue;
@@ -1549,9 +1649,16 @@ impl LiveCapFab {
         let mut distances: HashMap<SearchState, usize> = HashMap::new();
         let mut backward: VecDeque<SearchState> = VecDeque::new();
         for state in &reached_by_a_step {
-            if !state.2 && self.ends_at(&state.0, state.1, target, end) {
+            if !state.2 && self.answer(&state.0, state.1, None, asked).is_some() {
                 distances.insert(state.clone(), 0);
                 backward.push_back(state.clone());
+            }
+        }
+        // Then the states a save of which answers the target: one step away.
+        for state in saved_from {
+            if !distances.contains_key(&state) {
+                distances.insert(state.clone(), 1);
+                backward.push_back(state);
             }
         }
         if distances.is_empty() {
@@ -1873,7 +1980,8 @@ impl LiveCapFab {
         step_title_query: Option<&str>,
         end: RouteEnd,
     ) -> Vec<Strand> {
-        let Some(distances) = self.distances_to_exact_target(source, target, is_sequence, max_depth, end)
+        let asked = self.asked(target, end);
+        let Some(distances) = self.distances_to_exact_target(source, asked, is_sequence, max_depth)
         else {
             return Vec::new();
         };
@@ -1894,7 +2002,7 @@ impl LiveCapFab {
 
             self.iddfs_find_paths(
                 source,
-                target,
+                asked,
                 source,
                 is_sequence,
                 step_title_query,
@@ -1906,7 +2014,6 @@ impl LiveCapFab {
                 max_paths,
                 &mut nodes_this_depth,
                 &not_cancelled,
-                end,
             );
 
             total_nodes_explored += nodes_this_depth;
@@ -1923,7 +2030,7 @@ impl LiveCapFab {
             }
         }
 
-        Self::in_route_order(target, all_paths)
+        self.in_route_order(target, all_paths)
     }
 
     /// Find paths with streaming progress reporting.
@@ -1976,7 +2083,8 @@ impl LiveCapFab {
         F: FnMut(PathFindingEvent),
     {
         let is_sequence = self.admits_source(source, is_sequence)?;
-        let Some(distances) = self.distances_to_exact_target(source, target, is_sequence, max_depth, RouteEnd::Plan)
+        let asked = self.asked(target, RouteEnd::Plan);
+        let Some(distances) = self.distances_to_exact_target(source, asked, is_sequence, max_depth)
         else {
             return Ok(Vec::new());
         };
@@ -1999,7 +2107,7 @@ impl LiveCapFab {
 
             self.iddfs_find_paths(
                 source,
-                target,
+                asked,
                 source,
                 is_sequence,
                 step_title_query,
@@ -2011,7 +2119,6 @@ impl LiveCapFab {
                 max_paths,
                 &mut nodes_this_depth,
                 cancelled,
-                RouteEnd::Plan,
             );
 
             total_nodes_explored += nodes_this_depth;
@@ -2038,7 +2145,7 @@ impl LiveCapFab {
             }
         }
 
-        let all_paths = Self::in_route_order(target, all_paths);
+        let all_paths = self.in_route_order(target, all_paths);
 
         on_event(PathFindingEvent::Complete {
             total_paths: all_paths.len(),
@@ -2056,11 +2163,12 @@ impl LiveCapFab {
     /// `distances` is [`distances_to_exact_target`](Self::distances_to_exact_target):
     /// a step into a state the target is not within the steps left of is not
     /// taken, and not counted against the node budget, since no route through
-    /// it ends at the target within `depth_limit`.
+    /// it ends at the target within `depth_limit`. A save that answers the
+    /// target is taken as the last step whatever its result's distance.
     fn iddfs_find_paths(
         &self,
         source: &MediaUrn,
-        target: &MediaUrn,
+        asked: Asked<'_>,
         current: &MediaUrn,
         is_sequence: bool,
         step_title_query: Option<&str>,
@@ -2072,7 +2180,6 @@ impl LiveCapFab {
         max_paths: usize,
         nodes_explored: &mut u64,
         cancelled: &std::sync::atomic::AtomicBool,
-        end: RouteEnd,
     ) {
         *nodes_explored += 1;
         if all_paths.len() >= max_paths {
@@ -2086,15 +2193,15 @@ impl LiveCapFab {
             return;
         }
 
-        // A route arrives where its node is inside the target and ends on
-        // bookends (`arrives`); not at the starting node (a route takes a
-        // step), and not on a ForEach, whose scalar cap must come next.
+        // A route ends where something of it answers the target (`answer`);
+        // not at the starting node (a route takes a step), and not on a
+        // ForEach, whose scalar cap must come next.
         let pending_foreach = matches!(
             current_path.last().map(|step| &step.step_type),
             Some(StrandStepType::ForEach { .. })
         );
-        if !current_path.is_empty() && !pending_foreach && self.ends_at(current, is_sequence, target, end) {
-            if current_path.len() == depth_limit {
+        if let Some(last) = current_path.last().filter(|_| !pending_foreach && current_path.len() == depth_limit) {
+            if self.answer(current, is_sequence, last.main_cap(), asked).is_some() {
                 let cap_step_count = current_path.iter().filter(|s| s.is_cap()).count() as i32;
 
                 // A valid machine requires at least one capability step.
@@ -2108,7 +2215,8 @@ impl LiveCapFab {
                     let path = Strand {
                         steps: current_path.clone(),
                         source_media_urn: source.clone(),
-                        // What the route gives, inside the target asked for.
+                        // What the route gives: inside the target asked for, or
+                        // the file a value inside it is saved as.
                         target_media_urn: current.clone(),
                         total_steps: current_path.len() as i32,
                         cap_step_count,
@@ -2119,10 +2227,9 @@ impl LiveCapFab {
                     }
                 }
             }
-            // The search goes on past a node that arrives while depth
-            // remains: a route may pass through nodes inside the target
-            // before its end.
         }
+        // The search goes on past a node that arrives while depth remains: a
+        // route may pass through nodes inside the target before its end.
 
         if current_path.len() >= depth_limit {
             return;
@@ -2145,7 +2252,12 @@ impl LiveCapFab {
                 next_is_seq,
                 matches!(&edge.edge_type, LiveMachinePlanEdgeType::ForEach),
             );
-            if !distances.get(&next_state).is_some_and(|distance| *distance <= steps_left) {
+            let leads_there = distances.get(&next_state).is_some_and(|distance| *distance <= steps_left)
+                || (steps_left == 0
+                    && self
+                        .answer(&edge.to_spec, next_is_seq, edge.main_cap().map(|cap| (cap, current)), asked)
+                        .is_some());
+            if !leads_there {
                 continue;
             }
 
@@ -2203,7 +2315,7 @@ impl LiveCapFab {
 
                 self.iddfs_find_paths(
                     source,
-                    target,
+                    asked,
                     &edge.to_spec,
                     next_is_seq,
                     step_title_query,
@@ -2215,7 +2327,6 @@ impl LiveCapFab {
                     max_paths,
                     nodes_explored,
                     cancelled,
-                    end,
                 );
 
                 current_path.pop();
@@ -2256,18 +2367,19 @@ impl LiveCapFab {
     /// The routes to `target` in the order the proved model gives
     /// (`routes_in_order`): the nearest to what was asked first, measured as
     /// dispatch ranks caps (exactly as specific, then the nearest more
-    /// specific, then the nearest less specific), then fewer cap steps, then
-    /// the higher total specificity. Routes equal in all three keep
+    /// specific, then the nearest less specific) by what of the route answers
+    /// the target ([`route_answer`](Self::route_answer)), then fewer cap steps,
+    /// then the higher total specificity. Routes equal in all three keep
     /// [`compare_paths`](Self::compare_paths)' structural order, which they
     /// are handed to the model in.
-    fn in_route_order(target: &MediaUrn, mut routes: Vec<Strand>) -> Vec<Strand> {
+    fn in_route_order(&self, target: &MediaUrn, mut routes: Vec<Strand>) -> Vec<Strand> {
         routes.sort_by(Self::compare_paths);
         let given: lungo::List<(lungo::List<crate::formal::exec::WfCap>, tagged_urn::FormalUrn)> = routes
             .iter()
             .map(|route| {
                 let caps: lungo::List<crate::formal::exec::WfCap> =
                     route.steps.iter().filter_map(|step| step.cap_urn()).map(|cap| cap.formal().clone()).collect();
-                (caps, route.target_media_urn.formal().clone())
+                (caps, self.route_answer(route, target).formal().clone())
             })
             .collect();
         let mut slots: Vec<Option<Strand>> = routes.into_iter().map(Some).collect();
@@ -2582,10 +2694,10 @@ mod tests {
         assert_eq!(paths[0].cap_step_count, 6);
 
         // The dead-end data cannot reach the target: it has no distance.
-        let distances = graph.distances_to_exact_target(&start, &finish, false, 8, RouteEnd::Plan).unwrap();
+        let distances = graph.distances_to_exact_target(&start, graph.asked(&finish, RouteEnd::Plan), false, 8).unwrap();
         assert!(!distances.contains_key(&(MediaUrn::from_string(&dead(3)).unwrap(), false, false)));
         assert_eq!(distances[&(start.clone(), false, false)], 6);
-        assert!(graph.distances_to_exact_target(&finish, &start, false, 8, RouteEnd::Plan).is_none());
+        assert!(graph.distances_to_exact_target(&finish, graph.asked(&start, RouteEnd::Plan), false, 8).is_none());
     }
 
     // TEST1151: A target is reached by every route giving something inside it, the nearest first: a singular result is reached by the singular route and then the list route, a list result only by the list route.
@@ -3269,6 +3381,97 @@ mod tests {
         assert!(!graph.arrives(&csv, true, &socket), "a file type is no route to the output");
         let routes = graph.find_paths_to_exact_target(&csv, &socket, false, 4, 10).expect("a CSV file is a source");
         assert_eq!(routes.len(), 1, "the records route, and only it, reaches the output");
+    }
+
+    /// A graph where a WAV file becomes a transcript, a named record no file
+    /// type is, given as a sequence of one per window when `windows`; a JSON
+    /// record and any JSON are saved as `.json` files.
+    fn transcript_graph(windows: bool) -> LiveCapFab {
+        const RECORD_FILE: &str = "media:enc=utf8;ext=json;fmt=json;record";
+        let mut transcribe = make_test_cap("media:audio;ext=wav", TRANSCRIPT, "transcribe", "Transcribe");
+        transcribe.outputs = vec![crate::cap::definition::CapOutput::new(TRANSCRIPT.to_string(), "output", "o".to_string())];
+        transcribe.outputs[0].is_sequence = windows;
+        let caps = [
+            make_test_cap("media:audio;ext=mp3", "media:audio;ext=wav", "decode", "Decode"),
+            transcribe,
+            make_test_cap("media:enc=utf8;fmt=json;!ext", "media:enc=utf8;ext=json;fmt=json;?list;?record", "save-any", "Save as JSON"),
+            make_test_cap("media:enc=utf8;fmt=json;!list;record;!ext", RECORD_FILE, "save-record", "Save as JSON Record"),
+            make_test_cap("media:enc=utf8;fmt=json;record", "media:enc=utf8;fmt=json;note;record", "annotate", "Annotate"),
+        ];
+        let files = [
+            "media:audio;ext=mp3",
+            "media:audio;ext=wav",
+            "media:enc=utf8;ext=json;fmt=json",
+            "media:enc=utf8;ext=json;fmt=json;list",
+            RECORD_FILE,
+            "media:enc=utf8;ext=json;fmt=json;list;record",
+        ];
+        let mut graph = LiveCapFab::new();
+        graph.sync_from_caps(&caps, &files.iter().map(|f| MediaUrn::from_string(f).unwrap()).collect());
+        graph
+    }
+    const TRANSCRIPT: &str = "media:enc=utf8;fmt=json;record;transcript";
+
+    fn titles(routes: &[Strand]) -> Vec<String> {
+        routes.iter().map(|r| r.steps.iter().map(|s| s.title()).collect::<Vec<_>>().join(" > ")).collect()
+    }
+
+    // TEST7495: A target no file type is inside, a transcript, is reached by
+    // the route that saves one: from a WAV and an MP3 file, the transcription,
+    // then the save of a JSON record first and of any JSON after, one value or
+    // each of a sequence; a cap between the transcript and its save gives
+    // another value, and is no route to the transcript
+    #[test]
+    fn test7495_a_named_record_is_reached_by_saving_it() {
+        let transcript = MediaUrn::from_string(TRANSCRIPT).unwrap();
+        for (windows, each) in [(false, ""), (true, "ForEach > ")] {
+            let graph = transcript_graph(windows);
+            for (source, before) in [("media:audio;ext=wav", ""), ("media:audio;ext=mp3", "Decode > ")] {
+                let source = MediaUrn::from_string(source).unwrap();
+                let routes = graph.find_paths_to_exact_target(&source, &transcript, false, 6, 50).expect("a file type");
+                let expected: Vec<String> = ["Save as JSON Record", "Save as JSON"]
+                    .iter()
+                    .map(|save| format!("{before}Transcribe > {each}{save}"))
+                    .collect();
+                assert_eq!(titles(&routes), expected, "from {source}");
+                for route in &routes {
+                    assert!(graph.is_bookend(&route.target_media_urn), "the route gives a file: {}", route.target_media_urn);
+                    assert!(graph.route_answer(route, &transcript).is_equivalent(&transcript));
+                }
+            }
+        }
+    }
+
+    // TEST7496: A target some file type is inside gains nothing from what a
+    // route saves: a record is reached by the record save and not by the
+    // generic one, whose file may be a list; and what a source can become
+    // lists files, never the transcript
+    #[test]
+    fn test7496_a_target_a_file_type_is_inside_is_reached_as_before() {
+        let graph = transcript_graph(false);
+        let wav = MediaUrn::from_string("media:audio;ext=wav").unwrap();
+        for target in ["media:record", "media:enc=utf8;fmt=json;record"] {
+            let target = MediaUrn::from_string(target).unwrap();
+            let routes = graph.find_paths_to_exact_target(&wav, &target, false, 6, 50).expect("a file type");
+            assert!(!routes.is_empty());
+            for route in &routes {
+                assert!(route.target_media_urn.satisfies(&target), "{} gives {}", route.description, route.target_media_urn);
+            }
+        }
+        let targets = graph.get_reachable_targets(&wav, false, 6).expect("a file type").targets;
+        assert!(!targets.is_empty());
+        assert!(targets.iter().all(|t| !t.bookends.is_empty()), "only files are listed");
+    }
+
+    // TEST8583: A leg goes on to another cap, so it ends at the transcript
+    // itself and is not saved on the way
+    #[test]
+    fn test8583_a_leg_is_not_saved_on_the_way() {
+        let graph = transcript_graph(false);
+        let wav = MediaUrn::from_string("media:audio;ext=wav").unwrap();
+        let transcript = MediaUrn::from_string(TRANSCRIPT).unwrap();
+        let legs = graph.paths_to_target(&wav, &transcript, false, 6, 50, None, RouteEnd::Leg);
+        assert_eq!(titles(&legs), ["Transcribe"]);
     }
 
     // TEST790: Tests identity_urn is specific and doesn't match everything

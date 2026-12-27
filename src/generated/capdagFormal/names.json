@@ -666,6 +666,12 @@
     "renamed": true
   },
   {
+    "lean_name": "CapDAG.Exec.capSaves",
+    "kind": "function",
+    "rust_path": "exec::cap_saves",
+    "renamed": true
+  },
+  {
     "lean_name": "CapDAG.Exec.comparable",
     "kind": "function",
     "rust_path": "exec::comparable",
@@ -792,6 +798,12 @@
     "renamed": true
   },
   {
+    "lean_name": "CapDAG.Exec.routeAnswer",
+    "kind": "function",
+    "rust_path": "exec::route_answer",
+    "renamed": true
+  },
+  {
     "lean_name": "CapDAG.Exec.routeNearness",
     "kind": "function",
     "rust_path": "exec::route_nearness",
@@ -832,6 +844,12 @@
     "kind": "function",
     "rust_path": "exec::splits",
     "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Exec.targetHoldsFile",
+    "kind": "function",
+    "rust_path": "exec::target_holds_file",
+    "renamed": true
   },
   {
     "lean_name": "CapDAG.Exec.withinComplete",

@@ -765,7 +765,7 @@ impl LiveCapFab {
                 );
                 let key = |route: &Strand| {
                     let (side, distance) =
-                        route_nearness(route.target_media_urn.formal().clone(), target.formal().clone());
+                        route_nearness(self.route_answer(route, target).formal().clone(), target.formal().clone());
                     RouteKey { near: (side, distance), caps: nat(route.cap_step_count as usize) }
                 };
                 let gathers = routes.iter().find(|route| !strand_final_is_sequence(route, true)).map(key);
@@ -779,7 +779,8 @@ impl LiveCapFab {
     /// Whether `source` can reach ANY of `targets` (scalar or sequence state)
     /// within `max_depth` — the routability test behind dead-end partitioning.
     /// A media arrives at a target as a route does: inside it, and ending on
-    /// file types ([`arrives`](LiveCapFab::arrives)).
+    /// file types ([`arrives`](LiveCapFab::arrives)); or one save of it, a cap
+    /// more, answers the target ([`a_save_answers`](LiveCapFab::a_save_answers)).
     fn source_reaches_any_target(
         &self,
         source: &SourceSpec,
@@ -797,10 +798,11 @@ impl LiveCapFab {
             source.cardinality.is_sequence(),
             max_depth,
         );
-        reach.iter().any(|((media, is_sequence), _)| {
-            targets
-                .iter()
-                .any(|t| self.arrives(media, *is_sequence, t))
+        let asked: Vec<_> =
+            targets.iter().map(|t| self.asked(t, crate::planner::live_cap_fab::RouteEnd::Plan)).collect();
+        reach.iter().any(|((media, is_sequence), caps)| {
+            targets.iter().any(|t| self.arrives(media, *is_sequence, t))
+                || (*caps < max_depth && asked.iter().any(|a| self.a_save_answers(media, *a)))
         })
     }
 
@@ -848,7 +850,7 @@ impl LiveCapFab {
                         cap_steps,
                         total_steps: strand.total_steps as usize,
                         max_leg_depth: 0,
-                        near: proposal_near(&targets[..1], &outputs),
+                        near: proposal_near(&targets[..1], &[self.route_answer(strand, &targets[0])]),
                         reach: cap_steps,
                     },
                     profile: PlanProfile {
@@ -929,13 +931,14 @@ impl LiveCapFab {
             .sum::<usize>()
             - shared * (targets.len() - 1);
         let outputs: Vec<MediaUrn> = per_target.iter().map(|s| s.target_media_urn.clone()).collect();
+        let answers: Vec<MediaUrn> = per_target.iter().zip(targets).map(|(s, t)| self.route_answer(s, t)).collect();
         out.push(PlanCandidate {
             notation,
             cost: PlanCost {
                 cap_steps,
                 total_steps: cap_steps,
                 max_leg_depth: 0,
-                near: proposal_near(targets, &outputs),
+                near: proposal_near(targets, &answers),
                 reach: per_target
                     .iter()
                     .map(|s| s.cap_step_count as usize)
@@ -1377,7 +1380,7 @@ impl LiveCapFab {
                         cap_steps,
                         total_steps: strand.total_steps as usize,
                         max_leg_depth: 0,
-                        near: proposal_near(std::slice::from_ref(target), &outputs),
+                        near: proposal_near(std::slice::from_ref(target), &[self.route_answer(strand, target)]),
                         reach: cap_steps,
                     },
                     profile: PlanProfile {
@@ -1511,7 +1514,7 @@ impl LiveCapFab {
                         cap_steps,
                         total_steps: cap_steps + 1, // + the implicit gather
                         max_leg_depth: apex.depth,
-                        near: proposal_near(std::slice::from_ref(target), &outputs),
+                        near: proposal_near(std::slice::from_ref(target), &[self.route_answer(tail, target)]),
                         reach: deepest_leg + tail.cap_step_count as usize,
                     },
                     profile: PlanProfile {
@@ -1678,11 +1681,13 @@ impl LiveCapFab {
             let mut longest_tail = 0usize;
             let mut reached: Vec<MediaUrn> = Vec::new();
             let mut outputs: Vec<MediaUrn> = Vec::new();
+            let mut answers: Vec<MediaUrn> = Vec::new();
             for target in targets {
                 let merge_gives_sequence = cap.main_output().is_some_and(|output| output.is_sequence);
                 if self.arrives(&merge_out, merge_gives_sequence, target) {
                     reached.push(target.clone());
                     outputs.push(merge_out.clone());
+                    answers.push(merge_out.clone());
                     continue;
                 }
                 let mut tails = self.paths_to_target(
@@ -1703,6 +1708,7 @@ impl LiveCapFab {
                 asm.append_strand(&tail, merge_node);
                 reached.push(target.clone());
                 outputs.push(tail.target_media_urn.clone());
+                answers.push(self.route_answer(&tail, target));
             }
             if reached.len() != targets.len() {
                 continue;
@@ -1718,7 +1724,7 @@ impl LiveCapFab {
                     cap_steps,
                     total_steps: cap_steps,
                     max_leg_depth: max_leg,
-                    near: proposal_near(targets, &outputs),
+                    near: proposal_near(targets, &answers),
                     reach: max_leg + 1 + longest_tail,
                 },
                 profile: PlanProfile {
@@ -1759,6 +1765,7 @@ impl LiveCapFab {
         let mut cap_steps = 0usize;
         let mut reach = 0usize;
         let mut outputs: Vec<MediaUrn> = Vec::new();
+        let mut answers: Vec<MediaUrn> = Vec::new();
         for s in &request.sources {
             for target in targets {
                 let mut paths = self.paths_to_target(
@@ -1777,6 +1784,7 @@ impl LiveCapFab {
                 cap_steps += strand.cap_step_count as usize;
                 reach = reach.max(strand.cap_step_count as usize);
                 outputs.push(strand.target_media_urn.clone());
+                answers.push(self.route_answer(&strand, target));
                 let mut asm = Assembler::new();
                 let entry = asm.add_source(s.media_urn.clone());
                 asm.append_strand(&strand, entry);
@@ -1790,7 +1798,7 @@ impl LiveCapFab {
                 cap_steps,
                 total_steps: cap_steps,
                 max_leg_depth: 0,
-                near: proposal_near(targets, &outputs),
+                near: proposal_near(targets, &answers),
                 reach,
             },
             profile: PlanProfile {
@@ -1878,13 +1886,15 @@ impl LiveCapFab {
             let cap_steps = converged.cost.cap_steps + solo.cap_step_count as usize;
             let mut outputs = converged.profile.outputs.clone();
             outputs.push(solo.target_media_urn.clone());
+            // The farthest of the two parts: how near a plan is, is its farthest output.
+            let solo_near = proposal_near(targets, &[self.route_answer(&solo, &targets[0])]);
             out.push(PlanCandidate {
                 notation,
                 cost: PlanCost {
                     cap_steps,
                     total_steps: cap_steps + 1,
                     max_leg_depth: converged.cost.max_leg_depth,
-                    near: proposal_near(targets, &outputs),
+                    near: converged.cost.near.max(solo_near),
                     reach: converged.cost.reach.max(solo.cap_step_count as usize),
                 },
                 profile: PlanProfile {
@@ -2120,8 +2130,9 @@ fn small(n: &lungo::Nat) -> usize {
     n.to_u64().expect("a planner count fits in u64") as usize
 }
 
-/// How near the farthest of `outputs` is to what was asked, `targets`, as
-/// the proved model decides it (`planNear`).
+/// How near the farthest of `outputs`, what of each of a plan's routes answers
+/// its target, is to what was asked, `targets`, as the proved model decides it
+/// (`planNear`).
 fn proposal_near(targets: &[MediaUrn], outputs: &[MediaUrn]) -> (usize, usize) {
     let (side, distance) = crate::formal::exec::plan_near(
         targets.iter().map(|t| t.formal().clone()).collect(),
@@ -3195,6 +3206,57 @@ mod tests {
             candidates.iter().any(|c| c.notation.contains("save-as-json") && c.notation.contains("list-models")),
             "the plan lists the models, then saves the list as a JSON record file"
         );
+    }
+
+    // TEST8582: a target naming a record no file holds is planned from one
+    // source and from several of different kinds, each plan saving the record
+    // as its file, ranked by how near the record is, and no source is a dead end
+    #[test]
+    fn test8582_a_named_record_is_planned_by_saving_it_from_several_sources() {
+        let markdown = media("media:enc=utf8;ext=md;text=prose");
+        let model_list = media("media:enc=utf8;fmt=json;model-list;record");
+        let record_file = media("media:enc=utf8;ext=json;fmt=json;record");
+        let caps = vec![
+            build_cap(
+                "cap:in=\"media:enc=utf8;text=prose\";list-models;out=\"media:enc=utf8;fmt=json;model-list;record\"",
+                "list-models",
+                &["media:enc=utf8;text=prose"],
+                "media:enc=utf8;fmt=json;model-list;record",
+            ),
+            build_cap(
+                "cap:in=\"media:enc=utf8;fmt=json;!list;record;!ext\";out=\"media:enc=utf8;ext=json;fmt=json;record\";save-as-json",
+                "save-as-json-record",
+                &["media:enc=utf8;fmt=json;!list;record;!ext"],
+                "media:enc=utf8;ext=json;fmt=json;record",
+            ),
+        ];
+        let registry = registry_with(caps.clone());
+        let bookends: HashSet<MediaUrn> = [txt(), markdown.clone(), record_file].into_iter().collect();
+        let mut fab = LiveCapFab::new();
+        fab.sync_from_caps(&caps, &bookends);
+
+        for sources in [vec![txt()], vec![txt(), markdown]] {
+            let count = sources.len();
+            let request = PlanRequest::auto(
+                sources.into_iter().map(SourceSpec::single).collect(),
+                TargetSpec::Exact(vec![model_list.clone()]),
+            );
+            let outcome = fab.plan(&request, &registry).expect("the record is saved from every source");
+            assert!(outcome.dead_end_sources.is_empty(), "{count} source(s): every source reaches the record");
+            assert!(!outcome.candidates.is_empty());
+            for candidate in &outcome.candidates {
+                assert!(
+                    candidate.notation.contains("list-models") && candidate.notation.contains("save-as-json"),
+                    "{count} source(s): {}",
+                    candidate.notation
+                );
+                assert_eq!(
+                    candidate.cost.near,
+                    proposal_near(std::slice::from_ref(&model_list), std::slice::from_ref(&model_list)),
+                    "{count} source(s): as near as the record it saves"
+                );
+            }
+        }
     }
 
     // TEST1981: a route that runs a one-value cap per item after a ForEach
