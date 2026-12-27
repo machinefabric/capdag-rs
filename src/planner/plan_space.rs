@@ -404,8 +404,12 @@ pub struct PlanCost {
     /// inside no target. Smaller is nearer.
     pub near: (usize, usize),
     /// The most caps on a path from one source to an output: what one source
-    /// passes through. ForEach and Collect are no caps.
+    /// passes through. ForEach and Collect are no caps, and the joins of a route
+    /// that gives one result for the whole of each value given are not counted.
     pub reach: usize,
+    /// Where a plan that is one route from what holds every source stands among
+    /// those routes, in their order; 0 for any other plan.
+    pub place: usize,
 }
 
 /// One ranked candidate plan. `notation` is the complete, executable interchange

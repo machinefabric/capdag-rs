@@ -288,40 +288,52 @@ pub(crate) unsafe fn l_CapDAG_dinstDecidableSaves_d__lam__0_d__closed__0() -> Ob
 }
 
 // Lean: CapDAG.sortedRoutes
-// Source: CapDAG/Save.lean:212:1
-pub(crate) unsafe extern "C" fn l_CapDAG_dsortedRoutes(x_1: Obj, x_2: Obj) -> Obj {
-    let x_3: Obj = rt::lean_alloc_closure(l_CapDAG_dsortedRoutes_d__lam__0_d__boxed as *const (), 3, 1);
-    rt::lean_closure_set(x_3, 0, x_1);
-    let x_4: Obj = l_List_dMergeSort_dInternal_dmergeSortTR_x2082__d__redArg(x_2, x_3);
-    return x_4;
+// Source: CapDAG/Save.lean:222:1
+pub(crate) unsafe extern "C" fn l_CapDAG_dsortedRoutes(x_1: u8, x_2: Obj, x_3: Obj) -> Obj {
+    let x_4: Obj = rt::lean_box(x_1 as usize);
+    let x_5: Obj = rt::lean_alloc_closure(l_CapDAG_dsortedRoutes_d__lam__0_d__boxed as *const (), 4, 2);
+    rt::lean_closure_set(x_5, 0, x_4);
+    rt::lean_closure_set(x_5, 1, x_2);
+    let x_6: Obj = l_List_dMergeSort_dInternal_dmergeSortTR_x2082__d__redArg(x_3, x_5);
+    return x_6;
+}
+
+// Lean: CapDAG.sortedRoutes._boxed
+// Compiled from: CapDAG.sortedRoutes
+// Source: CapDAG/Save.lean:222:1
+pub(crate) unsafe extern "C" fn l_CapDAG_dsortedRoutes_d__boxed(x_1: Obj, x_2: Obj, x_3: Obj) -> Obj {
+    let x_4: u8 = rt::lean_unbox(x_1) as u8;
+    let x_5: Obj = l_CapDAG_dsortedRoutes(x_4, x_2, x_3);
+    return x_5;
 }
 
 // Lean: CapDAG.sortedRoutes._lam_0
 // Compiled from: CapDAG.sortedRoutes
-// Source: CapDAG/Save.lean:212:1
-pub(crate) unsafe extern "C" fn l_CapDAG_dsortedRoutes_d__lam__0(x_1: Obj, x_2: Obj, x_3: Obj) -> u8 {
-    let x_4: u8 = l_CapDAG_drouteOrder(x_1, x_2, x_3);
-    let x_5: u8 = 2u8;
-    let x_6: u8 = l_instDecidableEqOrdering(x_4, x_5);
-    match x_6 {
+// Source: CapDAG/Save.lean:222:1
+pub(crate) unsafe extern "C" fn l_CapDAG_dsortedRoutes_d__lam__0(x_1: u8, x_2: Obj, x_3: Obj, x_4: Obj) -> u8 {
+    let x_5: u8 = l_CapDAG_drouteOrder(x_1, x_2, x_3, x_4);
+    let x_6: u8 = 2u8;
+    let x_7: u8 = l_instDecidableEqOrdering(x_5, x_6);
+    match x_7 {
         0 => {
-            let x_7: u8 = 1u8;
-            return x_7;
+            let x_8: u8 = 1u8;
+            return x_8;
         }
         _ => {
-            let x_8: u8 = 0u8;
-            return x_8;
+            let x_9: u8 = 0u8;
+            return x_9;
         }
     }
 }
 
 // Lean: CapDAG.sortedRoutes._lam_0._boxed
 // Compiled from: CapDAG.sortedRoutes
-// Source: CapDAG/Save.lean:212:1
-pub(crate) unsafe extern "C" fn l_CapDAG_dsortedRoutes_d__lam__0_d__boxed(x_1: Obj, x_2: Obj, x_3: Obj) -> Obj {
-    let x_4: u8 = l_CapDAG_dsortedRoutes_d__lam__0(x_1, x_2, x_3);
-    let x_5: Obj = rt::lean_box(x_4 as usize);
-    return x_5;
+// Source: CapDAG/Save.lean:222:1
+pub(crate) unsafe extern "C" fn l_CapDAG_dsortedRoutes_d__lam__0_d__boxed(x_1: Obj, x_2: Obj, x_3: Obj, x_4: Obj) -> Obj {
+    let x_5: u8 = rt::lean_unbox(x_1) as u8;
+    let x_6: u8 = l_CapDAG_dsortedRoutes_d__lam__0(x_5, x_2, x_3, x_4);
+    let x_7: Obj = rt::lean_box(x_6 as usize);
+    return x_7;
 }
 
 // Lean: _private.CapDAG.Save.0.CapDAG.answers.match_1.splitter
