@@ -2991,7 +2991,11 @@ impl Run {
                             }
                             tracker.touch();
                             let step = aggregate();
-                            if let Some(sink) = &step_sink {
+                            // The whole is the map's to say, once it has
+                            // ended: its items' steps can all have reached
+                            // theirs before the items are recorded as ended,
+                            // and before a live feed gives the next one.
+                            if let Some(sink) = step_sink.as_ref().filter(|_| step < 1.0) {
                                 sink(step, cap_urn, &token_id);
                             }
                             if let Some(part) = &part {
@@ -3051,6 +3055,10 @@ impl Run {
             return Err(at_step(ExecutionError::HostError(format!(
                 "every run of the map failed ({failed} of {dispatched})"
             ))));
+        }
+        // The map has ended, and the outcome of every item it ran is recorded.
+        if let Some(sink) = &step_sink {
+            sink(1.0, cap_urns.last().map_or("", String::as_str), &token_id);
         }
 
         // Collect: each exported node the sequence of it over the runs, in

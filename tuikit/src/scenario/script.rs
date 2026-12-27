@@ -329,6 +329,9 @@ impl Names {
             branches.push((&stop.signals, &stop.end));
         }
         for (signals, end) in branches {
+            if let Some(map) = whole_too_soon(signals) {
+                return Err(format!("the map '{map}' reaches the whole before its last item is said to have ended"));
+            }
             for signal in signals {
                 match signal {
                     Signal::Step { step, .. } => {
@@ -599,4 +602,16 @@ fn output_media(plan: &MachinePlan, output: &str) -> Result<String, String> {
 /// is played, so reaching this is a defect of the check.
 fn script_error(message: impl Into<String>) -> ExecutionError {
     ExecutionError::HostError(format!("the run's script does not fit its plan: {}", message.into()))
+}
+
+/// The map `signals` say has reached the whole with an item of it still to
+/// start or to end: the executor says a map's whole once it has ended.
+fn whole_too_soon(signals: &[Signal]) -> Option<&str> {
+    signals.iter().enumerate().find_map(|(at, signal)| match signal {
+        Signal::Step { step, progress } if *progress >= 1.0 => signals[at..]
+            .iter()
+            .any(|later| matches!(later, Signal::Items { map, .. } | Signal::Outcomes { map, .. } if map == step))
+            .then_some(step.as_str()),
+        _ => None,
+    })
 }

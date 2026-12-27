@@ -2093,6 +2093,53 @@ async fn test7119_a_maps_progress_is_reported_under_its_own_token() {
     }
 }
 
+// TEST24887: a map is said to have reached the whole once, after every item it
+// ran is said to have ended: whoever counts its items never has a map that is
+// done with items still out. So for a sequence known from the start, and for a
+// live feed, whose items so far are all there are to count by.
+#[tokio::test]
+async fn test24887_a_map_is_whole_only_once_every_item_has_ended() {
+    let built = build("[feed -> upper -> out]", &["feed"]).await;
+    let slot = built.slot("feed");
+    let sequence = PlanInput::Items {
+        items: vec![b"a".to_vec(), b"b".to_vec(), b"c".to_vec()],
+        labels: vec![crate::MediaUrn::from_string(TEXT).unwrap(); 3],
+    };
+    let live = PlanInput::LiveReference {
+        reference_urn: "media:live;synthetic".to_string(),
+        selector: br#"{"params":{"items":3,"interval_ms":0,"item_bytes":8}}"#.to_vec(),
+    };
+    for (given, input) in [("a sequence", sequence), ("a live feed", live)] {
+        let runtime = Scripted::new();
+        runtime.on("upper", |_| value("mapped"));
+        // What is said, in order: the map's progress, or how many items ended.
+        let said: Arc<Mutex<Vec<Result<f32, usize>>>> = Arc::default();
+        let (progress, ended) = (said.clone(), said.clone());
+        execute_plan(
+            &built.plan,
+            runtime.clone() as Arc<dyn EngineRuntime>,
+            HashMap::from([(slot.clone(), input)]),
+            HashMap::from([(slot.clone(), true)]),
+            Arc::new(RunArgumentLedger::new(&built.plan, HashMap::new()).unwrap()),
+            RunCallbacks {
+                step_progress: Some(Arc::new(move |p: f32, _: &str, _: &str| progress.lock().unwrap().push(Ok(p)))),
+                body_outcome: Some(Arc::new(move |outcomes: &[BodyOutcome]| {
+                    ended.lock().unwrap().push(Err(outcomes.len()));
+                    Ok(())
+                })),
+                ..Default::default()
+            },
+            Arc::new(RunControl::new()),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{given} drives the map: {e}"));
+        let said = said.lock().unwrap().clone();
+        assert_eq!(said.iter().filter(|said| **said == Ok(1.0)).count(), 1, "{given}: {said:?}");
+        assert_eq!(said.last(), Some(&Ok(1.0)), "{given}: the whole is said last: {said:?}");
+        assert!(said.contains(&Err(3)), "{given}: three items ended: {said:?}");
+    }
+}
+
 // TEST12787: an argument update lands before or after a step's dispatch,
 // never during it, and says which. A step that has run reports it was
 // already dispatched and keeps what it read; a step of the same run that has

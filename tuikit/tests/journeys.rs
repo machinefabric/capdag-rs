@@ -394,3 +394,26 @@ fn test24885_a_missing_value_is_asked_for_when_stdout_is_a_pipe() {
     let kept = std::fs::read_to_string(dir.path().join("kept")).expect("tee kept what it was given");
     assert!(kept.contains("report.summary/1.txt"), "the machine ran:\n{kept}\n{}", ended.screen);
 }
+
+// TEST24888: a world whose map reaches the whole before its last item has
+// ended says what no run does, and is refused, naming the map.
+#[tokio::test]
+async fn test24888_a_map_whole_before_its_items_ended_is_refused() {
+    let bundled = Scenarios::bundled();
+    let dir = tempfile::tempdir().expect("a scenarios directory");
+    for sub in ["worlds", "journeys", "fabric"] {
+        std::fs::create_dir_all(dir.path().join(sub)).unwrap();
+    }
+    std::fs::copy(bundled.dir.join("fabric/capdag.json"), dir.path().join("fabric/capdag.json")).unwrap();
+    let mut world: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(bundled.dir.join("worlds/ordinary.json")).unwrap()).unwrap();
+    let signals = world["runs"]["disbind-pdf > summarize-en"]["signals"].as_array_mut().expect("the run's signals");
+    let first_end = signals.iter().position(|signal| signal.get("outcomes").is_some()).expect("an item ends");
+    signals.insert(first_end, serde_json::json!({ "step": { "step": "summarize-en", "progress": 1.0 } }));
+    std::fs::write(dir.path().join("worlds/early.json"), world.to_string()).unwrap();
+    let wrong = check(&Scenarios::at(dir.path())).await;
+    assert!(
+        wrong.iter().any(|line| line.contains("the map 'summarize-en' reaches the whole before its last item")),
+        "{wrong:?}"
+    );
+}
