@@ -22,7 +22,9 @@ use ratatui::widgets::Paragraph;
 use super::ctx::Ctx;
 use super::error::{CliError, CliResult, Ended, Unhinted};
 use super::inline::Surface;
+use super::line::OpenOption;
 use super::term::emit_record;
+use capdag::MediaUrn;
 
 /// One option.
 #[derive(Debug, Clone)]
@@ -60,8 +62,12 @@ impl Question {
 /// A value asked for: what it is for, the flag that gives it, and the forms
 /// it takes.
 pub struct ValueQuestion {
+    /// The question as a person reads it: "A value for the input doc (pdf)".
+    pub heading: String,
     /// What it is for: "the input doc (pdf)".
     pub what: String,
+    /// What is wrong where it is not given and nobody can be asked.
+    pub lacking: String,
     /// The flag, as typed, up to the value.
     pub flag: String,
     /// The forms it takes: "@<file>, - for stdin, or text".
@@ -103,7 +109,10 @@ pub async fn pick(ctx: &Ctx, question: &Question, choices: &[Choice]) -> CliResu
 /// Ask a person to type a value.
 pub async fn value(ctx: &Ctx, question: &ValueQuestion) -> CliResult<Answered<String>> {
     let failed = |e: std::io::Error| undrawn("the question could not be drawn", &e, &question.flag);
-    let mut surface = Surface::open(2).map_err(failed)?;
+    let width = crossterm::terminal::size().map_err(failed)?.0;
+    let heading = wrapped(&question.heading, usize::from(width), 0);
+    let rows = u16::try_from(heading.len()).unwrap_or(u16::MAX).saturating_add(2);
+    let mut surface = Surface::open(rows).map_err(failed)?;
     let mut typed = String::new();
     let style = ctx.term.style;
     let answered = loop {
@@ -113,14 +122,14 @@ pub async fn value(ctx: &Ctx, question: &ValueQuestion) -> CliResult<Answered<St
             let strong = if colour { Paint::default().add_modifier(Modifier::BOLD) } else { Paint::default() };
             let dim = if colour { Paint::default().fg(Color::DarkGray) } else { Paint::default() };
             let keys = if gives(&typed) {
-                style.glyph(" · Enter give · Esc cancel · the same as ", "; Enter give, Esc cancel; the same as ")
+                style.glyph(" · Enter give · Esc cancel · next time: ", "; Enter give, Esc cancel; next time: ")
             } else {
-                style.glyph(" · Esc cancel · the same as ", "; Esc cancel; the same as ")
+                style.glyph(" · Esc cancel · next time: ", "; Esc cancel; next time: ")
             };
-            let lines = vec![
-                Line::from(vec![Span::styled(format!("A value for {}: ", question.what), strong), Span::raw(typed.clone())]),
-                Line::from(Span::styled(format!("{}{keys}{}<value>", question.forms, question.flag), dim)),
-            ];
+            let mut lines: Vec<Line> =
+                heading.iter().map(|row| Line::from(Span::styled(row.clone(), strong))).collect();
+            lines.push(Line::from(vec![Span::styled("> ", strong), Span::raw(typed.clone())]));
+            lines.push(Line::from(Span::styled(format!("{}{keys}{}<value>", question.forms, question.flag), dim)));
             frame.render_widget(Paragraph::new(lines), area);
         });
         if let Err(e) = drawn {
@@ -209,36 +218,73 @@ pub fn named_value(ctx: &Ctx, question: &ValueQuestion) -> CliError {
             "type": "choice", "of": question.what, "flag": question.flag, "forms": question.forms, "value": null,
         }));
     }
-    CliError::usage(format!("{} is given nothing, and nobody to ask", question.what))
+    CliError::usage(question.lacking.clone())
         .hint(format!("give it: {}<value>, where the value is {}", question.flag, question.forms))
 }
 
 impl ValueQuestion {
+    /// A question about `what`, which nothing on the line gives.
+    fn about(what: String, flag: String, forms: String) -> Self {
+        ValueQuestion {
+            heading: format!("A value for {what}"),
+            lacking: format!("{what} is given nothing, and nobody to ask"),
+            what,
+            flag,
+            forms,
+        }
+    }
+
     /// What `-` holds.
     pub fn stdin_type() -> Self {
-        ValueQuestion {
-            what: "what - holds".into(),
-            flag: "--from ".into(),
-            forms: "a media type: an alias, an extension or a media URN".into(),
-        }
+        Self::about(
+            "what - holds".into(),
+            "--from ".into(),
+            "a media type: an alias, an extension or a media URN".into(),
+        )
     }
 
     /// A value for an input of a machine, by its name.
     pub fn input(name: &str, media: &str) -> Self {
-        ValueQuestion {
-            what: format!("the input {name} ({media})"),
-            flag: format!("--input {name}="),
-            forms: "@<file>, - for stdin, or text".into(),
-        }
+        Self::about(
+            format!("the input {name} ({media})"),
+            format!("--input {name}="),
+            "@<file>, - for stdin, or text".into(),
+        )
     }
 
-    /// A value for a step option a machine leaves to the run.
-    pub fn option(name: &str, step: &str, flag: &str, media: &str) -> Self {
-        ValueQuestion {
-            what: format!("the option {name} of step {step}"),
+    /// A value for a step option a machine leaves to the run: which
+    /// capability needs it, and what the capability says it is for.
+    pub fn option(option: &OpenOption, flag: &str) -> CliResult<Self> {
+        let media = MediaUrn::from_string(&option.media_urn)
+            .map_err(|e| CliError::failed(format!("the type of the option {} could not be read", option.name)).context(e.to_string()).ours())?;
+        let asks = option.asks();
+        let read = "@<file> to read it from a file";
+        Ok(ValueQuestion {
+            lacking: asks.clone(),
+            heading: asks,
+            what: format!("the option {} of {}", option.name, option.cap),
             flag: format!("--arg {flag}="),
-            forms: format!("{media}, or @<file> to read one"),
-        }
+            forms: match kind_of_value(&media) {
+                Some(kind) => format!("{kind}, or {read}"),
+                None => read.to_string(),
+            },
+        })
+    }
+}
+
+/// What a person types for a value of the type `media`: `a number`, `text`.
+/// `None` for one that is not typed, and only a file holds.
+fn kind_of_value(media: &MediaUrn) -> Option<&'static str> {
+    if media.is_bool() {
+        Some("true or false")
+    } else if media.is_numeric() {
+        Some("a number")
+    } else if media.is_json() {
+        Some("JSON")
+    } else if media.exact_value("enc").is_some() {
+        Some("text")
+    } else {
+        None
     }
 }
 
@@ -567,6 +613,34 @@ mod tests {
         assert!(matches("pdf pages", &c));
         assert!(matches("DISBIND", &c));
         assert!(!matches("pdf png", &c));
+    }
+
+    // TEST20274: the question of an option says which capability needs it and
+    // what for in the capability's words, and how it is given; an acronym that
+    // begins them keeps its capitals.
+    #[test]
+    fn test20274_an_option_is_asked_for_in_the_capabilitys_words() {
+        let option = |description: &str, media_urn: &str| OpenOption {
+            step: "summary".into(),
+            name: "for".into(),
+            cap: "summarize-en".into(),
+            description: description.into(),
+            media_urn: media_urn.into(),
+            allowed: None,
+            strand: 0,
+            token: "t".into(),
+        };
+        let asked = |description: &str, media_urn: &str| {
+            ValueQuestion::option(&option(description, media_urn), "for").unwrap_or_else(|e| panic!("{e}"))
+        };
+        let text = asked("The purpose the summary serves.", "media:criterion;enc=utf8");
+        assert_eq!(text.heading, "summarize-en needs `for`: the purpose the summary serves");
+        assert_eq!(text.lacking, text.heading);
+        assert_eq!((text.flag.as_str(), text.forms.as_str()), ("--arg for=", "text, or @<file> to read it from a file"));
+        assert_eq!(asked("JSON schema of the answer", "media:enc=utf8").heading, "summarize-en needs `for`: JSON schema of the answer");
+        assert_eq!(asked("", "media:enc=utf8").heading, "summarize-en needs `for`");
+        assert_eq!(asked("How many", "media:integer;numeric").forms, "a number, or @<file> to read it from a file");
+        assert_eq!(asked("The picture", "media:image").forms, "@<file> to read it from a file");
     }
 
     fn question(first: Option<usize>) -> Question {

@@ -73,7 +73,7 @@ pub async fn caps(ctx: &Ctx, args: Args) -> CliResult<Exit> {
             }
             if let Some(wanted) = &gives {
                 if !gives_only(&cap.urn, wanted).map_err(|e| {
-                    CliError::failed(format!("what {} gives could not be read", cap.urn)).context(e.to_string()).ours()
+                    CliError::failed(format!("what {} gives could not be read", cap.primary_alias())).context(e.to_string()).ours()
                 })? {
                     continue;
                 }

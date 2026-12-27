@@ -307,7 +307,7 @@ fn test12737_a_named_member_binds_the_arg_it_names() {
         other => panic!("{other}"),
     }
     let said = resolution_error(&format!("{produced}[(a, b) -> compare -> result]")).to_string();
-    assert!(said.contains("name them: 'a' (") && said.contains("could be series or benchmark; 'b' ("), "{said}");
+    assert!(said.contains("name each, (option=value): a (") && said.contains("could be series or benchmark; b ("), "{said}");
     // A member is named by the name the text gave it, wherever it stands in
     // its group and whichever node was written first.
     match resolution_error(&format!("{produced}[(b, a) -> compare -> result]")) {
@@ -1305,5 +1305,54 @@ fn test7247_an_input_is_typed_through_a_patch_by_the_gather_after_it() {
             converted.is_equivalent(&urn("media:enc=utf8;!ext;fmt=json;!list;record")),
             "{wirings}: converted is {converted}"
         );
+    }
+}
+
+// TEST20272: an error about a machine is said without the URN of any cap or
+// type, each called what it is given to be called: a step by its short name,
+// with the options it has.
+#[test]
+fn test20272_a_refused_machine_is_said_by_short_names() {
+    let name = |urn: &str| if urn.starts_with("cap:") { "compare".to_string() } else { "a-type".to_string() };
+    for (wirings, starts) in [
+        ("[(a, foo=b) -> compare -> r]", "the step compare has no option foo; its options are: "),
+        ("[a -> compare -> (r, foo=s)]", "the step compare has no output foo; its outputs are: "),
+        ("[() -> compare -> r]", "the step compare is given no input: it takes a-type"),
+    ] {
+        let said = resolution_error(wirings).said(&name);
+        assert!(said.starts_with(starts), "{wirings}: {said}");
+        assert!(!said.contains("cap:") && !said.contains("media:"), "{wirings}: {said}");
+    }
+}
+
+// TEST20273: a machine written out again keeps the name its text gave each
+// value, whatever its type is called, and reads as the same machine; a value
+// named as a step is written gives way to a number.
+#[test]
+fn test20273_a_machine_keeps_the_names_it_was_written_with() {
+    let registry = registry();
+    let written = |names: &[super::parser::StrandNodeNames], machine: &Machine| {
+        machine
+            .to_machine_notation_named(&registry, names, super::NotationFormat::Bracketed)
+            .unwrap_or_else(|e| panic!("{e}"))
+    };
+    let (machine, names) = parse_machine_with_node_names(&format!("{HEADERS}[table -> compare -> report]"), &registry)
+        .expect("the machine resolves");
+    let text = written(&names, &machine);
+    assert!(text.contains("=table)") && text.contains("=report)"), "{text}");
+    let (again, _) = parse_machine_with_node_names(&text, &registry).expect("what is written reads");
+    assert!(machine.is_equivalent(&again), "{text}");
+
+    // A cap with no alias is written under a header, `edge_0`.
+    let mut taken = names.clone();
+    let id = taken[0].remove("report").expect("the output has a name");
+    taken[0].insert("edge_0".to_string(), id);
+    let text = written(&taken, &machine);
+    assert!(text.contains("=edge_0_2)"), "{text}");
+
+    taken[0].remove("edge_0");
+    match machine.to_machine_notation_named(&registry, &taken, super::NotationFormat::Bracketed) {
+        Err(MachineAbstractionError::NodeNamesMismatch { .. }) => {}
+        other => panic!("a value without a name must be refused: {other:?}"),
     }
 }

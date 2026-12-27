@@ -734,7 +734,8 @@ async fn named(ctx: &Ctx, world: &mut World<'_>, state: &RunState, positionals: 
             Ok(m) => {
                 let resolved = world.machine(m).and_then(MachineFacts::resolved).expect("asked of a machine that resolves");
                 let option = &resolved.options[index(j)];
-                let question = Question::choose(format!("{} of step {} ({})", option.name, option.step, unnamed.name(names::media_urn(&world.registry, &option.media_urn), &option.media_urn)), format!("--arg {}=", resolved.flag_name(index(j))));
+                let question =
+                    Question::choose(format!("{} of {}", option.name, option.cap), format!("--arg {}=", resolved.flag_name(index(j))));
                 match &option.allowed {
                     Some(values) => {
                         let choices: Vec<Choice> = values
@@ -743,15 +744,10 @@ async fn named(ctx: &Ctx, world: &mut World<'_>, state: &RunState, positionals: 
                             .collect();
                         ask::named(ctx, &question, &choices)
                     }
-                    None => ask::named_value(
-                        ctx,
-                        &ask::ValueQuestion::option(
-                            &option.name,
-                            &option.step,
-                            &resolved.flag_name(index(j)),
-                            &unnamed.name(names::media_urn(&world.registry, &option.media_urn), &option.media_urn),
-                        ),
-                    ),
+                    None => match ask::ValueQuestion::option(option, &resolved.flag_name(index(j))) {
+                        Ok(question) => ask::named_value(ctx, &question),
+                        Err(error) => error,
+                    },
                 }
             }
             Err(error) => error,

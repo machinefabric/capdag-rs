@@ -100,7 +100,7 @@ fn say_machine(ctx: &Ctx, world: &World<'_>, m: usize) -> CliResult<()> {
     if ctx.term.json {
         return super::explain::show(ctx, &world.registry, entry, resolved);
     }
-    let aliased = names::machine(&world.registry, resolved.resolution.machine())
+    let aliased = names::resolved(&resolved.resolution)
         .map_err(|e| CliError::failed(format!("{} could not be written in alias form", entry.shown())).context(e).ours())?;
     outln!("{}", aliased.trim_end());
     Ok(())

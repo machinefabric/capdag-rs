@@ -373,6 +373,10 @@ pub struct OpenOption {
     pub step: String,
     /// The option's name in its cap's definition.
     pub name: String,
+    /// The step's capability, by its short name.
+    pub cap: String,
+    /// What the capability says it is.
+    pub description: String,
     /// What it takes.
     pub media_urn: String,
     /// The values it can take, when its definition lists them.
@@ -383,6 +387,22 @@ pub struct OpenOption {
 }
 
 impl OpenOption {
+    /// What the option is for, as a question: the capability that needs it,
+    /// and what the capability says it is.
+    pub fn asks(&self) -> String {
+        let description = self.description.trim().trim_end_matches('.');
+        if description.is_empty() {
+            return format!("{} needs `{}`", self.cap, self.name);
+        }
+        // A sentence in the definition, the end of one here: its first letter
+        // is small, unless the word is an acronym's.
+        let mut letters = description.chars();
+        let first = letters.next().expect("it is not empty");
+        let small = !letters.clone().next().is_some_and(char::is_uppercase);
+        let said = if small { format!("{}{}", first.to_lowercase(), letters.as_str()) } else { description.to_string() };
+        format!("{} needs `{}`: {said}", self.cap, self.name)
+    }
+
     /// How `--arg` names it: by its name alone when no other step has an
     /// option of that name, and `<step>.<option>` otherwise.
     pub fn flag_name(&self, shared: bool) -> String {
@@ -1874,17 +1894,6 @@ fn writable(dir: &Path) -> bool {
     tempfile::Builder::new().prefix(".capdag-check").tempfile_in(dir).is_ok()
 }
 
-/// The ways an arrow is mistyped: `=>`, a dash before `>` set apart, and the
-/// typographic arrows and dashes a text editor or a document puts in.
-const MISSPELLED_ARROWS: &[&str] = &["=>", "- >", "→", "–>", "—>", "‐>"];
-
-/// The notation with every misspelled arrow written `->`, when it has one and
-/// reads as notation so.
-pub fn arrows_spelled(notation: &str) -> Option<String> {
-    let fixed = MISSPELLED_ARROWS.iter().fold(notation.to_string(), |text, wrong| text.replace(wrong, "->"));
-    (fixed != notation && capdag::machine::syntax::parse_syntax(&fixed).is_ok()).then_some(fixed)
-}
-
 /// The notation with each step named `name` written `meant`: the name between
 /// two arrows, with the step's policy or without. An input, an output or an
 /// option of the same name is left as it is.
@@ -1932,7 +1941,7 @@ async fn step_meant(
             MachineEntry::File(file) => format!("did you mean {meant}? Write it in {}", file.display()),
             MachineEntry::Inline(written) => {
                 let fixed = step_named(notation, name, meant);
-                match super::explain::resolve_notation(registry, path, &format!("{declared}{fixed}")).await {
+                match super::explain::resolve_notation(registry, path, declared, &fixed).await {
                     Ok(_) => format!(
                         "did you mean {meant}: {}",
                         super::Retyped::of(&ctx.argv).replacing(written, &fixed).line()
@@ -1972,7 +1981,7 @@ pub async fn resolve_entry(ctx: &Ctx, registry: &Arc<FabricRegistry>, entry: &Ma
     let mut declared = String::new();
     let mut found: HashSet<String> = HashSet::new();
     let resolution = loop {
-        match super::explain::resolve_notation(registry, path, &format!("{declared}{notation}")).await {
+        match super::explain::resolve_notation(registry, path, &declared, &notation).await {
             Ok(resolution) => break resolution,
             Err(super::explain::Unresolved::UndefinedAlias { alias, error }) => {
                 if !found.insert(alias.clone()) {
@@ -1991,9 +2000,8 @@ pub async fn resolve_entry(ctx: &Ctx, registry: &Arc<FabricRegistry>, entry: &Ma
                             eprintln!("'{alias}' is not in the fabric: running the dev cartridge at {}", dir.display());
                         }
                         declared.push_str(&format!("[{alias} {}]\n", cap.urn));
-                        let urn = cap.urn.to_string();
                         registry.add_caps_to_cache(vec![cap]).map_err(|e| {
-                            CliError::failed(format!("the dev cartridge's cap '{alias}' ({urn}) cannot be added to the registry"))
+                            CliError::failed(format!("the dev cartridge's cap '{alias}' cannot be added to the registry"))
                                 .context(e.to_string())
                                 .ours()
                         })?;
@@ -2008,24 +2016,14 @@ pub async fn resolve_entry(ctx: &Ctx, registry: &Arc<FabricRegistry>, entry: &Ma
                 }
             }
             Err(super::explain::Unresolved::Other(error)) => return Ok(MachineFacts::Unresolved(error)),
-            Err(super::explain::Unresolved::Unreadable(error)) => {
-                // A machine written on the line whose arrows are spelled
-                // otherwise, and that reads with `->`, is answered with the
-                // line that spells them so.
-                let error = match (entry, arrows_spelled(&notation)) {
-                    (MachineEntry::Inline(written), Some(fixed)) => error.hint(format!(
-                        "an arrow is written ->: {}",
-                        super::Retyped::of(&ctx.argv).replacing(written, &fixed).line()
-                    )),
-                    _ => error.hint(super::explain::NOTATION_HINT),
-                };
-                return Ok(MachineFacts::Unresolved(error));
+            Err(super::explain::Unresolved::Unreadable(mistake)) => {
+                return Ok(MachineFacts::Unresolved(super::explain::mistaken(ctx, entry, &notation, &mistake)));
             }
         }
     };
     let shown = entry.shown();
     let unrunnable = |e: capdag::orchestrator::ParseOrchestrationError| {
-        super::explain::unrunnable(&shown, e)
+        super::explain::unrunnable(registry, &shown, e)
     };
     let inputs = resolution.inputs().map_err(unrunnable)?;
     let outputs = resolution.outputs().map_err(unrunnable)?;
@@ -2088,6 +2086,8 @@ async fn open_options(registry: &Arc<FabricRegistry>, plan: &StrandPlan) -> CliR
             options.push(OpenOption {
                 step: step_name.clone(),
                 name: slot.name.clone(),
+                cap: names::cap_urn(registry, &step.cap_urn)?,
+                description: slot.description.clone(),
                 media_urn: slot.media_urn.clone(),
                 allowed,
                 strand: plan.strand,

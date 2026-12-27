@@ -1,0 +1,24 @@
+{
+  "title": "An option a step does not have is said by the step's short name, with the options it has",
+  "world": "ordinary",
+  "args": [
+    "run",
+    "[(doc, foo=\"x\") -> disbind-pdf -> pages]",
+    "report.pdf"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 1,
+        "shown": [
+          "error: the step disbind-pdf has no option foo; its options are: ",
+          "hint: see what the step takes and gives: capdag info disbind-pdf"
+        ],
+        "absent": [
+          "cap:",
+          "strand"
+        ]
+      }
+    }
+  }
+}

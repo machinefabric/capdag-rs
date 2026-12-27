@@ -18,13 +18,31 @@ pub struct UndecidedMember {
     pub could_be: Vec<String>,
 }
 
-impl std::fmt::Display for UndecidedMember {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl UndecidedMember {
+    fn said(&self, name: Names<'_>) -> String {
+        let could_be = self.could_be.join(" or ");
         match &self.node {
-            Some(node) => write!(f, "'{node}' ({})", self.source_urn)?,
-            None => write!(f, "a member of type '{}'", self.source_urn)?,
+            Some(node) => format!("{node} ({}) could be {could_be}", name(&self.source_urn)),
+            None => format!("a value of type {} could be {could_be}", name(&self.source_urn)),
         }
-        write!(f, " could be {}", self.could_be.join(" or "))
+    }
+}
+
+/// What a URN is called where an error is said: a cap by the name a step is
+/// written by, a media type by its short name. The place that knows the
+/// fabric's names gives them; without one a URN stands for itself.
+pub type Names<'a> = &'a dyn Fn(&str) -> String;
+
+fn all_said(members: &[UndecidedMember], name: Names<'_>) -> String {
+    members.iter().map(|member| member.said(name)).collect::<Vec<_>>().join("; ")
+}
+
+/// The names there are of `what`, or that there are none.
+fn listed(what: &str, names: &[String]) -> String {
+    if names.is_empty() {
+        format!("it has no {what}")
+    } else {
+        format!("its {what} are: {}", names.join(", "))
     }
 }
 
@@ -35,18 +53,16 @@ impl std::fmt::Display for UndecidedMember {
 /// downstream invariants on the resulting machine. They are
 /// distinct from `MachineSyntaxError`, which covers lexical and
 /// grammatical failures of the notation parser.
-#[derive(Debug, Error)]
+#[derive(Debug)]
 pub enum MachineAbstractionError {
     /// The strand or wiring set contains no Cap step (no edge to
     /// resolve). A machine must declare at least one capability.
-    #[error("strand or wiring set contains no capability steps")]
     NoCapabilitySteps,
 
     /// A cap URN referenced by a strand or a wiring could not be
     /// found in the cap registry's in-memory cache. Resolution
     /// requires the cap definition (specifically its `args` list)
     /// to compute source-to-arg assignment.
-    #[error("cap URN '{cap_urn}' is not in the cap registry cache")]
     UnknownCap { cap_urn: String },
 
     /// A definition the machine needs — a cap, a media def, a cap alias, the
@@ -56,7 +72,6 @@ pub enum MachineAbstractionError {
     /// with the URL, the status and the fabric manifest version where a fetch
     /// failed, and the lock where one is poisoned. Never raised for a
     /// definition the registry does not hold.
-    #[error("the definition of '{urn}' could not be had from the registry: {error}")]
     DefinitionUnavailable {
         urn: String,
         error: crate::fabric::registry::FabricRegistryError,
@@ -65,9 +80,6 @@ pub enum MachineAbstractionError {
     /// A source URN does not conform to any of the cap's input
     /// argument media URNs. The source has no valid slot to be
     /// assigned to.
-    #[error(
-        "in strand {strand_index}, cap '{cap_urn}': source URN '{source_urn}' does not conform to any of the cap's input arguments"
-    )]
     UnmatchedSourceInCapArgs {
         strand_index: usize,
         cap_urn: String,
@@ -79,10 +91,6 @@ pub enum MachineAbstractionError {
     /// The notation cannot be resolved deterministically, and where a member
     /// stands is never a tiebreak. `members` are the ones to name, each with
     /// the args it could go to.
-    #[error(
-        "in strand {strand_index}, cap '{cap_urn}': the types do not say which arg these members are for — name them: {}",
-        members.iter().map(|member| member.to_string()).collect::<Vec<_>>().join("; ")
-    )]
     AmbiguousMachineNotation {
         strand_index: usize,
         cap_urn: String,
@@ -93,33 +101,28 @@ pub enum MachineAbstractionError {
     /// A planner-produced strand cannot trigger this; only
     /// programmatic misconstruction or notation that wires a cap's
     /// output back into one of its own ancestors can.
-    #[error("strand {strand_index}: resolved data-flow graph contains a cycle")]
     CyclicMachineStrand { strand_index: usize },
 
     /// A media URN appearing as a node in the resolved strand has
     /// no cached entry in the media registry. Render-payload
     /// emission must have a display title for every node and we
     /// never synthesize titles from URN strings.
-    #[error("media URN '{media_urn}' has no cached spec — cannot emit a display title for render payload")]
     UncachedMediaDef { media_urn: String },
 
     /// A cap URN referenced by an edge has no cached entry in the
     /// cap registry. Render-payload emission must have a display
     /// title for every edge.
-    #[error("cap URN '{cap_urn}' has no cached definition — cannot emit a display title for render payload")]
     UncachedCap { cap_urn: String },
 
     /// The names a machine's text gave its nodes do not describe the
     /// machine: a strand named that it does not have, a node named twice or
     /// not at all.
-    #[error("the node names do not describe the machine: {details}")]
     NodeNamesMismatch { details: String },
 
     /// A cap could not be applied to the runtime input media flowing into it while
     /// realizing a strand — the declared input/output specs are incompatible with the
     /// concrete upstream media. Realization cannot invent a valid data type, so it
     /// fails hard rather than guessing.
-    #[error("strand {strand_index}: cap '{cap_urn}' cannot be applied to runtime input '{runtime_input}': {reason}")]
     RuntimeMediaInference {
         strand_index: usize,
         cap_urn: String,
@@ -129,7 +132,6 @@ pub enum MachineAbstractionError {
 
     /// A member names an arg the step's cap does not declare. A name is the
     /// label the definition gives an arg; nothing else is one.
-    #[error("strand {strand_index}: cap '{cap_urn}' declares no arg named '{name}' (it declares: {})", declared.join(", "))]
     UnknownArgName {
         strand_index: usize,
         cap_urn: String,
@@ -138,7 +140,6 @@ pub enum MachineAbstractionError {
     },
 
     /// A target names an output the step's cap does not declare.
-    #[error("strand {strand_index}: cap '{cap_urn}' declares no output named '{name}' (it declares: {})", declared.join(", "))]
     UnknownOutputName {
         strand_index: usize,
         cap_urn: String,
@@ -148,7 +149,6 @@ pub enum MachineAbstractionError {
 
     /// A strand step takes an output, by its media URN, that the step's cap
     /// does not declare as one of its other outputs.
-    #[error("strand {strand_index}: cap '{cap_urn}' declares no other output '{output_urn}' (it declares: {})", declared.join(", "))]
     UnknownStrandOutput {
         strand_index: usize,
         cap_urn: String,
@@ -159,7 +159,6 @@ pub enum MachineAbstractionError {
     /// A named member does not fit the type that arg accepts: a node a step
     /// gave does not satisfy it, or a node the text typed does not conform to
     /// it.
-    #[error("strand {strand_index}: cap '{cap_urn}' arg '{name}' accepts '{accepts}', and its source is '{source_urn}'")]
     SourceDoesNotConformToArg {
         strand_index: usize,
         cap_urn: String,
@@ -169,7 +168,6 @@ pub enum MachineAbstractionError {
     },
 
     /// A constant does not satisfy the validation of the arg it is bound to.
-    #[error("strand {strand_index}: cap '{cap_urn}' arg '{name}' refuses the constant {constant}: {reason}")]
     ConstantFailsValidation {
         strand_index: usize,
         cap_urn: String,
@@ -180,7 +178,6 @@ pub enum MachineAbstractionError {
 
     /// An arg that takes a single value is named by two members. Only an arg
     /// that takes a sequence gathers several.
-    #[error("strand {strand_index}: cap '{cap_urn}' arg '{name}' takes one value and is named by {count} members")]
     ArgBoundTwice {
         strand_index: usize,
         cap_urn: String,
@@ -189,7 +186,6 @@ pub enum MachineAbstractionError {
     },
 
     /// A step whose cap takes an input is given no member for it.
-    #[error("strand {strand_index}: cap '{cap_urn}' takes an input ('{main_input}') and no member of the wiring is bound to it")]
     MainInputUnbound {
         strand_index: usize,
         cap_urn: String,
@@ -197,7 +193,6 @@ pub enum MachineAbstractionError {
     },
 
     /// Two targets of one wiring take the same output.
-    #[error("strand {strand_index}: cap '{cap_urn}' output '{output}' is taken twice in one wiring")]
     OutputTakenTwice {
         strand_index: usize,
         cap_urn: String,
@@ -206,7 +201,6 @@ pub enum MachineAbstractionError {
 
     /// An unnamed target takes the main output of a step whose cap has none
     /// (`out=media:void`).
-    #[error("strand {strand_index}: cap '{cap_urn}' has no main output to take (its out= is media:void)")]
     NoMainOutput {
         strand_index: usize,
         cap_urn: String,
@@ -215,7 +209,6 @@ pub enum MachineAbstractionError {
     /// A step with `retry` whose cap declares a streaming output. A retried
     /// step's outputs are held until an attempt succeeds, and an output that
     /// may be unbounded cannot be held.
-    #[error("strand {strand_index}: cap '{cap_urn}' is given retry={retry}, and its output '{output}' is streaming — a retried step's outputs are held until an attempt succeeds, and a streaming output cannot be held")]
     RetryOnStreamingStep {
         strand_index: usize,
         cap_urn: String,
@@ -227,7 +220,6 @@ pub enum MachineAbstractionError {
     /// nothing decides: a second such member, or one beside a named member
     /// that bound the main input. Nothing says which arg an unnamed input of
     /// the machine is for, except that a step's one data input is its main one.
-    #[error("statement {position}: cap '{cap_urn}' is given unnamed machine inputs whose arg nothing decides ({}) — name them", members.join(", "))]
     UntypedMachineInput {
         position: usize,
         cap_urn: String,
@@ -236,7 +228,6 @@ pub enum MachineAbstractionError {
 
     /// A machine header's reference does not resolve: the host's machine
     /// source holds no machine under it.
-    #[error("machine header '{alias}' refers to \"{reference}\", which does not resolve: {details}")]
     UnknownMachineReference {
         alias: String,
         reference: String,
@@ -246,11 +237,9 @@ pub enum MachineAbstractionError {
     /// A machine includes itself, directly or through others. `chain` is
     /// every machine on the way round, from the first to the one that closes
     /// the circle.
-    #[error("a machine includes itself: {}", chain.join(" -> "))]
     CyclicMachineReference { chain: Vec<String> },
 
     /// A machine named in a header is not itself a valid machine.
-    #[error("machine '{alias}' (\"{reference}\") is not a valid machine: {error}")]
     InvalidIncludedMachine {
         alias: String,
         reference: String,
@@ -259,11 +248,9 @@ pub enum MachineAbstractionError {
 
     /// A policy is written on a step that is another machine. It would have
     /// to mean one thing for every step inside.
-    #[error("statement {position}: '{alias}' is a machine, and a policy is written on it — write it on the steps inside")]
     PolicyOnMachine { position: usize, alias: String },
 
     /// A member names an input the machine in step position does not have.
-    #[error("statement {position}: machine '{alias}' has no input named '{name}' (its inputs: {})", declared.join(", "))]
     UnknownMachineInput {
         position: usize,
         alias: String,
@@ -272,7 +259,6 @@ pub enum MachineAbstractionError {
     },
 
     /// A target names an output the machine in step position does not have.
-    #[error("statement {position}: machine '{alias}' has no output named '{name}' (its outputs: {})", declared.join(", "))]
     UnknownMachineOutput {
         position: usize,
         alias: String,
@@ -282,7 +268,6 @@ pub enum MachineAbstractionError {
 
     /// An input of a machine in step position is not bound by exactly one
     /// member: nothing is given to it, or more than one member is.
-    #[error("statement {position}: input '{input}' of machine '{alias}' is given {count} members — every input of a machine takes exactly one")]
     MachineInputBinding {
         position: usize,
         alias: String,
@@ -291,7 +276,6 @@ pub enum MachineAbstractionError {
     },
 
     /// Two targets of one wiring take the same output of a machine.
-    #[error("statement {position}: output '{output}' of machine '{alias}' is taken twice in one wiring")]
     MachineOutputTakenTwice {
         position: usize,
         alias: String,
@@ -301,7 +285,6 @@ pub enum MachineAbstractionError {
     /// An unnamed target of a machine in step position, where the wiring's
     /// other targets leave more than one output, or none. A machine has no
     /// main output: an unnamed target takes the one output left.
-    #[error("statement {position}: an unnamed target of machine '{alias}' has {} output(s) left to take ({}) — name it", left.len(), left.join(", "))]
     UnnamedMachineTarget {
         position: usize,
         alias: String,
@@ -311,7 +294,6 @@ pub enum MachineAbstractionError {
     /// An unnamed member of a machine in step position that nothing gives a
     /// type. A machine has no main input, so its unnamed members are matched
     /// by type alone, and this one has none to be matched by.
-    #[error("statement {position}: machine '{alias}' is given unnamed members that have no type to be matched by ({}) — name them", members.join(", "))]
     UntypedMachineMember {
         position: usize,
         alias: String,
@@ -320,7 +302,6 @@ pub enum MachineAbstractionError {
 
     /// An unnamed member of a machine in step position conforms to no input
     /// left for it.
-    #[error("statement {position}: a member of type '{source_urn}' fits no input left of machine '{alias}'")]
     UnmatchedMachineMember {
         position: usize,
         alias: String,
@@ -330,10 +311,6 @@ pub enum MachineAbstractionError {
     /// The unnamed members of a machine in step position fit its inputs in
     /// more than one way. `members` are the ones to name, each with the
     /// inputs it could go to.
-    #[error(
-        "statement {position}: the types do not say which input of machine '{alias}' these members are for — name them: {}",
-        members.iter().map(|member| member.to_string()).collect::<Vec<_>>().join("; ")
-    )]
     AmbiguousMachineMembers {
         position: usize,
         alias: String,
@@ -343,7 +320,6 @@ pub enum MachineAbstractionError {
     /// A named member does not fit the type of the machine input it names: a
     /// node a step gave does not satisfy it, or a node the text typed does not
     /// conform to it.
-    #[error("statement {position}: input '{name}' of machine '{alias}' holds '{accepts}', and its source is '{source_urn}'")]
     SourceDoesNotConformToMachineInput {
         position: usize,
         alias: String,
@@ -354,7 +330,6 @@ pub enum MachineAbstractionError {
 
     /// The wirings that touch a node give it two URNs neither of which is
     /// inside the other.
-    #[error("node '{node}' is given media URNs neither of which is inside the other: '{first}' and '{second}'")]
     NodeMediaConflict {
         node: String,
         first: String,
@@ -366,7 +341,6 @@ pub enum MachineAbstractionError {
     /// main arg always declares a stdin source carrying `in=` (its declared slot URN
     /// may differ — e.g. a file-path slot whose piped content is `in=`). A cap without
     /// such an arg cannot receive its input to thread the strand's runtime media.
-    #[error("strand {strand_index}: cap '{cap_urn}' does not declare its input (no argument declares a stdin source whose URN is its in=)")]
     CapDoesNotDeclareInput {
         strand_index: usize,
         cap_urn: String,
@@ -374,13 +348,11 @@ pub enum MachineAbstractionError {
 
     /// A strand's edges do not form a data-flow graph whose every source is reachable
     /// (an unreachable edge, or a source whose producer never becomes available).
-    #[error("strand {strand_index}: edges do not form a connected data-flow graph")]
     DisconnectedStrand { strand_index: usize },
 
     /// The explicit cardinality boundary carried by a resolved `Strand` does not
     /// agree with the cardinality derived from the fabric definitions. A boundary
     /// identity may neither be discarded nor attached to a scalar edge.
-    #[error("strand {strand_index}: cap '{cap_urn}' has inconsistent ForEach shape (explicit boundary: {has_explicit_boundary}, derived loop: {is_loop})")]
     ForEachShapeMismatch {
         strand_index: usize,
         cap_urn: String,
@@ -389,16 +361,12 @@ pub enum MachineAbstractionError {
     },
 
     /// A cardinality transition was not followed by the cap it qualifies.
-    #[error(
-        "strand {strand_index}: ForEach step '{token_id}' is not followed by a capability step"
-    )]
     DanglingForEach {
         strand_index: usize,
         token_id: StepToken,
     },
 
     /// Two ForEach boundaries cannot qualify the same cap step.
-    #[error("strand {strand_index}: ForEach step '{token_id}' follows unresolved ForEach step '{previous_token_id}'")]
     ConsecutiveForEach {
         strand_index: usize,
         previous_token_id: StepToken,
@@ -408,7 +376,6 @@ pub enum MachineAbstractionError {
     /// Anchor binding: the number of run-supplied sources does not equal the number
     /// of input anchors. A run binds exactly one source per input anchor — no
     /// positional guessing, no partial binding.
-    #[error("strand {strand_index}: {sources} source(s) supplied for {anchors} input anchor(s) — a run binds exactly one source per input anchor")]
     SourceAnchorCountMismatch {
         strand_index: usize,
         sources: usize,
@@ -418,7 +385,6 @@ pub enum MachineAbstractionError {
     /// Anchor binding: a source cannot be bound — either it conforms to no input
     /// anchor, or no assignment exists in which every source claims a distinct
     /// conforming anchor.
-    #[error("strand {strand_index}: source '{source_urn}' cannot be bound to a distinct conforming input anchor")]
     UnbindableAnchorSource {
         strand_index: usize,
         source_urn: String,
@@ -427,7 +393,6 @@ pub enum MachineAbstractionError {
     /// Anchor binding: the minimum-cost source-to-input-anchor assignment is not
     /// unique. Two distinct assignments tie; binding cannot be decided
     /// deterministically and source order is never used as a tiebreaker.
-    #[error("strand {strand_index}: source-to-input-anchor binding is ambiguous (multiple minimum-cost assignments exist)")]
     AmbiguousAnchorBinding { strand_index: usize },
 }
 
@@ -438,69 +403,56 @@ pub enum MachineAbstractionError {
 /// set to the resolver. Resolution-level failures (cap not in
 /// registry, ambiguous matching, cyclic strand, …) are reported
 /// as `MachineAbstractionError`.
-#[derive(Debug, Error)]
+#[derive(Debug)]
 pub enum MachineSyntaxError {
     /// Input string is empty or contains only whitespace.
-    #[error("machine notation is empty")]
     Empty,
 
     /// A cap URN in a header statement failed to parse.
-    #[error("invalid cap URN in header '{alias}': {details}")]
     InvalidCapUrn { alias: String, details: String },
 
     /// A wiring statement references a name that is neither a local
     /// header alias nor a registered cap alias in the fabric registry.
-    #[error("wiring references undefined alias '{alias}' (not a local header and not a registered cap alias)")]
     UndefinedAlias { alias: String },
 
     /// A wiring's cap-position name resolved to a fabric alias, but that
     /// alias points at a media URN rather than a cap URN. The cap position
     /// requires a cap.
-    #[error("alias '{alias}' in cap position resolves to a media URN ('{target}'), but a cap is required there")]
     AliasNotACap { alias: String, target: String },
 
     /// Two header statements define the same alias.
-    #[error("duplicate alias '{alias}' (first defined at statement {first_position})")]
     DuplicateAlias {
         alias: String,
         first_position: usize,
     },
 
     /// A media URN referenced in a header failed to parse.
-    #[error("invalid media URN in cap '{alias}': {details}")]
     InvalidMediaUrn { alias: String, details: String },
 
     /// The parsed machine has headers but no wirings.
-    #[error("machine has headers but no wirings — define at least one edge")]
     NoEdges,
 
     /// A wiring references an alias used as a node name that
     /// collides with a header alias.
-    #[error("node name '{name}' collides with cap alias '{alias}'")]
     NodeAliasCollision { name: String, alias: String },
 
     /// PEG parse error from the pest grammar.
-    #[error("parse error: {details}")]
     ParseError { details: String },
 
     /// A machine header names another machine, and the notation is being read
     /// with nothing to resolve the reference against.
-    #[error("machine header '{alias}' refers to \"{reference}\", and no machine source was given to resolve it")]
     MachineReferenceWithoutSource { alias: String, reference: String },
 
     /// A constant appears as a member without a name. A constant has no type
     /// to be matched by: it says which arg it is for.
-    #[error("constant {constant} in statement {position} names no arg — write it as name={constant}")]
     UnnamedConstant { constant: String, position: usize },
 
     /// A node is named `true`, `false` or `null`: the words the notation
     /// reads as constants.
-    #[error("'{name}' in statement {position} is a constant, not a node name")]
     ReservedNodeName { name: String, position: usize },
 
     /// More than one target of a wiring is unnamed. The unnamed target takes
     /// the step's main output, and a step has one.
-    #[error("statement {position} has several unnamed targets ({}) — only the main output is taken without a name", targets.join(", "))]
     SeveralUnnamedTargets {
         position: usize,
         targets: Vec<String>,
@@ -508,13 +460,236 @@ pub enum MachineSyntaxError {
 
     /// A step policy has an unknown key, a repeated key, or a value outside
     /// the table.
-    #[error("invalid policy on step '{step}' in statement {position}: {details}")]
     InvalidPolicy {
         step: String,
         position: usize,
         details: String,
     },
 }
+
+impl MachineAbstractionError {
+    /// The error in words, each cap and media type called what `name` calls
+    /// it. This is the one text of the error: `Display` is it with every URN
+    /// standing for itself.
+    pub fn said(&self, name: Names<'_>) -> String {
+        match self {
+            Self::NoCapabilitySteps => "the machine has no step: write one, [input -> step -> output]".to_string(),
+            Self::UnknownCap { cap_urn } => format!("there is no capability {}", name(cap_urn)),
+            Self::DefinitionUnavailable { urn, error } => {
+                format!("the definition of {} could not be read from the fabric: {error}", name(urn))
+            }
+            Self::UnmatchedSourceInCapArgs { cap_urn, source_urn, .. } => {
+                format!("the step {} takes nothing of type {}", name(cap_urn), name(source_urn))
+            }
+            Self::AmbiguousMachineNotation { cap_urn, members, .. } => format!(
+                "what is given to the step {} could be for more than one of its options, so name each, (option=value): {}",
+                name(cap_urn),
+                all_said(members, name)
+            ),
+            Self::CyclicMachineStrand { .. } => {
+                "the steps of the machine go round in a circle: one waits for what comes after it".to_string()
+            }
+            Self::UncachedMediaDef { media_urn } => {
+                format!("the fabric has no title for the type {}, so the machine cannot be drawn", name(media_urn))
+            }
+            Self::UncachedCap { cap_urn } => {
+                format!("the fabric has no title for the step {}, so the machine cannot be drawn", name(cap_urn))
+            }
+            Self::NodeNamesMismatch { details } => format!("the names of the values are not those of the machine: {details}"),
+            Self::RuntimeMediaInference { cap_urn, runtime_input, reason, .. } => {
+                format!("the step {} cannot be given {}: {reason}", name(cap_urn), name(runtime_input))
+            }
+            Self::UnknownArgName { cap_urn, name: option, declared, .. } => {
+                format!("the step {} has no option {option}; {}", name(cap_urn), listed("options", declared))
+            }
+            Self::UnknownOutputName { cap_urn, name: output, declared, .. } => {
+                format!("the step {} has no output {output}; {}", name(cap_urn), listed("outputs", declared))
+            }
+            Self::UnknownStrandOutput { cap_urn, output_urn, declared, .. } => {
+                let declared: Vec<String> = declared.iter().map(|urn| name(urn)).collect();
+                format!("the step {} has no other output {}; {}", name(cap_urn), name(output_urn), listed("outputs", &declared))
+            }
+            Self::SourceDoesNotConformToArg { cap_urn, name: option, accepts, source_urn, .. } => format!(
+                "the option {option} of the step {} takes {}, and is given {}",
+                name(cap_urn),
+                name(accepts),
+                name(source_urn)
+            ),
+            Self::ConstantFailsValidation { cap_urn, name: option, constant, reason, .. } => {
+                format!("the option {option} of the step {} cannot be {constant}: {reason}", name(cap_urn))
+            }
+            Self::ArgBoundTwice { cap_urn, name: option, count, .. } => {
+                format!("the option {option} of the step {} takes one value, and is given {count}", name(cap_urn))
+            }
+            Self::MainInputUnbound { cap_urn, main_input, .. } => {
+                format!("the step {} is given no input: it takes {}", name(cap_urn), name(main_input))
+            }
+            Self::OutputTakenTwice { cap_urn, output, .. } => {
+                format!("the output {output} of the step {} is given two names", name(cap_urn))
+            }
+            Self::NoMainOutput { cap_urn, .. } => {
+                format!("the step {} gives nothing, so what follows it is (): [input -> step -> ()]", name(cap_urn))
+            }
+            Self::RetryOnStreamingStep { cap_urn, retry, output, .. } => format!(
+                "the step {} cannot have retry={retry}: its output {output} is sent as it is made, and a step that is tried again keeps its output back until it succeeds",
+                name(cap_urn)
+            ),
+            Self::UntypedMachineInput { cap_urn, members, .. } => format!(
+                "nothing says which options of the step {} these are for, so name each, (option=value): {}",
+                name(cap_urn),
+                members.join(", ")
+            ),
+            Self::UnknownMachineReference { alias, reference, details } => {
+                format!("the machine {alias}, \"{reference}\", could not be found: {details}")
+            }
+            Self::CyclicMachineReference { chain } => format!("a machine includes itself: {}", chain.join(" -> ")),
+            Self::InvalidIncludedMachine { alias, reference, error } => {
+                format!("the machine {alias}, \"{reference}\", has a mistake: {}", error.said(name))
+            }
+            Self::PolicyOnMachine { alias, .. } => {
+                format!("{alias} is a machine, and {{…}} is written on it: write it on the steps inside {alias}")
+            }
+            Self::UnknownMachineInput { alias, name: input, declared, .. } => {
+                format!("the machine {alias} has no input {input}; {}", listed("inputs", declared))
+            }
+            Self::UnknownMachineOutput { alias, name: output, declared, .. } => {
+                format!("the machine {alias} has no output {output}; {}", listed("outputs", declared))
+            }
+            Self::MachineInputBinding { alias, input, count, .. } => {
+                format!("the input {input} of the machine {alias} takes exactly one value, and is given {count}")
+            }
+            Self::MachineOutputTakenTwice { alias, output, .. } => {
+                format!("the output {output} of the machine {alias} is given two names")
+            }
+            Self::UnnamedMachineTarget { alias, left, .. } if left.is_empty() => {
+                format!("the machine {alias} has no output left to give a name")
+            }
+            Self::UnnamedMachineTarget { alias, left, .. } => format!(
+                "the machine {alias} has {} outputs left, so say which, (output=name): {}",
+                left.len(),
+                left.join(", ")
+            ),
+            Self::UntypedMachineMember { alias, members, .. } => format!(
+                "nothing says which inputs of the machine {alias} these are for, so name each, (input=value): {}",
+                members.join(", ")
+            ),
+            Self::UnmatchedMachineMember { alias, source_urn, .. } => {
+                format!("the machine {alias} has no input left that takes {}", name(source_urn))
+            }
+            Self::AmbiguousMachineMembers { alias, members, .. } => format!(
+                "what is given to the machine {alias} could be for more than one of its inputs, so name each, (input=value): {}",
+                all_said(members, name)
+            ),
+            Self::SourceDoesNotConformToMachineInput { alias, name: input, accepts, source_urn, .. } => format!(
+                "the input {input} of the machine {alias} takes {}, and is given {}",
+                name(accepts),
+                name(source_urn)
+            ),
+            Self::NodeMediaConflict { node, first, second } => {
+                format!("{node} would have to be both {} and {}, and nothing is both", name(first), name(second))
+            }
+            Self::CapDoesNotDeclareInput { cap_urn, .. } => {
+                format!("the definition of {} does not say how it is given its input", name(cap_urn))
+            }
+            Self::DisconnectedStrand { .. } => "a step of the machine is given what no step before it makes".to_string(),
+            Self::ForEachShapeMismatch { cap_urn, has_explicit_boundary, is_loop, .. } => format!(
+                "whether the step {} runs once for each item is said in two ways (written: {has_explicit_boundary}, by its definition: {is_loop})",
+                name(cap_urn)
+            ),
+            Self::DanglingForEach { token_id, .. } => format!("nothing follows the for-each step '{token_id}'"),
+            Self::ConsecutiveForEach { previous_token_id, token_id, .. } => {
+                format!("the for-each step '{token_id}' follows another, '{previous_token_id}', with no step between them")
+            }
+            Self::SourceAnchorCountMismatch { sources, anchors, .. } => {
+                format!("the machine takes {anchors} input(s), and is given {sources}")
+            }
+            Self::UnbindableAnchorSource { source_urn, .. } => {
+                format!("no input of the machine is left that takes {}", name(source_urn))
+            }
+            Self::AmbiguousAnchorBinding { .. } => {
+                "what is given could be for more than one input of the machine: say which, --input <name>=<value>".to_string()
+            }
+        }
+    }
+
+    /// The cap of the step the error is about, when it is about one the fabric defines.
+    pub fn step(&self) -> Option<&str> {
+        match self {
+            Self::UnmatchedSourceInCapArgs { cap_urn, .. }
+            | Self::AmbiguousMachineNotation { cap_urn, .. }
+            | Self::RuntimeMediaInference { cap_urn, .. }
+            | Self::UnknownArgName { cap_urn, .. }
+            | Self::UnknownOutputName { cap_urn, .. }
+            | Self::UnknownStrandOutput { cap_urn, .. }
+            | Self::SourceDoesNotConformToArg { cap_urn, .. }
+            | Self::ConstantFailsValidation { cap_urn, .. }
+            | Self::ArgBoundTwice { cap_urn, .. }
+            | Self::MainInputUnbound { cap_urn, .. }
+            | Self::OutputTakenTwice { cap_urn, .. }
+            | Self::NoMainOutput { cap_urn, .. }
+            | Self::RetryOnStreamingStep { cap_urn, .. }
+            | Self::UntypedMachineInput { cap_urn, .. } => Some(cap_urn),
+            _ => None,
+        }
+    }
+}
+
+impl std::fmt::Display for MachineAbstractionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.said(&str::to_string))
+    }
+}
+
+impl std::error::Error for MachineAbstractionError {}
+
+impl MachineSyntaxError {
+    /// The error in words, as [`MachineAbstractionError::said`] says one.
+    pub fn said(&self, name: Names<'_>) -> String {
+        match self {
+            Self::Empty => "the machine is empty: write a step, [input -> step -> output]".to_string(),
+            Self::InvalidCapUrn { alias, details } => format!("the cap: URN given the name {alias} is not a capability's: {details}"),
+            Self::UndefinedAlias { alias } => format!("there is no capability named {alias}"),
+            Self::AliasNotACap { alias, target } => {
+                format!("{alias} is the name of a type ({}), not of a capability", name(target))
+            }
+            Self::DuplicateAlias { alias, first_position } => {
+                format!("the name {alias} is given twice, first in statement {}", first_position + 1)
+            }
+            Self::InvalidMediaUrn { alias, details } => format!("a type in the definition of the step {alias} cannot be read: {details}"),
+            Self::NoEdges => "the machine names capabilities and has no step: write one, [input -> step -> output]".to_string(),
+            Self::NodeAliasCollision { name: node, .. } => {
+                format!("{node} names both a capability and a value of the machine: give the value another name")
+            }
+            Self::ParseError { details } => details.clone(),
+            Self::MachineReferenceWithoutSource { alias, reference } => {
+                format!("the machine {alias} is in \"{reference}\", and other machines cannot be read from here")
+            }
+            Self::UnnamedConstant { constant, position } => format!(
+                "statement {} does not say which option {constant} is for: write option={constant}",
+                position + 1
+            ),
+            Self::ReservedNodeName { name: node, position } => {
+                format!("{node} in statement {} is a value of its own, and cannot be a name", position + 1)
+            }
+            Self::SeveralUnnamedTargets { position, targets } => format!(
+                "statement {} takes several outputs without saying which ({}): only the main one needs no name, and another is written output=name",
+                position + 1,
+                targets.join(", ")
+            ),
+            Self::InvalidPolicy { step, position, details } => {
+                format!("the {{…}} on the step {step} in statement {} is not right: {details}", position + 1)
+            }
+        }
+    }
+}
+
+impl std::fmt::Display for MachineSyntaxError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.said(&str::to_string))
+    }
+}
+
+impl std::error::Error for MachineSyntaxError {}
 
 /// Combined error returned by `Machine::from_string`.
 ///
@@ -530,6 +705,16 @@ pub enum MachineParseError {
 
     #[error(transparent)]
     Resolution(#[from] MachineAbstractionError),
+}
+
+impl MachineParseError {
+    /// The error in words, as [`MachineAbstractionError::said`] says one.
+    pub fn said(&self, name: Names<'_>) -> String {
+        match self {
+            Self::Syntax(error) => error.said(name),
+            Self::Resolution(error) => error.said(name),
+        }
+    }
 }
 
 impl MachineAbstractionError {
@@ -599,7 +784,7 @@ mod tests {
 
         assert_eq!(
             err.to_string(),
-            "invalid policy on step 'fetch' in statement 7: unknown key 'tries'"
+            "the {…} on the step fetch in statement 8 is not right: unknown key 'tries'"
         );
     }
 
@@ -637,8 +822,8 @@ mod tests {
         let said = parse_error.to_string();
         assert!(
             said.ends_with(
-                "name them: 'a' (media:enc=utf8) could be left or right; \
-                 a member of type 'media:enc=utf8' could be left or right"
+                "name each, (option=value): a (media:enc=utf8) could be left or right; \
+                 a value of type media:enc=utf8 could be left or right"
             ),
             "{said}"
         );

@@ -32,6 +32,7 @@ pub mod error;
 pub mod graph;
 pub mod include;
 pub mod iteration;
+pub mod mistake;
 pub mod notation_ast;
 pub mod parser;
 pub mod resolve;

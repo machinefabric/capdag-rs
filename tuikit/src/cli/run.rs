@@ -532,7 +532,7 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
                         .collect();
                     let at = pick(
                         ctx,
-                        &Question::choose(format!("{} of step {}", option.name, option.step), flag.clone()),
+                        &Question { heading: option.asks(), ..Question::choose(format!("{} of {}", option.name, option.cap), flag.clone()) },
                         &choices,
                     )
                     .await?;
@@ -540,12 +540,7 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
                 }
                 None => match ask::value(
                     ctx,
-                    &ask::ValueQuestion::option(
-                        &option.name,
-                        &option.step,
-                        &resolved.flag_name(index(j)),
-                        &names::media_urn(&world.registry, &option.media_urn)?,
-                    ),
+                    &ask::ValueQuestion::option(&option, &resolved.flag_name(index(j)))?,
                 )
                 .await?
                 {

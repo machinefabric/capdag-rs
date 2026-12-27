@@ -13,6 +13,7 @@
 
 use capdag::fabric::registry::{FabricRegistry, FabricRegistryError};
 use capdag::machine::{Machine, NotationFormat};
+use capdag::orchestrator::machine_plan::ResolvedNotation;
 use capdag::{Cap, MediaUrn};
 
 use super::ctx::registry_failure;
@@ -34,7 +35,8 @@ pub fn cap(registry: &FabricRegistry, cap: &Cap) -> CliResult<String> {
 
 /// A cap URN as a person names it: the cap's display alias, else — for a cap
 /// the fabric does not define, such as a dev cartridge's — the alias its own
-/// definition gives it, else the URN.
+/// definition gives it, else its title. A URN no definition is at hand for
+/// stands for itself.
 pub fn cap_urn(registry: &FabricRegistry, urn: &str) -> CliResult<String> {
     if let Some(alias) = registry.display_alias_for_urn(urn).map_err(registry_failure)? {
         return Ok(alias);
@@ -42,9 +44,16 @@ pub fn cap_urn(registry: &FabricRegistry, urn: &str) -> CliResult<String> {
     let own = registry
         .get_cached_cap_in_memory(urn)
         .map_err(registry_failure)?
-        .filter(|cap| !cap.aliases.is_empty())
-        .map(|cap| cap.primary_alias().to_string());
+        .map(|cap| if cap.aliases.is_empty() { cap.title.clone() } else { cap.primary_alias().to_string() });
     Ok(own.unwrap_or_else(|| urn.to_string()))
+}
+
+/// A URN of either kind as a person names it.
+pub fn urn(registry: &FabricRegistry, urn: &str) -> CliResult<String> {
+    match MediaUrn::from_string(urn) {
+        Ok(parsed) => media(registry, &parsed),
+        Err(_) => cap_urn(registry, urn),
+    }
 }
 
 /// A media type as a person names it: its display alias, else its title,
@@ -114,6 +123,15 @@ impl Unnamed {
 pub fn machine(registry: &FabricRegistry, machine: &Machine) -> Result<String, String> {
     machine
         .to_machine_notation_aliased(registry, NotationFormat::Bracketed)
+        .map(|notation| one_statement_per_line(&notation))
+        .map_err(|e| e.to_string())
+}
+
+/// A machine a line gave, in alias form, one statement per line, each value
+/// under the name the person gave it.
+pub fn resolved(resolution: &ResolvedNotation) -> Result<String, String> {
+    resolution
+        .notation(NotationFormat::Bracketed)
         .map(|notation| one_statement_per_line(&notation))
         .map_err(|e| e.to_string())
 }

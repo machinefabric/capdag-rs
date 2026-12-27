@@ -1,0 +1,23 @@
+{
+  "title": "A dry run of a machine a person wrote keeps the names they gave its values",
+  "world": "ordinary",
+  "args": [
+    "run",
+    "[report -> disbind-pdf -> sheets]",
+    "report.pdf",
+    "--dry-run"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "[(input=report) -> disbind-pdf -> (output=sheets)]"
+        ],
+        "shown": [
+          "Run it with: capdag run '[report -> disbind-pdf -> sheets]'"
+        ]
+      }
+    }
+  }
+}
