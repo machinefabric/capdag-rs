@@ -1761,18 +1761,14 @@ impl CartridgeManager {
         let release_keys = self.release_keys(&registry_url, cartridge_id).await?;
         for artifact in &artifacts {
             let path = installed.version_dir.join(&artifact.installed_as);
-            let verified = fs::read(&path)
-                .map_err(|e| format!("its {} at {} could not be read: {e}", artifact.what, path.display()))
-                .and_then(|bytes| {
-                    artifact.verify(&release_keys, &registry_url, &bytes).map_err(|e| {
-                        format!(
-                            "its {} at {} failed verification against the manifest {registry_url} last gave: {e}",
-                            artifact.what,
-                            path.display()
-                        )
-                    })
-                });
-            if let Err(reason) = verified {
+            let verified = artifact.verify(&release_keys, &registry_url, &path);
+            if let Err(reason) = verified.map_err(|e| {
+                format!(
+                    "its {} at {} failed verification against the manifest {registry_url} last gave: {e}",
+                    artifact.what,
+                    path.display()
+                )
+            }) {
                 return Err(ExecutionError::CartridgeRefused {
                     cartridge_id: cartridge_id.to_string(),
                     version_dir: installed.version_dir.clone(),
@@ -1973,13 +1969,7 @@ impl CartridgeManager {
         };
         for artifact in &artifacts {
             let path = installed.version_dir.join(&artifact.installed_as);
-            let bytes = fs::read(&path).map_err(|e| {
-                failed(format!(
-                    "failed to read installed {} {:?} for integrity verification: {}",
-                    artifact.what, path, e
-                ))
-            })?;
-            artifact.verify(&release_keys, &registry_url, &bytes).map_err(|e| {
+            artifact.verify(&release_keys, &registry_url, &path).map_err(|e| {
                 failed(format!(
                     "installed {} at {:?} failed integrity verification: {}",
                     artifact.what, path, e
@@ -1994,13 +1984,14 @@ impl CartridgeManager {
     /// directory layout:
     /// `{cartridge_dir}/{slug}/v{N}/{channel}/{id}/{version}/cartridge.json + binary + libraries`.
     ///
-    /// Each artifact must pass sha256, size, and the minisign signature under
+    /// Each artifact is written, as it comes, to a staging folder no host
+    /// scans, and must pass sha256, size, and the minisign signature under
     /// a certificate-authorized release key (chain: baked roots → release-key
     /// certificate from the verified manifest sidecar → artifact signature)
-    /// before it is written, and it is written to a staging folder the
-    /// version's folder is renamed from once every artifact and the
-    /// `cartridge.json` are there: a download that fails leaves nothing, and
-    /// no host ever sees part of a version. Installer packages are never a
+    /// there. The staging folder is renamed to the version's folder once every
+    /// artifact has passed and the `cartridge.json` is there: a download that
+    /// fails or is dropped leaves nothing, and no host ever sees part of a
+    /// version, or a byte that was not verified. Installer packages are never a
     /// fallback.
     async fn download_cartridge(&self, cartridge_id: &str) -> Result<InstalledCartridge, ExecutionError> {
         let registry_url = self.registry_url_required(cartridge_id)?.to_string();
@@ -2015,11 +2006,18 @@ impl CartridgeManager {
                 .join(format!(".download-{}-{}", cartridge_id, std::process::id())),
         )?;
         for artifact in &artifacts {
-            let bytes = fetch_artifact(&self.cartridge_repo, artifact).await?;
-            artifact
-                .verify(&release_keys, &registry_url, &bytes)
-                .map_err(ExecutionError::CartridgeDownloadFailed)?;
-            artifact.write(&staging.path, &bytes)?;
+            let path = staging.path.join(&artifact.installed_as);
+            fetch_artifact(&self.cartridge_repo, artifact, &path, &|_| {}).await?;
+            // Checked off the async threads: it takes seconds for a large
+            // artifact, and a stop is heard meanwhile.
+            let (checked, keys, registry) = (artifact.clone(), release_keys.clone(), registry_url.clone());
+            tokio::task::spawn_blocking(move || {
+                checked.verify(&keys, &registry, &path)?;
+                checked.permit(&path).map_err(|e| format!("the {} could not be made ready to run: {e}", checked.what))
+            })
+            .await
+            .map_err(|e| ExecutionError::HostError(format!("checking the {} ended unexpectedly: {e}", artifact.what)))?
+            .map_err(ExecutionError::CartridgeDownloadFailed)?;
         }
 
         // Write cartridge.json. `registry_url` is verbatim the manager's
@@ -2131,17 +2129,21 @@ impl Artifact {
         artifacts
     }
 
-    /// Verify `bytes` against this artifact's manifest entry: sha256, size,
-    /// and the minisign signature under one of `release_keys`. Every failure
-    /// is a hard, named error.
+    /// Verify the file at `path` against this artifact's manifest entry: size,
+    /// sha256, and the minisign signature under one of `release_keys`. Every
+    /// failure is a hard, named error. The one place that decides whether a
+    /// file of a registry's cartridge is trusted: what was just fetched, and
+    /// what is installed, before every run.
     fn verify(
         &self,
         release_keys: &[(String, String)],
         registry_url: &str,
-        bytes: &[u8],
+        path: &Path,
     ) -> Result<(), String> {
         use sha2::{Digest, Sha256};
-        let computed = format!("{:x}", Sha256::digest(bytes));
+        // The signature is checked over the whole file at once.
+        let bytes = fs::read(path).map_err(|e| format!("it could not be read: {e}"))?;
+        let computed = format!("{:x}", Sha256::digest(&bytes));
         if computed != self.sha256 {
             return Err(format!(
                 "SECURITY: SHA256 mismatch for the {}!\n  Expected: {}\n  Computed: {}",
@@ -2158,7 +2160,7 @@ impl Artifact {
         }
         let mut last_error: Option<mg_srel::SignatureError> = None;
         for (_key_id, pubkey) in release_keys {
-            match mg_srel::verify_minisign(pubkey, &self.signature, bytes) {
+            match mg_srel::verify_minisign(pubkey, &self.signature, &bytes) {
                 Ok(()) => return Ok(()),
                 Err(e) => last_error = Some(e),
             }
@@ -2173,22 +2175,22 @@ impl Artifact {
         ))
     }
 
-    /// Write verified `bytes` into `dir` under this artifact's name; the
-    /// binary is made executable.
-    fn write(&self, dir: &Path, bytes: &[u8]) -> Result<(), ExecutionError> {
-        let path = dir.join(&self.installed_as);
-        fs::write(&path, bytes)?;
+    /// Give the verified file at `path` its permissions: the binary is made
+    /// executable.
+    fn permit(&self, path: &Path) -> std::io::Result<()> {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             let mode = if self.executable { 0o755 } else { 0o644 };
-            fs::set_permissions(&path, fs::Permissions::from_mode(mode))?;
+            fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
         }
+        #[cfg(not(unix))]
+        let _ = path;
         Ok(())
     }
 }
 
-/// Fetch an artifact's bytes from the URL its manifest commits to, with the
+/// Fetch an artifact into the file `into` from the URL its manifest commits to, with the
 /// client the registry is read with — the one a deployment hands the manager
 /// — so an artifact served under the deployment's own certificate authority,
 /// or behind its proxy, is reached as the registry that names it is. The
@@ -2197,14 +2199,19 @@ impl Artifact {
 /// artifact at the same path gets a new cache entry instead of serving the
 /// stale object until TTL expiry. No URL derivation: a wrong URL fails
 /// against the URL the publisher actually committed to.
-async fn fetch_artifact(repo: &CartridgeRepo, artifact: &Artifact) -> Result<Vec<u8>, ExecutionError> {
+async fn fetch_artifact(
+    repo: &CartridgeRepo,
+    artifact: &Artifact,
+    into: &Path,
+    came: &(dyn Fn(u64) + Send + Sync),
+) -> Result<(), ExecutionError> {
     let download_url = format!(
         "{}{}sha256={}",
         artifact.url,
         if artifact.url.contains('?') { "&" } else { "?" },
         artifact.sha256
     );
-    repo.fetch_artifact(&download_url).await.map_err(|e| {
+    repo.fetch_artifact(&download_url, into, artifact.size, came).await.map_err(|e| {
         ExecutionError::CartridgeDownloadFailed(format!(
             "Download of the {} failed: {}",
             artifact.what, e

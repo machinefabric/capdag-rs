@@ -38,23 +38,33 @@ struct Published {
     anchor: String,
     down: Arc<AtomicBool>,
     served: Arc<Mutex<HashMap<String, Vec<u8>>>>,
+    /// What the binary's address answers with instead of the binary, when set.
+    binary_answer: Arc<Mutex<Option<Answer>>>,
     manifest: Vec<u8>,
     signature: Vec<u8>,
 }
+
+/// The binary [`Published`] publishes.
+const BINARY: &[u8] = b"#!/bin/sh\necho testcart\n";
 
 impl Published {
     async fn start() -> Published {
         let line = Line::current();
         let served: Arc<Mutex<HashMap<String, Vec<u8>>>> = Arc::new(Mutex::new(HashMap::new()));
         let down = Arc::new(AtomicBool::new(false));
+        let binary_answer: Arc<Mutex<Option<Answer>>> = Arc::new(Mutex::new(None));
         let stub = {
             let served = Arc::clone(&served);
             let down = Arc::clone(&down);
+            let binary_answer = Arc::clone(&binary_answer);
             StubRegistry::start(move |path| {
                 if down.load(Ordering::SeqCst) {
                     return Answer::Hangup;
                 }
                 let path = path.split('?').next().unwrap_or(path);
+                if let ("/bin", Some(answer)) = (path, binary_answer.lock().unwrap().clone()) {
+                    return answer;
+                }
                 match served.lock().unwrap().get(path) {
                     Some(body) => Answer::Body(body.clone()),
                     None => Answer::Status(404),
@@ -74,7 +84,7 @@ impl Published {
             "issued_at": line.issued_at,
             "not_after": null,
         }));
-        let binary = b"#!/bin/sh\necho testcart\n".to_vec();
+        let binary = BINARY.to_vec();
         let manifest = manifest(&line, &anchor, &format!("{}/bin", stub.anchor), &binary);
         let signature = line.sign(&manifest);
         {
@@ -86,7 +96,7 @@ impl Published {
             table.insert(manifest_path, manifest.clone());
             table.insert("/bin".to_string(), binary.clone());
         }
-        Published { line, stub, anchor, down, served, manifest, signature }
+        Published { line, stub, anchor, down, served, binary_answer, manifest, signature }
     }
 
     /// A manager of this registry installing into `dir`, online.
@@ -101,6 +111,11 @@ impl Published {
             FABRIC.to_string(),
             self.line.charter_trust(),
         )
+    }
+
+    /// The binary's address answers with `answer` from now on.
+    fn answer_binary_with(&self, answer: Answer) {
+        *self.binary_answer.lock().unwrap() = Some(answer);
     }
 
     /// The registry takes every connection and closes it without a word.
@@ -384,4 +399,65 @@ async fn test24402_an_http_404_and_a_blocked_connection_give_different_hints() {
 
     assert!(!answered_hint.contains("connect"), "a registry that answered is not a connection to check: {answered_hint}");
     assert_ne!(answered_hint, blocked_hint);
+}
+
+/// The files under `dir` a download has written and not installed.
+fn staged(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(".download-"))
+        .flat_map(|entry| std::fs::read_dir(entry.path()).into_iter().flatten().filter_map(Result::ok).map(|file| file.path()))
+        .collect()
+}
+
+// TEST20240: a cartridge is written to disk as it comes, and not held until
+// it is whole: while the server has given only the first bytes and its answer
+// goes on, those bytes are in the download's own folder, and nothing is in the
+// cartridge's.
+#[tokio::test]
+async fn test20240_a_download_is_written_as_it_comes() {
+    let published = Published::start().await;
+    published.answer_binary_with(Answer::Unending { says: BINARY.len(), gives: BINARY[..9].to_vec() });
+    let dir = tempfile::tempdir().unwrap();
+    let mut manager = published.manager(dir.path());
+    manager.init().await.expect("the signed registry syncs");
+    let written = async {
+        loop {
+            if staged(dir.path()).iter().any(|file| std::fs::read(file).is_ok_and(|bytes| bytes == BINARY[..9])) {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    };
+    tokio::select! {
+        done = manager.get_cartridge_path(ID) => panic!("the answer never ends, so neither does the download: {done:?}"),
+        () = written => {}
+        () = tokio::time::sleep(std::time::Duration::from_secs(20)) => panic!("the first bytes never reached the disk"),
+    }
+    assert!(!published.version_dir(dir.path(), VERSION).exists(), "no host sees part of a version");
+    // The download was dropped above, and took what it had written with it.
+    assert_eq!(staged(dir.path()), Vec::<PathBuf>::new());
+    assert!(!std::fs::read_dir(dir.path()).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with(".download-")));
+}
+
+// TEST20241: an artifact that is longer than the manifest says is refused as
+// soon as it is, and one of the right length whose bytes are not the ones
+// published is refused by its hash; neither leaves anything behind.
+#[tokio::test]
+async fn test20241_a_download_that_is_not_what_was_published_leaves_nothing() {
+    let longer = [BINARY, b"more"].concat();
+    let mut other = BINARY.to_vec();
+    other[3] ^= 1;
+    for (bytes, why) in [(longer, "gave more than the"), (other, "SHA256 mismatch")] {
+        let published = Published::start().await;
+        published.answer_binary_with(Answer::Body(bytes));
+        let dir = tempfile::tempdir().unwrap();
+        let mut manager = published.manager(dir.path());
+        manager.init().await.expect("the signed registry syncs");
+        let error = manager.get_cartridge_path(ID).await.expect_err("it is not what the registry signed");
+        assert!(error.to_string().contains(why), "{error}");
+        assert_eq!(staged(dir.path()), Vec::<PathBuf>::new());
+        assert!(!published.version_dir(dir.path(), VERSION).exists());
+    }
 }
