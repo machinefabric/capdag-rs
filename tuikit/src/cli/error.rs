@@ -160,11 +160,12 @@ impl Unhinted {
         }
     }
 
-    /// This is capdag's own mistake: something that cannot be has been, and
+    /// This is capdag's own mistake. A report is public, so the person is told to
+    /// leave out of the line what is private. Something that cannot be has been, and
     /// nothing the person can change in what they typed puts it right.
     pub fn ours(self) -> CliError {
         self.hint(format!(
-            "this is a mistake in capdag, not in what you typed: report it, with the line you ran, at {REPORTS}"
+            "this is a mistake in capdag, not in what you typed: report it, with the line you ran less what is private in it, at {REPORTS}"
         ))
     }
 }
