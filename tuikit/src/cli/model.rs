@@ -20,8 +20,8 @@ pub enum Command {
     /// Find models to download
     #[command(after_help = "Examples:\n  \
         capdag model search qwen gguf\n  \
-        capdag model search llava --pick          choose one; its spec is printed\n  \
-        capdag model pull $(capdag model search qwen --pick)")]
+        capdag model search qwen --limit 5\n  \
+        capdag model search llava --pick          choose one; its spec is printed")]
     Search {
         /// Words to search for
         #[arg(value_name = "QUERY", required = true)]
@@ -35,14 +35,14 @@ pub enum Command {
     },
     /// Download a model, with its progress
     #[command(after_help = "Examples:\n  \
-        capdag model pull 'hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf'")]
+        capdag model pull 'hf:bartowski/Llama-3.2-1B-Instruct-GGUF?include=*Q4_K_M*.gguf'")]
     Pull {
         /// The model's spec: hf:<owner>/<repo>[?include=<file>]
         #[arg(value_name = "SPEC")]
         spec: String,
     },
     /// Remove a downloaded model
-    #[command(after_help = "Examples:\n  capdag model remove 'hf:unsloth/Qwen3-4B-Instruct-2507-GGUF'")]
+    #[command(after_help = "Examples:\n  capdag model remove 'hf:bartowski/Llama-3.2-1B-Instruct-GGUF'")]
     Remove {
         /// The model's spec, as `capdag model list` shows it
         #[arg(value_name = "SPEC")]

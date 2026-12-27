@@ -124,7 +124,7 @@ pub enum Command {
         capdag run '[(doc, index-range=\"1-5\") -> disbind-pdf -> pages]' report.pdf\n  \
         # a machine saved in a file, and an input given by its name in it\n  \
         capdag run pages.machine report.pdf\n  \
-        capdag run pages.machine --input doc=@report.pdf\n  \
+        capdag run pages.machine --input pdf=@report.pdf\n  \
         # stdin as an input\n  \
         cat notes.txt | capdag run summary.machine -\n  \
         # plan a machine that makes text of it, and run it\n  \
