@@ -50,7 +50,7 @@ fn test20245_one_ctrl_c_ends_an_install() {
     let mut stdout = String::new();
     child.stdout.take().expect("its stdout").read_to_string(&mut stdout).expect("its stdout is text");
     assert_eq!(status.code(), Some(130), "{heard}");
-    assert!(heard.contains("error: stopped before imagecartridge was installed"), "{heard}");
-    assert!(heard.contains("hint: to install it: capdag cartridge install imagecartridge"), "{heard}");
+    assert!(heard.lines().any(|line| line == "stopped before imagecartridge was installed"), "{heard}");
+    assert!(!heard.contains("error:") && !heard.contains("hint:"), "a person who stopped it is asked nothing more: {heard}");
     assert_eq!(stdout, "", "no path is printed for what is not there");
 }

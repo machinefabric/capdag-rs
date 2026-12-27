@@ -124,7 +124,7 @@ pub fn bind_cartridge_caches() -> Result<(), HostError> {
         std::fs::create_dir_all(&dir).map_err(|e| HostError::File {
             path: dir.clone(),
             done: "made",
-            detail: e.to_string(),
+            error: e,
         })?;
         std::env::set_var(variable, &dir);
     }
@@ -184,7 +184,7 @@ fn subdirs(dir: &Path) -> Result<Vec<PathBuf>, HostError> {
     let entries = std::fs::read_dir(dir).map_err(|e| HostError::File {
         path: dir.to_path_buf(),
         done: "read",
-        detail: e.to_string(),
+        error: e,
     })?;
     Ok(entries.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_dir()).collect())
 }
@@ -369,7 +369,7 @@ impl Host for EngineHost {
             std::fs::remove_dir_all(dir).map_err(|e| HostError::File {
                 path: dir.clone(),
                 done: "removed",
-                detail: e.to_string(),
+                error: e,
             })?;
         }
         Ok(removed)
@@ -380,15 +380,15 @@ impl Host for EngineHost {
     }
 
     fn dev_project_entry(&self, project: &Path) -> Result<PathBuf, HostError> {
-        capdag::dev::project_entry(project).map_err(HostError::engine)
+        capdag::dev::project_entry(project).map_err(HostError::Dev)
     }
 
     fn dev_project_interpreter(&self, project: &Path, entry: &Path) -> Result<Option<PathBuf>, HostError> {
-        capdag::dev::project_interpreter(project, entry).map_err(HostError::engine)
+        capdag::dev::project_interpreter(project, entry).map_err(HostError::Dev)
     }
 
     fn dev_entry_manifest(&self, entry: &Path, interpreter: Option<&Path>) -> Result<CapManifest, HostError> {
-        capdag::dev::read_entry_manifest(entry, interpreter).map_err(HostError::engine)
+        capdag::dev::read_entry_manifest(entry, interpreter).map_err(HostError::Dev)
     }
 
     fn install_dev_cartridge(&self, project: &Path, manifest: &CapManifest) -> Result<PathBuf, HostError> {
@@ -401,7 +401,7 @@ impl Host for EngineHost {
     }
 
     async fn self_update(&self, current: &str) -> Result<Update, HostError> {
-        let updated = capdag::self_update::update(current).await.map_err(HostError::engine)?;
+        let updated = capdag::self_update::update(current).await.map_err(HostError::Update)?;
         Ok(Update { from: updated.from, to: updated.to })
     }
 

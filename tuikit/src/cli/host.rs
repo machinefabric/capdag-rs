@@ -37,11 +37,17 @@ pub enum HostError {
     NoHome,
     /// A file or directory of the host's could not be read or changed: what
     /// was done to it (`read`, `removed`), and why it failed.
-    #[error("{} could not be {done}: {detail}", path.display())]
-    File { path: PathBuf, done: &'static str, detail: String },
+    #[error("{} could not be {done}: {error}", path.display())]
+    File { path: PathBuf, done: &'static str, error: std::io::Error },
     /// The engine failed, and said why.
     #[error("{0}")]
     Engine(String),
+    /// A cartridge being developed is not what a command takes, and why.
+    #[error("{0}")]
+    Dev(capdag::dev::DevError),
+    /// The command was not updated, and why.
+    #[error("{0}")]
+    Update(capdag::self_update::UpdateError),
     /// The engine refused, as itself: what it says to do next
     /// ([`ExecutionError::failure_hint`]) is the command's hint.
     #[error("{0}")]

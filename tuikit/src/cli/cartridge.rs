@@ -7,7 +7,7 @@
 
 use super::ask::{self, Answered, Choice, Question};
 use super::ctx::{self, Ctx};
-use super::error::{CliError, CliResult, Exit};
+use super::error::{then_report, CliError, CliResult, Ended, Exit};
 use super::formal as f;
 use super::host::CartridgeStore;
 use super::live::{Key, ProgressChoice, Shower};
@@ -16,7 +16,7 @@ use super::term::{emit_record, outln};
 use capdag::bifaci::registry_verdict::registry_host;
 use capdag::cartridge_discovery::{installed_source, serving, CartridgeSource, DiscoveredCartridge};
 use capdag::orchestrator::executor::HostableCartridge;
-use capdag::orchestrator::run_control::{RunOutcome, RunPhase};
+use capdag::orchestrator::run_control::RunPhase;
 use capdag::CapUrn;
 use std::collections::BTreeSet;
 
@@ -71,7 +71,11 @@ pub async fn cartridge(ctx: &Ctx, command: Command) -> CliResult<Exit> {
 
 /// The bundled cartridges could not be read.
 fn bundle_unreadable(error: capdag::ExecutionError) -> CliError {
-    CliError::failed("the cartridges bundled with capdag could not be read").context(error.to_string())
+    let said = CliError::failed("the cartridges bundled with capdag could not be read").context(error.to_string());
+    match error.failure_hint() {
+        Some(hint) => said.hint(hint),
+        None => said.hint(super::INSTALL_ANEW),
+    }
 }
 
 /// Every bundled cartridge, as the host's discovery accepts it.
@@ -89,7 +93,7 @@ pub async fn installed(ctx: &Ctx) -> CliResult<Vec<DiscoveredCartridge>> {
     ctx.host
         .installed_cartridges()
         .await
-        .map_err(|e| ctx::host_failure("the installed cartridges could not be read", e))
+        .map_err(|e| ctx::host_failure("the installed cartridges could not be read", e, then_report("run the command again")))
 }
 
 /// What a bundled copy is said to be from, beside `dev` and the registries'
@@ -209,11 +213,11 @@ pub async fn manager(ctx: &Ctx) -> CliResult<Box<dyn CartridgeStore>> {
 /// The cartridge registry could not be read: what it answered, or why it
 /// could not be asked, and the next step its state warrants.
 fn registry_unreadable(error: super::host::HostError) -> CliError {
-    ctx::host_failure("the cartridge registry could not be read", error)
+    ctx::host_failure("the cartridge registry could not be read", error, "check the connection, then run the command again")
 }
 
 async fn list(ctx: &Ctx) -> CliResult<Exit> {
-    if let Some(error) = super::ends(&ctx.decide(f::Command::CartridgeList, false)) {
+    if let Some(error) = super::ends(ctx, &ctx.decide(f::Command::CartridgeList, false)) {
         return Err(error);
     }
     let mut rows: Vec<serde_json::Value> = Vec::new();
@@ -397,7 +401,8 @@ async fn install(ctx: &Ctx, name: &str) -> CliResult<Exit> {
             ))
         }
         (f::CliVerdict::Is { v: f::Verdict::Nothing { .. } }, Target::Capability { alias, .. }) => {
-            return Err(super::say::with_exit(CliError::failed(format!("no cartridge in the registry provides {alias}")), &verdict))
+            return Err(super::say::with_exit(CliError::failed(format!("no cartridge in the registry provides {alias}"))
+                    .hint("`capdag dev install <project>` installs a cartridge you build that provides it"), &verdict))
         }
         (f::CliVerdict::Refused { r: r @ f::CliRefusal::NoSuchName { cues } }, Target::Unknown { near }) => {
             let error = CliError::usage(format!("'{name}': {}", f::says(r)));
@@ -412,7 +417,7 @@ async fn install(ctx: &Ctx, name: &str) -> CliResult<Exit> {
             };
             return Err(super::say::with_exit(error, &verdict));
         }
-        (other, _) => return Err(super::ends(other).expect("a verdict other than answers ends the command")),
+        (other, _) => return Err(super::ends(ctx, other).expect("a verdict other than answers ends the command")),
     };
     let path = install_cartridge(ctx, &cartridge_id).await?;
     if ctx.term.json {
@@ -538,11 +543,7 @@ pub async fn install_cartridge(ctx: &Ctx, id: &str) -> CliResult<std::path::Path
     shower.close()?;
     match installed {
         Some(installed) => installed.map_err(|e| install_failed(id, e)),
-        None => Err(CliError {
-            exit: Exit::Run(RunOutcome::Stopped),
-            ..CliError::failed(format!("stopped before {id} was installed"))
-                .hint(format!("to install it: {}", super::offer(ctx, &["cartridge", "install", id])))
-        }),
+        None => Err(CliError::ended(Ended::Stopped, format!("stopped before {id} was installed"))),
     }
 }
 
@@ -557,7 +558,9 @@ fn install_failed(id: &str, error: capdag::ExecutionError) -> CliError {
             let said = CliError::failed(format!("{id} could not be installed")).context(error.to_string());
             match error.failure_hint() {
                 Some(hint) => said.hint(hint),
-                None => said,
+                None => said.hint(then_report(&format!(
+                    "check the connection and the room on the disk, then: capdag cartridge install {id}"
+                ))),
             }
         }
     }
@@ -606,7 +609,7 @@ async fn remove(ctx: &Ctx, id: &str, from: Option<&str>, all: bool) -> CliResult
     let present = ids.iter().any(|have| have == id);
     let near = super::line::typos_of(id, ids.iter().map(String::as_str));
     let everywhere = if present {
-        ctx.host.folders_of(id).map_err(|e| ctx::host_failure(format!("where {id} is installed could not be read"), e))?
+        ctx.host.folders_of(id).map_err(|e| ctx::host_failure(format!("where {id} is installed could not be read"), e, then_report("run the command again")))?
     } else {
         Vec::new()
     };
@@ -643,6 +646,19 @@ async fn remove(ctx: &Ctx, id: &str, from: Option<&str>, all: bool) -> CliResult
             if from == BUNDLE {
                 error = error.context("a bundled cartridge cannot be removed");
             }
+            let fixes: Vec<String> = everywhere
+                .iter()
+                .filter(|place| place.as_str() != BUNDLE)
+                .map(|place| {
+                    let line = super::Retyped::of(&ctx.argv).without("--from").adding(&["--from", place]).line();
+                    format!("the one from {place}: {line}")
+                })
+                .collect();
+            let error = error.hint(if fixes.is_empty() {
+                super::say::next_step(&ctx.argv, r)
+            } else {
+                fixes.join("; or ")
+            });
             return Err(super::say::with_exit(error, &verdict));
         }
         f::CliVerdict::Refused { r: r @ f::CliRefusal::NotInstalled { near: typo } } => {
@@ -650,17 +666,18 @@ async fn remove(ctx: &Ctx, id: &str, from: Option<&str>, all: bool) -> CliResult
             if bundled(ctx).await?.iter().any(|b| b.identity.as_ref().is_some_and(|(name, _, _)| name == id)) {
                 error = error.context(format!("{id} is bundled with capdag, and a bundled cartridge cannot be removed"));
             }
-            if *typo {
-                error = error.hint(super::did_you_mean(ctx, id, &near));
-            }
+            let error = error.hint(match *typo {
+                true => super::did_you_mean(ctx, id, &near),
+                false => super::say::next_step(&ctx.argv, r),
+            });
             return Err(super::say::with_exit(error, &verdict));
         }
-        other => return Err(super::ends(other).expect("a verdict other than answers ends the command")),
+        other => return Err(super::ends(ctx, other).expect("a verdict other than answers ends the command")),
     };
     let removed = ctx
         .host
         .remove_cartridge(id, &folders)
-        .map_err(|e| ctx::host_failure(format!("{id} could not be removed"), e))?;
+        .map_err(|e| ctx::host_failure(format!("{id} could not be removed"), e, "stop every run that uses it, then run the command again"))?;
     if removed.is_empty() {
         return Err(CliError::failed(format!("{id} was found installed, and nothing of it was removed"))
             .hint(format!("see the cartridges with: {}", super::offer(ctx, &["cartridge", "list"]))));
@@ -724,8 +741,8 @@ mod tests {
                     .unwrap(),
             },
         );
-        assert_eq!(blocked.hint.as_deref(), Some("connect, then run `capdag cartridge install pdfcartridge`"));
+        assert_eq!(blocked.hint(), Some("connect, then run `capdag cartridge install pdfcartridge`"));
         assert!(blocked.render(&style).starts_with("error: pdfcartridge could not be installed\n"));
-        assert!(!answered.hint.unwrap().contains("connect"));
+        assert!(!answered.hint().unwrap().contains("connect"));
     }
 }
