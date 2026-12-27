@@ -83,9 +83,10 @@ version = "1.0"
 # needs neither and is always built.
 [dependencies.ffmpeg-bundle]
 git = "https://github.com/jowharshamshiri/ffmpeg-bundle"
-# 1.51.0: ffmpeg compiled with the target's C flags, so a sysroot build links
-# archives built against the same sysroot.
-rev = "229333f58dd7ef7262f3d0c2462828f3c644a7cf"
+# Its build downloads the FFmpeg it has released for the target and checks it
+# against a pinned SHA-256. On Linux that is built against glibc 2.35, which a
+# sysroot build links too.
+tag = "v1.61.12"
 optional = true
 
 [dependencies.image]
