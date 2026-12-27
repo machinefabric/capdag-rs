@@ -26,7 +26,7 @@ use std::time::Duration;
 
 use super::ask::{self, Answered, Choice, Question};
 use super::ctx::{self, Ctx};
-use super::error::{CliError, CliResult, Exit};
+use super::error::{then_report, CliError, CliResult, Ended, Exit};
 use super::formal::{self as f, index, nat};
 use super::host::{RunHost, RunSetup};
 use super::inputs;
@@ -344,7 +344,7 @@ pub async fn run(ctx: &Ctx, args: Args) -> CliResult<Exit> {
     let running = carried(&world, &rerun_state, running_line)?;
     if !running.line.inputs.is_empty() {
         return Err(CliError::failed("the run was settled with an input given by position")
-            .hint("report it: a line that runs gives every value to a named input"));
+            .ours());
     }
     if prints {
         say_rerun(ctx, &world, &rerun_state, &args, "Run it again with")?;
@@ -372,7 +372,7 @@ pub fn carried(world: &World<'_>, from: &RunState, line: f::RunLine) -> CliResul
             texts.push(from.texts[at].clone());
         } else if matches!(entry.1, f::Value::Text) {
             return Err(CliError::failed("a value of the line was lost settling it")
-                .hint("report it: settling a line never adds text it was not given"));
+                .ours());
         } else {
             texts.push(None);
         }
@@ -388,12 +388,12 @@ pub fn carried(world: &World<'_>, from: &RunState, line: f::RunLine) -> CliResul
             .machine(m)
             .and_then(MachineFacts::resolved)
             .and_then(|r| r.options.get(index(&given.option)))
-            .ok_or_else(|| CliError::failed("the model bound an option the machine does not leave to the run"))?;
+            .ok_or_else(|| CliError::failed("the model bound an option the machine does not leave to the run").ours())?;
         match option.allowed.as_deref() {
             Some([only]) => arg_values.push(only.clone()),
             _ => {
                 return Err(CliError::failed(format!("the option {} was bound without a value", option.name))
-                    .hint("report it: only an option with one value is bound without being given one"))
+                    .ours())
             }
         }
     }
@@ -581,11 +581,11 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
         }
         f::Stage::Capability | f::Stage::Model | f::Stage::Copy => {
             return Err(CliError::failed("a run was asked a question of another command")
-                .hint("report it: a run asks only what its line leaves open"))
+                .ours())
         }
         f::Stage::Live { .. } => {
             return Err(CliError::failed("a run was asked about a live source its input does not take")
-                .hint("report it: a live source that does not fit has no way, and nothing to ask"))
+                .ours())
         }
     };
     let option_answer = matches!(s, f::Stage::Option { .. });
@@ -609,7 +609,7 @@ fn carried_answer(from: &RunState, line: f::RunLine, mut text: Option<String>) -
             texts.push(from.texts[at].clone());
         } else if matches!(entry.1, f::Value::Text) {
             texts.push(Some(text.take().ok_or_else(|| {
-                CliError::failed("an answer added text that was not typed").hint("report it")
+                CliError::failed("an answer added text that was not typed").ours()
             })?));
         } else {
             texts.push(None);
@@ -617,7 +617,7 @@ fn carried_answer(from: &RunState, line: f::RunLine, mut text: Option<String>) -
     }
     let kept = line.args.len().min(from.line.args.len());
     if line.args[..kept] != from.line.args[..kept] {
-        return Err(CliError::failed("an answer changed an --arg the line gave").hint("report it"));
+        return Err(CliError::failed("an answer changed an --arg the line gave").ours());
     }
     let mut arg_values = from.arg_values.clone();
     arg_values.truncate(kept);
@@ -647,7 +647,7 @@ async fn running_machine(world: &mut World<'_>, positionals: &[f::Positional], l
     let m = index(&written.machine.as_ref().expect("the line that runs a machine writes it").base);
     world.resolve_machine(m).await?;
     if world.machine(m).and_then(MachineFacts::resolved).is_none() {
-        return Err(CliError::failed("a question was asked about a machine that does not resolve").hint("report it"));
+        return Err(CliError::failed("a question was asked about a machine that does not resolve").ours());
     }
     Ok((m, written))
 }
@@ -671,7 +671,7 @@ pub fn rerun_words(ctx: &Ctx, world: &World<'_>, rerun: &RunState, args: &Args) 
     let resolved = world
         .machine(m)
         .and_then(MachineFacts::resolved)
-        .ok_or_else(|| CliError::failed("the machine that ran is not known").hint("report it"))?;
+        .ok_or_else(|| CliError::failed("the machine that ran is not known").ours())?;
     let mut words: Vec<String> = vec!["capdag".into()];
     words.extend(ctx.global_words());
     words.push("run".into());
@@ -758,7 +758,7 @@ async fn planned_run(world: &World<'_>, running: &RunState, selector: Option<&st
     let resolved = world
         .machine(m)
         .and_then(MachineFacts::resolved)
-        .ok_or_else(|| CliError::failed("the machine that runs is not known").hint("report it"))?;
+        .ok_or_else(|| CliError::failed("the machine that runs is not known").ours())?;
     let selector = selector_bytes(selector)?;
     let mut stdin: Option<Vec<u8>> = None;
     let mut values: HashMap<String, Vec<Vec<u8>>> = HashMap::new();
@@ -845,7 +845,9 @@ async fn planned_run(world: &World<'_>, running: &RunState, selector: Option<&st
             .resolution
             .plan(strand_index, &RunInputs { sequences, media })
             .await
-            .map_err(|e| CliError::failed("the machine could not be planned").context(e.to_string()))?;
+            .map_err(|e| CliError::failed("the machine could not be planned")
+                    .context(e.to_string())
+                    .hint(format!("see how its inputs bind, running nothing: {}", super::Retyped::of(&world.ctx.argv).adding(&["--dry-run"]).line())))?;
         let mut plan_inputs = HashMap::new();
         let mut is_sequence = HashMap::new();
         slots.push(
@@ -874,12 +876,13 @@ async fn planned_run(world: &World<'_>, running: &RunState, selector: Option<&st
                     PlanInput::Bytes(capdag::orchestrator::cbor_util::wrap_raw_items_as_cbor_sequence(given).map_err(|e| {
                         CliError::failed(format!("the {} values for input '{name}' could not be put together", given.len()))
                             .context(e.to_string())
+                            .ours()
                     })?),
                     true,
                 ),
                 (None, None) => {
                     return Err(CliError::failed(format!("the input '{name}' was given nothing"))
-                        .hint("report it: a line that runs gives every input of its machine a value"))
+                        .ours())
                 }
             };
             plan_inputs.insert(slot.clone(), value);
@@ -897,7 +900,7 @@ async fn planned_run(world: &World<'_>, running: &RunState, selector: Option<&st
                 .iter()
                 .find(|(_, node)| matches!(&node.node_type, ExecutionNodeType::Cap { token_id, .. } if token_id.as_str() == option.token))
                 .map(|(id, _)| id.clone())
-                .ok_or_else(|| CliError::failed(format!("the step {} is not in the machine's plan", option.step)).hint("report it"))?;
+                .ok_or_else(|| CliError::failed(format!("the step {} is not in the machine's plan", option.step)).ours())?;
             let bytes = match value.strip_prefix('@') {
                 Some(path) => inputs::read(Path::new(path))?,
                 None => value.clone().into_bytes(),
@@ -949,14 +952,14 @@ fn source_naming(given: Given<'_>, input: &str) -> CliResult<(String, String)> {
 fn first_step(notation: &str) -> CliResult<String> {
     use capdag::machine::syntax::{parse_syntax, SyntaxStatementKind};
     let statements = parse_syntax(notation)
-        .map_err(|e| CliError::failed("the machine's notation could not be read again").context(e.to_string()).hint("report it"))?;
+        .map_err(|e| CliError::failed("the machine's notation could not be read again").context(e.to_string()).ours())?;
     statements
         .into_iter()
         .find_map(|statement| match statement.kind {
             SyntaxStatementKind::Wiring(wiring) => Some(wiring.step.value),
             _ => None,
         })
-        .ok_or_else(|| CliError::failed("the machine has no step").hint("report it"))
+        .ok_or_else(|| CliError::failed("the machine has no step").ours())
 }
 
 fn read_stdin() -> CliResult<Vec<u8>> {
@@ -964,7 +967,9 @@ fn read_stdin() -> CliResult<Vec<u8>> {
     let mut bytes = Vec::new();
     std::io::stdin()
         .read_to_end(&mut bytes)
-        .map_err(|e| CliError::failed("stdin could not be read").context(e.to_string()))?;
+        .map_err(|e| CliError::failed("stdin could not be read")
+            .context(e.to_string())
+            .hint("write what it gives to a file, and give the run that file in place of -"))?;
     Ok(bytes)
 }
 
@@ -988,7 +993,9 @@ fn selector_bytes(given: Option<&str>) -> CliResult<Vec<u8>> {
 async fn runtime(ctx: &Ctx, registry: &Arc<FabricRegistry>, args: &Args, dev_binaries: Vec<PathBuf>) -> CliResult<Arc<dyn RunHost>> {
     let trace = match &args.trace {
         Some(path) => Some(capdag::ProtocolTraceSink::open(&path.display().to_string()).await.map_err(|e| {
-            CliError::failed(format!("the trace file {} could not be opened", path.display())).context(e.to_string())
+            CliError::failed(format!("the trace file {} could not be opened", path.display()))
+                .context(e.to_string())
+                .hint("give --trace a file in a folder that is there and that you may write to")
         })?),
         None => None,
     };
@@ -1018,7 +1025,7 @@ fn new_runtime(
 ) -> CliResult<Arc<dyn RunHost>> {
     ctx.host
         .runtime(RunSetup { registry: registry.clone(), offline: ctx.offline, dev_binaries, trace, persist_dir, map_policy })
-        .map_err(|e| ctx::host_failure("the cartridges could not be hosted", e))
+        .map_err(|e| ctx::host_failure("the cartridges could not be hosted", e, then_report("run the command again")))
 }
 
 /// Run one cap on one value, with `args` given to its other arguments by
@@ -1034,19 +1041,25 @@ pub async fn cap_value(
     let registry = ctx.registry().await?;
     let cap = registry.get_cap(alias).await.map_err(|e| match e {
         capdag::FabricRegistryError::NotFound(_) => {
-            CliError::failed(format!("the capability {alias} is not in this fabric")).context(e.to_string())
+            let said = CliError::failed(format!("the capability {alias} is not in this fabric")).context(e.to_string());
+            if ctx.argv.iter().any(|word| word == "--fabric" || word.starts_with("--fabric=")) {
+                let line = super::Retyped::of(&ctx.argv).without("--fabric").line();
+                said.hint(format!("leave --fabric out, and capdag reads the fabric it was made for: {line}"))
+            } else {
+                said.ours()
+            }
         }
         e => ctx::registry_failure(e),
     })?;
     let notation = synthesize_single_cap_notation(&cap)
-        .map_err(|e| CliError::failed(format!("'{alias}' cannot be run on its own")).context(e))?;
+        .map_err(|e| CliError::failed(format!("'{alias}' cannot be run on its own")).context(e).ours())?;
     let resolved = ResolvedNotation::resolve(&notation, registry.clone())
         .await
-        .map_err(|e| CliError::failed(format!("'{alias}' could not be planned")).context(e.to_string()))?;
+        .map_err(|e| CliError::failed(format!("'{alias}' could not be planned")).context(e.to_string()).ours())?;
     let strand = resolved
         .plan(0, &RunInputs::declared())
         .await
-        .map_err(|e| CliError::failed(format!("'{alias}' could not be planned")).context(e.to_string()))?;
+        .map_err(|e| CliError::failed(format!("'{alias}' could not be planned")).context(e.to_string()).ours())?;
     let mut cap_arguments: HashMap<String, Vec<(String, Vec<u8>)>> = HashMap::new();
     if !args.is_empty() {
         let step = strand
@@ -1055,7 +1068,7 @@ pub async fn cap_value(
             .iter()
             .find(|(_, node)| matches!(node.node_type, ExecutionNodeType::Cap { .. }))
             .map(|(id, _)| id.clone())
-            .ok_or_else(|| CliError::failed(format!("the machine of '{alias}' has no step")).hint("report it"))?;
+            .ok_or_else(|| CliError::failed(format!("the machine of '{alias}' has no step")).ours())?;
         cap_arguments.insert(step, args);
     }
     let mut plan_inputs = HashMap::new();
@@ -1079,7 +1092,14 @@ pub async fn cap_value(
     let mut value: Vec<u8> = Vec::new();
     match execute(ctx, &registry, &settings, progress, runtime, vec![run], true, Results::Into(&mut value)).await? {
         Exit::Run(RunOutcome::Completed) => Ok(value),
-        other => Err(CliError { exit: other, ..CliError::failed(format!("{alias} did not complete")) }),
+        Exit::Run(RunOutcome::Stopped | RunOutcome::Aborted) => {
+            Err(CliError::ended(Ended::Stopped, format!("stopped before {alias} completed")))
+        }
+        other => {
+            let mut error = CliError::failed(format!("{alias} did not complete")).ours();
+            error.exit = other;
+            Err(error)
+        }
     }
 }
 
@@ -1190,7 +1210,7 @@ async fn execute(
                 Some(event) = events.recv() => {
                     match watch.apply(&event) {
                         Ok(changed) => shower.changed(&watch, event.key, changed),
-                        Err(e) => failures.push(CliError::failed("the run reported something this command cannot show").context(e.to_string())),
+                        Err(e) => failures.push(CliError::failed("the run reported something this command cannot show").context(e.to_string()).ours()),
                     }
                 }
                 Some(news) = downloads.recv() => shower.download(&news),
@@ -1248,7 +1268,7 @@ async fn execute(
                             };
                             if let Some(token) = failed_at {
                                 if let Err(e) = watch.failed_at(key, &token) {
-                                    failures.push(CliError::failed("the run reported something this command cannot show").context(e.to_string()));
+                                    failures.push(CliError::failed("the run reported something this command cannot show").context(e.to_string()).ours());
                                 }
                             }
                             let outcome = if killed {
@@ -1271,7 +1291,7 @@ async fn execute(
                             }
                             if let Some(mut failure) = report_failure(registry, &strand, &report, ctx.term.verbosity >= 1) {
                                 for line in delivered {
-                                    failure = failure.context(line);
+                                    failure = failure.with_context(line);
                                 }
                                 if outcome != RunOutcome::Aborted {
                                     failures.push(failure);
@@ -1281,12 +1301,12 @@ async fn execute(
                         }
                         Err(join) if join.is_cancelled() => (RunOutcome::Aborted, Vec::new()),
                         Err(join) => {
-                            failures.push(CliError::failed("a run ended unexpectedly").context(join.to_string()));
+                            failures.push(CliError::failed("a run ended unexpectedly").context(join.to_string()).ours());
                             (RunOutcome::Failed, Vec::new())
                         }
                     };
                     if let Err(e) = watch.end_run(key, outcome.clone()) {
-                        failures.push(CliError::failed("the run reported something this command cannot show").context(e.to_string()));
+                        failures.push(CliError::failed("the run reported something this command cannot show").context(e.to_string()).ours());
                     }
                     shower.run_ended(&watch, key, &outputs, names_outputs);
                     outcomes.push(outcome);
@@ -1374,7 +1394,9 @@ impl Interrupts {
         let listener = tokio::signal::windows::ctrl_c();
         listener
             .map(|listener| Self(Some(listener)))
-            .map_err(|e| CliError::failed("Ctrl-C could not be listened for, so the run could not be stopped").context(e.to_string()))
+            .map_err(|e| CliError::failed("Ctrl-C could not be listened for, so the run could not be stopped")
+                .context(e.to_string())
+                .hint("run it in a terminal with --progress live, which reads Ctrl-C as a key"))
     }
 
     /// The next signal not yet taken. Dropped before it resolves, it takes
@@ -1579,7 +1601,7 @@ fn report_failure(registry: &FabricRegistry, strand: &StrandPlan, report: &Stran
                 .hint(if refusal.reason.contains("--force") {
                     "pass --force to overwrite them, or -o <dir> to write them elsewhere".to_string()
                 } else {
-                    "check the output directory".to_string()
+                    "write them elsewhere: -o <dir>, a folder you may write to on a disk with room".to_string()
                 }),
         ),
     }
@@ -1716,10 +1738,17 @@ pub fn explain(registry: &FabricRegistry, strand: &StrandPlan, error: &Execution
     let reason = one_line(&error.failure_reason());
     let class = error.attribution_class();
     let said = super::failure::said_of(error.failure_code(), class, name.as_deref());
-    let mut cli = CliError::failed(said.problem).context(reason);
+    // The failure's own next step, when its emit source said one — a peer's
+    // refusal its step forwarded names the command that installs what is
+    // missing — and otherwise the one its code points to. A step the person
+    // cancelled has neither.
+    let mut cli = match error.failure_hint().map(str::to_string).or(said.hint) {
+        Some(hint) => CliError::failed(said.problem).context(reason).hint(hint),
+        None => CliError::ended(Ended::Stopped, said.problem).with_context(reason),
+    };
     // Under --json the record carries the failure as its source declared it:
     // the run's one record of it.
-    cli.failure = Some(serde_json::json!({
+    let mut failure = serde_json::json!({
         "step": name,
         "urn": step,
         "class": class.to_string(),
@@ -1727,29 +1756,24 @@ pub fn explain(registry: &FabricRegistry, strand: &StrandPlan, error: &Execution
         "message": error.failure_reason(),
         "arg_urn": error.failure_arg_urn(),
         "hint": error.failure_hint(),
-    }));
-    if let (Some(failure), Some(registry)) = (cli.failure.as_mut(), super::ctx::registry_record(error)) {
+    });
+    if let Some(registry) = super::ctx::registry_record(error) {
         failure["registry"] = registry;
     }
+    cli = cli.with_failure(failure);
     if let Some(arg) = error.failure_arg_urn() {
-        cli = cli.context(format!("about its argument {}", unnamed.name(names::media_urn(registry, arg), arg)));
+        cli = cli.with_context(format!("about its argument {}", unnamed.name(names::media_urn(registry, arg), arg)));
         if verbose {
-            cli = cli.context(format!("argument: {arg}"));
+            cli = cli.with_context(format!("argument: {arg}"));
         }
     }
     if verbose {
         if let Some(urn) = &step {
-            cli = cli.context(format!("step: {urn}"));
+            cli = cli.with_context(format!("step: {urn}"));
         }
         if let Some(code) = error.failure_code() {
-            cli = cli.context(format!("code: {code} ({class})"));
+            cli = cli.with_context(format!("code: {code} ({class})"));
         }
-    }
-    // The failure's own next step, when its emit source said one — a peer's
-    // refusal its step forwarded names the command that installs what is
-    // missing — and otherwise the one its code points to.
-    if let Some(hint) = error.failure_hint().map(str::to_string).or(said.hint) {
-        cli = cli.hint(hint);
     }
     unnamed.said_in(cli)
 }
@@ -1802,7 +1826,7 @@ mod tests {
             .and_then(|arg| arg.get_help())
             .expect("--selector has a help text")
             .to_string();
-        let hint = selector_bytes(Some("{not a selector")).err().and_then(|e| e.hint).expect("a refused selector has a hint");
+        let hint = selector_bytes(Some("{not a selector")).err().and_then(|e| e.hint().map(str::to_string)).expect("a refused selector has a hint");
         for shown in [help, f::refusal::says(f::Refusal::SelectorUnread), hint] {
             let example = shown.split('\'').nth(1).unwrap_or_else(|| panic!("no quoted example in: {shown}"));
             let selector = capdag::bifaci::live_feed::LiveFeedSelector::parse(example.as_bytes())
@@ -1868,13 +1892,13 @@ mod tests {
         };
 
         let hinted = explain(&registry, &strand, &failure(Some("capdag cartridge install ggufcartridge")), false);
-        assert_eq!(hinted.hint.as_deref(), Some("capdag cartridge install ggufcartridge"));
+        assert_eq!(hinted.hint(), Some("capdag cartridge install ggufcartridge"));
         let shown = hinted.render(&super::super::term::Style::plain());
         assert!(shown.ends_with("\nhint: capdag cartridge install ggufcartridge\n"), "{shown}");
         assert!(shown.contains("ggufcartridge provides the inference cap"), "{shown}");
 
         let plain = explain(&registry, &strand, &failure(None), false);
-        let hint = plain.hint.expect("CARTRIDGE_INSTALL_FAILED points somewhere");
+        let hint = plain.hint().expect("CARTRIDGE_INSTALL_FAILED points somewhere");
         assert!(hint.starts_with("check the connection, then see which cartridge it is and install it: "), "{hint}");
     }
 

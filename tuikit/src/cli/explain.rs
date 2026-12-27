@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::ctx::Ctx;
-use super::error::{CliError, CliResult, Exit};
+use super::error::{working_directory_unreadable, CliError, CliResult, Exit, Unhinted};
 use super::formal::{self as f, index, nat};
 use super::inspect::Inspection;
 use super::line::{Extras, MachineEntry, MachineFacts, PlanningFlags, Resolved, RunState, Tables, World};
@@ -43,7 +43,7 @@ pub fn showing_error(world: &World<'_>, m: &f::Written, verdict: &f::CliVerdict)
     match verdict {
         f::CliVerdict::Is { v: f::Verdict::Unresolved } => match world.machine(base) {
             Some(MachineFacts::Unresolved(error)) => super::say::with_exit(error.clone(), verdict),
-            _ => super::say::with_exit(CliError::failed("the machine does not resolve"), verdict),
+            _ => super::say::with_exit(CliError::failed("the machine does not resolve").ours(), verdict),
         },
         f::CliVerdict::Refused { r: f::CliRefusal::Line { r: f::Refusal::NoSuchMachine } } => super::say::with_exit(
             CliError::usage(format!(
@@ -65,8 +65,8 @@ pub fn showing_error(world: &World<'_>, m: &f::Written, verdict: &f::CliVerdict)
             ),
             verdict,
         ),
-        other => super::ends(other)
-            .unwrap_or_else(|| CliError::failed("a machine was shown, and said to have failed").hint("report it")),
+        other => super::ends(world.ctx, other)
+            .unwrap_or_else(|| CliError::failed("a machine was shown, and said to have failed").ours()),
     }
 }
 
@@ -110,9 +110,11 @@ pub async fn explain(ctx: &Ctx, world: &mut World<'_>, state: &RunState, plannin
 }
 
 /// Why a machine does not resolve: a name the fabric does not define (which a
-/// dev cartridge may), or anything else.
+/// dev cartridge may), a text that does not read as a machine, or anything
+/// else. What to do about the first two is known where the machine was given.
 pub enum Unresolved {
-    UndefinedAlias { alias: String, error: CliError },
+    UndefinedAlias { alias: String, error: Unhinted },
+    Unreadable(Unhinted),
     Other(CliError),
 }
 
@@ -126,11 +128,11 @@ pub async fn resolve_notation(
 ) -> Result<ResolvedNotation, Unresolved> {
     let shown = path.map(|p| p.display().to_string()).unwrap_or_else(|| "the machine".to_string());
     let working = std::env::current_dir().map_err(|e| {
-        Unresolved::Other(CliError::failed("the working directory could not be read").context(e.to_string()))
+        Unresolved::Other(working_directory_unreadable(&e))
     })?;
     let id = match path {
         Some(path) => Some(capdag::FileMachineSource::id_of(path).map_err(|e| {
-            Unresolved::Other(CliError::failed(format!("the machine file '{shown}' could not be read")).context(e.to_string()))
+            Unresolved::Other(super::error::machine_path_unusable(path, e))
         })?),
         None => None,
     };
@@ -143,7 +145,7 @@ pub async fn resolve_notation(
         return Err(not_a_machine(&shown, &error));
     }
     ResolvedNotation::resolve_from(notation, registry.clone(), &machines, id.as_deref()).await.map_err(|e| {
-        Unresolved::Other(CliError::failed(format!("{shown} is not a machine that can run")).context(e.to_string()))
+        Unresolved::Other(unrunnable(&shown, e))
     })
 }
 
@@ -157,10 +159,19 @@ fn not_a_machine(shown: &str, error: &capdag::machine::MachineParseError) -> Unr
         MachineParseError::Syntax(MachineSyntaxError::UndefinedAlias { alias }) => {
             Unresolved::UndefinedAlias { alias: alias.clone(), error: failed }
         }
-        _ => Unresolved::Other(failed.hint(
-            "`capdag run <machine> --explain` on a machine that works shows the form; the notation is in the CapDAG docs, §Machine notation",
-        )),
+        _ => Unresolved::Unreadable(failed),
     }
+}
+
+/// What a text that does not read as a machine is answered with.
+pub const NOTATION_HINT: &str =
+    "`capdag run <machine> --explain` on a machine that works shows the form; the notation is in the CapDAG docs, §Machine notation";
+
+/// A machine that reads as one, and whose steps do not fit together.
+pub fn unrunnable(shown: &str, error: impl std::fmt::Display) -> CliError {
+    CliError::failed(format!("{shown} is not a machine that can run"))
+        .context(error.to_string())
+        .hint("see what a step takes and gives, by the name the machine gives it: capdag info <step>")
 }
 
 /// A machine, shown: its inputs, its steps in alias form, its outputs, and
@@ -168,7 +179,7 @@ fn not_a_machine(shown: &str, error: &capdag::machine::MachineParseError) -> Unr
 pub fn show(ctx: &Ctx, registry: &Arc<FabricRegistry>, entry: &MachineEntry, resolved: &Resolved) -> CliResult<()> {
     let shown = entry.shown();
     let aliased = names::machine(registry, resolved.resolution.machine())
-        .map_err(|e| CliError::failed(format!("{shown} could not be written in alias form")).context(e))?;
+        .map_err(|e| CliError::failed(format!("{shown} could not be written in alias form")).context(e).ours())?;
     let option_names: Vec<String> = (0..resolved.options.len()).map(|j| resolved.flag_name(j)).collect();
     let input_media = resolved.inputs.iter().map(|i| names::media(registry, &i.media_urn)).collect::<CliResult<Vec<_>>>()?;
     let output_media = resolved.outputs.iter().map(|o| names::media(registry, &o.media_urn)).collect::<CliResult<Vec<_>>>()?;

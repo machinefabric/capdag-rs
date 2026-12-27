@@ -26,7 +26,7 @@ pub async fn line_verdict_error(
             }
         }
         f::CliVerdict::Refused { r: f::CliRefusal::Line { r } } => line_refusal(world, state, r),
-        f::CliVerdict::Refused { r } => cli_refusal_with_fix(ctx, r),
+        f::CliVerdict::Refused { r } => cli_refusal(&ctx.argv, r),
         f::CliVerdict::Is { v } => match v {
             f::Verdict::Unresolved => unresolved(world, state, positionals),
             f::Verdict::OutputUnwritable => {
@@ -39,7 +39,7 @@ pub async fn line_verdict_error(
             f::Verdict::Nothing { s } => nothing(world, state, positionals, s),
             f::Verdict::Declined => ask::declined(),
             other => CliError::failed(format!("a line came to {other:?}, which ends nothing"))
-                .hint("report it: only a verdict that ends the command is said as one"),
+                .ours(),
         },
     };
     with_exit(error, verdict)
@@ -57,28 +57,151 @@ pub fn with_exit(mut error: CliError, verdict: &f::CliVerdict) -> CliError {
     error
 }
 
-/// A refusal of the whole command: the model's sentence.
-pub fn cli_refusal(refusal: &f::CliRefusal) -> CliError {
-    CliError::usage(f::says(refusal))
+/// A refusal of the whole command: the model's sentence, and what to do about
+/// it. A command that knows more of what was meant says that instead.
+pub fn cli_refusal(argv: &[String], refusal: &f::CliRefusal) -> CliError {
+    CliError::usage(f::says(refusal)).hint(next_step(argv, refusal))
 }
 
 /// The flags that shape a planned machine, each with its value.
 const PLANNING_FLAGS: &[&str] = &["--converge", "--where", "--mechanism", "--rank", "--depth", "--max-paths"];
 
-/// A refusal of a `run` line's flags, with the line that does what was meant.
-fn cli_refusal_with_fix(ctx: &Ctx, refusal: &f::CliRefusal) -> CliError {
-    let error = cli_refusal(refusal);
-    let typed = super::Retyped::of(&ctx.argv);
+/// What to do about a refusal, from the line alone: every refusal has its
+/// next step here.
+pub fn next_step(argv: &[String], refusal: &f::CliRefusal) -> String {
+    // What a person fills in is shown as it is, not quoted as a word is.
+    const BLANKS: [&str; 7] =
+        ["<file>.machine", "<machine>", "<file>", "<files>", "<inputs>", "<type>", "<words>"];
+    BLANKS.iter().fold(quoted_next_step(argv, refusal), |step, blank| step.replace(&format!("'{blank}'"), blank))
+}
+
+fn quoted_next_step(argv: &[String], refusal: &f::CliRefusal) -> String {
+    let typed = super::Retyped::of(argv);
+    let offer = |words: &[&str]| super::Retyped::anew(argv).adding(words).line();
     match refusal {
+        f::CliRefusal::Unreadable | f::CliRefusal::NoSuchCommand => {
+            format!("see every command with: {}", offer(&["help"]))
+        }
+        f::CliRefusal::TwoFabrics => "give --fabric once".to_string(),
+        f::CliRefusal::Offline => format!("connect, then: {}", typed.without_switch("--offline").line()),
+        f::CliRefusal::FabricNotCached => {
+            format!("run it once while connected, which caches the fabric: {}", typed.without_switch("--offline").line())
+        }
         f::CliRefusal::PlanningWithMachine => {
             let line = PLANNING_FLAGS.iter().fold(typed, |line, flag| line.without(flag)).line();
-            error.hint(format!("the machine is run as written: {line}"))
+            format!("the machine is run as written: {line}")
         }
+        f::CliRefusal::ExplainWithoutMachine => format!("give the machine first: {}", typed.first("<file>.machine").line()),
         f::CliRefusal::ExplainWithLine | f::CliRefusal::ExplainOfInputs => {
             let line = typed.without_switch("--explain").adding(&["--dry-run"]).line();
-            error.hint(format!("see how it comes out, running nothing: {line}"))
+            format!("see how it comes out, running nothing: {line}")
         }
-        _ => error,
+        f::CliRefusal::NoSuchType { .. } | f::CliRefusal::NoSuchName { .. } | f::CliRefusal::UnknownWord => {
+            format!("see every capability with: {}", offer(&["caps"]))
+        }
+        f::CliRefusal::WidthWithoutText => format!("leave --width out: {}", typed.without("--width").line()),
+        f::CliRefusal::DrawingWithJson => {
+            format!("the machine as records: {}", typed.without("--format").without("--width").line())
+        }
+        f::CliRefusal::ViewInputsWithoutTerminal | f::CliRefusal::AskingOff | f::CliRefusal::NeedsTerminal => {
+            "run it in a terminal, without --no-input or --json".to_string()
+        }
+        f::CliRefusal::EditInline => {
+            format!("write it to a .machine file, then: {}", offer(&["edit", "<file>.machine"]))
+        }
+        f::CliRefusal::NoSuchDirectory => "check the path: give a folder that is there".to_string(),
+        f::CliRefusal::NoSuchRoot => "give --root the folder that holds the staged cartridges".to_string(),
+        f::CliRefusal::NoDirectoryToMake => {
+            format!("end the path in the new folder's name: {}", offer(&["dev", "new", "<path>/<name>"]))
+        }
+        f::CliRefusal::NotInstalled { .. } | f::CliRefusal::NotInstalledFrom => {
+            format!("see what is installed, and from where: {}", offer(&["cartridge", "list"]))
+        }
+        f::CliRefusal::NotAModelSpec { .. } => {
+            format!("find a model, with its spec: {}", offer(&["model", "search", "<words>"]))
+        }
+        f::CliRefusal::NotOnMachine { .. } => {
+            format!("see the models on this machine: {}", offer(&["model", "list"]))
+        }
+        f::CliRefusal::NoSuchSetting | f::CliRefusal::SeveralSettings | f::CliRefusal::NotASettingValue => {
+            format!("see every setting, and its media type: {}", offer(&["setting", "list"]))
+        }
+        f::CliRefusal::MachineFileIsNoCommand | f::CliRefusal::InlineMachineIsNoCommand => {
+            format!("run it: {}", offer(&["run", "<machine>"]))
+        }
+        f::CliRefusal::BracketlessIsNoCommand => {
+            format!("write it in brackets: {}", offer(&["run", "[<machine>]"]))
+        }
+        f::CliRefusal::FileIsNoCommand => format!("see what it can become: {}", offer(&["run", "<file>", "--dry-run"])),
+        f::CliRefusal::NearCommand | f::CliRefusal::NearCapability => {
+            format!("see every command with: {}; every capability with: {}", offer(&["help"]), offer(&["caps"]))
+        }
+        f::CliRefusal::CapabilityIsNoCommand => {
+            format!("run it as a machine of one step: {}", offer(&["run", "[in -> <capability> -> out]", "<input>"]))
+        }
+        f::CliRefusal::Line { r } => line_next_step(argv, r),
+    }
+}
+
+/// What to do about a refusal of what a `run` line gives, from the line
+/// alone.
+fn line_next_step(argv: &[String], refusal: &f::Refusal) -> String {
+    let typed = super::Retyped::of(argv);
+    let offer = |words: &[&str]| super::Retyped::anew(argv).adding(words).line();
+    let inputs_named = || format!("see the machine's inputs by name: {}", offer(&["run", "<machine>", "--explain"]));
+    match refusal {
+        f::Refusal::NothingToRun => format!(
+            "see what a file can become: {}; or run a machine: {}",
+            offer(&["run", "<file>", "--dry-run"]),
+            offer(&["run", "<file>.machine", "<inputs>"])
+        ),
+        f::Refusal::ToWithMachine => format!("the machine says what it makes: {}", typed.without("--to").line()),
+        f::Refusal::FromWithMachine => format!("the machine's input says what - is: {}", typed.without("--from").line()),
+        f::Refusal::FromWithoutStdin => {
+            format!("pipe the data in, and read it as -: <command> | {}", typed.first("-").line())
+        }
+        f::Refusal::StdinTwice => {
+            "give - to one input, and the others a file: --input <name>=@<file>".to_string()
+        }
+        f::Refusal::NamedWithoutMachine => format!(
+            "give the machine first: {}; or, with no machine, give the files by position: {}",
+            typed.first("<file>.machine").line(),
+            offer(&["run", "<files>", "--to", "<type>"])
+        ),
+        f::Refusal::ArgWithoutMachine => format!(
+            "write the planned machine to a file, then give it first: {} > <file>.machine",
+            typed.without("--arg").adding(&["--dry-run"]).line()
+        ),
+        f::Refusal::LiveByPosition | f::Refusal::LiveFor { .. } => {
+            format!("name the input it goes to: --live <input>=<urn>; {}", inputs_named())
+        }
+        f::Refusal::LiveShared => {
+            "give that input the live source alone: leave out the --input or --live beside it".to_string()
+        }
+        f::Refusal::SelectorWithoutLive => format!("leave it out: {}", typed.without("--selector").line()),
+        f::Refusal::SelectorAmbiguous => {
+            format!("run each live source on its own, or leave --selector out: {}", typed.without("--selector").line())
+        }
+        f::Refusal::SelectorUnread => "for example: --selector '{\"stop\":{\"duration_ms\":5000}}'".to_string(),
+        f::Refusal::NoSuchType { .. } => format!("see the types capabilities take and give: {}", offer(&["caps"])),
+        f::Refusal::FromNoSource => super::line::NO_SOURCE_HINT.to_string(),
+        f::Refusal::OutputIsFile => "give -o a folder: the results are written in it".to_string(),
+        f::Refusal::NoSuchInput { .. } | f::Refusal::NoSuchOption { .. } => inputs_named(),
+        f::Refusal::OptionShared { .. } => "say which step's it is: --arg <step>.<option>=<value>".to_string(),
+        f::Refusal::NoSuchFile { .. } => "check the path; inputs are files, directories or globs".to_string(),
+        f::Refusal::NoSuchLive { .. } => "`capdag info <type>` shows a media type".to_string(),
+        f::Refusal::NoSuchMachine | f::Refusal::NearMachine => super::explain::NO_SUCH_MACHINE_HINT.to_string(),
+        f::Refusal::StdinUnread => format!("read it as -: {}", typed.first("-").line()),
+        f::Refusal::FromForFile => {
+            format!("leave --from out, and the file's type is detected: {}", typed.without("--from").line())
+        }
+        f::Refusal::UnquotedMachine { .. } | f::Refusal::Bracketless { .. } | f::Refusal::BracketlessMachine => {
+            "write the machine in brackets and quotes: capdag run '[<input> -> <step> -> <output>]' <inputs>".to_string()
+        }
+        f::Refusal::MachineInFile { .. } => "give the file a name that ends in .machine, then run that".to_string(),
+        f::Refusal::Offline => {
+            format!("connect, and its cartridge is downloaded: {}", typed.without_switch("--offline").line())
+        }
     }
 }
 
@@ -98,7 +221,7 @@ fn unresolved(world: &World<'_>, state: &RunState, positionals: &[f::Positional]
             error.exit = Exit::Failed;
             error
         }
-        _ => CliError::failed("the machine does not resolve").hint("see what is wrong with it: capdag run <machine> --explain"),
+        _ => CliError::failed("the machine does not resolve").ours(),
     }
 }
 
@@ -141,7 +264,7 @@ async fn missing_file(world: &World<'_>, p: usize, cues: &[f::FileCue]) -> Resul
                 let cap = world.registry.get_cap(&word).await.map_err(super::ctx::registry_failure)?;
                 let alias = names::cap(&world.registry, &cap)?;
                 let machine = names::one_step_machine(&world.registry, &cap).map_err(|e| {
-                    CliError::failed(format!("the machine of {alias}'s one step could not be written")).context(e)
+                    CliError::failed(format!("the machine of {alias}'s one step could not be written")).context(e).ours()
                 })?;
                 error = error.context(format!("{alias} is a capability; a capability runs as a machine of one step"));
                 fixes.push(format!("run it as one: {}", typed.clone().removing(&word).first(&machine).line()));
@@ -201,7 +324,7 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
             let named = world.from_type().expect("a --from that names no source names a type");
             let error = CliError::usage(super::line::from_no_source(&from, named)).hint(super::line::NO_SOURCE_HINT);
             match named {
-                super::line::FromType::Type(media) => error.context(capdag::capture::withheld_content(media).unwrap_or_default()),
+                super::line::FromType::Type(media) => error.with_context(capdag::capture::withheld_content(media).unwrap_or_default()),
                 _ => error,
             }
         }
@@ -213,7 +336,7 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
         }
         f::Refusal::NearMachine => match m {
             Some(m) => near_machine(world, m),
-            None => CliError::failed("a machine file was said to be close to another, and the line names none").hint("report it"),
+            None => CliError::failed("a machine file was said to be close to another, and the line names none").ours(),
         },
         f::Refusal::StdinUnread => {
             CliError::usage(says).hint(format!("read it as -: {}", super::Retyped::of(&world.ctx.argv).first("-").line()))
@@ -229,7 +352,7 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
                     super::Retyped::of(&world.ctx.argv).replacing(&file, "-").line(),
                     super::shell_word(&file)
                 )),
-            None => CliError::failed("--from was said to be meant for a file, and the line gives none").hint("report it"),
+            None => CliError::failed("--from was said to be meant for a file, and the line gives none").ours(),
         },
         f::Refusal::UnquotedMachine { p } => {
             let word = world.tables.files[index(p)].path.display().to_string();
@@ -261,16 +384,21 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
             let mut error = CliError::usage(format!("{urn}: {says}"));
             let typos = if *near { world.live_near.get(index(r)).cloned().unwrap_or_default() } else { Vec::new() };
             if typos.is_empty() {
-                error = error.hint("`capdag info <type>` shows a media type");
+                if world.live_known.is_empty() {
+                    error.context("the fabric defines no live source").hint("give the run a file instead")
+                } else {
+                    error = error.context(format!("the live sources are: {}", world.live_known.join(", ")));
+                    let line = rename_live(super::Retyped::of(&world.ctx.argv), &urn, &world.live_known[0]).line();
+                    error.hint(format!("give one of them, for example: {line}"))
+                }
             } else {
                 let typed = super::Retyped::of(&world.ctx.argv);
                 let fixes: Vec<String> = typos
                     .iter()
                     .map(|near| format!("did you mean {near}: {}", rename_live(typed.clone(), &urn, near).line()))
                     .collect();
-                error = error.hint(fixes.join("; or "));
+                error.hint(fixes.join("; or "))
             }
-            error
         }
         f::Refusal::LiveFor { r, inputs } => {
             let urn = world.tables.lives[index(r)].clone();
@@ -322,15 +450,26 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
                 error = error.context(format!("its inputs: {}", inputs_said(world, m, &unnamed)));
             }
             let meant = names_meant(cues, &name, &known);
-            if !meant.is_empty() {
+            if meant.is_empty() {
+                let machine = m.map(|m| world.tables.machines[m].argument()).unwrap_or_default();
+                error.hint(match known.is_empty() {
+                    true => format!(
+                        "the machine takes no input: {}",
+                        super::Retyped::of(&world.ctx.argv).without("--input").without("--live").line()
+                    ),
+                    false => format!(
+                        "use one of its names; see each: {}",
+                        super::offer(world.ctx, &["run", &machine, "--explain"])
+                    ),
+                })
+            } else {
                 let typed = super::Retyped::of(&world.ctx.argv);
                 let fixes: Vec<String> = meant
                     .iter()
                     .map(|(why, input)| format!("{why} {input}: {}", typed.clone().renaming(&["--input", "--live"], &name, input).line()))
                     .collect();
-                error = error.hint(fixes.join("; or "));
+                error.hint(fixes.join("; or "))
             }
-            error
         }
         f::Refusal::NoSuchOption { j, cues } => {
             let resolved = m.and_then(|m| world.machine(m)).and_then(MachineFacts::resolved);
@@ -355,18 +494,23 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
             }
         }
         f::Refusal::OptionShared { j } => {
-            let mut error = CliError::usage(says);
-            if let Some(resolved) = m.and_then(|m| world.machine(m)).and_then(MachineFacts::resolved) {
-                let name = &resolved.options[index(j)].name;
-                let steps: Vec<String> = resolved
-                    .options
-                    .iter()
-                    .filter(|o| &o.name == name)
-                    .map(|o| format!("--arg {}.{}=…", o.step, o.name))
-                    .collect();
-                error = error.context(format!("'{name}' is an option of: {}", steps.join(", ")));
+            let error = CliError::usage(says);
+            match m.and_then(|m| world.machine(m)).and_then(MachineFacts::resolved) {
+                Some(resolved) => {
+                    let name = &resolved.options[index(j)].name;
+                    let steps: Vec<&str> =
+                        resolved.options.iter().filter(|o| &o.name == name).map(|o| o.step.as_str()).collect();
+                    let typed = super::Retyped::of(&world.ctx.argv);
+                    let fixes: Vec<String> = steps
+                        .iter()
+                        .map(|step| {
+                            format!("{step}'s: {}", typed.clone().renaming(&["--arg"], name, &format!("{step}.{name}")).line())
+                        })
+                        .collect();
+                    error.context(format!("'{name}' is an option of: {}", steps.join(", "))).hint(fixes.join("; or "))
+                }
+                None => error.hint(next_step(&world.ctx.argv, &f::CliRefusal::Line { r: refusal.clone() })),
             }
-            error
         }
         f::Refusal::Offline => {
             let mut error = CliError::usage(says);
@@ -375,12 +519,19 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
                     error = error.context(format!("{} is provided by no cartridge here", unnamed.name(names::cap_urn(&world.registry, &cap.to_string()), &cap.to_string())));
                 }
             }
-            error.hint("drop --offline: the registry is then asked for the cartridge that provides it")
+            error.hint(next_step(&world.ctx.argv, &f::CliRefusal::Line { r: refusal.clone() }))
         }
-        f::Refusal::NothingToRun => {
-            CliError::usage(says).hint("capdag run <machine> [inputs], or capdag run <inputs> --to <type>")
-        }
-        _ => CliError::usage(says),
+        f::Refusal::NothingToRun
+        | f::Refusal::FromWithoutStdin
+        | f::Refusal::StdinTwice
+        | f::Refusal::NamedWithoutMachine
+        | f::Refusal::ArgWithoutMachine
+        | f::Refusal::LiveByPosition
+        | f::Refusal::LiveShared
+        | f::Refusal::SelectorWithoutLive
+        | f::Refusal::SelectorAmbiguous
+        | f::Refusal::SelectorUnread
+        | f::Refusal::NoSuchFile { .. } => CliError::usage(says).hint(next_step(&world.ctx.argv, &f::CliRefusal::Line { r: refusal.clone() })),
     };
     unnamed.said_in(error)
 }
@@ -394,7 +545,7 @@ pub fn bracketless(ctx: &Ctx, name: &str, says: &str) -> CliError {
         .context("a machine on the command line is written in brackets; without them it is a file's name");
     let Some(line) = super::with_brackets(&ctx.argv, name) else {
         return CliError::failed(format!("{name} reads as a machine written without its brackets, and is not on the line"))
-            .hint("report it: the name refused is one the line gave");
+            .ours();
     };
     if super::command_name(&ctx.argv).as_deref() == Some("edit") {
         let view = super::offer(ctx, &["view", &format!("[{name}]")]);
@@ -524,7 +675,7 @@ async fn named(ctx: &Ctx, world: &mut World<'_>, state: &RunState, positionals: 
         }
         f::Stage::Target => {
             let Some(plan) = world.plan(positionals).cloned() else {
-                return CliError::failed("the choices were named before the line was planned").hint("report it");
+                return CliError::failed("the choices were named before the line was planned").ours();
             };
             match ways::forms_unsettled(ctx, world, &plan, &same_inputs(world, positionals)).await {
                 Ok(error) => error,
@@ -533,7 +684,7 @@ async fn named(ctx: &Ctx, world: &mut World<'_>, state: &RunState, positionals: 
         }
         f::Stage::Machine => {
             let Some(plan) = world.plan(positionals).cloned() else {
-                return CliError::failed("the choices were named before the line was planned").hint("report it");
+                return CliError::failed("the choices were named before the line was planned").ours();
             };
             for excluded in &plan.excluded {
                 super::dry_run::say_excluded(ctx, excluded);
@@ -565,11 +716,14 @@ async fn named(ctx: &Ctx, world: &mut World<'_>, state: &RunState, positionals: 
                 let reads_stdin = state.line.inputs.0.contains(&f::Positional::Stdin)
                     || state.line.named.0.iter().any(|(_, value)| *value == f::Value::Stdin);
                 if world.stdin_piped && !reads_stdin {
-                    let given = error.hint.clone().unwrap_or_default();
-                    error.context("stdin is piped, and nothing on the line reads it").context(given).hint(format!(
-                        "give it stdin: {}",
-                        super::Retyped::of(&world.ctx.argv).adding(&["--input", &format!("{}=-", input.name)]).line()
-                    ))
+                    let given = error.hint().unwrap_or_default().to_string();
+                    CliError::usage(error.problem())
+                        .context("stdin is piped, and nothing on the line reads it")
+                        .context(given)
+                        .hint(format!(
+                            "give it stdin: {}",
+                            super::Retyped::of(&world.ctx.argv).adding(&["--input", &format!("{}=-", input.name)]).line()
+                        ))
                 } else {
                     error
                 }
@@ -616,15 +770,15 @@ async fn named(ctx: &Ctx, world: &mut World<'_>, state: &RunState, positionals: 
                         &choices,
                     )
                 }
-                None => CliError::failed("a cartridge was to be chosen and none was known").hint("report it"),
+                None => CliError::failed("a cartridge was to be chosen and none was known").ours(),
             },
             Err(error) => error,
         },
         f::Stage::Capability | f::Stage::Model | f::Stage::Copy => {
-            CliError::failed("a line named a choice of another command").hint("report it")
+            CliError::failed("a line named a choice of another command").ours()
         }
         f::Stage::Live { .. } => CliError::failed("a live source its input does not take was named as a choice")
-            .hint("report it: a live source that does not fit has no way, and nothing to choose"),
+            .ours(),
     };
     unnamed.said_in(error)
 }
@@ -643,7 +797,7 @@ async fn extra(world: &mut World<'_>, state: &RunState, positionals: &[f::Positi
         }
         f::Stage::Stdin => CliError::usage("- has nowhere to go: every input it could go to is given something")
             .hint("give it by name: --input <name>=-, or leave it out"),
-        other => CliError::usage(format!("what the line gives at {other:?} has nowhere to go")),
+        other => CliError::usage(format!("what the line gives at {other:?} has nowhere to go")).ours(),
     };
     unnamed.said_in(error)
 }
@@ -684,7 +838,8 @@ fn nothing(world: &World<'_>, state: &RunState, positionals: &[f::Positional], s
                     }
                 }
             }
-            error.hint("see what the inputs can become: capdag run <inputs> --dry-run")
+            let line = super::Retyped::of(&world.ctx.argv).without("--to").without_switch("--dry-run").adding(&["--dry-run"]);
+            error.hint(format!("see what can be made of it: {}", line.line()))
         }
         f::Stage::Path { p } => {
             let file = &world.tables.files[index(p)].path;
@@ -705,7 +860,7 @@ fn nothing(world: &World<'_>, state: &RunState, positionals: &[f::Positional], s
                     error = CliError::failed(format!("{} of step {} has no value it can take", option.name, option.step));
                 }
             }
-            error.hint("report it: its type lists no values")
+            error.ours()
         }
         f::Stage::Live { r } => {
             let r = index(r);
@@ -744,7 +899,7 @@ fn nothing(world: &World<'_>, state: &RunState, positionals: &[f::Positional], s
             }
             error.hint("`capdag dev install <project>` installs a cartridge you build; --dev-bin runs one")
         }
-        other => CliError::failed(format!("there is no way at {other:?}")),
+        other => CliError::failed(format!("there is no way at {other:?}")).ours(),
     };
     unnamed.said_in(error)
 }
@@ -810,5 +965,66 @@ mod tests {
             vec![("did you mean", "max-token".to_string()), ("did you mean", "max-tokens".to_string())]
         );
         assert!(names_meant(&[], "seed", &two).is_empty());
+    }
+
+    /// What a person who typed `line` and is refused so reads.
+    fn refused(line: &str, refusal: f::CliRefusal) -> String {
+        let argv: Vec<String> = line.split(' ').map(str::to_string).collect();
+        cli_refusal(&argv, &refusal).render(&super::super::term::Style::plain())
+    }
+
+    // TEST20252: `capdag run` with nothing after it says what it can be given,
+    // each with its line, the parts to fill in unquoted.
+    #[test]
+    fn test20252_a_run_of_nothing_says_what_to_give_it() {
+        assert_eq!(
+            refused("capdag run", f::CliRefusal::Line { r: f::Refusal::NothingToRun }),
+            "error: nothing to run: give a machine, or the inputs to plan one from\n\
+             hint: see what a file can become: capdag run <file> --dry-run; or run a machine: capdag run <file>.machine <inputs>\n"
+        );
+    }
+
+    // TEST20253: the first command run offline, before the fabric was ever
+    // cached, gives the same line to run once while connected.
+    #[test]
+    fn test20253_offline_before_the_fabric_is_cached_says_to_run_it_once_connected() {
+        assert_eq!(
+            refused("capdag --offline caps pdf", f::CliRefusal::FabricNotCached),
+            "error: the fabric is not cached on this machine, and --offline was given: run once without it\n\
+             hint: run it once while connected, which caches the fabric: capdag caps pdf\n"
+        );
+    }
+
+    // TEST20254: a run that needs a cartridge that is not here, offline, gives
+    // the line that downloads it.
+    #[test]
+    fn test20254_a_missing_cartridge_offline_gives_the_line_that_downloads_it() {
+        assert_eq!(
+            refused("capdag --offline run pages.machine report.pdf", f::CliRefusal::Line { r: f::Refusal::Offline }),
+            "error: the run needs a cartridge that is not on this machine, and --offline was given\n\
+             hint: connect, and its cartridge is downloaded: capdag run pages.machine report.pdf\n"
+        );
+    }
+
+    // TEST20255: --from with no - gives the line that reads what is piped.
+    #[test]
+    fn test20255_from_without_stdin_gives_the_line_that_reads_it() {
+        assert_eq!(
+            refused("capdag run --from txt --to json", f::CliRefusal::Line { r: f::Refusal::FromWithoutStdin }),
+            "error: --from says what - holds, and no - was given\n\
+             hint: pipe the data in, and read it as -: <command> | capdag run - --from txt --to json\n"
+        );
+    }
+
+    // TEST20256: --input with no machine says where the machine goes, and how
+    // files are given without one.
+    #[test]
+    fn test20256_a_named_input_with_no_machine_says_where_the_machine_goes() {
+        assert_eq!(
+            refused("capdag run --input doc=@a.pdf", f::CliRefusal::Line { r: f::Refusal::NamedWithoutMachine }),
+            "error: --input and --live name a machine's inputs, and no machine was given\n\
+             hint: give the machine first: capdag run <file>.machine --input doc=@a.pdf; or, with no machine, give the \
+             files by position: capdag run <files> --to <type>\n"
+        );
     }
 }

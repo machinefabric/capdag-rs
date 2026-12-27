@@ -66,7 +66,7 @@ pub async fn report(
         }
         f::CliVerdict::Is { v: f::Verdict::Names { .. } } => open(ctx, world, state, positionals, &verdict).await,
         other => Err(CliError::failed(format!("a dry run came to answers, and the run it stands for to {other:?}"))
-            .hint("report it: a dry run answers where the run runs, names a choice or asks for a cartridge")),
+            .ours()),
     }
 }
 
@@ -95,13 +95,13 @@ fn say_machine(ctx: &Ctx, world: &World<'_>, m: usize) -> CliResult<()> {
     let resolved = world
         .machine(m)
         .and_then(MachineFacts::resolved)
-        .ok_or_else(|| CliError::failed("the machine the line settled on is not known").hint("report it"))?;
+        .ok_or_else(|| CliError::failed("the machine the line settled on is not known").ours())?;
     let entry = &world.tables.machines[m];
     if ctx.term.json {
         return super::explain::show(ctx, &world.registry, entry, resolved);
     }
     let aliased = names::machine(&world.registry, resolved.resolution.machine())
-        .map_err(|e| CliError::failed(format!("{} could not be written in alias form", entry.shown())).context(e))?;
+        .map_err(|e| CliError::failed(format!("{} could not be written in alias form", entry.shown())).context(e).ours())?;
     outln!("{}", aliased.trim_end());
     Ok(())
 }
@@ -116,7 +116,7 @@ async fn say_provider(ctx: &Ctx, world: &mut World<'_>, state: &RunState, positi
     let (cap, providers) = world
         .needs(m)
         .and_then(|needs| needs.missing.iter().find(|(_, providers)| providers.len() > 1).cloned())
-        .ok_or_else(|| CliError::failed("a cartridge was to be chosen and none was known").hint("report it"))?;
+        .ok_or_else(|| CliError::failed("a cartridge was to be chosen and none was known").ours())?;
     let cap_name = names::cap_urn(&world.registry, &cap.to_string())?;
     if ctx.term.json {
         let choices: Vec<Choice> = providers
@@ -158,15 +158,15 @@ async fn open(
     let wanted = super::say::line_verdict_error(ctx, world, state, positionals, verdict).await;
     if ctx.term.json {
         emit_record(&serde_json::json!({
-            "type": "open", "what": wanted.problem, "context": wanted.context, "hint": wanted.hint,
+            "type": "open", "what": wanted.problem(), "context": wanted.context(), "hint": wanted.hint(),
         }));
     } else if ctx.term.verbosity >= 0 {
         let style = &ctx.term.style;
-        let mut said = format!("{} {}\n", style.hint("open:"), wanted.problem);
-        for line in &wanted.context {
+        let mut said = format!("{} {}\n", style.hint("open:"), wanted.problem());
+        for line in wanted.context() {
             said.push_str(&format!("  {line}\n"));
         }
-        if let Some(hint) = &wanted.hint {
+        if let Some(hint) = wanted.hint() {
             said.push_str(&format!("{} {hint}\n", style.hint("hint:")));
         }
         eprint!("{said}");

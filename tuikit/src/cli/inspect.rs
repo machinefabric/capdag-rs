@@ -112,6 +112,10 @@ impl<'a> Inspection<'a> {
                         let adapter = MediaUrn::from_string(&error.new_adapter_urn).map_err(|e| {
                             CliError::failed(format!("the cartridge '{id}' declares an adapter that is no media URN"))
                                 .context(e.to_string())
+                                .hint(format!(
+                                    "remove it, and install a later one: {}",
+                                    super::offer(self.ctx, &["cartridge", "remove", id])
+                                ))
                         })?;
                         refused.push(Refused { adapter, cartridge_id: id.clone(), reason: error.to_string() });
                     }
@@ -159,12 +163,7 @@ impl Inspectors {
             if failures.iter().any(|failure| {
                 self.still_starting.lock().expect("the still-starting lock is poisoned").contains(&failure.cartridge)
             }));
-        let failure = super::inputs::detection_failure(file, error);
-        if starting {
-            failure.hint("the machine may be busy: run the command again")
-        } else {
-            failure
-        }
+        super::inputs::detection_failure(file, error, starting)
     }
 }
 

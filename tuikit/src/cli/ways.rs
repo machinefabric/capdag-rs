@@ -260,7 +260,7 @@ pub async fn forms_unsettled(ctx: &Ctx, world: &World<'_>, plan: &PlanFacts, inp
     }
     Ok(match forms.first() {
         Some(first) => error.hint(format!("say which: {}{inputs} --to {}", super::offer(ctx, &["run"]), super::shell_word(&first.value))),
-        None => error,
+        None => error.ours(),
     })
 }
 
@@ -416,12 +416,11 @@ async fn find(
     made: &str,
     inputs: usize,
 ) -> CliResult<Found> {
-    let report = "report it: the planner and what the command reads of its machines disagree";
     let machine = capdag::machine::parse_machine_async(&candidate.notation, registry)
         .await
-        .map_err(|e| CliError::failed("a planned machine could not be read back").context(e.to_string()).hint(report))?;
+        .map_err(|e| CliError::failed("a planned machine could not be read back").context(e.to_string()).ours())?;
     let notation = names::machine(registry, &machine)
-        .map_err(|e| CliError::failed("a planned machine could not be written in alias form").context(e).hint(report))?;
+        .map_err(|e| CliError::failed("a planned machine could not be written in alias form").context(e).ours())?;
     let (mut steps, mut kinds) = (Vec::new(), Vec::new());
     let (mut model, mut merges) = (false, false);
     let mut downloads: Vec<(String, u64)> = Vec::new();
@@ -434,7 +433,7 @@ async fn find(
             // A cap that takes a model spec uses a model, default or not.
             model |= cap
                 .model_spec_arg()
-                .map_err(|e| CliError::failed("a planned machine could not be described").context(e.to_string()).hint(report))?
+                .map_err(|e| CliError::failed("a planned machine could not be described").context(e.to_string()).ours())?
                 .is_some();
             let number = table.number(&cap);
             steps.push(number);
@@ -650,7 +649,7 @@ pub fn ways_unsettled(ctx: &Ctx, plan: &PlanFacts, inputs: &str) -> CliError {
         Some(first) => {
             error.hint(format!("run the recommended one: {}{inputs}", super::offer(ctx, &["run", &first.on_one_line()])))
         }
-        None => error,
+        None => error.ours(),
     }
 }
 
