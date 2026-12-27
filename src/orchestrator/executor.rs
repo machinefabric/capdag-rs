@@ -393,6 +393,11 @@ pub enum ExecutionError {
         sources: Vec<(String, usize)>,
     },
 
+    /// A person stopped the run while `what` was still being downloaded: the
+    /// download was dropped, and what needed it did not run.
+    #[error("stopped while {what} was being downloaded")]
+    NotFetched { what: String },
+
     /// This step did not fail: it was stopped because another did. Carries
     /// the class of the failure it is the collateral of, and what failed.
     #[error("stopped as collateral: {detail}")]
@@ -427,6 +432,7 @@ impl ExecutionError {
             ExecutionError::CartridgeExecutionFailed { class, .. } => *class,
             ExecutionError::LiveInputFailed { class, .. } => *class,
             ExecutionError::Collateral { class, .. } => *class,
+            ExecutionError::NotFetched { .. } => AttributionClass::User,
             ExecutionError::ZipLengthMismatch { .. }
             | ExecutionError::AbstractCapNotNarrowed { .. } => AttributionClass::Input,
             ExecutionError::CartridgeNotFound { .. }
@@ -537,6 +543,15 @@ impl ExecutionError {
             ExecutionError::StreamContractViolation { cap_urn, .. } => Some(cap_urn),
             ExecutionError::OutputContractViolation { cap_urn, .. } => Some(cap_urn),
             _ => None,
+        }
+    }
+
+    /// Whether this is a download a stop dropped before its step ran.
+    pub fn is_not_fetched(&self) -> bool {
+        match self {
+            ExecutionError::StepFailed { source, .. } => source.is_not_fetched(),
+            ExecutionError::NotFetched { .. } => true,
+            _ => false,
         }
     }
 
@@ -947,6 +962,47 @@ pub struct CartridgeManager {
     /// Whether the registry's manifest kept on this machine is held: read and
     /// verified at `init` when the manager has no network.
     held: bool,
+    /// What the run this manager installs for has asked of its downloads.
+    downloads: Arc<Downloads>,
+}
+
+/// The downloads of a run, or of a command: ended together when a person stops
+/// it. What is being downloaded is not work that started, so a stop does not
+/// wait for it (15.2 §Runs stop): it is dropped at once, and leaves nothing.
+pub struct Downloads {
+    stopped: tokio::sync::watch::Sender<bool>,
+}
+
+impl Default for Downloads {
+    fn default() -> Self {
+        Self { stopped: tokio::sync::watch::channel(false).0 }
+    }
+}
+
+impl Downloads {
+    /// Drop what is being downloaded, and let nothing more be.
+    pub fn stop(&self) {
+        self.stopped.send_replace(true);
+    }
+
+    /// `download`, unless it is stopped first, or was before: it is then
+    /// dropped where it stands — waiting for an answer, part way through a
+    /// file, or between two — and `what` was not fetched. One that is done
+    /// when the stop comes stays done.
+    pub async fn unless_stopped<T>(
+        &self,
+        what: &str,
+        download: impl std::future::Future<Output = Result<T, ExecutionError>>,
+    ) -> Result<T, ExecutionError> {
+        let mut stopped = self.stopped.subscribe();
+        tokio::select! {
+            biased;
+            done = download => done,
+            () = async { let _ = stopped.wait_for(|stopped| *stopped).await; } => {
+                Err(ExecutionError::NotFetched { what: what.to_string() })
+            }
+        }
+    }
 }
 
 /// Whether a [`CartridgeManager`] asks its registry.
@@ -1073,7 +1129,14 @@ impl CartridgeManager {
                 .collect(),
             reach: Reach::Online,
             held: false,
+            downloads: Arc::default(),
         }
+    }
+
+    /// End this manager's downloads with those of `downloads`.
+    pub fn with_downloads(mut self, downloads: Arc<Downloads>) -> Self {
+        self.downloads = downloads;
+        self
     }
 
     /// The same manager, offline: it asks its registry nothing, and runs the
@@ -1704,7 +1767,7 @@ impl CartridgeManager {
             }
         }
 
-        self.download_cartridge(cartridge_id).await
+        self.downloads.unless_stopped(cartridge_id, self.download_cartridge(cartridge_id)).await
     }
 
     /// The installed version of cartridge `cartridge_id`, with no network:

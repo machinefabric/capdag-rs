@@ -41,7 +41,7 @@ use crate::cap::registry::FabricRegistry;
 use crate::cartridge_discovery::{serving_order, CartridgeSource};
 use crate::orchestrator::execute_plan::{EngineRuntime, MapFailurePolicy};
 use crate::orchestrator::executor::{
-    discover_bundled_cartridges, segment_activity_timeout, CartridgeManager, CartridgeRef, ExecutionContext,
+    discover_bundled_cartridges, segment_activity_timeout, CartridgeManager, Downloads, CartridgeRef, ExecutionContext,
     HostableCartridge, PeerSource, CAP_DISPATCH_READY_TIMEOUT,
 };
 use crate::orchestrator::observe::RunKey;
@@ -138,6 +138,8 @@ struct CartridgeSources {
     dev_binaries: Vec<PathBuf>,
     bundled_cartridges_dir: Option<PathBuf>,
     fabric_registry: Arc<FabricRegistry>,
+    /// What the runs download, ended when they are stopped.
+    downloads: Arc<Downloads>,
 }
 
 /// How long and how much a peer request is held while the cartridge serving its
@@ -203,6 +205,7 @@ impl CliRuntime {
                 dev_binaries,
                 bundled_cartridges_dir,
                 fabric_registry,
+                downloads: Arc::default(),
             }),
             trace_sink,
             persist_dir,
@@ -313,12 +316,16 @@ impl CliRuntime {
     /// asks the run's control to stop first, so a feed opened while the run
     /// is still starting is closed the moment it is opened. Nothing open to
     /// stop is an error, never a silent success.
+    ///
+    /// A cartridge being downloaded is not awaited: the download is dropped
+    /// first, and the step that needed it does not run.
     pub async fn stop_live_inputs(
         &self,
     ) -> Result<
         crate::bifaci::live_feed::StopInputsOutcome,
         crate::bifaci::live_feed::StopInputsError,
     > {
+        self.sources.downloads.stop();
         let host_taps_closed = {
             let mut taps = self
                 .host_taps
@@ -466,7 +473,8 @@ impl CliHost {
                 crate::bifaci::trust::content_trust(),
                 sources.fabric_registry.config().anchor.clone(),
                 crate::bifaci::trust::charter_trust(),
-            );
+            )
+            .with_downloads(sources.downloads.clone());
             if let RegistryReach::Offline(_) = sources.registry {
                 manager = manager.offline();
             }
@@ -588,7 +596,16 @@ impl CliHost {
         // dev cartridge's nor the bundle's. A segment of the caps those provide
         // asks no registry anything, so it runs where none can be reached.
         if !elsewhere.is_empty() {
-            let manager = self.manager(sources).await?;
+            // Before anything of the runs has started, a stop ends the wait for
+            // the registry's list too. After that, what started may need a
+            // cartridge that is installed already, which the list vouches for.
+            let started = self.ctx.is_some();
+            let listing = self.manager(sources);
+            let manager = if started {
+                listing.await?
+            } else {
+                sources.downloads.unless_stopped("the list of cartridges", listing).await?
+            };
             resolved.extend(manager.resolve_cartridges(&elsewhere).await?);
         }
 
@@ -900,6 +917,13 @@ fn not_provided(registry: &RegistryReach, cap_urn: &str, error: &ExecutionError)
 }
 
 fn install_failed(id: &str, cap_urn: &str, error: &ExecutionError) -> PeerRefusal {
+    if let ExecutionError::NotFetched { .. } = error {
+        return refusal(
+            crate::EngineCode::Cancelled.as_str(),
+            crate::failure::AttributionClass::User,
+            format!("{error}, which provides {cap_urn}"),
+        );
+    }
     if let ExecutionError::CartridgeOffline { reason, hint } = error {
         return hinted(
             refusal(

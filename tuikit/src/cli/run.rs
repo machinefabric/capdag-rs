@@ -1345,7 +1345,7 @@ async fn execute(
 /// comes while something else is being handled until it is asked for the next.
 /// `tokio::signal::ctrl_c()` made anew each time it is waited on hears only
 /// what comes during that wait, and a Ctrl-C between two waits is lost.
-struct Interrupts(Option<InterruptListener>);
+pub(super) struct Interrupts(Option<InterruptListener>);
 
 #[cfg(unix)]
 type InterruptListener = tokio::signal::unix::Signal;
@@ -1355,7 +1355,7 @@ type InterruptListener = tokio::signal::windows::CtrlC;
 impl Interrupts {
     /// Listen from now on; or, when Ctrl-C is not a signal here
     /// (`by_signal` is false), never hear one.
-    fn listen(by_signal: bool) -> CliResult<Self> {
+    pub(super) fn listen(by_signal: bool) -> CliResult<Self> {
         if !by_signal {
             return Ok(Self(None));
         }
@@ -1370,7 +1370,7 @@ impl Interrupts {
 
     /// The next signal not yet taken. Dropped before it resolves, it takes
     /// none.
-    async fn next(&mut self) {
+    pub(super) async fn next(&mut self) {
         match &mut self.0 {
             Some(listener) => {
                 listener.recv().await;

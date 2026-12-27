@@ -461,3 +461,61 @@ async fn test20241_a_download_that_is_not_what_was_published_leaves_nothing() {
         assert!(!published.version_dir(dir.path(), VERSION).exists());
     }
 }
+
+// TEST20242: a stop ends a download at once, wherever it is: waiting for the
+// server's first answer, part way through a file that never ends, and before
+// the first request of a file after another. Nothing of it is left, and what
+// was being downloaded is named. The server of each case never lets the
+// download end by itself.
+#[tokio::test]
+async fn test20242_a_stop_drops_a_download_wherever_it_is() {
+    let never = tokio::sync::watch::channel(false);
+    for (at, answer, asked_first) in [
+        ("before the first answer", Answer::Silence, true),
+        ("part way", Answer::Unending { says: BINARY.len(), gives: BINARY[..9].to_vec() }, true),
+        ("held back", Answer::After(never.1.clone(), Box::new(Answer::Body(BINARY.to_vec()))), true),
+        ("already stopped", Answer::Silence, false),
+    ] {
+        let published = Published::start().await;
+        published.answer_binary_with(answer);
+        let dir = tempfile::tempdir().unwrap();
+        let downloads = Arc::new(Downloads::default());
+        let mut manager = published.manager(dir.path()).with_downloads(downloads.clone());
+        manager.init().await.expect("the signed registry syncs");
+        if !asked_first {
+            downloads.stop();
+        }
+        let stop = async {
+            let sha = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(BINARY));
+            while asked_first && published.stub.requests_for(&format!("/bin?sha256={sha}")) == 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            downloads.stop();
+        };
+        let both = async { tokio::join!(manager.get_cartridge_path(ID), stop).0 };
+        let error = tokio::time::timeout(std::time::Duration::from_secs(20), both)
+            .await
+            .unwrap_or_else(|_| panic!("{at}: the stop did not end the download"))
+            .expect_err("nothing was installed");
+        assert!(error.is_not_fetched(), "{at}: {error:?}");
+        assert_eq!(error.to_string(), format!("stopped while {ID} was being downloaded"), "{at}");
+        assert_eq!(error.attribution_class(), crate::failure::AttributionClass::User, "{at}");
+        assert_eq!(staged(dir.path()), Vec::<PathBuf>::new(), "{at}");
+        assert!(!published.version_dir(dir.path(), VERSION).exists(), "{at}");
+    }
+}
+
+// TEST20243: a cartridge that was downloaded and checked when the stop comes
+// stays installed, and is used: only a download is dropped.
+#[tokio::test]
+async fn test20243_what_was_installed_before_the_stop_stays() {
+    let published = Published::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let downloads = Arc::new(Downloads::default());
+    let mut manager = published.manager(dir.path()).with_downloads(downloads.clone());
+    manager.init().await.expect("the signed registry syncs");
+    let path = manager.get_cartridge_path(ID).await.expect("the signed cartridge installs");
+    downloads.stop();
+    assert_eq!(manager.get_cartridge_path(ID).await.expect("it is there"), path);
+    assert_eq!(std::fs::read(&path).unwrap(), BINARY);
+}

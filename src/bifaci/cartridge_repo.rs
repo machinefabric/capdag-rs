@@ -21,9 +21,6 @@ use tokio::sync::RwLock;
 pub enum CartridgeRepoError {
     #[error("HTTP request failed: {0}")]
     HttpError(String),
-    /// What was fetched could not be written on this machine.
-    #[error("{path} could not be written: {detail}")]
-    Unwritten { path: String, detail: String },
     #[error("Failed to parse registry response: {0}")]
     ParseError(String),
     /// A registry URL answered with a status that is not a success. `url` is
@@ -57,6 +54,18 @@ pub enum CartridgeRepoError {
         reason: ChainFailureReason,
         detail: String,
     },
+}
+
+/// Why an artifact a registry's manifest names was not fetched
+/// ([`CartridgeRepo::fetch_artifact`]).
+#[derive(Debug, Error)]
+pub enum ArtifactError {
+    #[error(transparent)]
+    Fetch(#[from] CartridgeRepoError),
+    #[error("{url} gave more than the {size} bytes the manifest says it has")]
+    TooLong { url: String, size: u64 },
+    #[error("{path} could not be written: {detail}")]
+    Unwritten { path: String, detail: String },
 }
 
 impl From<crate::bifaci::charter::CharterFetchError> for CartridgeRepoError {
@@ -993,12 +1002,13 @@ impl CartridgeRepo {
         into: &std::path::Path,
         size: u64,
         came: &(dyn Fn(u64) + Send + Sync),
-    ) -> Result<()> {
+    ) -> std::result::Result<(), ArtifactError> {
         use tokio::io::AsyncWriteExt;
         if self.offline_flag.load(Ordering::Relaxed) {
             return Err(CartridgeRepoError::NetworkBlocked(format!(
                 "Network access blocked by policy — cannot fetch {url}"
-            )));
+            ))
+            .into());
         }
         let transport = |error: reqwest::Error| {
             // reqwest's own text names the URL; the source chain says what
@@ -1017,18 +1027,17 @@ impl CartridgeRepo {
             return Err(CartridgeRepoError::StatusError {
                 url: url.to_string(),
                 status: response.status().as_u16(),
-            });
+            }
+            .into());
         }
         let unwritten =
-            |error: std::io::Error| CartridgeRepoError::Unwritten { path: into.display().to_string(), detail: error.to_string() };
+            |error: std::io::Error| ArtifactError::Unwritten { path: into.display().to_string(), detail: error.to_string() };
         let mut file = tokio::fs::OpenOptions::new().write(true).create_new(true).open(into).await.map_err(unwritten)?;
         let mut written = 0u64;
         while let Some(piece) = response.chunk().await.map_err(transport)? {
             written += piece.len() as u64;
             if written > size {
-                return Err(CartridgeRepoError::HttpError(format!(
-                    "{url} gave more than the {size} bytes the manifest says it has"
-                )));
+                return Err(ArtifactError::TooLong { url: url.to_string(), size });
             }
             file.write_all(&piece).await.map_err(unwritten)?;
             came(written);

@@ -485,8 +485,24 @@ fn provider_choices(alias: &str, providers: &[String]) -> Vec<Choice> {
 }
 
 /// Download, verify and install cartridge `id` from the registry: answers
-/// its entry point.
+/// its entry point. One Ctrl-C ends it at once, wherever it is, and leaves
+/// nothing of it.
 pub async fn install_cartridge(ctx: &Ctx, id: &str) -> CliResult<std::path::PathBuf> {
+    let mut interrupts = super::run::Interrupts::listen(true)?;
+    let stopped = || {
+        let error = CliError::failed(format!("stopped before {id} was installed"))
+            .context("nothing of it was kept")
+            .hint(format!("to install it: {}", super::offer(ctx, &["cartridge", "install", id])));
+        CliError { exit: Exit::Run(capdag::orchestrator::run_control::RunOutcome::Stopped), ..error }
+    };
+    tokio::select! {
+        biased;
+        installed = download(ctx, id) => installed,
+        () = interrupts.next() => Err(stopped()),
+    }
+}
+
+async fn download(ctx: &Ctx, id: &str) -> CliResult<std::path::PathBuf> {
     let store = manager(ctx).await?;
     if !ctx.term.json {
         eprintln!("Installing {id}…");

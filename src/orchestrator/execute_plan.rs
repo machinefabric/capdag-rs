@@ -143,7 +143,9 @@ pub enum StepOutcome {
     /// It completed after failing: each failed attempt, in order.
     Completed { failed_attempts: Vec<StepFailure> },
     /// It did not run: a required arg of it was wired to an absent value.
-    /// `absent` names the nodes that were. Every output of it is absent.
+    /// `absent` names the nodes that were; it is empty when the run was
+    /// stopped while the step's cartridge was being downloaded. Every output
+    /// of it is absent.
     Skipped { absent: Vec<String> },
     /// It failed for good and its policy tolerates that: every output of it
     /// is absent and the run went on. `failure` is the last attempt's;
@@ -2352,6 +2354,31 @@ impl Run {
                 Err(error) => error,
             };
             let class = error.attribution_class();
+            // A stop drops what is still being downloaded and lets the rest of
+            // the run finish (15.2 §Runs stop). A step whose own cartridge was
+            // being downloaded did not run; one that had started, and called a
+            // cartridge that was, is ended by the stop. Neither fails the run:
+            // what they would have given is absent.
+            if class == AttributionClass::User
+                && !error.is_collateral()
+                && self.control.phase() == crate::orchestrator::run_control::RunPhase::Stopping
+            {
+                self.report(StepReport {
+                    step_token_id: head.token_id.clone(),
+                    cap_urn: head.cap_urn.clone(),
+                    body: coordinate.clone(),
+                    outcome: if error.is_not_fetched() {
+                        StepOutcome::Skipped { absent: Vec::new() }
+                    } else {
+                        StepOutcome::FailedTolerated { failure: StepFailure::of(&error), failed_attempts }
+                    },
+                });
+                return Ok(head
+                    .produced_nodes()
+                    .chain(keeps.iter())
+                    .map(|node| (node.clone(), Held::Absent))
+                    .collect());
+            }
             // Stopped because something else failed, or cancelled: neither is
             // this step's failure to attempt again or to tolerate.
             if error.is_collateral() || class == AttributionClass::User {

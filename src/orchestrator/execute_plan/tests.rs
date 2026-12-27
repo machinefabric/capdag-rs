@@ -3682,3 +3682,46 @@ async fn test24727_a_feed_loses_nothing_while_a_maps_body_starts() {
     let ends = feed_ends(&notes);
     assert_eq!((ends[0].1.items, ends[0].1.overruns), (CAPTURED as u64, 0));
 }
+
+// TEST20244: a stop while one step's cartridge is being downloaded does not
+// fail the run or end the other step, which had started: that one finishes and
+// its result is there; the step whose download was dropped did not run, and
+// what it would have given is absent. The run ends stopped.
+#[tokio::test]
+async fn test20244_a_dropped_download_leaves_the_rest_of_the_run_to_finish() {
+    let built = build("[doc -> upper -> big][doc -> single -> out]", &[]).await;
+    let runtime = Scripted::new();
+    let control = Arc::new(RunControl::new());
+    let stopping = control.clone();
+    runtime.on("single", move |_| {
+        assert_eq!(stopping.ask(RunAsk::Stop), RunAct::Stop);
+        Reply { after: Duration::ZERO, result: Err(ExecutionError::NotFetched { what: "singlecartridge".to_string() }) }
+    });
+    runtime.on("upper", |_| Reply { after: Duration::from_millis(200), result: Ok(vec![("", Emit::Value("DOC".to_string()))]) });
+    let reports: Arc<Mutex<Vec<StepReport>>> = Arc::default();
+    let heard = reports.clone();
+    let callbacks = RunCallbacks {
+        step_report: Some(Arc::new(move |report: &StepReport| heard.lock().unwrap().push(report.clone()))),
+        ..RunCallbacks::default()
+    };
+    let slot = built.slot("doc");
+    let result = execute_plan(
+        &built.plan,
+        runtime.clone() as Arc<dyn EngineRuntime>,
+        HashMap::from([(slot.clone(), PlanInput::Bytes(b"doc".to_vec()))]),
+        HashMap::from([(slot, false)]),
+        Arc::new(RunArgumentLedger::new(&built.plan, HashMap::new()).unwrap()),
+        callbacks,
+        control.clone(),
+    )
+    .await
+    .expect("a stopped run completes with what it has");
+    assert_eq!(produced(&result, &built, "big").0, texts(&["DOC"]), "what started finished");
+    assert!(result.terminal(&built.output("out")).unwrap().produced().is_none(), "the other gave nothing");
+    let reports = reports.lock().unwrap();
+    assert!(
+        reports.iter().any(|report| report.outcome == StepOutcome::Skipped { absent: Vec::new() }),
+        "the step whose download was dropped did not run: {reports:?}"
+    );
+    assert_eq!(control.outcome(false, false), RunOutcome::Stopped);
+}
