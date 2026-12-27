@@ -246,6 +246,12 @@ impl CliRuntime {
         self
     }
 
+    /// What this runtime's runs download: to be told of it. A stop of the
+    /// runs ends it ([`Self::stop_live_inputs`]).
+    pub fn downloads(&self) -> &Arc<Downloads> {
+        &self.sources.downloads
+    }
+
     /// The run-flow registry every invocation of this runtime is correlated
     /// in. Read a scope's live flow with
     /// [`join_flow_states`](crate::orchestrator::join_flow_states) against
@@ -454,7 +460,7 @@ impl CliHost {
         self.local_manager(sources).await?;
         let manager = self.manager.as_mut().expect("made immediately above");
         if !self.registry_synced {
-            manager.sync_registry().await?;
+            sources.downloads.listing(manager.sync_registry()).await?;
             self.registry_synced = true;
         }
         Ok(manager)

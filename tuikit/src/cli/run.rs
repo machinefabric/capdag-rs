@@ -1113,6 +1113,11 @@ async fn execute(
     let output_dir = settings.output.clone();
     let control = Arc::new(RunControl::new());
     let (observer, mut events) = RunObserver::new();
+    let (told, mut downloads) = tokio::sync::mpsc::unbounded_channel();
+    runtime.downloads().tell(move |news| {
+        // Nobody hears what is said once the runs are over.
+        let _ = told.send(news);
+    });
     let mut watch = Watch::new(ctx.term.verbosity);
     let mut shower = Shower::new(&ctx.term, showing)?;
     // A key in the live view is Ctrl-C; otherwise the signal is.
@@ -1188,6 +1193,7 @@ async fn execute(
                         Err(e) => failures.push(CliError::failed("the run reported something this command cannot show").context(e.to_string())),
                     }
                 }
+                Some(news) = downloads.recv() => shower.download(&news),
                 key = shower.key() => match key {
                     Key::Interrupt => {
                         act(&control, &runtime, &mut shower, &mut watch, RunAsk::Interrupt, &mut grace_deadline, &mut stop_verdict, &mut killed, &aborts);
@@ -1209,6 +1215,9 @@ async fn execute(
                     shower.tick(&watch, control.phase())?;
                 }
                 Some((key, joined)) = joining.next() => {
+                    while let Ok(news) = downloads.try_recv() {
+                        shower.download(&news);
+                    }
                     // Everything the strand said reaches the watch before its end.
                     while let Ok(event) = events.try_recv() {
                         if let Ok(changed) = watch.apply(&event) {

@@ -10,11 +10,13 @@ use super::ctx::{self, Ctx};
 use super::error::{CliError, CliResult, Exit};
 use super::formal as f;
 use super::host::CartridgeStore;
+use super::live::{Key, ProgressChoice, Shower};
 use super::names;
 use super::term::{emit_record, outln};
 use capdag::bifaci::registry_verdict::registry_host;
 use capdag::cartridge_discovery::{installed_source, serving, CartridgeSource, DiscoveredCartridge};
 use capdag::orchestrator::executor::HostableCartridge;
+use capdag::orchestrator::run_control::{RunOutcome, RunPhase};
 use capdag::CapUrn;
 use std::collections::BTreeSet;
 
@@ -488,30 +490,60 @@ fn provider_choices(alias: &str, providers: &[String]) -> Vec<Choice> {
 /// its entry point. One Ctrl-C ends it at once, wherever it is, and leaves
 /// nothing of it.
 pub async fn install_cartridge(ctx: &Ctx, id: &str) -> CliResult<std::path::PathBuf> {
-    let mut interrupts = super::run::Interrupts::listen(true)?;
-    let stopped = || {
-        let error = CliError::failed(format!("stopped before {id} was installed"))
-            .context("nothing of it was kept")
-            .hint(format!("to install it: {}", super::offer(ctx, &["cartridge", "install", id])));
-        CliError { exit: Exit::Run(capdag::orchestrator::run_control::RunOutcome::Stopped), ..error }
-    };
-    tokio::select! {
-        biased;
-        installed = download(ctx, id) => installed,
-        () = interrupts.next() => Err(stopped()),
-    }
-}
-
-async fn download(ctx: &Ctx, id: &str) -> CliResult<std::path::PathBuf> {
     let store = manager(ctx).await?;
-    if !ctx.term.json {
-        eprintln!("Installing {id}…");
+    let (told, mut downloads) = tokio::sync::mpsc::unbounded_channel();
+    store.downloads().tell(move |news| {
+        // Nobody hears what is said once the install is over.
+        let _ = told.send(news);
+    });
+    // Shown as a run shows the cartridges it downloads. Nothing runs, so what
+    // is watched holds no run.
+    let watch = super::watch::Watch::new(ctx.term.verbosity);
+    let mut shower = Shower::new(&ctx.term, Some(ProgressChoice::Auto))?;
+    // A key in the live view is Ctrl-C; otherwise the signal is.
+    let mut interrupts = super::run::Interrupts::listen(!shower.reads_keys())?;
+    let mut tick = tokio::time::interval(std::time::Duration::from_millis(100));
+    let mut downloaded = false;
+    let installed = {
+        let install = store.install(id);
+        tokio::pin!(install);
+        loop {
+            tokio::select! {
+                biased;
+                () = interrupts.next() => break None,
+                key = shower.key() => match key {
+                    Key::Interrupt => break None,
+                    Key::View(_) => {}
+                },
+                Some(news) = downloads.recv() => {
+                    downloaded = true;
+                    shower.download(&news);
+                }
+                installed = &mut install => break Some(installed),
+                _ = tick.tick() => shower.tick(&watch, RunPhase::Running)?,
+            }
+        }
+    };
+    // How the download ended was said as it was dropped, or is still to be.
+    while let Ok(news) = downloads.try_recv() {
+        downloaded = true;
+        shower.download(&news);
     }
-    let path = store.install(id).await.map_err(|e| install_failed(id, e))?;
-    if !ctx.term.json {
-        eprintln!("Installed and verified {id}");
+    if !downloaded && matches!(installed, Some(Ok(_))) {
+        shower.say(
+            &format!("{id} is installed already, and verified"),
+            serde_json::json!({ "type": "already_installed", "cartridge": id }),
+        );
     }
-    Ok(path)
+    shower.close()?;
+    match installed {
+        Some(installed) => installed.map_err(|e| install_failed(id, e)),
+        None => Err(CliError {
+            exit: Exit::Run(RunOutcome::Stopped),
+            ..CliError::failed(format!("stopped before {id} was installed"))
+                .hint(format!("to install it: {}", super::offer(ctx, &["cartridge", "install", id])))
+        }),
+    }
 }
 
 /// Installing cartridge `id` failed: why, and the next step the failure

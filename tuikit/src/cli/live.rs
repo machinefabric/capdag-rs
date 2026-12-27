@@ -38,8 +38,10 @@ use super::formal as f;
 use super::inline::{Stream, Surface};
 use super::log::frame_line;
 use super::term::{emit_record, Style, Term};
+use super::ways::size_said;
 use super::watch::{Changed, MapItems, NoteLine, RunWatch, StepState, Watch};
 use capdag::formal::run::control as model;
+use capdag::orchestrator::executor::{CartridgeDownload, DownloadNews, DownloadState};
 use capdag::orchestrator::observe::RunKey;
 use capdag::orchestrator::run_control::{RunAct, RunAsk, RunOutcome, RunPhase};
 
@@ -174,6 +176,40 @@ impl Shower {
                 }
                 if let Some(note) = note {
                     emit_record(&note_record(key, note));
+                }
+            }
+        }
+    }
+
+    /// What the run waits for before its steps can start. `-q` says nothing of
+    /// it, and a lookup's run is not shown.
+    pub fn download(&mut self, news: &DownloadNews) {
+        let download = match news {
+            DownloadNews::List => {
+                if !matches!(self, Shower::Quiet(_) | Shower::Silent) {
+                    self.say(
+                        &super::ctx::fetching_line("the list of cartridges"),
+                        super::ctx::fetching_record("the list of cartridges"),
+                    );
+                }
+                return;
+            }
+            DownloadNews::Cartridge(download) => download,
+        };
+        match self {
+            Shower::Quiet(_) | Shower::Silent => {}
+            Shower::Json(_) => emit_record(&download_record(download)),
+            Shower::Plain(lines) => {
+                if let Some(line) = download_said(download, &lines.style) {
+                    eprintln!("{line}");
+                }
+            }
+            Shower::Live(view) => {
+                view.download(download);
+                // The block shows it while it goes on; how it ended is kept.
+                if matches!(download.state, DownloadState::Installed | DownloadState::Dropped) {
+                    let line = download_said(download, &view.style);
+                    view.say_lines(line.as_slice());
                 }
             }
         }
@@ -503,6 +539,8 @@ pub struct LiveView {
     /// What goes above the block at its next draw, in order, and to which
     /// stream.
     said: Vec<(Stream, Vec<u8>)>,
+    /// The cartridges being downloaded, each where it is.
+    downloading: Vec<CartridgeDownload>,
 }
 
 /// How often the live view looks for a key.
@@ -518,7 +556,16 @@ impl LiveView {
             style,
             viewing: Viewing::default(),
             said: Vec::new(),
+            downloading: Vec::new(),
         })
+    }
+
+    /// A download moved on: it is a line of the block while it goes on.
+    fn download(&mut self, download: &CartridgeDownload) {
+        self.downloading.retain(|other| other.cartridge != download.cartridge);
+        if !matches!(download.state, DownloadState::Installed | DownloadState::Dropped) {
+            self.downloading.push(download.clone());
+        }
     }
 
     /// Lines that go to the scrollback above the block.
@@ -576,7 +623,10 @@ impl LiveView {
         }
         let style = self.style;
         let width = self.surface.width().map_err(failed)?;
-        let lines = block_lines(watch, phase, &mut self.viewing, style, width);
+        let mut lines = block_lines(watch, phase, &mut self.viewing, style, width);
+        // Under the run's name, over its steps: they wait for these.
+        let under = lines.len().min(1);
+        lines.splice(under..under, self.downloading.iter().map(|download| Line::from(download_line(download, &style))));
         // The block grows to show every line, and does not shrink while the
         // run is shown, so it does not jump.
         let needed = u16::try_from(lines.len()).unwrap_or(u16::MAX);
@@ -608,6 +658,57 @@ impl LiveView {
         }
         Ok(())
     }
+}
+
+/// A download as the live view draws it: how much of it came, and of how much
+/// where that is known.
+fn download_line(download: &CartridgeDownload, style: &Style) -> String {
+    let mark = style.glyph("↓", "v");
+    let far = match (download.state, download.of) {
+        (DownloadState::Checking, _) => "checking it".to_string(),
+        (_, Some(of)) if of > 0 => format!(
+            "{} of {}  {}",
+            size_said(download.bytes),
+            size_said(of),
+            bar(download.bytes as f32 / of as f32, 10, style)
+        ),
+        (DownloadState::Started, _) => "waiting for it to come".to_string(),
+        _ => format!("{} so far", size_said(download.bytes)),
+    };
+    format!("{mark} downloading {}  {far}", download.cartridge)
+}
+
+/// What plain lines say of a download: its start, with its size where that is
+/// known, and its end; nothing between.
+fn download_said(download: &CartridgeDownload, style: &Style) -> Option<String> {
+    let CartridgeDownload { cartridge, version, state, of, .. } = download;
+    match state {
+        DownloadState::Started => {
+            let size = of.map(|of| format!("{}{}", style.glyph(" · ", ", "), size_said(of))).unwrap_or_default();
+            Some(format!("Downloading {cartridge} {version}{size}"))
+        }
+        DownloadState::Coming | DownloadState::Checking => None,
+        DownloadState::Installed => Some(format!("Installed and verified {cartridge}")),
+        DownloadState::Dropped => Some(format!("{cartridge} was not installed: its download ended, and nothing of it was kept")),
+    }
+}
+
+/// A download as its `--json` record.
+fn download_record(download: &CartridgeDownload) -> serde_json::Value {
+    serde_json::json!({
+        "type": "download",
+        "cartridge": download.cartridge,
+        "version": download.version,
+        "state": match download.state {
+            DownloadState::Started => "started",
+            DownloadState::Coming => "coming",
+            DownloadState::Checking => "checking",
+            DownloadState::Installed => "installed",
+            DownloadState::Dropped => "dropped",
+        },
+        "bytes": download.bytes,
+        "of": download.of,
+    })
 }
 
 /// The run the block shows: the first that has not ended, else the last.
@@ -800,6 +901,36 @@ fn bar(fraction: f32, width: usize, style: &Style) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn download(state: DownloadState, bytes: u64, of: Option<u64>) -> CartridgeDownload {
+        CartridgeDownload { cartridge: "ggufcartridge".into(), version: "1.451.1462".into(), state, bytes, of }
+    }
+
+    // TEST20246: a download says its name, its size and how far it is; of one
+    // whose size is not known, only what has come. Plain lines say its start
+    // and its end, and nothing between.
+    #[test]
+    fn test20246_a_download_says_how_far_it_is() {
+        let style = Style::plain();
+        let live = |state, bytes, of| download_line(&download(state, bytes, of), &style);
+        let half = live(DownloadState::Coming, 481_000_000, Some(962_000_000));
+        assert!(half.starts_with("↓ downloading ggufcartridge  481 MB of 962 MB  "), "{half}");
+        let unknown = live(DownloadState::Coming, 481_000_000, None);
+        assert_eq!(unknown, "↓ downloading ggufcartridge  481 MB so far");
+        assert!(!unknown.contains('%') && !live(DownloadState::Started, 0, None).contains('0'));
+
+        let said = |state, of| download_said(&download(state, 5, of), &style);
+        assert_eq!(said(DownloadState::Started, Some(962_000_000)).unwrap(), "Downloading ggufcartridge 1.451.1462 · 962 MB");
+        assert_eq!(said(DownloadState::Started, None).unwrap(), "Downloading ggufcartridge 1.451.1462");
+        assert_eq!(said(DownloadState::Coming, Some(9)), None);
+        assert_eq!(said(DownloadState::Checking, Some(9)), None);
+        assert_eq!(said(DownloadState::Installed, Some(9)).unwrap(), "Installed and verified ggufcartridge");
+        assert!(said(DownloadState::Dropped, Some(9)).unwrap().contains("nothing of it was kept"));
+
+        let record = download_record(&download(DownloadState::Coming, 5, None));
+        assert_eq!((&record["type"], &record["state"], &record["bytes"]), (&"download".into(), &"coming".into(), &5.into()));
+        assert!(record["of"].is_null(), "a size nothing says is null, never a guess: {record}");
+    }
 
     // TEST20116: a map's items read as how many ended of how many, and a
     // failed item is counted as failed.

@@ -17,7 +17,9 @@ use capdag::bifaci::live_feed::{StopInputsError, StopInputsOutcome};
 use capdag::bifaci::relay_switch::{CartridgeAttachmentError, CartridgeAttachmentErrorKind};
 use capdag::cartridge_discovery::DiscoveredCartridge;
 use capdag::orchestrator::cli_session::{emit_strand, EmitTarget, PlannedStrand, StrandHandle, StrandReport};
-use capdag::orchestrator::executor::{BundledProvider, CartridgeAdapterGroups, HostableCartridge};
+use capdag::orchestrator::executor::{
+    BundledProvider, CartridgeAdapterGroups, CartridgeDownload, DownloadNews, DownloadState, Downloads, HostableCartridge,
+};
 use capdag::orchestrator::machine_plan::StrandPlan;
 use capdag::orchestrator::observe::{RunKey, RunObserver};
 use capdag::orchestrator::run_control::RunControl;
@@ -341,6 +343,7 @@ impl Host for ScenarioHost {
 
     async fn cartridge_store(&self) -> Result<Box<dyn CartridgeStore>, HostError> {
         Ok(Box::new(ScenarioStore {
+            downloads: Arc::default(),
             cartridges: self
                 .world
                 .store
@@ -500,6 +503,7 @@ impl Host for ScenarioHost {
             )));
         }
         Ok(Arc::new(ScenarioRuns {
+            downloads: Arc::default(),
             world: self.name.clone(),
             runs: self.world.runs.clone(),
             registry: setup.registry,
@@ -510,6 +514,7 @@ impl Host for ScenarioHost {
 
 /// The registry's cartridges in a world.
 struct ScenarioStore {
+    downloads: Arc<Downloads>,
     cartridges: Vec<(WorldCartridge, Vec<CapUrn>, PathBuf)>,
     speed: f64,
 }
@@ -535,6 +540,10 @@ impl CartridgeStore for ScenarioStore {
             .collect()
     }
 
+    fn downloads(&self) -> Arc<Downloads> {
+        self.downloads.clone()
+    }
+
     async fn download_of(&self, id: &str) -> Result<u64, String> {
         let (cartridge, _, _) = self
             .cartridges
@@ -553,7 +562,24 @@ impl CartridgeStore for ScenarioStore {
             .iter()
             .find(|(cartridge, _, _)| cartridge.id == id)
             .ok_or_else(|| ExecutionError::CartridgeDownloadFailed(format!("the registry has no cartridge {id}")))?;
-        tokio::time::sleep(Duration::from_secs_f64(cartridge.install_ms as f64 / 1000.0 / self.speed)).await;
+        // Told as the engine tells a download: its start, how far it is in
+        // ten parts, its check and its end.
+        let told = |state: DownloadState, bytes: u64| {
+            self.downloads.say(DownloadNews::Cartridge(CartridgeDownload {
+                cartridge: cartridge.id.clone(),
+                version: cartridge.version.clone(),
+                state,
+                bytes,
+                of: (cartridge.bytes > 0).then_some(cartridge.bytes),
+            }))
+        };
+        told(DownloadState::Started, 0);
+        for part in 1..=10u64 {
+            tokio::time::sleep(Duration::from_secs_f64(cartridge.install_ms as f64 / 10_000.0 / self.speed)).await;
+            told(DownloadState::Coming, cartridge.bytes * part / 10);
+        }
+        told(DownloadState::Checking, cartridge.bytes);
+        told(DownloadState::Installed, cartridge.bytes);
         Ok(entry.clone())
     }
 }
@@ -561,6 +587,7 @@ impl CartridgeStore for ScenarioStore {
 /// One command's runs in a world: each strand plays the world's script for
 /// the caps it runs.
 struct ScenarioRuns {
+    downloads: Arc<Downloads>,
     world: String,
     runs: std::collections::BTreeMap<String, RunScript>,
     registry: Arc<FabricRegistry>,
@@ -610,6 +637,10 @@ async fn missing_argument(
 
 #[async_trait]
 impl RunHost for ScenarioRuns {
+    fn downloads(&self) -> Arc<Downloads> {
+        self.downloads.clone()
+    }
+
     fn spawn(
         &self,
         observer: &RunObserver,

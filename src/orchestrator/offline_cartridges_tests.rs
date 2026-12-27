@@ -514,7 +514,27 @@ async fn test20243_what_was_installed_before_the_stop_stays() {
     let downloads = Arc::new(Downloads::default());
     let mut manager = published.manager(dir.path()).with_downloads(downloads.clone());
     manager.init().await.expect("the signed registry syncs");
+    let heard: Arc<Mutex<Vec<DownloadNews>>> = Arc::default();
+    let told = heard.clone();
+    downloads.tell(move |news| told.lock().unwrap().push(news));
     let path = manager.get_cartridge_path(ID).await.expect("the signed cartridge installs");
+    // What was said of it: its name, its whole size from the start, and that
+    // it was installed.
+    {
+        let heard = heard.lock().unwrap();
+        let said: Vec<(DownloadState, u64)> = heard
+            .iter()
+            .map(|news| match news {
+                DownloadNews::Cartridge(at) => {
+                    assert_eq!((at.cartridge.as_str(), at.version.as_str(), at.of), (ID, VERSION, Some(BINARY.len() as u64)));
+                    (at.state, at.bytes)
+                }
+                DownloadNews::List => panic!("the list was there before the download"),
+            })
+            .collect();
+        assert_eq!(said.first(), Some(&(DownloadState::Started, 0)), "{said:?}");
+        assert_eq!(said.last(), Some(&(DownloadState::Installed, BINARY.len() as u64)), "{said:?}");
+    }
     downloads.stop();
     assert_eq!(manager.get_cartridge_path(ID).await.expect("it is there"), path);
     assert_eq!(std::fs::read(&path).unwrap(), BINARY);

@@ -262,6 +262,16 @@ fn fabric_unreachable(anchor: &str, error: &FabricRegistryError, offline: bool) 
     }
 }
 
+/// What is said of a wait for the network: what is fetched, by its name.
+pub fn fetching_line(what: &str) -> String {
+    format!("Fetching {what}…")
+}
+
+/// The same as a `--json` record.
+pub fn fetching_record(what: &str) -> serde_json::Value {
+    serde_json::json!({ "type": "fetching", "what": what })
+}
+
 /// What the host could not do, said as what the command was doing (`what`)
 /// and why.
 pub fn host_failure(what: impl Into<String>, error: HostError) -> CliError {

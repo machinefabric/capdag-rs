@@ -969,17 +969,106 @@ pub struct CartridgeManager {
 /// The downloads of a run, or of a command: ended together when a person stops
 /// it. What is being downloaded is not work that started, so a stop does not
 /// wait for it (15.2 §Runs stop): it is dropped at once, and leaves nothing.
+///
+/// Whoever shows the run hears what they come to ([`Self::tell`]).
 pub struct Downloads {
     stopped: tokio::sync::watch::Sender<bool>,
+    told: std::sync::OnceLock<Box<dyn Fn(DownloadNews) + Send + Sync>>,
+}
+
+/// What is said of what a run fetches before its steps can start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DownloadNews {
+    /// The registry's list of cartridges is waited for, and has been for
+    /// [`WAIT_SAID_AFTER`].
+    List,
+    /// A cartridge's download, where it is.
+    Cartridge(CartridgeDownload),
+}
+
+/// How long a wait for the network goes unsaid.
+pub const WAIT_SAID_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Where a cartridge's download is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CartridgeDownload {
+    pub cartridge: String,
+    pub version: String,
+    pub state: DownloadState,
+    /// How much of it has come.
+    pub bytes: u64,
+    /// How much there is of it: its binary and the libraries it loads.
+    /// `None` when nothing says.
+    pub of: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadState {
+    Started,
+    /// Some of it came: said at most every tenth of a second.
+    Coming,
+    /// All of a file came, and it is being checked.
+    Checking,
+    Installed,
+    /// It ended without the cartridge: it failed, or was stopped.
+    Dropped,
+}
+
+/// A download being told: one that ends any other way than installed is told
+/// dropped.
+struct Telling<'a> {
+    downloads: &'a Downloads,
+    at: CartridgeDownload,
+}
+
+impl Telling<'_> {
+    fn is(&mut self, state: DownloadState) {
+        self.at.state = state;
+        self.downloads.say(DownloadNews::Cartridge(self.at.clone()));
+    }
+}
+
+impl Drop for Telling<'_> {
+    fn drop(&mut self) {
+        if self.at.state != DownloadState::Installed {
+            self.is(DownloadState::Dropped);
+        }
+    }
 }
 
 impl Default for Downloads {
     fn default() -> Self {
-        Self { stopped: tokio::sync::watch::channel(false).0 }
+        Self { stopped: tokio::sync::watch::channel(false).0, told: std::sync::OnceLock::new() }
     }
 }
 
 impl Downloads {
+    /// Tell `heard` what the downloads come to from now on. The first to ask
+    /// is told; a run is shown in one place.
+    pub fn tell(&self, heard: impl Fn(DownloadNews) + Send + Sync + 'static) {
+        let _ = self.told.set(Box::new(heard));
+    }
+
+    /// Say `news` to whoever asked to be told.
+    pub fn say(&self, news: DownloadNews) {
+        if let Some(told) = self.told.get() {
+            told(news);
+        }
+    }
+
+    /// `listing`, the wait for the registry's list, said when it goes on for
+    /// [`WAIT_SAID_AFTER`].
+    pub async fn listing<T>(&self, listing: impl std::future::Future<Output = T>) -> T {
+        tokio::pin!(listing);
+        tokio::select! {
+            biased;
+            listed = &mut listing => return listed,
+            () = tokio::time::sleep(WAIT_SAID_AFTER) => {}
+        }
+        self.say(DownloadNews::List);
+        listing.await
+    }
+
     /// Drop what is being downloaded, and let nothing more be.
     pub fn stop(&self) {
         self.stopped.send_replace(true);
@@ -1131,6 +1220,11 @@ impl CartridgeManager {
             held: false,
             downloads: Arc::default(),
         }
+    }
+
+    /// This manager's downloads: to be told of them, or to stop them.
+    pub fn downloads(&self) -> &Arc<Downloads> {
+        &self.downloads
     }
 
     /// End this manager's downloads with those of `downloads`.
@@ -2068,9 +2162,39 @@ impl CartridgeManager {
             self.cartridge_dir
                 .join(format!(".download-{}-{}", cartridge_id, std::process::id())),
         )?;
+        let mut telling = Telling {
+            downloads: &self.downloads,
+            at: CartridgeDownload {
+                cartridge: cartridge_id.to_string(),
+                version: resolved.version.clone(),
+                state: DownloadState::Started,
+                bytes: 0,
+                of: Some(artifacts.iter().map(|artifact| artifact.size).sum()),
+            },
+        };
+        telling.is(DownloadState::Started);
         for artifact in &artifacts {
             let path = staging.path.join(&artifact.installed_as);
-            fetch_artifact(&self.cartridge_repo, artifact, &path, &|_| {}).await?;
+            let before = telling.at.bytes;
+            {
+                // Said often enough to be followed, not for every piece.
+                let last = std::sync::Mutex::new(std::time::Instant::now());
+                let at = telling.at.clone();
+                let came = |bytes: u64| {
+                    let mut last = last.lock().expect("when it was last said");
+                    if last.elapsed() >= std::time::Duration::from_millis(100) {
+                        *last = std::time::Instant::now();
+                        self.downloads.say(DownloadNews::Cartridge(CartridgeDownload {
+                            state: DownloadState::Coming,
+                            bytes: before + bytes,
+                            ..at.clone()
+                        }));
+                    }
+                };
+                fetch_artifact(&self.cartridge_repo, artifact, &path, &came).await?;
+            }
+            telling.at.bytes = before + artifact.size;
+            telling.is(DownloadState::Checking);
             // Checked off the async threads: it takes seconds for a large
             // artifact, and a stop is heard meanwhile.
             let (checked, keys, registry) = (artifact.clone(), release_keys.clone(), registry_url.clone());
@@ -2135,6 +2259,7 @@ impl CartridgeManager {
         let version_dir = name_dir.join(&resolved.version);
         let entry_point = version_dir.join(&binary.installed_as);
         staging.place(&version_dir)?;
+        telling.is(DownloadState::Installed);
         Ok(InstalledCartridge { version_dir, entry_point })
     }
 }

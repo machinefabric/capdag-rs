@@ -452,6 +452,10 @@ impl CartridgeStore for EngineStore {
             .collect()
     }
 
+    fn downloads(&self) -> Arc<capdag::orchestrator::executor::Downloads> {
+        self.manager.downloads().clone()
+    }
+
     async fn download_of(&self, id: &str) -> Result<u64, String> {
         let Some(cartridge) = self.manager.registry_cartridge(id).await else {
             return Err(format!("the cartridge registry lists no {id}"));
@@ -480,6 +484,10 @@ struct EngineRuns {
 
 #[async_trait]
 impl RunHost for EngineRuns {
+    fn downloads(&self) -> Arc<capdag::orchestrator::executor::Downloads> {
+        self.runtime.downloads().clone()
+    }
+
     fn spawn(
         &self,
         observer: &RunObserver,

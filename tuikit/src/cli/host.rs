@@ -21,7 +21,7 @@ use capdag::bifaci::live_feed::{StopInputsError, StopInputsOutcome};
 use capdag::cartridge_discovery::DiscoveredCartridge;
 use capdag::fabric::registry::{FabricRegistry, FabricRegistryError};
 use capdag::orchestrator::cli_session::{EmitTarget, PlannedStrand, StrandHandle, StrandReport};
-use capdag::orchestrator::executor::{BundledProvider, CartridgeAdapterGroups, HostableCartridge};
+use capdag::orchestrator::executor::{BundledProvider, CartridgeAdapterGroups, Downloads, HostableCartridge};
 use capdag::orchestrator::machine_plan::StrandPlan;
 use capdag::orchestrator::observe::{RunKey, RunObserver};
 use capdag::orchestrator::run_control::RunControl;
@@ -201,6 +201,9 @@ pub trait CartridgeStore: Send + Sync {
     /// when the registry has none for this machine, saying why.
     async fn download_of(&self, id: &str) -> Result<u64, String>;
 
+    /// What [`Self::install`] downloads: to be told of it.
+    fn downloads(&self) -> Arc<Downloads>;
+
     /// Download, verify and install cartridge `id`: answers its entry point.
     async fn install(&self, id: &str) -> Result<PathBuf, ExecutionError>;
 }
@@ -209,6 +212,10 @@ pub trait CartridgeStore: Send + Sync {
 /// on them, and what they produce written.
 #[async_trait]
 pub trait RunHost: Send + Sync {
+    /// The cartridges the runs download before their steps start: to be told
+    /// of them. Stopping the runs ends them.
+    fn downloads(&self) -> Arc<Downloads>;
+
     /// Start one strand of one run, every signal it gives reported to
     /// `observer` under `key`, stopped and aborted through `control`.
     fn spawn(
