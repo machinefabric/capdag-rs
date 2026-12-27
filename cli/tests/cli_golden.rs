@@ -8,7 +8,7 @@
 //!
 //! - **pipes**: stdin, stdout and stderr are pipes, as in a script or CI; the
 //!   record holds stdout and stderr byte for byte.
-//! - **inline**: stdin and stderr are a terminal and stdout a pipe, as
+//! - **inline**: stdin and stderr are a terminal and stdout a file, as
 //!   `capdag run … > out` is typed at one: the live view and the pickers draw
 //!   on stderr, and keys are typed at them.
 //! - **full screen**: all three are the terminal, as `capdag view` and
@@ -28,7 +28,7 @@
 #[path = "../../tests/support/mod.rs"]
 mod support;
 
-use std::io::{Read, Write};
+use std::io::{Read, Seek, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -1039,13 +1039,10 @@ fn run_on_terminal(mut command: Command, case: &Case) -> Ran {
     let terminal = |what: &str| -> OwnedFd {
         near.try_clone().unwrap_or_else(|e| panic!("the terminal as {what}: {e}"))
     };
-    let (stdout_read, stdout_write) = pipe();
+    let mut stdout_file = tempfile::tempfile().expect("a file for stdout");
     let stdout_fd = match case.mode {
-        Mode::FullScreen => {
-            drop(stdout_write);
-            terminal("stdout")
-        }
-        _ => stdout_write,
+        Mode::FullScreen => terminal("stdout"),
+        _ => OwnedFd::from(stdout_file.try_clone().expect("the file as stdout")),
     };
     hand_stdout(&mut command, &stdout_fd);
     command.stdin(Stdio::from(terminal("stdin"))).stderr(Stdio::from(terminal("stderr")));
@@ -1068,7 +1065,6 @@ fn run_on_terminal(mut command: Command, case: &Case) -> Ran {
     drop(near);
     drop(stdout_fd);
     drop(starting);
-    let stdout = read_all(stdout_read);
     let far = std::fs::File::from(far);
     let mut keys = far.try_clone().unwrap();
     let answers = far.try_clone().unwrap();
@@ -1104,7 +1100,8 @@ fn run_on_terminal(mut command: Command, case: &Case) -> Ran {
         std::thread::sleep(Duration::from_millis(20));
     }
     looks.push(("at the end".to_string(), contents(&screen)));
-    let stdout = stdout.join().expect("stdout was read");
+    let mut stdout = Vec::new();
+    stdout_file.rewind().and_then(|()| stdout_file.read_to_end(&mut stdout)).expect("stdout was read");
     (code, String::from_utf8_lossy(&stdout).into_owned(), None, looks)
 }
 

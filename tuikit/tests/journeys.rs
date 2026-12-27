@@ -319,3 +319,47 @@ fn test24616_cartridge_list_keeps_versions_in_one_column() {
         }
     }
 }
+
+// TEST24883: what a program reading stdout prints on the terminal stays
+// there. `capdag run … | tee kept` of a machine of two parts, one ending while
+// the other still runs, leaves on the screen every line tee was given, with
+// -q as without it; and --progress live, which would draw over them, is
+// refused, saying why.
+#[test]
+fn test24883_what_tee_prints_of_a_run_stays_on_the_screen() {
+    use capdag_tuikit::scenario::terminal::{Attached, Session};
+    use std::time::Duration;
+
+    let scenarios = Scenarios::bundled();
+    let world = scenarios.world("ordinary").expect("the ordinary world");
+    let machine = "[(notes, for=\"a reader in a hurry\") -> summarize-en -> summary]\n[doc -> disbind-pdf -> pages]\n";
+    let run = |flags: &[&str]| {
+        let dir = tempfile::tempdir().expect("a working directory");
+        world.write_files(dir.path()).expect("the world's files are written");
+        std::fs::write(dir.path().join("both.machine"), machine).unwrap();
+        let mut command = std::process::Command::new("sh");
+        command
+            .args(["-c", "\"$@\" | tee kept", "sh", env!("CARGO_BIN_EXE_capdag-tuikit"), "--scenarios"])
+            .arg(&scenarios.dir)
+            .args(["--world", "ordinary", "--speed", "1", "--", "run", "both.machine"])
+            .args(["--input", "notes=@notes.txt", "--input", "doc=@report.pdf"])
+            .args(flags)
+            .current_dir(dir.path())
+            .env("TMPDIR", dir.path())
+            .env("TERM", "xterm-256color")
+            .env_remove("CI");
+        let session = Session::start(command, Attached::All, 100, 32, None).expect("the command starts");
+        let ended = session.finish(Duration::from_secs(60)).expect("the command ends");
+        (std::fs::read_to_string(dir.path().join("kept")).expect("tee kept what it was given"), ended.screen)
+    };
+    for flags in [&[][..], &["-q"][..]] {
+        let (kept, screen) = run(flags);
+        assert_eq!(kept.lines().count(), 4, "one summary and three pages are listed, with {flags:?}:\n{kept}\n{screen}");
+        for line in kept.lines() {
+            assert!(screen.contains(line), "'{line}' is gone from the screen, with {flags:?}:\n{screen}");
+        }
+    }
+    let (kept, screen) = run(&["--progress", "live"]);
+    assert_eq!(kept, "", "nothing runs");
+    assert!(screen.contains("--progress live cannot be drawn while another program reads stdout"), "{screen}");
+}

@@ -34,7 +34,7 @@ pub struct Journey {
 pub enum Mode {
     /// stdin, stdout and stderr a terminal: `capdag view`, `capdag edit`.
     FullScreen,
-    /// stdin and stderr a terminal, stdout a pipe: the live view and the
+    /// stdin and stderr a terminal, stdout a file: the live view and the
     /// pickers draw inline.
     Inline,
     /// Pipes, as a script or CI runs it.

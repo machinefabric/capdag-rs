@@ -1,6 +1,9 @@
 //! Showing runs as they go: inline on a terminal, as lines on a pipe, or as
 //! JSON events.
 //!
+//! How is the model's decision ([`Term::run_view`]): the live view, which
+//! draws again in place and clears, only where no other program prints.
+//!
 //! - **Live** (`--progress auto` on a terminal, or `live`): a compact block
 //!   drawn under the command in the normal scrollback — never the alternate
 //!   screen — with each step's state and progress, a map's items, and the
@@ -31,6 +34,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use super::error::{CliError, CliResult};
+use super::formal as f;
 use super::inline::{Stream, Surface};
 use super::log::frame_line;
 use super::term::{emit_record, Style, Term};
@@ -90,31 +94,26 @@ impl Shower {
     /// (`None`).
     pub fn new(term: &Term, choice: Option<ProgressChoice>) -> CliResult<Self> {
         let Some(choice) = choice else { return Ok(Shower::Silent) };
-        if term.json {
-            return Ok(Shower::Json(JsonRecords::default()));
+        let asked = match choice {
+            ProgressChoice::Auto => f::ProgressFlag::Auto,
+            ProgressChoice::Live => f::ProgressFlag::Live,
+            ProgressChoice::Plain => f::ProgressFlag::Plain,
+            ProgressChoice::None => f::ProgressFlag::None,
+        };
+        let refused = |why: &str| {
+            Err(CliError::usage(format!("--progress live {why}")).hint("use --progress plain, or leave --progress out"))
+        };
+        match term.run_view(asked) {
+            f::RunView::Records => Ok(Shower::Json(JsonRecords::default())),
+            f::RunView::Block => Ok(Shower::Live(LiveView::open(term.style)?)),
+            f::RunView::Lines => Ok(Shower::Plain(PlainLines::new(term.style))),
+            f::RunView::Summary => Ok(Shower::Quiet(term.style)),
+            f::RunView::NeedsTerminal => refused("needs a terminal on stderr"),
+            f::RunView::NeedsCursor => refused("needs a terminal that can move its cursor, and TERM is dumb"),
+            f::RunView::NeedsStdout => {
+                refused("cannot be drawn while another program reads stdout: it would clear what that program prints")
+            }
         }
-        Ok(match choice {
-            ProgressChoice::None => Shower::Quiet(term.style),
-            ProgressChoice::Plain => Shower::Plain(PlainLines::new(term.style)),
-            ProgressChoice::Auto if !(term.interactive && term.stderr_is_terminal) => {
-                if term.verbosity < 0 {
-                    Shower::Quiet(term.style)
-                } else {
-                    Shower::Plain(PlainLines::new(term.style))
-                }
-            }
-            ProgressChoice::Auto | ProgressChoice::Live => {
-                if !term.stderr_is_terminal {
-                    return Err(CliError::usage("--progress live needs a terminal on stderr")
-                        .hint("use --progress plain, or leave --progress out"));
-                }
-                if term.dumb {
-                    return Err(CliError::usage("--progress live needs a terminal that can move its cursor, and TERM is dumb")
-                        .hint("use --progress plain, or leave --progress out"));
-                }
-                Shower::Live(LiveView::open(term.style)?)
-            }
-        })
     }
 
     /// Whether keys arrive through this view (raw mode): Ctrl-C is then a key,

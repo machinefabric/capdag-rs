@@ -8,7 +8,7 @@
 //! it comes, for a person to watch.
 
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::{Read, Seek, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
@@ -16,12 +16,12 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// Which of the command's streams are the terminal; the others are pipes.
+/// Which of the command's streams are the terminal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Attached {
     /// stdin, stdout and stderr.
     All,
-    /// stdin and stderr, with stdout a pipe.
+    /// stdin and stderr, with stdout a file, as `capdag … > out` is typed.
     StdinAndStderr,
 }
 
@@ -43,13 +43,14 @@ pub struct Session {
     keys: File,
     screen: Arc<Mutex<Screen>>,
     reader: Option<JoinHandle<()>>,
-    stdout: Option<JoinHandle<Vec<u8>>>,
+    /// The file stdout goes to, when it is not the terminal.
+    stdout: Option<File>,
 }
 
 /// How a session ended.
 pub struct Ended {
     pub code: Option<i32>,
-    /// stdout, when it was a pipe.
+    /// stdout, when it was not the terminal.
     pub stdout: String,
     /// The screen at the end.
     pub screen: String,
@@ -74,9 +75,17 @@ impl Session {
                 .map_err(|e| format!("the terminal could not be given as {stream}: {e}"))
         };
         command.stdin(end("stdin")?).stderr(end("stderr")?);
-        match attached {
-            Attached::All => command.stdout(end("stdout")?),
-            Attached::StdinAndStderr => command.stdout(Stdio::piped()),
+        let stdout = match attached {
+            Attached::All => {
+                command.stdout(end("stdout")?);
+                None
+            }
+            Attached::StdinAndStderr => {
+                let no_file = |e: std::io::Error| format!("a file for stdout could not be made: {e}");
+                let file = tempfile::tempfile().map_err(no_file)?;
+                command.stdout(file.try_clone().map_err(no_file)?);
+                Some(file)
+            }
         };
         // SAFETY: only async-signal-safe calls, between fork and exec.
         unsafe {
@@ -93,17 +102,10 @@ impl Session {
                 Ok(())
             });
         }
-        let mut child = command.spawn().map_err(|e| format!("the command could not be started: {e}"))?;
+        let child = command.spawn().map_err(|e| format!("the command could not be started: {e}"))?;
         drop(command);
         drop(near);
         drop(starting);
-        let stdout = child.stdout.take().map(|mut out| {
-            std::thread::spawn(move || {
-                let mut bytes = Vec::new();
-                let _ = out.read_to_end(&mut bytes);
-                bytes
-            })
-        });
         let far = File::from(far);
         let keys = far.try_clone().map_err(|e| format!("the terminal could not be typed on: {e}"))?;
         let answers = far.try_clone().map_err(|e| format!("the terminal could not answer: {e}"))?;
@@ -191,7 +193,12 @@ impl Session {
             }
             std::thread::sleep(Duration::from_millis(30));
         };
-        let stdout = self.stdout.take().map(|reader| reader.join().unwrap_or_default()).unwrap_or_default();
+        let mut stdout = Vec::new();
+        if let Some(mut file) = self.stdout.take() {
+            file.rewind()
+                .and_then(|()| file.read_to_end(&mut stdout))
+                .map_err(|e| format!("what the command wrote to stdout could not be read: {e}"))?;
+        }
         // What was drawn up to the command's end is read once nothing holds
         // the terminal's near end.
         if let Some(reader) = self.reader.take() {
