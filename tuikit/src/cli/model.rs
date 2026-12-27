@@ -229,7 +229,7 @@ async fn search(ctx: &Ctx, query: String, limit: u32, pick: bool) -> CliResult<E
             value: spec_of(m),
         })
         .collect();
-    let question = Question { what: "a model".into(), flag: "capdag model pull ".into() };
+    let question = Question::choose("a model".into(), "capdag model pull ".into());
     let verdict = ctx.decide(f::Command::ModelSearch { pick, found }, false);
     let picked = match &verdict {
         f::CliVerdict::Is { v: f::Verdict::Answers } if pick => Some(0),

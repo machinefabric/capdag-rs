@@ -474,7 +474,7 @@ async fn near_names(ctx: &Ctx, store: &dyn CartridgeStore, name: &str) -> CliRes
 }
 
 fn provider_question(alias: &str) -> Question {
-    Question { what: format!("the cartridge to install for {alias}"), flag: "capdag cartridge install ".into() }
+    Question::choose(format!("the cartridge to install for {alias}"), "capdag cartridge install ".into())
 }
 
 fn provider_choices(alias: &str, providers: &[String]) -> Vec<Choice> {
@@ -543,7 +543,7 @@ fn copy_question(id: &str, folders: &[String], found: &[DiscoveredCartridge], ct
         .collect();
     choices.push(Choice { label: "all of them".into(), detail: String::new(), urn: None, value: "--all".into() });
     let question =
-        Question { what: format!("the copy of {id} to remove"), flag: format!("capdag cartridge remove {} ", super::shell_word(id)) };
+        Question::choose(format!("the copy of {id} to remove"), format!("capdag cartridge remove {} ", super::shell_word(id)));
     (question, choices)
 }
 

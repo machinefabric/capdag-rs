@@ -162,6 +162,12 @@ pub struct WorldCartridge {
     /// How long installing it takes, in milliseconds at speed 1.
     #[serde(default)]
     pub install_ms: u64,
+    /// How many bytes installing it downloads.
+    #[serde(default)]
+    pub bytes: u64,
+    /// Why the registry has no build of it for this machine, when it has none.
+    #[serde(default)]
+    pub no_build: Option<String>,
 }
 
 /// An installed cartridge discovery refuses.

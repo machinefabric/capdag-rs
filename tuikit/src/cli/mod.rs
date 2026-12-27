@@ -36,6 +36,7 @@ pub mod say;
 pub mod setting;
 pub mod term;
 pub mod watch;
+pub mod ways;
 
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 
@@ -129,7 +130,7 @@ pub enum Command {
         cat notes.txt | capdag run summary.machine -\n  \
         # plan a machine that makes text of it, and run it\n  \
         capdag run report.pdf --to txt\n  \
-        # what it can become, and the machines that make text of it, running nothing\n  \
+        # what it can become, and the machine that makes text of it, running nothing\n  \
         capdag run report.pdf --dry-run\n  \
         capdag run report.pdf --to txt --dry-run\n  \
         # keep the machine chosen in a file\n  \
@@ -148,7 +149,8 @@ pub enum Command {
         Ctrl-C again aborts it.\n\n\
         --dry-run decides what the run would, asking what it would ask, and runs and installs\n\
         nothing: the machine it would run goes to stdout, and the line that runs it to stderr.\n\
-        Where nobody can be asked it lists what is still open and exits 0.\n\n\
+        Where nobody can be asked it says what is still open and exits 0; asked for a machine\n\
+        (--to) that several ways make, it prints none and exits 2.\n\n\
         `capdag info <cap>` shows a capability's own options.")]
     Run(run::Args),
     /// Draw a machine: as text, Mermaid or Graphviz

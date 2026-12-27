@@ -8,6 +8,7 @@ use super::error::{CliError, Exit};
 use super::formal::{self as f, index};
 use super::line::{MachineFacts, RunState, World};
 use super::names;
+use super::ways;
 
 /// The error a verdict that ends a line ends the command with.
 pub async fn line_verdict_error(
@@ -522,51 +523,35 @@ async fn named(ctx: &Ctx, world: &mut World<'_>, state: &RunState, positionals: 
             ask::named_value(ctx, &ask::ValueQuestion::stdin_type())
         }
         f::Stage::Target => {
-            let choices = match world.plan(positionals).map(|plan| super::dry_run::target_choices(&world.registry, plan)) {
-                Some(Ok(choices)) => choices,
-                Some(Err(e)) => return e,
-                None => Vec::new(),
+            let Some(plan) = world.plan(positionals).cloned() else {
+                return CliError::failed("the choices were named before the line was planned").hint("report it");
             };
-            ask::named(ctx, &Question { what: "what to make".into(), flag: "--to ".into() }, &choices)
+            match ways::forms_unsettled(ctx, world, &plan, &same_inputs(world, positionals)).await {
+                Ok(error) => error,
+                Err(error) => return error,
+            }
         }
         f::Stage::Machine => {
-            let choices: Vec<Choice> = world
-                .plan(positionals)
-                .map(|plan| {
-                    plan.described
-                        .iter()
-                        .map(|d| Choice {
-                            label: d.notation.replace('\n', " "),
-                            detail: d.summary(),
-                            urn: Some(d.canonical.clone()),
-                            value: d.notation.replace('\n', ""),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            let error = ask::named(ctx, &Question { what: "the machine".into(), flag: "capdag run ".into() }, &choices);
-            match choices.first() {
-                // The first machine, as a command that runs as printed.
-                Some(first) => error.hint(format!(
-                    "run the first on the same inputs: {}{}",
-                    super::offer(ctx, &["run", &first.value]),
-                    same_inputs(world, positionals)
-                )),
-                None => error,
+            let Some(plan) = world.plan(positionals).cloned() else {
+                return CliError::failed("the choices were named before the line was planned").hint("report it");
+            };
+            for excluded in &plan.excluded {
+                super::dry_run::say_excluded(ctx, excluded);
             }
+            ways::ways_unsettled(ctx, &plan, &same_inputs(world, positionals))
         }
         f::Stage::Path { p } => match candidates(world, state, positionals, Some(index(p))).await {
             Ok((m, js)) => {
                 let file = world.tables.files[index(p)].path.display().to_string();
                 let choices = input_choices(world, m, &js, &format!("=@{file}"), &unnamed);
-                ask::named(ctx, &Question { what: format!("the input {file} goes to"), flag: "--input ".into() }, &choices)
+                ask::named(ctx, &Question::choose(format!("the input {file} goes to"), "--input ".into()), &choices)
             }
             Err(error) => error,
         },
         f::Stage::Stdin => match candidates(world, state, positionals, None).await {
             Ok((m, js)) => {
                 let choices = input_choices(world, m, &js, "=-", &unnamed);
-                ask::named(ctx, &Question { what: "the input - goes to".into(), flag: "--input ".into() }, &choices)
+                ask::named(ctx, &Question::choose("the input - goes to".into(), "--input ".into()), &choices)
             }
             Err(error) => error,
         },
@@ -595,10 +580,7 @@ async fn named(ctx: &Ctx, world: &mut World<'_>, state: &RunState, positionals: 
             Ok(m) => {
                 let resolved = world.machine(m).and_then(MachineFacts::resolved).expect("asked of a machine that resolves");
                 let option = &resolved.options[index(j)];
-                let question = Question {
-                    what: format!("{} of step {} ({})", option.name, option.step, unnamed.name(names::media_urn(&world.registry, &option.media_urn), &option.media_urn)),
-                    flag: format!("--arg {}=", resolved.flag_name(index(j))),
-                };
+                let question = Question::choose(format!("{} of step {} ({})", option.name, option.step, unnamed.name(names::media_urn(&world.registry, &option.media_urn), &option.media_urn)), format!("--arg {}=", resolved.flag_name(index(j))));
                 match &option.allowed {
                     Some(values) => {
                         let choices: Vec<Choice> = values
@@ -630,7 +612,7 @@ async fn named(ctx: &Ctx, world: &mut World<'_>, state: &RunState, positionals: 
                         .collect();
                     ask::named(
                         ctx,
-                        &Question { what: format!("the cartridge to install for {cap_name}"), flag: "capdag cartridge install ".into() },
+                        &Question::choose(format!("the cartridge to install for {cap_name}"), "capdag cartridge install ".into()),
                         &choices,
                     )
                 }
@@ -686,6 +668,20 @@ fn nothing(world: &World<'_>, state: &RunState, positionals: &[f::Positional], s
                         1 => "a way was found and not offered: it is named above".to_string(),
                         n => format!("{n} ways were found and not offered: each is named above"),
                     });
+                }
+                // The ways found that cannot run here, each reason once.
+                let mut reasons: Vec<&str> = Vec::new();
+                for left in &plan.left_out {
+                    if !reasons.contains(&left.reason.as_str()) {
+                        reasons.push(&left.reason);
+                    }
+                }
+                if !reasons.is_empty() {
+                    let ways = plan.left_out.len();
+                    error = error.context(format!("{ways} way{} cannot run on this machine:", if ways == 1 { "" } else { "s" }));
+                    for reason in reasons {
+                        error = error.context(format!("  {reason}"));
+                    }
                 }
             }
             error.hint("see what the inputs can become: capdag run <inputs> --dry-run")

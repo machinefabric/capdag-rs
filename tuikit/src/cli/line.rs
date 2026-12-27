@@ -27,6 +27,7 @@ use super::formal::{self as f, index, list, nat};
 use super::inputs;
 use super::inspect::Inspection;
 use super::names;
+use super::ways::{self, LeftOut, Way};
 use capdag::fabric::registry::{FabricRegistry, FabricRegistryError};
 use capdag::orchestrator::machine_plan::{MachineAnchor, ResolvedNotation, RunInputs, StrandPlan};
 use capdag::planner as p;
@@ -461,38 +462,24 @@ impl Needs {
 pub struct PlanFacts {
     /// What the inputs can become, when no `--to` says.
     pub targets: Vec<p::ConvergentTargetInfo>,
-    /// The machines that make what `--to` names, nearest first: each as the
-    /// number of its entry in the tables.
+    /// The machines that make what `--to` names, in the order they are
+    /// offered: each as the number of its entry in the tables.
     pub machines: Vec<usize>,
-    /// How each machine is shown.
-    pub described: Vec<Described>,
+    /// How each machine is offered: those listed at once, the recommended one
+    /// first, then the less direct ones.
+    pub described: Vec<Way>,
+    /// How many of `machines` are listed at once.
+    pub first: usize,
+    /// Machines that cannot run here, and why: not offered.
+    pub left_out: Vec<LeftOut>,
     /// Ways the planner found and could not write as machines.
     pub excluded: Vec<p::ExcludedCandidate>,
     /// What the inputs are, said for a person: `2 pdf and 1 txt`.
     pub what: String,
-}
-
-/// A planned machine, as it is listed.
-#[derive(Debug, Clone)]
-pub struct Described {
-    pub notation: String,
-    pub canonical: String,
-    pub steps: usize,
-    pub model: bool,
-    pub downloads: bool,
-}
-
-impl Described {
-    pub fn summary(&self) -> String {
-        let mut parts = vec![format!("{} step{}", self.steps, if self.steps == 1 { "" } else { "s" })];
-        if self.model {
-            parts.push("runs a model".into());
-        }
-        if self.downloads {
-            parts.push("needs a cartridge download".into());
-        }
-        parts.join(" · ")
-    }
+    /// What a question calls the inputs: `report.pdf`, `these 3 files`.
+    pub asked: String,
+    /// What `--to` names, as it was given.
+    pub made: String,
 }
 
 /// The planning flags, as `run` and `plan` take them.
@@ -1388,6 +1375,17 @@ impl<'a> World<'a> {
 
     async fn find_plan(&mut self, inputs: &[f::Positional]) -> CliResult<PlanFacts> {
         let (sources, what) = self.sources(inputs).await?;
+        let nothing = PlanFacts {
+            targets: Vec::new(),
+            machines: Vec::new(),
+            described: Vec::new(),
+            first: 0,
+            left_out: Vec::new(),
+            excluded: Vec::new(),
+            what: what.clone(),
+            asked: ways::inputs_said(&self.tables, inputs),
+            made: self.extras.to.join(" and "),
+        };
         let fab = self.fabric_graph().await?;
         if self.extras.to.is_empty() {
             let max_depth = self.planning.depth.unwrap_or(p::PlanRequest::DEFAULT_MAX_DEPTH);
@@ -1395,13 +1393,7 @@ impl<'a> World<'a> {
                 p::PlanError::SourceNotAFileType { sources } => no_source(&sources),
                 e => CliError::failed(format!("what {what} can become could not be worked out")).context(e.to_string()),
             })?;
-            return Ok(PlanFacts {
-                targets: discovered.targets,
-                machines: Vec::new(),
-                described: Vec::new(),
-                excluded: Vec::new(),
-                what,
-            });
+            return Ok(PlanFacts { targets: discovered.targets, ..nothing });
         }
         let mut targets = Vec::new();
         for token in &self.extras.to {
@@ -1413,22 +1405,31 @@ impl<'a> World<'a> {
         // planner is a failure to plan at all.
         let outcome = match fab.plan(&request, self.registry.as_ref()) {
             Ok(outcome) => outcome,
-            Err(p::PlanError::NoPlan { .. }) => {
-                return Ok(PlanFacts { targets: Vec::new(), machines: Vec::new(), described: Vec::new(), excluded: Vec::new(), what })
-            }
+            Err(p::PlanError::NoPlan { .. }) => return Ok(nothing),
             Err(p::PlanError::SourceNotAFileType { sources }) => return Err(no_source(&sources)),
             Err(e) => return Err(CliError::failed("no machine could be planned").context(e.to_string())),
         };
         let here = self.caps_here().await?;
-        let mut machines = Vec::with_capacity(outcome.candidates.len());
-        let mut described = Vec::with_capacity(outcome.candidates.len());
-        for candidate in &outcome.candidates {
-            let shown = describe(&self.registry, &here, candidate).await?;
-            let m = self.tables.add_machine(MachineEntry::Inline(shown.notation.replace('\n', "")));
-            machines.push(m);
-            described.push(shown);
-        }
-        Ok(PlanFacts { targets: Vec::new(), machines, described, excluded: outcome.excluded, what })
+        // What a way downloads, and whether it can run here, is the cartridge
+        // registry's to say. With none to ask, or one that does not answer, a
+        // way that needs a cartridge says it needs a download, and the run
+        // says why it cannot be had.
+        let store = match self.ctx.host.cartridge_registry() {
+            Some(_) if !self.ctx.offline => self.ctx.host.cartridge_store().await.ok(),
+            _ => None,
+        };
+        let offered =
+            ways::offer(&self.registry, &here, store.as_deref(), &outcome.candidates, &nothing.made, inputs.len()).await?;
+        let described = offered.ways;
+        let machines = described.iter().map(|way| self.tables.add_machine(MachineEntry::Inline(way.on_one_line()))).collect();
+        Ok(PlanFacts {
+            machines,
+            described,
+            first: offered.first,
+            left_out: offered.left_out,
+            excluded: outcome.excluded,
+            ..nothing
+        })
     }
 
     /// The model's world, as it is known: what is not known yet is recorded
@@ -2100,37 +2101,6 @@ fn allowed_values(validations: &[p::ShapeValidation]) -> Option<Vec<String>> {
         }
     }
     Some(allowed)
-}
-
-/// A planned machine, as it is listed: in alias form, with its step count and
-/// whether a step runs a model or needs a cartridge download. `here` is
-/// every cap a cartridge on this machine provides.
-async fn describe(registry: &Arc<FabricRegistry>, here: &[CapUrn], candidate: &p::PlanCandidate) -> CliResult<Described> {
-    let machine = capdag::machine::parse_machine_async(&candidate.notation, registry)
-        .await
-        .map_err(|e| CliError::failed("a planned machine could not be read back").context(e.to_string()))?;
-    let notation = names::machine(registry, &machine)
-        .map_err(|e| CliError::failed("a planned machine could not be written in alias form").context(e))?;
-    let mut model = false;
-    let mut downloads = false;
-    for strand in machine.strands() {
-        for edge in strand.edges() {
-            let cap = registry.get_cap(&edge.cap_urn.to_string()).await.map_err(ctx::registry_failure)?;
-            // A cap that takes a model spec runs a model, default or not.
-            model |= cap
-                .model_spec_arg()
-                .map_err(|e| CliError::failed("a planned machine could not be described").context(e.to_string()))?
-                .is_some();
-            downloads |= !here.iter().any(|provided| provided.is_equivalent(&edge.cap_urn));
-        }
-    }
-    Ok(Described {
-        notation,
-        canonical: candidate.notation.clone(),
-        steps: candidate.cost.cap_steps,
-        model,
-        downloads,
-    })
 }
 
 #[cfg(test)]

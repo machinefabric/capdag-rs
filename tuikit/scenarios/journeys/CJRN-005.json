@@ -11,12 +11,16 @@
       "expect": {
         "exit": 0,
         "stdout": [
-          "1 pdf can become:",
+          "report.pdf can become:",
+          "txt",
           "Prose Text File",
-          "txt"
+          "1 step"
         ],
         "shown": [
-          "The machines that make one: capdag run report.pdf --to"
+          "Make one: capdag run report.pdf --to txt"
+        ],
+        "absent": [
+          "media:"
         ]
       }
     },
@@ -26,7 +30,8 @@
         "stdout": [
           "\"type\":\"input\"",
           "\"type\":\"target\"",
-          "\"alias\":\"txt\""
+          "\"name\":\"txt\"",
+          "\"to\":\"txt\""
         ]
       }
     }

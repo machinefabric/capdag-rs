@@ -101,7 +101,7 @@ pub async fn caps(ctx: &Ctx, args: Args) -> CliResult<Exit> {
                 .map_err(|e| CliError::failed(format!("the machine of {}'s one step could not be written", l.alias)).context(e))?,
         });
     }
-    let question = Question { what: "a capability".into(), flag: String::new() };
+    let question = Question::choose("a capability".into(), String::new());
     let verdict = ctx.decide(f::Command::Caps { pick: args.pick, types_known, type_cues: f::list(clues.cues()), found }, false);
     let picked = match &verdict {
         f::CliVerdict::Is { v: f::Verdict::Answers } if args.pick => Some(0),

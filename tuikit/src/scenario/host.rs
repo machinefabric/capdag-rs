@@ -535,6 +535,18 @@ impl CartridgeStore for ScenarioStore {
             .collect()
     }
 
+    async fn download_of(&self, id: &str) -> Result<u64, String> {
+        let (cartridge, _, _) = self
+            .cartridges
+            .iter()
+            .find(|(cartridge, _, _)| cartridge.id == id)
+            .ok_or_else(|| format!("the cartridge registry lists no {id}"))?;
+        match &cartridge.no_build {
+            Some(reason) => Err(reason.clone()),
+            None => Ok(cartridge.bytes),
+        }
+    }
+
     async fn install(&self, id: &str) -> Result<PathBuf, ExecutionError> {
         let (cartridge, _, entry) = self
             .cartridges

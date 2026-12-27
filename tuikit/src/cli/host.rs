@@ -196,6 +196,11 @@ pub trait CartridgeStore: Send + Sync {
     /// The registry's cartridges that provide `cap_urn`, the likeliest first.
     async fn providers_of(&self, cap_urn: &str) -> Vec<String>;
 
+    /// How many bytes installing cartridge `id` downloads on this machine: the
+    /// build the registry lists for it, with the libraries it loads. `Err`
+    /// when the registry has none for this machine, saying why.
+    async fn download_of(&self, id: &str) -> Result<u64, String>;
+
     /// Download, verify and install cartridge `id`: answers its entry point.
     async fn install(&self, id: &str) -> Result<PathBuf, ExecutionError>;
 }

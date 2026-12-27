@@ -452,6 +452,22 @@ impl CartridgeStore for EngineStore {
             .collect()
     }
 
+    async fn download_of(&self, id: &str) -> Result<u64, String> {
+        let Some(cartridge) = self.manager.registry_cartridge(id).await else {
+            return Err(format!("the cartridge registry lists no {id}"));
+        };
+        let resolved = cartridge.resolve_for_host(
+            &capdag::bifaci::cartridge_repo::host_platform(),
+            capdag::FABRIC_MANIFEST_VERSION,
+            capdag::InstallFrom::Binary,
+        );
+        match resolved.resolved_build {
+            Some(build) => Ok(build.binary.as_ref().map_or(0, |binary| binary.size)
+                + build.libraries.iter().map(|library| library.size).sum::<u64>()),
+            None => Err(resolved.reason.unwrap_or_else(|| format!("{id} has no build for this machine"))),
+        }
+    }
+
     async fn install(&self, id: &str) -> Result<PathBuf, ExecutionError> {
         self.manager.get_cartridge_path(id).await
     }

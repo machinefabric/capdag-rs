@@ -35,6 +35,7 @@ use super::line::{self, Extras, MachineEntry, MachineFacts, PlanningFlags, RunSt
 use super::live::{Key, ProgressChoice, Shower};
 use super::names;
 use super::watch::Watch;
+use super::ways;
 use capdag::bifaci::live_feed::{StopInputsError, StopInputsOutcome};
 use capdag::fabric::registry::FabricRegistry;
 use capdag::orchestrator::cli_cap::{synthesize_single_cap_notation, SINGLE_CAP_INPUT_NODE};
@@ -430,26 +431,15 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
         }
         f::Stage::Target => {
             let plan = world.plan(positionals).cloned().expect("what to make is asked once the inputs are planned");
-            let choices = super::dry_run::target_choices(&world.registry, &plan)?;
-            let k = pick(ctx, &Question { what: "what to make".into(), flag: "--to ".into() }, &choices).await?;
+            let choices = ways::form_choices(&ways::forms(&world.registry, &plan).await?);
+            let k = pick(ctx, &ways::form_question(&plan), &choices).await?;
             world.extras.to = vec![choices[k].value.clone()];
             world.learn_types().await?;
             (f::Answer::Pick { k: nat(0) }, None)
         }
         f::Stage::Machine => {
             let plan = world.plan(positionals).cloned().expect("the machine is asked once it is planned");
-            let choices: Vec<Choice> = plan
-                .described
-                .iter()
-                .enumerate()
-                .map(|(k, d)| Choice {
-                    label: d.notation.replace('\n', " "),
-                    detail: d.summary(),
-                    urn: Some(d.canonical.clone()),
-                    value: (k + 1).to_string(),
-                })
-                .collect();
-            let k = pick(ctx, &Question { what: "the machine".into(), flag: "capdag run ".into() }, &choices).await?;
+            let k = pick(ctx, &ways::way_question(&plan), &ways::way_choices(&plan)).await?;
             (f::Answer::Pick { k: nat(k) }, None)
         }
         f::Stage::Path { p } => {
@@ -474,7 +464,7 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
                     })
                 })
                 .collect::<CliResult<_>>()?;
-            let at = pick(ctx, &Question { what: format!("the input {file} goes to"), flag: "--input ".into() }, &choices).await?;
+            let at = pick(ctx, &Question::choose(format!("the input {file} goes to"), "--input ".into()), &choices).await?;
             (f::Answer::Pick { k: nat(candidates[at]) }, None)
         }
         f::Stage::Stdin => {
@@ -498,7 +488,7 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
                     })
                 })
                 .collect::<CliResult<_>>()?;
-            let at = pick(ctx, &Question { what: "the input - goes to".into(), flag: "--input ".into() }, &choices).await?;
+            let at = pick(ctx, &Question::choose("the input - goes to".into(), "--input ".into()), &choices).await?;
             (f::Answer::Pick { k: nat(candidates[at]) }, None)
         }
         f::Stage::Input { j } => {
@@ -542,7 +532,7 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
                         .collect();
                     let at = pick(
                         ctx,
-                        &Question { what: format!("{} of step {}", option.name, option.step), flag: flag.clone() },
+                        &Question::choose(format!("{} of step {}", option.name, option.step), flag.clone()),
                         &choices,
                     )
                     .await?;
@@ -581,7 +571,7 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
                 .collect();
             let at = pick(
                 ctx,
-                &Question { what: format!("the cartridge to install for {cap_name}"), flag: "capdag cartridge install ".into() },
+                &Question::choose(format!("the cartridge to install for {cap_name}"), "capdag cartridge install ".into()),
                 &choices,
             )
             .await?;
