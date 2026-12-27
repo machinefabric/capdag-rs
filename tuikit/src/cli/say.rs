@@ -625,6 +625,9 @@ pub fn type_refusal(ctx: &Ctx, clues: &super::line::TypeClues, cues: &[f::TypeCu
             }
         }
     }
+    for name in &clues.meant {
+        fixes.push(format!("did you mean {name}: {}", typed.clone().replacing(token, name).line()));
+    }
     // A line two cues both lead to is offered once.
     let mut seen: Vec<String> = Vec::new();
     fixes.retain(|fix| {

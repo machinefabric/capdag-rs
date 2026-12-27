@@ -2,6 +2,6 @@ $ capdag caps nothingmatches
 exit: 1
 --- stdout ---
 --- stderr ---
-error: no capability matches
-  looked for: nothingmatches
-hint: fewer words find more; `capdag caps` lists every capability
+error: no capability does this: nothingmatches
+  no capability of the fabric does it; one can be proposed at https://github.com/machinefabric/capfab/issues/new?template=add-definition.yml
+hint: see every capability with: capdag caps

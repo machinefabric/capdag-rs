@@ -1,0 +1,20 @@
+{
+  "title": "A step named by what it does leads to the capability that does it",
+  "world": "ordinary",
+  "args": [
+    "run",
+    "[doc -> pdf2text -> out]",
+    "report.pdf"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 1,
+        "shown": [
+          "error: there is no capability named pdf2text",
+          "hint: did you mean disbind-pdf: capdag run '[doc -> disbind-pdf -> out]' report.pdf"
+        ]
+      }
+    }
+  }
+}

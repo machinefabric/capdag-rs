@@ -33,6 +33,7 @@ pub mod model;
 pub mod names;
 pub mod run;
 pub mod say;
+pub mod search;
 pub mod setting;
 pub mod term;
 pub mod watch;
@@ -107,7 +108,8 @@ pub enum Command {
         visible_alias = "search",
         after_help = "Examples:\n  \
             capdag caps                       every capability\n  \
-            capdag caps pdf                   capabilities whose name, title or media mention pdf\n  \
+            capdag caps pdf                   capabilities that do something with pdf\n  \
+            capdag caps pdf to text           capabilities that make text of pdf\n  \
             capdag caps --in pdf --out png    capabilities that make PNG of PDF\n  \
             capdag caps --pick pdf            choose one; the machine of its one step is printed\n  \
             capdag run \"$(capdag caps --pick pdf)\" report.pdf"
@@ -130,7 +132,7 @@ pub enum Command {
         capdag run pages.machine --input pdf=@report.pdf\n  \
         # stdin as an input\n  \
         cat notes.txt | capdag run summary.machine -\n  \
-        # plan a machine that makes text of it, and run it\n  \
+        # convert it: plan a machine that makes text of it, and run it\n  \
         capdag run report.pdf --to txt\n  \
         # what it can become, and the machine that makes text of it, running nothing\n  \
         capdag run report.pdf --dry-run\n  \
@@ -365,6 +367,11 @@ pub fn with_brackets(argv: &[String], token: &str) -> Option<String> {
 /// the name itself would find nothing.
 pub fn every_capability(ctx: &Ctx) -> String {
     format!("see every capability with: {}", offer(ctx, &["caps"]))
+}
+
+/// Where a capability there is not yet is proposed, said.
+pub fn propose() -> String {
+    format!("no capability of the fabric does it; one can be proposed at {}", search::PROPOSE)
 }
 
 /// Another line than the one typed, offered in its place: `words`, with the
@@ -781,10 +788,46 @@ async fn unknown(ctx: &Ctx, words: Vec<String>) -> CliResult<Exit> {
             error.hint(fixes.join("; or "))
         }
         f::WordKind::Unknown => {
-            error.context(format!("the commands are: {}", commands.join(", "))).hint(every_capability(ctx))
+            let mut fixes = commands_doing(ctx, &words);
+            if fixes.is_empty() {
+                let registry = ctx.registry().await?;
+                let (caps, more) = search::capabilities_meant(ctx, &registry, &word).await?;
+                for cap in &caps {
+                    fixes.push(format!("{} does it: {}", names::cap(&registry, cap)?, one_step_line(ctx, &registry, cap, alone)?));
+                }
+                if more > 0 {
+                    fixes.push(format!("{more} more: {}", offer(ctx, &["caps", &word])));
+                }
+            }
+            if fixes.is_empty() {
+                error.context(format!("the commands are: {}", commands.join(", "))).context(propose()).hint(every_capability(ctx))
+            } else {
+                error.hint(fixes.join("; or "))
+            }
         }
     };
     Err(say::with_exit(error, &verdict))
+}
+
+/// The lines of the commands that do what the first of `words`, which is no
+/// command, says: with what followed it on the line, or what each must be
+/// given where nothing did.
+fn commands_doing(ctx: &Ctx, words: &[String]) -> Vec<String> {
+    let (word, rest) = words.split_first().expect("a line that is no command has a first word");
+    search::commands_meant(&Cli::command(), word)
+        .into_iter()
+        .map(|(path, wants)| {
+            let mut line: Vec<&str> = path.iter().map(String::as_str).collect();
+            // `run` wants a type too, which the line did not give.
+            let given = !rest.is_empty();
+            line.extend(rest.iter().map(String::as_str));
+            let mut said = offer(ctx, &line);
+            for want in wants.iter().filter(|want| !given || (path == ["run"] && *want != "<file>")) {
+                said.push_str(&format!(" {want}"));
+            }
+            said
+        })
+        .collect()
 }
 
 /// The line typed, whose first word names capability `cap` or was meant to,

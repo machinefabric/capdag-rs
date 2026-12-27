@@ -230,6 +230,9 @@ pub struct TypeClues {
     pub near: Vec<String>,
     pub undotted: Option<String>,
     pub extension: Option<String>,
+    /// The types whose names or titles say what the token says, looked for
+    /// when it is nothing else.
+    pub meant: Vec<String>,
 }
 
 impl TypeClues {
@@ -265,7 +268,15 @@ pub async fn type_clues(registry: &FabricRegistry, flag: &str, token: &str) -> C
         Some(ext) if undotted.is_none() && media_type(registry, ext).await?.is_some() => Some(ext.to_string()),
         _ => None,
     };
-    Ok(TypeClues { flag: flag.to_string(), token: token.to_string(), near, undotted, extension })
+    let mut meant = Vec::new();
+    if near.is_empty() && undotted.is_none() && extension.is_none() {
+        for name in super::search::types_meant(registry, token, matches!(flag, "--to" | "--out")).await? {
+            if media_type(registry, &name).await?.is_some() {
+                meant.push(name);
+            }
+        }
+    }
+    Ok(TypeClues { flag: flag.to_string(), token: token.to_string(), near, undotted, extension, meant })
 }
 
 /// The entries of `path`'s directory a typo away from its name, of those
@@ -1917,10 +1928,11 @@ fn step_named(notation: &str, name: &str, meant: &str) -> String {
 }
 
 /// The hint of a step whose name is no capability's: every capability it is a
-/// typo of, with the line that runs the machine written so — for a machine
+/// typo of, or, being no typo, those that do what it says, with the line that runs the machine written so — for a machine
 /// kept in a file, with the file to write it in. A machine that does not
 /// resolve with the name put right has something else wrong with it too, and
-/// no line is offered: written so, it says what.
+/// no line is offered: written so, it says what. `None` when the fabric has
+/// nothing of the kind.
 async fn step_meant(
     ctx: &Ctx,
     registry: &Arc<FabricRegistry>,
@@ -1929,11 +1941,18 @@ async fn step_meant(
     declared: &str,
     notation: &str,
     name: &str,
-) -> CliResult<String> {
+) -> CliResult<Option<String>> {
     let aliases = registry.cached_cap_aliases().map_err(ctx::registry_failure)?;
     let near = typos_of(name, aliases.iter().map(|(alias, _)| alias.as_str()));
+    let typo = !near.is_empty();
+    let (near, more) = if typo {
+        (near, 0)
+    } else {
+        let (caps, more) = super::search::capabilities_meant(ctx, registry, name).await?;
+        (caps.iter().map(|cap| names::cap(registry, cap)).collect::<CliResult<Vec<_>>>()?, more)
+    };
     if near.is_empty() {
-        return Ok(super::every_capability(ctx));
+        return Ok(None);
     }
     let mut fixes = Vec::new();
     for meant in &near {
@@ -1951,7 +1970,10 @@ async fn step_meant(
             }
         });
     }
-    Ok(fixes.join("; or "))
+    if more > 0 {
+        fixes.push(format!("{more} more: {}", super::offer(ctx, &["caps", name])));
+    }
+    Ok(Some(fixes.join("; or ")))
 }
 
 /// Resolve a machine against the fabric: what it takes, gives and leaves to
@@ -2008,7 +2030,10 @@ pub async fn resolve_entry(ctx: &Ctx, registry: &Arc<FabricRegistry>, entry: &Ma
                     }
                     Ok(None) => {
                         let hint = step_meant(ctx, registry, entry, path, &declared, &notation, &alias).await?;
-                        return Ok(MachineFacts::Unresolved(error.hint(hint)));
+                        return Ok(MachineFacts::Unresolved(match hint {
+                            Some(hint) => error.hint(hint),
+                            None => error.context(super::propose()).hint(super::every_capability(ctx)),
+                        }));
                     }
                     Err(e) => {
                         return Err(ctx::host_failure(format!("the dev cartridges could not be read for '{alias}'"), e, then_report("build and install it again")))

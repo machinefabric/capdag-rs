@@ -7,4 +7,5 @@ error: there is no capability named nosuch
     |
   1 | [doc -> nosuch -> w]
     |         ^
+  no capability of the fabric does it; one can be proposed at https://github.com/machinefabric/capfab/issues/new?template=add-definition.yml
 hint: see every capability with: capdag caps

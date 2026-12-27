@@ -1,0 +1,20 @@
+{
+  "title": "A search from one type to another finds what takes the one and gives the other",
+  "world": "ordinary",
+  "args": [
+    "caps",
+    "pdf",
+    "to",
+    "text"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "disbind-pdf"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "title": "A word that is no command, and lists, is answered with the commands that list",
+  "world": "ordinary",
+  "args": [
+    "list"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 2,
+        "shown": [
+          "capdag cartridge list",
+          "capdag model list"
+        ]
+      }
+    }
+  }
+}

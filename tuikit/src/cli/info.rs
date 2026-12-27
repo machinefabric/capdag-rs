@@ -59,7 +59,13 @@ pub async fn info(ctx: &Ctx, args: Args) -> CliResult<Exit> {
     let verdict = ctx.decide(f::Command::Info { all_known, no_cache: args.no_cache, cues: f::list(cues) }, false);
     if let f::CliVerdict::Refused { r: r @ f::CliRefusal::NoSuchName { cues } } = &verdict {
         let name = unknown.expect("a name nothing has was found above");
-        return Err(super::say::with_exit(unknown_name(ctx, &name, &near, &cues.0, &f::says(r)), &verdict));
+        let meant = if near.is_empty() && cues.0.is_empty() {
+            let (caps, _) = super::search::capabilities_meant(ctx, &registry, &name).await?;
+            caps.iter().map(|cap| super::names::cap(&registry, cap)).collect::<CliResult<Vec<_>>>()?
+        } else {
+            Vec::new()
+        };
+        return Err(super::say::with_exit(unknown_name(ctx, &name, &near, &meant, &cues.0, &f::says(r)), &verdict));
     }
     if let Some(error) = super::ends(ctx, &verdict) {
         return Err(error);
@@ -93,8 +99,8 @@ fn name_clues(registry: &capdag::FabricRegistry, token: &str) -> CliResult<(Vec<
 }
 
 /// No capability or media type has this name: said with what it may be
-/// instead, each with the line that does what was meant.
-fn unknown_name(ctx: &Ctx, token: &str, near: &[String], cues: &[f::InfoCue], says: &str) -> CliError {
+/// instead, and with the capabilities that do what it says (`meant`), each with the line that does what was meant.
+fn unknown_name(ctx: &Ctx, token: &str, near: &[String], meant: &[String], cues: &[f::InfoCue], says: &str) -> CliError {
     let mut error = CliError::usage(format!("'{token}': {says}"));
     let typed = super::Retyped::of(&ctx.argv);
     let mut fixes: Vec<String> = Vec::new();
@@ -111,8 +117,11 @@ fn unknown_name(ctx: &Ctx, token: &str, near: &[String], cues: &[f::InfoCue], sa
             }
         }
     }
+    for name in meant {
+        fixes.push(format!("{name} does it: {}", typed.clone().replacing(token, name).line()));
+    }
     if fixes.is_empty() {
-        error.hint(super::every_capability(ctx))
+        error.context(super::propose()).hint(super::every_capability(ctx))
     } else {
         error.hint(fixes.join("; or "))
     }

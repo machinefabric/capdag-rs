@@ -146,7 +146,7 @@ Examples:
   capdag run pages.machine --input pdf=@report.pdf
   # stdin as an input
   cat notes.txt | capdag run summary.machine -
-  # plan a machine that makes text of it, and run it
+  # convert it: plan a machine that makes text of it, and run it
   capdag run report.pdf --to txt
   # what it can become, and the machine that makes text of it, running nothing
   capdag run report.pdf --dry-run
