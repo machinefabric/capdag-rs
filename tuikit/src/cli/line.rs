@@ -1022,7 +1022,8 @@ impl<'a> World<'a> {
         if let Some(fab) = &self.fabric_graph {
             return Ok(fab.clone());
         }
-        let fab = Arc::new(p::LiveCapFab::from_fabric(&self.registry).await.map_err(|e| self.ctx.caps_unreadable(e))?);
+        let whole = self.ctx.fetching("the capabilities", p::LiveCapFab::from_fabric(&self.registry)).await;
+        let fab = Arc::new(whole.map_err(|e| self.ctx.caps_unreadable(e))?);
         self.fabric_graph = Some(fab.clone());
         Ok(fab)
     }
@@ -1415,7 +1416,9 @@ impl<'a> World<'a> {
         // way that needs a cartridge says it needs a download, and the run
         // says why it cannot be had.
         let store = match self.ctx.host.cartridge_registry() {
-            Some(_) if !self.ctx.offline => self.ctx.host.cartridge_store().await.ok(),
+            Some(_) if !self.ctx.offline => {
+                self.ctx.fetching("the list of cartridges", self.ctx.host.cartridge_store()).await.ok()
+            }
             _ => None,
         };
         let offered =

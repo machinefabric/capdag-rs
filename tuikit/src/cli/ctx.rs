@@ -10,6 +10,7 @@ use super::formal::{self as f, nat};
 use super::host::{Host, HostError};
 use super::term::Term;
 use capdag::fabric::registry::{FabricRegistry, FabricRegistryError, FetchCause};
+use capdag::orchestrator::executor::WAIT_SAID_AFTER;
 
 /// This release's version (capdag/version.txt), baked by build.rs: what the OS
 /// packages and Homebrew's test assert, not the crate's version.
@@ -114,6 +115,22 @@ impl Ctx {
         words
     }
 
+    /// `fetch`, a wait for the network, said once it has gone on for a second:
+    /// what is fetched, by its name for a person, on stderr, or as a
+    /// `fetching` record under `--json`. `-q` says nothing, and `--offline`
+    /// fetches nothing.
+    pub async fn fetching<T>(&self, what: &str, fetch: impl std::future::Future<Output = T>) -> T {
+        said_after(WAIT_SAID_AFTER, fetch, || {
+            match (self.offline, self.term.json) {
+                (true, _) => {}
+                (false, true) => super::term::emit_record(&fetching_record(what)),
+                (false, false) if self.term.verbosity >= 0 => eprintln!("{}", fetching_line(what)),
+                (false, false) => {}
+            }
+        })
+        .await
+    }
+
     /// The fabric registry, opened on first use.
     pub async fn registry(&self) -> CliResult<Arc<FabricRegistry>> {
         self.registry
@@ -130,8 +147,7 @@ impl Ctx {
 
     async fn open_registry(&self, afresh: bool) -> CliResult<Arc<FabricRegistry>> {
         let registry = self
-            .host
-            .open_fabric(self.offline, afresh)
+            .fetching("the list of capabilities", self.host.open_fabric(self.offline, afresh))
             .await
             .map_err(|e| fabric_unreachable(&self.host.fabric_anchor(), &e, self.offline))?;
         // A lost network is said once, here: the command goes on with what is
@@ -150,7 +166,7 @@ impl Ctx {
     /// Every cap of the fabric (`FabricRegistry::manifest_caps`): those not
     /// cached are fetched; one that cannot be had is an error naming it.
     pub async fn fabric_caps(&self, registry: &FabricRegistry) -> CliResult<Vec<capdag::Cap>> {
-        registry.manifest_caps().await.map_err(|e| self.caps_unreadable(e))
+        self.fetching("the capabilities", registry.manifest_caps()).await.map_err(|e| self.caps_unreadable(e))
     }
 
     /// The fabric's caps could not all be read: what went wrong, and what to do.
@@ -262,6 +278,19 @@ fn fabric_unreachable(anchor: &str, error: &FabricRegistryError, offline: bool) 
     }
 }
 
+/// `wait`, and `say` once it has gone on for `after`: a wait that ends sooner
+/// is not said.
+async fn said_after<T>(after: std::time::Duration, wait: impl std::future::Future<Output = T>, say: impl FnOnce()) -> T {
+    tokio::pin!(wait);
+    tokio::select! {
+        biased;
+        done = &mut wait => return done,
+        () = tokio::time::sleep(after) => {}
+    }
+    say();
+    wait.await
+}
+
 /// What is said of a wait for the network: what is fetched, by its name.
 pub fn fetching_line(what: &str) -> String {
     format!("Fetching {what}…")
@@ -325,4 +354,31 @@ pub fn bind_fabric(host: &dyn Host, flag: Option<&str>) -> CliResult<()> {
     }
     host.bind_fabric(flag);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    // TEST20247: a wait is said once it goes on, before it ends, and gives
+    // what it gives all the same; one that ends sooner is not said. What is
+    // fetched is said by its name, with no address.
+    #[tokio::test]
+    async fn test20247_a_wait_is_said_once_it_goes_on() {
+        let said = std::cell::Cell::new(0);
+        let count = || said.set(said.get() + 1);
+        assert_eq!(said_after(Duration::from_secs(60), async { 7 }, count).await, 7);
+        assert_eq!(said.get(), 0, "it ended at once");
+        let slow = async {
+            while said.get() == 0 {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            8
+        };
+        assert_eq!(said_after(Duration::from_millis(5), slow, count).await, 8);
+        assert_eq!(said.get(), 1, "it was said while it went on, once");
+        assert_eq!(fetching_line("the list of cartridges"), "Fetching the list of cartridges…");
+        assert_eq!(fetching_record("the list of cartridges")["what"], "the list of cartridges");
+    }
 }
