@@ -20,7 +20,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use super::ctx::Ctx;
-use super::error::{CliError, CliResult, Exit};
+use super::error::{CliError, CliResult, Ended, Unhinted};
 use super::inline::Surface;
 use super::term::emit_record;
 
@@ -78,21 +78,31 @@ pub enum Answered<T> {
 /// The error a declined question ends the command with: exit 130, as an
 /// interrupted command.
 pub fn declined() -> CliError {
-    CliError { exit: Exit::Declined, ..CliError::failed("nothing was chosen, and the command ends here") }
+    CliError::ended(Ended::Declined, "nothing was chosen, and the command ends here")
+}
+
+/// A question the terminal could not show: it is answered by its flag, or,
+/// for one no flag answers, by asking nothing.
+fn undrawn(problem: &str, error: &std::io::Error, flag: &str) -> CliError {
+    CliError::failed(problem).context(error.to_string()).hint(if flag.is_empty() {
+        "run the command again with --no-input: it then lists the choices and asks nothing".to_string()
+    } else {
+        format!("answer it on the line instead: {flag}<value>")
+    })
 }
 
 /// Ask a person to choose one of `choices`.
 pub async fn pick(ctx: &Ctx, question: &Question, choices: &[Choice]) -> CliResult<Answered<usize>> {
     if choices.is_empty() {
         return Err(CliError::failed(format!("there is nothing to choose {} from", question.what))
-            .hint("report it: a person is asked only to choose among several"));
+            .ours());
     }
     picker(question, choices, ctx.term.verbosity >= 1, ctx.term.style).await
 }
 
 /// Ask a person to type a value.
 pub async fn value(ctx: &Ctx, question: &ValueQuestion) -> CliResult<Answered<String>> {
-    let failed = |e: std::io::Error| CliError::failed("the question could not be drawn").context(e.to_string());
+    let failed = |e: std::io::Error| undrawn("the question could not be drawn", &e, &question.flag);
     let mut surface = Surface::open(2).map_err(failed)?;
     let mut typed = String::new();
     let style = ctx.term.style;
@@ -154,7 +164,11 @@ pub fn say_retry(ctx: &Ctx, why: &str) {
 /// Where nobody can be asked: the command fails naming the choices and the
 /// flag that gives one. Under `--json` each is a `choice` record first.
 pub fn named(ctx: &Ctx, question: &Question, choices: &[Choice]) -> CliError {
-    const SHOWN: usize = 12;
+    named_with(ctx, question, choices, &format!("give one with {}<value>", question.flag))
+}
+
+/// The same, where something else than the flag is what to do next.
+pub fn named_with(ctx: &Ctx, question: &Question, choices: &[Choice], next: &str) -> CliError {
     if ctx.term.json {
         for (index, choice) in choices.iter().enumerate() {
             emit_record(&serde_json::json!({
@@ -169,6 +183,12 @@ pub fn named(ctx: &Ctx, question: &Question, choices: &[Choice]) -> CliError {
             }));
         }
     }
+    unasked(question, choices).hint(next)
+}
+
+/// The choices nobody could be asked to make, as many as are shown.
+fn unasked(question: &Question, choices: &[Choice]) -> Unhinted {
+    const SHOWN: usize = 12;
     let mut error = CliError::usage(format!("{} options for {}, and nobody to ask", choices.len(), question.what));
     for choice in choices.iter().take(SHOWN) {
         let detail = if choice.detail.is_empty() { String::new() } else { format!("  {}", choice.detail) };
@@ -177,7 +197,7 @@ pub fn named(ctx: &Ctx, question: &Question, choices: &[Choice]) -> CliError {
     if choices.len() > SHOWN {
         error = error.context(format!("… and {} more", choices.len() - SHOWN));
     }
-    error.hint(format!("give one with {}<value>", question.flag))
+    error
 }
 
 /// Where nobody can be asked: the command fails naming the value it needs and
@@ -244,7 +264,7 @@ fn rows_of(question: &Question, choices: &[Choice], filter: &str, all: bool) -> 
 
 /// Draw the picker, and take the answer.
 async fn picker(question: &Question, choices: &[Choice], show_urn: bool, style: super::term::Style) -> CliResult<Answered<usize>> {
-    let failed = |e: std::io::Error| CliError::failed("the picker could not be drawn").context(e.to_string());
+    let failed = |e: std::io::Error| undrawn("the picker could not be drawn", &e, &question.flag);
     let width = crossterm::terminal::size().map_err(failed)?.0;
     let mut filter = String::new();
     let mut all = false;

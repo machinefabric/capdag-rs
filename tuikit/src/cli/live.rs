@@ -531,6 +531,11 @@ pub fn plain_line(run: &RunWatch, index: usize) -> String {
     format!("[{}] {}  {shown}", run.number(index), r.name)
 }
 
+/// The terminal could not be drawn on: the run is shown as plain lines.
+fn undrawn(problem: &str, error: &std::io::Error) -> CliError {
+    CliError::failed(problem).context(error.to_string()).hint("run it again with --progress plain, which draws nothing")
+}
+
 /// The inline block: drawn in the scrollback under the command.
 pub struct LiveView {
     surface: Surface,
@@ -550,7 +555,7 @@ impl LiveView {
     fn open(style: Style) -> CliResult<Self> {
         // A header and the keys, until the run's steps are known.
         let surface = Surface::open(2)
-            .map_err(|e| CliError::failed("the terminal could not be set up for the live view").context(e.to_string()))?;
+            .map_err(|e| undrawn("the terminal could not be set up for the live view", &e))?;
         Ok(Self {
             surface,
             style,
@@ -617,7 +622,7 @@ impl LiveView {
     }
 
     fn draw(&mut self, watch: &Watch, phase: RunPhase) -> CliResult<()> {
-        let failed = |e: std::io::Error| CliError::failed("the live view could not be drawn").context(e.to_string());
+        let failed = |e: std::io::Error| undrawn("the live view could not be drawn", &e);
         for (stream, text) in std::mem::take(&mut self.said) {
             self.surface.print_above(stream, &text).map_err(failed)?;
         }
@@ -648,13 +653,21 @@ impl LiveView {
         let said = std::mem::take(&mut self.said);
         self.surface
             .close()
-            .map_err(|e| CliError::failed("the terminal could not be given back").context(e.to_string()))?;
+            .map_err(|e| {
+                CliError::failed("the terminal could not be given back")
+                    .context(e.to_string())
+                    .hint("type `reset` to set the terminal right; --progress plain draws nothing on it")
+            })?;
         for (stream, text) in said {
             let printed = match stream {
                 Stream::Stdout => std::io::stdout().lock().write_all(&text),
                 Stream::Stderr => std::io::stderr().lock().write_all(&text),
             };
-            printed.map_err(|e| CliError::failed("what the run said could not be printed").context(e.to_string()))?;
+            printed.map_err(|e| {
+                CliError::failed("what the run said could not be printed")
+                    .context(e.to_string())
+                    .hint("write the results to files instead: run it again with -o <dir>")
+            })?;
         }
         Ok(())
     }

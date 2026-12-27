@@ -61,7 +61,7 @@ pub async fn info(ctx: &Ctx, args: Args) -> CliResult<Exit> {
         let name = unknown.expect("a name nothing has was found above");
         return Err(super::say::with_exit(unknown_name(ctx, &name, &near, &cues.0, &f::says(r)), &verdict));
     }
-    if let Some(error) = super::ends(&verdict) {
+    if let Some(error) = super::ends(ctx, &verdict) {
         return Err(error);
     }
     for (index, found) in named.iter().enumerate() {
@@ -274,7 +274,7 @@ impl Cartridges {
         }
         let store = self
             .store
-            .get_or_init(|| async { super::cartridge::manager(ctx).await.map_err(|e| e.problem) })
+            .get_or_init(|| async { super::cartridge::manager(ctx).await.map_err(|e| e.problem().to_string()) })
             .await;
         match store {
             Ok(store) => match store.providers_of(&urn.to_string()).await.into_iter().next() {
@@ -308,15 +308,17 @@ async fn show_cap(ctx: &Ctx, registry: &capdag::FabricRegistry, cap: &Cap) -> Cl
         // The definition is written as the fabric publishes it, its fields in
         // their declared order: cartridges' builds embed it as it is.
         let definition = serde_json::to_string(cap)
-            .map_err(|e| CliError::failed(format!("{alias} could not be written as JSON")).context(e.to_string()))?;
+            .map_err(|e| CliError::failed(format!("{alias} could not be written as JSON")).context(e.to_string()).ours())?;
         // What the cap is held with: the definition of each shape of every
         // media URN it names, as the registry holds them at the manifest's
         // versions. A cartridge embeds them beside the cap.
         let held_with = registry
             .media_defs_held_with(cap)
-            .map_err(|e| CliError::failed(format!("the media definitions {alias} is held with are not at hand")).context(e.to_string()))?;
+            .map_err(|e| CliError::failed(format!("the media definitions {alias} is held with are not at hand"))
+                .context(e.to_string())
+                .hint("connect, then run `capdag cache refresh`"))?;
         let media = serde_json::to_string(&held_with)
-            .map_err(|e| CliError::failed(format!("{alias}'s media definitions could not be written as JSON")).context(e.to_string()))?;
+            .map_err(|e| CliError::failed(format!("{alias}'s media definitions could not be written as JSON")).context(e.to_string()).ours())?;
         let mut head = serde_json::json!({
             "type": "cap",
             "alias": alias,
@@ -347,7 +349,7 @@ async fn show_cap(ctx: &Ctx, registry: &capdag::FabricRegistry, cap: &Cap) -> Cl
     let media = |urn: &str| unnamed.name(names::media_urn(registry, urn), urn);
     let interface = InterfaceNames { cap: alias.clone(), media: &media, urns: ctx.term.verbosity >= 1 };
     let text = render_cap_interface(cap, &interface)
-        .map_err(|e| CliError::failed(format!("{alias} could not be shown")).context(e))?;
+        .map_err(|e| CliError::failed(format!("{alias} could not be shown")).context(e).ours())?;
     unnamed.check()?;
     out!("{text}");
     if let Some(description) = cap.cap_description.as_deref().filter(|d| !d.trim().is_empty()) {
@@ -355,11 +357,11 @@ async fn show_cap(ctx: &Ctx, registry: &capdag::FabricRegistry, cap: &Cap) -> Cl
     }
     let default_model = cap
         .default_model_spec()
-        .map_err(|e| CliError::failed(format!("{alias} could not be shown")).context(e.to_string()))?;
+        .map_err(|e| CliError::failed(format!("{alias} could not be shown")).context(e.to_string()).ours())?;
     if let Some(model) = default_model {
         let option = cap
             .model_spec_arg()
-            .map_err(|e| CliError::failed(format!("{alias} could not be shown")).context(e.to_string()))?
+            .map_err(|e| CliError::failed(format!("{alias} could not be shown")).context(e.to_string()).ours())?
             .map(|arg| arg.name.clone())
             .unwrap_or_default();
         outln!("\nRuns a model: {model} by default; another is written in the machine as {option}=\"<spec>\"");
@@ -390,7 +392,7 @@ async fn show_cap(ctx: &Ctx, registry: &capdag::FabricRegistry, cap: &Cap) -> Cl
         }
     }
     let machine = names::one_step_machine(registry, cap)
-        .map_err(|e| CliError::failed(format!("the machine of {alias}'s one step could not be written")).context(e))?;
+        .map_err(|e| CliError::failed(format!("the machine of {alias}'s one step could not be written")).context(e).ours())?;
     let input = if machine.starts_with("[()") { "" } else { " <input>" };
     outln!("\nRun it as a machine of one step:\n  capdag run {}{input} -o <dir>", super::shell_word(&machine));
     Ok(())
@@ -401,7 +403,7 @@ async fn show_media(ctx: &Ctx, registry: &capdag::FabricRegistry, media: &capdag
     let def = registry
         .get_media_def(&media.to_string())
         .await
-        .map_err(|e| CliError::failed(format!("the media type {alias} could not be read")).context(e.to_string()))?;
+        .map_err(|e| super::ctx::registry_failure(e).with_context(format!("the media type {alias} could not be read")))?;
     let caps = ctx.fabric_caps(registry).await?;
     let takes: Vec<String> = caps
         .iter()

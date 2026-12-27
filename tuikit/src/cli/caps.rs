@@ -73,7 +73,7 @@ pub async fn caps(ctx: &Ctx, args: Args) -> CliResult<Exit> {
             }
             if let Some(wanted) = &gives {
                 if !gives_only(&cap.urn, wanted).map_err(|e| {
-                    CliError::failed(format!("what {} gives could not be read", cap.urn)).context(e.to_string())
+                    CliError::failed(format!("what {} gives could not be read", cap.urn)).context(e.to_string()).ours()
                 })? {
                     continue;
                 }
@@ -98,7 +98,7 @@ pub async fn caps(ctx: &Ctx, args: Args) -> CliResult<Exit> {
             detail: format!("{} · {} → {}", l.title, l.takes, l.gives),
             urn: Some(l.urn.clone()),
             value: names::one_step_machine(&registry, cap)
-                .map_err(|e| CliError::failed(format!("the machine of {}'s one step could not be written", l.alias)).context(e))?,
+                .map_err(|e| CliError::failed(format!("the machine of {}'s one step could not be written", l.alias)).context(e).ours())?,
         });
     }
     let question = Question::choose("a capability".into(), String::new());
@@ -112,7 +112,7 @@ pub async fn caps(ctx: &Ctx, args: Args) -> CliResult<Exit> {
         },
         f::CliVerdict::Is { v: f::Verdict::Names { .. } } => {
             return Err(super::say::with_exit(
-                ask::named(ctx, &question, &choices).hint("add words to the query until one matches, or leave out --pick to list them"),
+                ask::named_with(ctx, &question, &choices, "add words to the query until one matches, or leave out --pick to list them"),
                 &verdict,
             ))
         }
@@ -126,12 +126,12 @@ pub async fn caps(ctx: &Ctx, args: Args) -> CliResult<Exit> {
         f::CliVerdict::Refused { r: r @ f::CliRefusal::NoSuchType { cues } } => {
             return Err(super::say::with_exit(super::say::type_refusal(ctx, &clues, &cues.0, &f::says(r)), &verdict));
         }
-        other => return Err(super::ends(other).expect("a verdict other than answers ends the command")),
+        other => return Err(super::ends(ctx, other).expect("a verdict other than answers ends the command")),
     };
     if let Some(at) = picked {
         let (entry, cap) = &listed[at];
         let machine = names::one_step_machine(&registry, cap)
-            .map_err(|e| CliError::failed(format!("the machine of {}'s one step could not be written", entry.alias)).context(e))?;
+            .map_err(|e| CliError::failed(format!("the machine of {}'s one step could not be written", entry.alias)).context(e).ours())?;
         if ctx.term.json {
             let mut record = record(entry);
             record["machine"] = serde_json::Value::String(machine);
