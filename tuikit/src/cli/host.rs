@@ -58,16 +58,6 @@ impl HostError {
     }
 }
 
-/// What a cartridge removed from the per-user cartridge folder was.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Removal {
-    /// Its directories removed: every version, in every registry and the dev slot.
-    pub removed: Vec<PathBuf>,
-    /// When nothing was removed: whether a cartridge of its id is bundled with
-    /// the command, which cannot be removed.
-    pub bundled: bool,
-}
-
 /// A replacement of the command by its channel's latest release.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Update {
@@ -153,8 +143,16 @@ pub trait Host: Send + Sync {
     /// The cartridge registry's store, its manifest synced and verified.
     async fn cartridge_store(&self) -> Result<Box<dyn CartridgeStore>, HostError>;
 
-    /// Remove every installed version of cartridge `id`.
-    fn remove_cartridge(&self, id: &str) -> Result<Removal, HostError>;
+    /// The folder of the per-user cartridge folder an installed cartridge's
+    /// version directory is in: `dev`, or its registry's. What `--from` names.
+    fn cartridge_folder(&self, version_dir: &Path) -> String;
+
+    /// The folders cartridge `id` is installed in, sorted.
+    fn folders_of(&self, id: &str) -> Result<Vec<String>, HostError>;
+
+    /// Remove every version of cartridge `id` installed in each of `folders`,
+    /// and nothing of it anywhere else.
+    fn remove_cartridge(&self, id: &str, folders: &[String]) -> Result<Vec<PathBuf>, HostError>;
 
     /// The dev cartridge whose cap has alias `alias`, and its directory.
     fn find_dev_cap(&self, alias: &str) -> Result<Option<(Cap, PathBuf)>, HostError>;

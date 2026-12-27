@@ -1283,16 +1283,16 @@ impl<'a> World<'a> {
         }
     }
 
-    /// The caps a cartridge on this machine provides: the bundled
+    /// The caps a cartridge on this machine provides a run: the bundled
     /// cartridges, the `--dev-bin` binaries, and the cartridges installed for
-    /// the user, from the registry or as dev cartridges. A cap none of them
-    /// provides is one a run needs a cartridge download for.
+    /// the user, from this capdag's registry or as dev cartridges. A cap none of
+    /// them provides is one a run needs a cartridge download for: a copy from
+    /// another registry is one no run uses.
     async fn caps_here(&mut self) -> CliResult<Vec<CapUrn>> {
-        let mut here: Vec<CapUrn> = super::cartridge::bundled_caps(self.ctx).await?;
-        here.extend(self.dev_caps()?);
-        for found in super::cartridge::installed(self.ctx).await? {
-            if let capdag::cartridge_discovery::DiscoveredCartridge::Directory { cap_groups, .. } = found {
-                here.extend(cap_groups.iter().flat_map(|g| g.caps.iter().map(|c| c.urn.clone())));
+        let mut here: Vec<CapUrn> = self.dev_caps()?;
+        for copy in super::cartridge::copies(self.ctx).await? {
+            if super::cartridge::first_to_serve([&copy]).is_some() {
+                here.extend(copy.caps().cloned());
             }
         }
         Ok(here)

@@ -6,11 +6,13 @@
 //! it names), one record per line: what cartridges' builds read to snapshot
 //! the caps they implement (`--no-cache` reads the fabric afresh).
 
+use super::cartridge::Copy;
 use super::ctx::Ctx;
 use super::error::{CliError, CliResult, Exit};
 use super::names;
 use super::term::emit_record;
 use super::formal as f;
+use capdag::cartridge_discovery::CartridgeSource;
 use capdag::orchestrator::cli_cap::{render_cap_interface, InterfaceNames};
 use capdag::Cap;
 use super::term::{out, outln};
@@ -148,10 +150,8 @@ async fn media_named(registry: &capdag::FabricRegistry, name: &str) -> CliResult
 /// Where a cap's cartridge is: bundled with capdag, installed, in the
 /// registry, or nowhere.
 enum Provider {
-    /// A bundled cartridge that declares it, as `<id> <version>`.
-    Bundled(String),
-    /// An installed cartridge that declares it, as `<id> <version>`.
-    Installed(String),
+    /// The cartridge on this machine a run takes it from.
+    Here(Copy),
     /// None bundled or installed, and the registry is not asked offline.
     NotLookedUpOffline,
     /// The registry's cartridge that declares it, the likeliest of them.
@@ -166,8 +166,16 @@ impl Provider {
     /// The sentence `info` says it in.
     fn sentence(&self) -> String {
         match self {
-            Provider::Bundled(cartridge) => format!("Provided by {cartridge}, bundled with capdag."),
-            Provider::Installed(cartridge) => format!("Provided by {cartridge}, installed."),
+            Provider::Here(copy) => {
+                let (id, version) = (&copy.id, &copy.version);
+                match copy.source {
+                    CartridgeSource::Dev => format!("Provided by {id} {version}, a dev cartridge."),
+                    CartridgeSource::Bundle => format!("Provided by {id} {version}, bundled with capdag."),
+                    CartridgeSource::Registry | CartridgeSource::OtherRegistry => {
+                        format!("Provided by {id} {version}, installed.")
+                    }
+                }
+            }
             Provider::NotLookedUpOffline => {
                 "Provided by a cartridge that is not installed; it is not looked up offline.".to_string()
             }
@@ -180,60 +188,86 @@ impl Provider {
     }
 }
 
-/// The cartridges a cap's provider is looked for among: the bundled and the
-/// installed, read once for every cap one `info` names, and the registry's,
+/// The cartridges a cap's provider is looked for among: every copy on this
+/// machine, read once for every cap one `info` names, and the registry's,
 /// opened the first time a cap neither declares is looked up.
 struct Cartridges {
-    bundled: Vec<capdag::orchestrator::executor::HostableCartridge>,
-    installed: Vec<capdag::cartridge_discovery::DiscoveredCartridge>,
+    copies: Vec<Copy>,
     store: tokio::sync::OnceCell<Result<Box<dyn super::host::CartridgeStore>, String>>,
 }
 
 impl Cartridges {
     async fn read(ctx: &Ctx) -> CliResult<Self> {
         Ok(Cartridges {
-            bundled: super::cartridge::bundled(ctx).await?,
-            installed: super::cartridge::installed(ctx).await?,
+            copies: super::cartridge::copies(ctx).await?,
             store: tokio::sync::OnceCell::new(),
         })
     }
 
-    /// The bundled cartridges that declare `urn` itself (`is_equivalent`, the
-    /// relation a run resolves a cap to a cartridge by), as `<id> <version>`.
+    /// The copies on this machine that declare `urn` itself (`is_equivalent`, the
+    /// relation a run resolves a cap to a cartridge by).
+    fn declaring(&self, urn: &capdag::CapUrn) -> Vec<&Copy> {
+        self.copies.iter().filter(|copy| copy.caps().any(|cap| cap.is_equivalent(urn))).collect()
+    }
+
+    /// The copy a run takes `urn` from, when one on this machine provides it.
+    fn serving(&self, urn: &capdag::CapUrn) -> Option<&Copy> {
+        super::cartridge::first_to_serve(self.declaring(urn))
+    }
+
+    /// The bundled cartridges that declare `urn` itself, as `<id> <version>`.
     fn bundled_declaring(&self, urn: &capdag::CapUrn) -> Vec<String> {
-        self.bundled
-            .iter()
-            .filter(|cartridge| cartridge.cap_groups.iter().any(|g| g.caps.iter().any(|c| c.urn.is_equivalent(urn))))
-            .map(|cartridge| {
-                let (id, version, _) =
-                    cartridge.identity.as_ref().expect("discovery gives every hostable bundled cartridge its identity");
-                format!("{id} {version}")
-            })
+        self.declaring(urn)
+            .into_iter()
+            .filter(|copy| matches!(copy.source, CartridgeSource::Bundle))
+            .map(|copy| format!("{} {}", copy.id, copy.version))
             .collect()
     }
 
     /// The installed cartridges that declare `urn` itself, as `<id> <version>`.
     fn installed_declaring(&self, urn: &capdag::CapUrn) -> Vec<String> {
-        self.installed
-            .iter()
-            .filter_map(|found| match found {
-                capdag::cartridge_discovery::DiscoveredCartridge::Directory { id, version, cap_groups, .. }
-                    if cap_groups.iter().any(|g| g.caps.iter().any(|c| c.urn.is_equivalent(urn))) =>
-                {
-                    Some(format!("{id} {version}"))
-                }
-                _ => None,
+        self.declaring(urn)
+            .into_iter()
+            .filter(|copy| !matches!(copy.source, CartridgeSource::Bundle))
+            .map(|copy| format!("{} {}", copy.id, copy.version))
+            .collect()
+    }
+
+    /// The copies that declare `urn` as `info` records them: where each is from,
+    /// and whether it is the one a run takes the cap from.
+    fn copies_recorded(&self, urn: &capdag::CapUrn) -> Vec<serde_json::Value> {
+        let serving = self.serving(urn);
+        self.declaring(urn)
+            .into_iter()
+            .map(|copy| {
+                serde_json::json!({
+                    "id": copy.id,
+                    "version": copy.version,
+                    "from": copy.from,
+                    "serves": serving.is_some_and(|serving| std::ptr::eq(serving, copy)),
+                })
             })
+            .collect()
+    }
+
+    /// What is said of the other copies of the cartridge that serves `urn`, and
+    /// of the copies no run of this capdag uses: a sentence each.
+    fn others_said(&self, ctx: &Ctx, urn: &capdag::CapUrn) -> Vec<String> {
+        let serving = self.serving(urn);
+        self.declaring(urn)
+            .into_iter()
+            .filter(|copy| match serving {
+                Some(serving) => !std::ptr::eq(serving, *copy) && serving.id == copy.id,
+                None => true,
+            })
+            .map(|copy| super::cartridge::unused_said(ctx, copy, serving, "it"))
             .collect()
     }
 
     /// Where the cartridge that declares `urn` is.
     async fn provider(&self, ctx: &Ctx, urn: &capdag::CapUrn) -> Provider {
-        if let Some(cartridge) = self.bundled_declaring(urn).into_iter().next() {
-            return Provider::Bundled(cartridge);
-        }
-        if let Some(cartridge) = self.installed_declaring(urn).into_iter().next() {
-            return Provider::Installed(cartridge);
+        if let Some(copy) = self.serving(urn) {
+            return Provider::Here(copy.clone());
         }
         if ctx.offline {
             return Provider::NotLookedUpOffline;
@@ -289,6 +323,7 @@ async fn show_cap(ctx: &Ctx, registry: &capdag::FabricRegistry, cap: &Cap) -> Cl
             "urn": cap.urn.to_string(),
             "bundled": cartridges.bundled_declaring(&cap.urn),
             "installed": cartridges.installed_declaring(&cap.urn),
+            "copies": cartridges.copies_recorded(&cap.urn),
         });
         if let Some(specialized_by) = &specialized_by {
             head["specialized_by"] = specialized_by
@@ -331,7 +366,12 @@ async fn show_cap(ctx: &Ctx, registry: &capdag::FabricRegistry, cap: &Cap) -> Cl
     }
     outln!();
     match &specialized_by {
-        None => outln!("{}", cartridges.provider(ctx, &cap.urn).await.sentence()),
+        None => {
+            outln!("{}", cartridges.provider(ctx, &cap.urn).await.sentence());
+            for said in cartridges.others_said(ctx, &cap.urn) {
+                outln!("{said}");
+            }
+        }
         // An abstract cap is never a cartridge's: each call of a step that
         // names it runs the concrete cap that specializes it for what the
         // step is sent, from that cap's cartridge.

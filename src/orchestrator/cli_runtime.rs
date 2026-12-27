@@ -38,6 +38,7 @@ use crate::bifaci::peer_hold::{PeerProvider, PeerProvision, PeerRefusal};
 use crate::bifaci::protocol_trace::ProtocolTraceSink;
 use crate::bifaci::relay_switch::{NotReady, RelaySwitch};
 use crate::cap::registry::FabricRegistry;
+use crate::cartridge_discovery::{serving_order, CartridgeSource};
 use crate::orchestrator::execute_plan::{EngineRuntime, MapFailurePolicy};
 use crate::orchestrator::executor::{
     discover_bundled_cartridges, segment_activity_timeout, CartridgeManager, CartridgeRef, ExecutionContext,
@@ -159,16 +160,22 @@ pub const CLI_PEER_HOLD: crate::bifaci::peer_hold::PeerHoldBound = crate::bifaci
 /// (without tearing the host down) at the end of each segment.
 struct CliHost {
     ctx: Option<ExecutionContext>,
+    /// The cartridge manager, once a run needs it; it has learned what the dev
+    /// cartridges provide.
     manager: Option<CartridgeManager>,
+    /// Whether the manager's registry is synced and verified.
+    registry_synced: bool,
     /// Cap URNs already hosted — the fast path for repeated ForEach bodies of the same
     /// cap, which must NOT re-resolve or re-host anything.
     registered_caps: HashSet<String>,
     /// Cartridge binaries already hosted — a binary serving several caps is hosted once.
     registered_paths: HashSet<PathBuf>,
-    /// Bundled cartridges are discovered and registered exactly once.
-    bundled_registered: bool,
-    /// Every cap the bundled cartridges declare, once they are discovered.
-    bundled_caps: Vec<crate::urn::cap_urn::CapUrn>,
+    /// The dev cartridges and the bundled ones are learned and hosted exactly
+    /// once, on the first segment.
+    local_registered: bool,
+    /// Every cap the dev cartridges and the bundled ones declare, once they are
+    /// known.
+    local_caps: Vec<crate::urn::cap_urn::CapUrn>,
 }
 
 impl CliRuntime {
@@ -206,8 +213,9 @@ impl CliRuntime {
                 manager: None,
                 registered_caps: HashSet::new(),
                 registered_paths: HashSet::new(),
-                bundled_registered: false,
-                bundled_caps: Vec::new(),
+                registry_synced: false,
+                local_registered: false,
+                local_caps: Vec::new(),
             })),
             host_taps: std::sync::Mutex::new(Vec::new()),
             run_flows,
@@ -431,10 +439,23 @@ impl EngineRuntime for CliRunScope {
 }
 
 impl CliHost {
-    /// The cartridge manager, made — and its registry synced and verified — the
-    /// first time a cap is not the bundle's. A run of bundled caps asks no
-    /// registry anything, so it runs where none can be reached.
+    /// The cartridge manager, its registry synced and verified the first time a
+    /// cap is neither a dev cartridge's nor the bundle's. A run of the caps
+    /// those provide asks no registry anything, so it runs where none can be
+    /// reached.
     async fn manager(&mut self, sources: &CartridgeSources) -> Result<&CartridgeManager, ExecutionError> {
+        self.local_manager(sources).await?;
+        let manager = self.manager.as_mut().expect("made immediately above");
+        if !self.registry_synced {
+            manager.sync_registry().await?;
+            self.registry_synced = true;
+        }
+        Ok(manager)
+    }
+
+    /// The cartridge manager, which has learned what the dev cartridges
+    /// provide and has asked no registry anything yet.
+    async fn local_manager(&mut self, sources: &CartridgeSources) -> Result<&CartridgeManager, ExecutionError> {
         if self.manager.is_none() {
             let mut manager = CartridgeManager::new(
                 sources.cartridge_dir.clone(),
@@ -449,7 +470,7 @@ impl CliHost {
             if let RegistryReach::Offline(_) = sources.registry {
                 manager = manager.offline();
             }
-            manager.init().await?;
+            manager.learn_dev_cartridges().await?;
             self.manager = Some(manager);
         }
         Ok(self.manager.as_ref().expect("made immediately above"))
@@ -496,11 +517,11 @@ impl CliHost {
         Ok(())
     }
 
-    /// Whether a bundled cartridge declares `cap_urn` itself. A cap URN that does
-    /// not parse is not the bundle's; the registry resolution names it.
-    fn bundle_provides(&self, cap_urn: &str) -> bool {
+    /// Whether a dev cartridge or a bundled one declares `cap_urn` itself. A cap
+    /// URN that does not parse is neither's; the registry resolution names it.
+    fn provided_locally(&self, cap_urn: &str) -> bool {
         crate::urn::cap_urn::CapUrn::from_string(cap_urn)
-            .map(|cap| self.bundled_caps.iter().any(|bundled| bundled.is_equivalent(&cap)))
+            .map(|cap| self.local_caps.iter().any(|declared| declared.is_equivalent(&cap)))
             .unwrap_or(false)
     }
 
@@ -524,45 +545,51 @@ impl CliHost {
             return Ok(());
         }
 
-        // Bundled cartridges are discovered once, on the first segment, and hosted
-        // beside the dev/registry cartridges this segment resolves.
+        // The dev cartridges and the bundled ones are learned once, on the first
+        // segment, and hosted beside the registry cartridges this segment
+        // resolves, in the order they serve in.
         let mut resolved = Vec::new();
-        if !self.bundled_registered {
-            if let Some(dir) = &sources.bundled_cartridges_dir {
-                let bundled = discover_bundled_cartridges(
+        if !self.local_registered {
+            let dev = if sources.dev_binaries.is_empty() {
+                Vec::new()
+            } else {
+                self.local_manager(sources).await?.hostable_dev_cartridges().await?
+            };
+            let bundled = match &sources.bundled_cartridges_dir {
+                Some(dir) => discover_bundled_cartridges(
                     dir,
                     sources.channel,
                     sources.registry.url(),
                     sources.fabric_manifest_version,
                 )
-                .await?;
-                for cartridge in &bundled {
-                    self.bundled_caps.extend(
-                        cartridge.cap_groups.iter().flat_map(|g| g.caps.iter().map(|c| c.urn.clone())),
-                    );
-                }
-                resolved.extend(bundled);
+                .await?,
+                None => Vec::new(),
+            };
+            resolved = in_serving_order(dev, bundled);
+            for cartridge in &resolved {
+                self.local_caps
+                    .extend(cartridge.cap_groups.iter().flat_map(|g| g.caps.iter().map(|c| c.urn.clone())));
             }
-            self.bundled_registered = true;
+            self.local_registered = true;
         }
 
-        // A cap the bundle provides is the bundle's: it is never looked up in a
-        // registry. A bundled cartridge is never published to one, and the same
+        // A cap a dev cartridge or the bundle provides is theirs: it is never
+        // looked up in a registry. A bundled cartridge is never published to one, and the same
         // identity fetched from a registry would be a second artifact of it, which
         // the host rightly refuses as ambiguous. Resolution's relation, as for dev
         // and registry cartridges: the cap itself (`is_equivalent`), not anything
         // that could serve it.
-        let unbundled: Vec<&str> = cap_urns
+        let elsewhere: Vec<&str> = cap_urns
             .iter()
             .copied()
-            .filter(|cap| !self.bundle_provides(cap))
+            .filter(|cap| !self.provided_locally(cap))
             .collect();
-        // The manager — and with it the registry it syncs and must verify — is
-        // made only when a cap is not the bundle's. A segment of bundled caps
+        // The registry is synced, and must verify, only when a cap is neither a
+        // dev cartridge's nor the bundle's. A segment of the caps those provide
         // asks no registry anything, so it runs where none can be reached.
-        if !unbundled.is_empty() {
+        if !elsewhere.is_empty() {
             let manager = self.manager(sources).await?;
-            resolved.extend(manager.resolve_cartridges(&unbundled).await?);
+            resolved.extend(manager.resolve_cartridges(&elsewhere).await?);
         }
 
         self.host(rt, resolved).await?;
@@ -630,6 +657,22 @@ impl CliHost {
         }
         Ok(())
     }
+}
+
+/// A run's dev cartridges and bundled ones in the order they are attached: the
+/// router sends a call to the first attached of the cartridges that provide its
+/// cap equally, so the first to serve is attached first.
+fn in_serving_order(dev: Vec<HostableCartridge>, bundled: Vec<HostableCartridge>) -> Vec<HostableCartridge> {
+    let mut copies: Vec<(CartridgeSource, Option<HostableCartridge>)> = bundled
+        .into_iter()
+        .map(|cartridge| (CartridgeSource::Bundle, Some(cartridge)))
+        .chain(dev.into_iter().map(|cartridge| (CartridgeSource::Dev, Some(cartridge))))
+        .collect();
+    let sources: Vec<CartridgeSource> = copies.iter().map(|(source, _)| source.clone()).collect();
+    serving_order(&sources)
+        .into_iter()
+        .map(|at| copies[at].1.take().expect("each copy has one place in the order"))
+        .collect()
 }
 
 impl CliRuntime {
@@ -878,7 +921,7 @@ fn install_failed(id: &str, cap_urn: &str, error: &ExecutionError) -> PeerRefusa
                     error.failure_reason()
                 ),
             ),
-            format!("capdag cartridge remove {refused} && capdag cartridge install {refused}"),
+            crate::orchestrator::executor::replace_refused_cartridge(refused, dir),
         );
     }
     hinted(
@@ -996,5 +1039,50 @@ mod registry_refusal_tests {
             assert_eq!(refused.hint.as_deref(), Some(hint), "{state:?}");
             assert!(!hint.contains("connect"), "{state:?}: {hint}");
         }
+    }
+}
+
+#[cfg(test)]
+mod serving_tests {
+    use super::*;
+    use crate::bifaci::cartridge_repo::tests::{build_cap, build_cap_group};
+    use crate::CapUrn;
+
+    const STAMP: &str = "cap:in=\"media:void\";stamp;out=\"media:void\"";
+    const PRESS: &str = "cap:in=\"media:void\";press;out=\"media:void\"";
+
+    fn copy(from: &str, version: &str, caps: &[&str]) -> HostableCartridge {
+        let caps = caps.iter().map(|urn| build_cap(urn, urn, "cap")).collect();
+        HostableCartridge {
+            entry_point: PathBuf::from(from).join("stamper"),
+            version_dir: None,
+            identity: Some(("stamper".to_string(), version.to_string(), CartridgeChannel::Release)),
+            cap_groups: vec![build_cap_group("stamp", caps, vec![])],
+            bundle_sha256: None,
+        }
+    }
+
+    // TEST8983: a cap both a bundled cartridge and a dev install of it provide
+    // runs on the dev one, and a cap only the bundled one provides runs on the
+    // bundled one: the dev cartridge is attached first, and the router takes
+    // the first attached of the cartridges that provide a cap.
+    #[test]
+    fn test8983_a_cap_both_bundled_and_dev_installed_runs_on_the_dev_cartridge() {
+        let attached = in_serving_order(
+            vec![copy("dev", "0.2.0", &[STAMP])],
+            vec![copy("bundle", "0.1.0", &[STAMP, PRESS])],
+        );
+        let (owners, caps): (Vec<&PathBuf>, Vec<CapUrn>) = attached
+            .iter()
+            .flat_map(|cartridge| {
+                cartridge.cap_groups[0].caps.iter().map(|cap| (&cartridge.entry_point, cap.urn.clone()))
+            })
+            .unzip();
+        let runs_on = |cap: &str| {
+            let request = CapUrn::from_string(cap).unwrap();
+            owners[CapUrn::select_route(&caps, &request, None).expect("a cartridge provides it")].clone()
+        };
+        assert_eq!(runs_on(STAMP), PathBuf::from("dev/stamper"));
+        assert_eq!(runs_on(PRESS), PathBuf::from("bundle/stamper"));
     }
 }

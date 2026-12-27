@@ -152,6 +152,13 @@ pub struct WorldCartridge {
     /// A dev cartridge (`capdag dev install`), not the registry's.
     #[serde(default)]
     pub dev: bool,
+    /// The registry an installed cartridge came from, when it is not the one
+    /// the command is bound to.
+    #[serde(default)]
+    pub registry: Option<String>,
+    /// The media its content adapter inspects files of, by URN.
+    #[serde(default)]
+    pub adapters: Vec<String>,
     /// How long installing it takes, in milliseconds at speed 1.
     #[serde(default)]
     pub install_ms: u64,

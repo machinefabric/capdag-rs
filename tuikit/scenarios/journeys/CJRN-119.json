@@ -1,0 +1,48 @@
+{
+  "title": "Remove a cartridge installed several times",
+  "world": "copies",
+  "args": [
+    "cartridge",
+    "remove",
+    "pdfcartridge"
+  ],
+  "modes": {
+    "inline": {
+      "keys": [
+        {
+          "wait": "Choose"
+        },
+        {
+          "press": "Enter"
+        }
+      ],
+      "expect": {
+        "exit": 0,
+        "shown": [
+          "Removed",
+          "cartridges-staging.capdag.com/pdfcartridge"
+        ]
+      }
+    },
+    "plain": {
+      "expect": {
+        "exit": 2,
+        "shown": [
+          "4 options for the copy of pdfcartridge to remove, and nobody to ask",
+          "capdag cartridge remove pdfcartridge --from=dev",
+          "capdag cartridge remove pdfcartridge --all"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 2,
+        "stdout": [
+          "\"type\":\"choice\"",
+          "\"value\":\"--from=dev\"",
+          "\"value\":\"--all\""
+        ]
+      }
+    }
+  }
+}

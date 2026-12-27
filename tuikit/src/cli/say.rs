@@ -638,7 +638,7 @@ async fn named(ctx: &Ctx, world: &mut World<'_>, state: &RunState, positionals: 
             },
             Err(error) => error,
         },
-        f::Stage::Capability | f::Stage::Model => {
+        f::Stage::Capability | f::Stage::Model | f::Stage::Copy => {
             CliError::failed("a line named a choice of another command").hint("report it")
         }
         f::Stage::Live { .. } => CliError::failed("a live source its input does not take was named as a choice")

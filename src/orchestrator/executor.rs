@@ -959,6 +959,19 @@ enum Reach {
     Unreachable(String),
 }
 
+/// The commands that replace a refused installed cartridge with the registry's:
+/// `version_dir` is `{slug}/v{n}/{channel}/{id}/{version}`, and only the copy in
+/// that registry's folder is removed.
+pub fn replace_refused_cartridge(id: &str, version_dir: &Path) -> String {
+    let from = version_dir
+        .ancestors()
+        .nth(4)
+        .and_then(Path::file_name)
+        .map(|folder| format!(" --from={}", folder.to_string_lossy()))
+        .unwrap_or_default();
+    format!("capdag cartridge remove {id}{from} && capdag cartridge install {id}")
+}
+
 /// The registries this process has said are unreachable: each is said once,
 /// however many managers find it so.
 static SAID_UNREACHABLE: std::sync::Mutex<std::collections::BTreeSet<String>> =
@@ -1131,8 +1144,14 @@ impl CartridgeManager {
     }
 
     pub async fn init(&mut self) -> Result<(), ExecutionError> {
-        fs::create_dir_all(&self.cartridge_dir)?;
+        self.learn_dev_cartridges().await?;
+        self.sync_registry().await
+    }
 
+    /// Learn what the dev cartridges this manager was given provide: each is
+    /// started once and asked. No registry is asked anything. One that cannot
+    /// be started or asked is an error: it was given to be used.
+    pub async fn learn_dev_cartridges(&mut self) -> Result<(), ExecutionError> {
         let dev_paths: Vec<PathBuf> = self.dev_cartridges.keys().cloned().collect();
         for bin_path in &dev_paths {
             let interpreter = self.dev_cartridges[bin_path].interpreter.clone();
@@ -1149,7 +1168,27 @@ impl CartridgeManager {
                 }
             }
         }
+        Ok(())
+    }
 
+    /// The dev cartridges this manager was given, as a host is given them, in
+    /// the order of their entry points, once
+    /// [`Self::learn_dev_cartridges`] learned what each provides.
+    pub async fn hostable_dev_cartridges(&self) -> Result<Vec<HostableCartridge>, ExecutionError> {
+        let mut paths: Vec<PathBuf> = self.dev_cartridges.keys().cloned().collect();
+        paths.sort();
+        let mut hostable = Vec::with_capacity(paths.len());
+        for path in paths {
+            hostable.push(self.hostable(CartridgeRef::Dev(path)).await?);
+        }
+        Ok(hostable)
+    }
+
+    /// Sync this manager's registry and verify it, or, with no network, load
+    /// the manifest of it kept on this machine. A manager bound to no registry
+    /// has nothing to sync.
+    pub async fn sync_registry(&mut self) -> Result<(), ExecutionError> {
+        fs::create_dir_all(&self.cartridge_dir)?;
         let Some(registry_url) = self.registry_url.clone() else {
             return Ok(());
         };

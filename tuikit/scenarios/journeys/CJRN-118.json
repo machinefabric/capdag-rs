@@ -1,0 +1,29 @@
+{
+  "title": "Ask which copy provides a capability",
+  "world": "copies",
+  "args": [
+    "info",
+    "pdf2png"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "Provided by pdfcartridge 1.43.0, a dev cartridge.",
+          "pdfcartridge 1.42.0 (installed from cartridges.capdag.com) is not used for it while pdfcartridge 1.43.0 (a dev cartridge) is here; to remove it: capdag cartridge remove pdfcartridge --from=cartridges.capdag.com",
+          "pdfcartridge 1.44.0 (installed from cartridges-staging.capdag.com) is not used by this capdag, which uses cartridges.capdag.com."
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "\"from\":\"dev\"",
+          "\"serves\":true"
+        ]
+      }
+    }
+  }
+}

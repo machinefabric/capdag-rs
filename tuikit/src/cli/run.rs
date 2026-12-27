@@ -589,7 +589,7 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
             world.forget_needs(m);
             return Ok(state);
         }
-        f::Stage::Capability | f::Stage::Model => {
+        f::Stage::Capability | f::Stage::Model | f::Stage::Copy => {
             return Err(CliError::failed("a run was asked a question of another command")
                 .hint("report it: a run asks only what its line leaves open"))
         }
@@ -1766,7 +1766,10 @@ pub fn refused_cartridge(id: &str, dir: &Path, error: &ExecutionError) -> CliErr
     CliError::failed(format!("the installed {id} cannot be used"))
         .context(one_line(&reason))
         .context(format!("it is in {}", dir.display()))
-        .hint(format!("replace it with the registry's: capdag cartridge remove {id} && capdag cartridge install {id}"))
+        .hint(format!(
+            "replace it with the registry's: {}",
+            capdag::orchestrator::executor::replace_refused_cartridge(id, dir)
+        ))
 }
 
 /// A failure's declared identity: `[class/CODE]`, or `[class]` with no code.

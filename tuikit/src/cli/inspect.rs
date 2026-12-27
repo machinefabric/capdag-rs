@@ -10,7 +10,7 @@
 //! is started on the run's own switch, so a run that needs it then finds it
 //! there.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -21,7 +21,7 @@ use super::cartridge;
 use super::ctx::{self, Ctx};
 use super::error::{CliError, CliResult};
 use super::host::{HostError, RunHost};
-use capdag::cartridge_discovery::DiscoveredCartridge;
+use capdag::cartridge_discovery::CartridgeSource;
 use capdag::fabric::registry::FabricRegistry;
 use capdag::input_resolver::{AdapterSource, CartridgeAdapterInvoker, InputResolverError, MediaAdapterRegistry};
 use capdag::orchestrator::executor::HostableCartridge;
@@ -79,45 +79,34 @@ impl<'a> Inspection<'a> {
         .map_err(|e| inspectors.explained(file, e))
     }
 
-    /// Every bundled and installed cartridge's adapter groups, registered in
-    /// that order: of two that conflict, the second is refused, as the desktop
-    /// clients refuse it.
+    /// Every inspecting cartridge's adapter groups. A cartridge that is here
+    /// several times inspects by one copy, the one that serves
+    /// ([`cartridge::first_to_serve`]), so its adapters are registered once. The
+    /// bundled cartridges' groups are registered first and then the installed
+    /// ones' by id: of two cartridges whose adapters conflict, the second is
+    /// refused, as the desktop clients refuse it.
     async fn discover(&self) -> CliResult<Inspectors> {
-        let mut found: Vec<(String, HostableCartridge)> = Vec::new();
-        for hostable in cartridge::bundled(self.ctx).await? {
-            let (id, _, _) = hostable
-                .identity
-                .clone()
-                .expect("bundled discovery names every cartridge it returns");
-            found.push((id, hostable));
-        }
-        for discovered in cartridge::installed(self.ctx).await? {
-            // A cartridge discovery refuses is never run, so it inspects nothing;
-            // `capdag cartridge list` says why it was refused.
-            if let DiscoveredCartridge::Directory { entry_point, version_dir, id, cap_groups, .. } = discovered {
-                found.push((
-                    id,
-                    HostableCartridge {
-                        entry_point,
-                        version_dir: Some(version_dir),
-                        identity: None,
-                        cap_groups,
-                        bundle_sha256: None,
-                    },
-                ));
-            }
-        }
+        // A cartridge discovery refuses is never run, so it inspects nothing;
+        // `capdag cartridge list` says why it was refused.
+        let copies = cartridge::copies(self.ctx).await?;
+        let ids: BTreeSet<&str> = copies.iter().map(|copy| copy.id.as_str()).collect();
+        let mut found: Vec<&cartridge::Copy> = ids
+            .into_iter()
+            .filter_map(|id| cartridge::first_to_serve(copies.iter().filter(|copy| copy.id == id)))
+            .collect();
+        found.sort_by_key(|copy| !matches!(copy.source, CartridgeSource::Bundle));
 
         let mut adapters = MediaAdapterRegistry::new(self.registry.clone());
         let mut cartridges = HashMap::new();
         let mut refused = Vec::new();
-        for (id, hostable) in found {
+        for copy in found {
+            let id = &copy.id;
             let mut inspects = false;
-            for group in &hostable.cap_groups {
+            for group in &copy.hostable.cap_groups {
                 if group.adapter_urns.is_empty() {
                     continue;
                 }
-                match adapters.register_cap_group(&group.name, &group.adapter_urns, &id) {
+                match adapters.register_cap_group(&group.name, &group.adapter_urns, id) {
                     Ok(()) => inspects = true,
                     Err(error) => {
                         let adapter = MediaUrn::from_string(&error.new_adapter_urn).map_err(|e| {
@@ -128,10 +117,8 @@ impl<'a> Inspection<'a> {
                     }
                 }
             }
-            // The first of a cartridge's copies is the one asked (a cartridge
-            // both bundled and installed is the bundle's, as a run takes it).
-            if inspects && !cartridges.contains_key(&id) {
-                cartridges.insert(id, hostable);
+            if inspects {
+                cartridges.insert(id.clone(), copy.hostable.clone());
             }
         }
         Ok(Inspectors { adapters, cartridges, refused, runs: self.runs.clone(), still_starting: Mutex::new(HashSet::new()) })
@@ -216,5 +203,103 @@ impl CartridgeAdapterInvoker for Inspectors {
             };
             InputResolverError::InspectionFailed { path: file_path.to_path_buf(), reason }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli::term::{ColorChoice, Term};
+    use crate::scenario::host::ScenarioHost;
+    use crate::scenario::world::Scenarios;
+    use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
+
+    /// Every warning and error logged on the test's thread.
+    struct Warnings(Arc<Mutex<Vec<String>>>);
+
+    impl<S: tracing::Subscriber> Layer<S> for Warnings {
+        fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+            struct Said(String);
+            impl tracing::field::Visit for Said {
+                fn record_debug(&mut self, _: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                    self.0.push_str(&format!("{value:?} "));
+                }
+            }
+            if *event.metadata().level() <= tracing::Level::WARN {
+                let mut said = Said(String::new());
+                event.record(&mut said);
+                self.0.lock().unwrap().push(said.0);
+            }
+        }
+    }
+
+    /// The version directory of the copy of `audiocartridge` that is asked what
+    /// a file is, of `bundled` and `installed`, and what was warned of.
+    async fn asked(bundled: serde_json::Value, installed: serde_json::Value) -> (Option<String>, Vec<String>) {
+        let world = serde_json::from_value(serde_json::json!({
+            "description": "audiocartridge, several times",
+            "fabric": "capdag.json",
+            "cartridge_registry": "https://cartridges.capdag.com",
+            "bundled": bundled,
+            "installed": installed,
+        }))
+        .expect("a world");
+        let fabric = Scenarios::bundled().fabric("capdag.json").expect("the snapshot");
+        let host = Arc::new(ScenarioHost::new("copies", world, fabric, Path::new("/world"), 1.0).expect("the world is served"));
+        let registry = host.registry();
+        let term = Term::decide(false, true, ColorChoice::Never, 0, false, false);
+        let ctx = Ctx::new(term, false, host, Vec::new(), vec!["capdag".to_string()]);
+
+        let warned = Arc::new(Mutex::new(Vec::new()));
+        let guard = tracing::subscriber::set_default(tracing_subscriber::registry().with(Warnings(warned.clone())));
+        let runs = crate::cli::run::inspection_runtime(&ctx, &registry).expect("the world's runs");
+        let inspection = Inspection::new(&ctx, runs, registry.clone());
+        let inspectors = inspection.discover().await.expect("the world's cartridges are read");
+        drop(guard);
+
+        assert!(inspectors.refused.is_empty(), "a cartridge does not conflict with its own copy");
+        let dir = inspectors
+            .cartridges
+            .get("audiocartridge")
+            .map(|copy| copy.version_dir.as_ref().expect("a world's cartridge has one").display().to_string());
+        let warned = warned.lock().unwrap().clone();
+        (dir, warned)
+    }
+
+    fn audio(version: &str, extra: serde_json::Value) -> serde_json::Value {
+        let mut cartridge = serde_json::json!({
+            "id": "audiocartridge", "version": version, "caps": [], "adapters": ["media:ext=wav", "media:ext=mp3"],
+        });
+        cartridge.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        cartridge
+    }
+
+    // TEST8984: a cartridge installed in several registry folders is asked what
+    // a file is by one copy, a dev one before the bundle's and that before this
+    // capdag's registry's, whatever order they are found in and whichever is
+    // newer, and nothing is warned of. A copy from another registry is never
+    // asked, since no run uses it.
+    #[tokio::test]
+    async fn test8984_a_cartridge_installed_several_times_inspects_by_the_copy_that_serves() {
+        use serde_json::json;
+        let dev = audio("1.230.604", json!({ "dev": true }));
+        let ours = audio("1.231.0", json!({}));
+        let staged = audio("1.240.0", json!({ "registry": "https://cartridges-staging.capdag.com" }));
+        let bundled = audio("1.229.0", json!({}));
+
+        let none = json!([]);
+        let cases = [
+            (none.clone(), json!([ours, dev]), Some("/world/dev/audiocartridge/1.230.604")),
+            (none.clone(), json!([dev, ours]), Some("/world/dev/audiocartridge/1.230.604")),
+            (json!([bundled]), json!([ours, dev]), Some("/world/dev/audiocartridge/1.230.604")),
+            (json!([bundled]), json!([ours]), Some("/world/bundled-cartridges/audiocartridge/1.229.0")),
+            (none.clone(), json!([staged, ours]), Some("/world/cartridges.capdag.com/audiocartridge/1.231.0")),
+            (none, json!([staged]), None),
+        ];
+        for (bundled, installed, serves) in cases {
+            let (dir, warned) = asked(bundled.clone(), installed.clone()).await;
+            assert_eq!(dir.as_deref(), serves, "bundled {bundled}, installed {installed}");
+            assert_eq!(warned, Vec::<String>::new(), "bundled {bundled}, installed {installed}");
+        }
     }
 }
