@@ -291,6 +291,44 @@ pub fn newest_version_dir(version_dirs: &[PathBuf]) -> Option<&PathBuf> {
         .max_by(|a, b| crate::bifaci::cartridge_repo::compare_versions(&name(a), &name(b)))
 }
 
+/// Where a copy of a cartridge came from, as one host sees it: what decides
+/// which copy serves when a cartridge is on a machine several times.
+pub use crate::formal::registry::serve::Source as CartridgeSource;
+
+/// Where an installed cartridge came from, for a host whose own registry is
+/// `ours`: `registry_url` is what its `cartridge.json` records, none for a dev
+/// cartridge.
+pub fn installed_source(registry_url: Option<&str>, ours: Option<&str>) -> CartridgeSource {
+    match registry_url {
+        None => CartridgeSource::Dev,
+        Some(url) if Some(url) == ours => CartridgeSource::Registry,
+        Some(_) => CartridgeSource::OtherRegistry,
+    }
+}
+
+/// The copies a host uses, by their places in `sources`, the first to serve
+/// first: dev cartridges, then the bundle's, then its own registry's, and
+/// never another registry's. Copies from one source keep their order.
+///
+/// The one rule a run, a file's inspection and `capdag info` take a copy by,
+/// decided by the proved model (`CapDAG.Registry.Serve.order`).
+pub fn serving_order(sources: &[CartridgeSource]) -> Vec<usize> {
+    crate::formal::registry::serve::order(sources.iter().cloned().collect()).iter().map(place).collect()
+}
+
+/// The copy that serves, by its place in `sources`; none when the host uses
+/// none of them (`CapDAG.Registry.Serve.serves`).
+pub fn serving(sources: &[CartridgeSource]) -> Option<usize> {
+    crate::formal::registry::serve::serves(sources.iter().cloned().collect()).as_ref().map(place)
+}
+
+/// A place the model gave back, as an index into what it was given.
+fn place(n: &lungo::Nat) -> usize {
+    n.to_u64()
+        .and_then(|n| usize::try_from(n).ok())
+        .unwrap_or_else(|| panic!("the model gave back a place {n:?} that no list holds"))
+}
+
 /// Current wall-clock time as Unix seconds, for stamping
 /// `CartridgeAttachmentError.detected_at_unix_seconds`. A pre-epoch clock
 /// returns 0 (display-ordering only).
@@ -1307,5 +1345,28 @@ mod tests {
                 error.message
             );
         }
+    }
+
+    // TEST8982: of a cartridge's copies on a machine, a dev cartridge serves
+    // before the bundle's, and the bundle's before the host's own registry's,
+    // however they are listed; a copy from another registry never serves.
+    #[test]
+    fn test8982_a_cartridges_copies_serve_dev_then_bundle_then_the_hosts_registry() {
+        use CartridgeSource::{Bundle, Dev, OtherRegistry, Registry};
+        const OURS: &str = "https://cartridges.example.com";
+        let staged = installed_source(Some("https://cartridges-staging.example.com"), Some(OURS));
+        assert!(matches!(staged, OtherRegistry));
+        assert!(matches!(installed_source(Some(OURS), Some(OURS)), Registry));
+        assert!(matches!(installed_source(None, Some(OURS)), Dev));
+        // A build bound to no registry uses no registry's copy.
+        assert!(matches!(installed_source(Some(OURS), None), OtherRegistry));
+
+        assert_eq!(serving_order(&[OtherRegistry, Registry, Bundle, Dev]), [3, 2, 1]);
+        assert_eq!(serving_order(&[Registry, Dev, Bundle, Dev]), [1, 3, 2, 0]);
+        assert_eq!(serving(&[Registry, Dev]), Some(1));
+        assert_eq!(serving(&[Registry, Bundle]), Some(1));
+        assert_eq!(serving(&[OtherRegistry, Registry]), Some(1));
+        assert_eq!(serving(&[OtherRegistry]), None);
+        assert_eq!(serving(&[]), None);
     }
 }

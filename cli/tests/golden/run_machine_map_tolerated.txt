@@ -4,7 +4,6 @@ exit: 3
 in.loud/1.txt
 in.loud/2.txt
 --- stderr ---
-failed, and tolerated: shout (item 2) [input/SHOUT_REFUSED] — 'brave' is not shouted
-✓ in.txt  2 steps · 3 items · <time> · tolerated
-  → in.loud/1.txt
-  → in.loud/2.txt
+⚠ in.txt  2 steps · 2 of 3 w done · 1 failed · <time>
+  2 files written in in.loud/
+  item 2 of w: shout failed: 'brave' is not shouted

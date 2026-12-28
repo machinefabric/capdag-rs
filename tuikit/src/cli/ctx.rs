@@ -5,11 +5,13 @@ use std::sync::Arc;
 
 use tokio::sync::OnceCell;
 
-use super::error::{CliError, CliResult};
+use super::error::{read_hint, then_report, write_hint, CliError, CliResult};
 use super::formal::{self as f, nat};
 use super::host::{Host, HostError};
 use super::term::Term;
 use capdag::fabric::registry::{FabricRegistry, FabricRegistryError, FetchCause};
+use capdag::orchestrator::executor::WAIT_SAID_AFTER;
+use capdag::self_update::UpdateError;
 
 /// This release's version (capdag/version.txt), baked by build.rs: what the OS
 /// packages and Homebrew's test assert, not the crate's version.
@@ -78,18 +80,19 @@ impl Ctx {
         let cached = self.host.fabric_cached().map_err(|e| {
             CliError::failed(format!("whether the fabric of {} is cached could not be read", self.host.fabric_anchor()))
                 .context(e.to_string())
+                .hint(NO_HOME_HINT)
         })?;
         let _ = self.fabric_cached.set(cached);
         match f::global_refusal(self.cli_world(false), self.globals(), fetches, reads) {
             Some(refusal) => {
                 let verdict = f::CliVerdict::Refused { r: refusal.clone() };
-                let mut error = super::say::with_exit(super::say::cli_refusal(&refusal), &verdict);
-                if let f::CliRefusal::TwoFabrics = refusal {
-                    error = error
+                let error = match refusal {
+                    f::CliRefusal::TwoFabrics => CliError::usage(f::says(&refusal))
                         .context(format!("--fabric was given as {}", self.fabrics.join(" and ")))
-                        .hint("give --fabric once");
-                }
-                Err(error)
+                        .hint("give --fabric once"),
+                    _ => super::say::cli_refusal(&self.argv, &refusal),
+                };
+                Err(super::say::with_exit(error, &verdict))
             }
             None => Ok(()),
         }
@@ -114,6 +117,22 @@ impl Ctx {
         words
     }
 
+    /// `fetch`, a wait for the network, said once it has gone on for a second:
+    /// what is fetched, by its name for a person, on stderr, or as a
+    /// `fetching` record under `--json`. `-q` says nothing, and `--offline`
+    /// fetches nothing.
+    pub async fn fetching<T>(&self, what: &str, fetch: impl std::future::Future<Output = T>) -> T {
+        said_after(WAIT_SAID_AFTER, fetch, || {
+            match (self.offline, self.term.json) {
+                (true, _) => {}
+                (false, true) => super::term::emit_record(&fetching_record(what)),
+                (false, false) if self.term.verbosity >= 0 => eprintln!("{}", fetching_line(what)),
+                (false, false) => {}
+            }
+        })
+        .await
+    }
+
     /// The fabric registry, opened on first use.
     pub async fn registry(&self) -> CliResult<Arc<FabricRegistry>> {
         self.registry
@@ -130,8 +149,7 @@ impl Ctx {
 
     async fn open_registry(&self, afresh: bool) -> CliResult<Arc<FabricRegistry>> {
         let registry = self
-            .host
-            .open_fabric(self.offline, afresh)
+            .fetching("the list of capabilities", self.host.open_fabric(self.offline, afresh))
             .await
             .map_err(|e| fabric_unreachable(&self.host.fabric_anchor(), &e, self.offline))?;
         // A lost network is said once, here: the command goes on with what is
@@ -150,7 +168,7 @@ impl Ctx {
     /// Every cap of the fabric (`FabricRegistry::manifest_caps`): those not
     /// cached are fetched; one that cannot be had is an error naming it.
     pub async fn fabric_caps(&self, registry: &FabricRegistry) -> CliResult<Vec<capdag::Cap>> {
-        registry.manifest_caps().await.map_err(|e| self.caps_unreadable(e))
+        self.fetching("the capabilities", registry.manifest_caps()).await.map_err(|e| self.caps_unreadable(e))
     }
 
     /// The fabric's caps could not all be read: what went wrong, and what to do.
@@ -159,7 +177,7 @@ impl Ctx {
             FabricRegistryError::NotCached(_) => registry_failure(error),
             error => CliError::failed("the fabric's capabilities could not be read")
                 .context(error.to_string())
-                .hint("check the connection, then run the command again; if it keeps failing, report it"),
+                .hint(then_report("check the connection, then run the command again")),
         }
     }
 }
@@ -185,15 +203,15 @@ pub fn nothing_by_that_name(error: FabricRegistryError) -> CliResult<()> {
 pub fn registry_failure(error: FabricRegistryError) -> CliError {
     let hint = match &error {
         FabricRegistryError::FetchFailed(failure) => match failure.cause {
-            FetchCause::Status(_) => "the registry refused the request: run the command again; if it keeps refusing, report it",
+            FetchCause::Status(_) => then_report("the registry refused the request: run the command again"),
             FetchCause::TimedOut | FetchCause::DeadlineElapsed(_) | FetchCause::Transport(_) => {
-                "check the connection, then run the command again"
+                "check the connection, then run the command again".to_string()
             }
         },
-        FabricRegistryError::NetworkBlocked(_) => "it is not cached: run the command without --offline once",
-        FabricRegistryError::Unreachable(_) => "it is not cached: connect, then run the command again",
-        FabricRegistryError::NotCached(_) => "connect, then run `capdag cache refresh`",
-        _ => "run the command again; if it keeps failing, report it",
+        FabricRegistryError::NetworkBlocked(_) => "it is not cached: run the command without --offline once".to_string(),
+        FabricRegistryError::Unreachable(_) => "it is not cached: connect, then run the command again".to_string(),
+        FabricRegistryError::NotCached(_) => "connect, then run `capdag cache refresh`".to_string(),
+        _ => then_report("run `capdag cache clear`, then the command again"),
     };
     CliError::failed(error.to_string()).hint(hint)
 }
@@ -215,7 +233,7 @@ fn fabric_unreachable(anchor: &str, error: &FabricRegistryError, offline: bool) 
         FabricRegistryError::FetchFailed(failure) => match &failure.cause {
             FetchCause::Status(_) => CliError::failed(failure.to_string())
                 .context(format!("capdag reads its capabilities from {anchor}"))
-                .hint("the registry refused the request: run the command again; if it keeps refusing, report it"),
+                .hint(then_report("the registry refused the request: run the command again")),
             FetchCause::TimedOut | FetchCause::DeadlineElapsed(_) | FetchCause::Transport(_) => {
                 CliError::failed(failure.to_string())
                     .context(format!("cannot reach {host}, and the fabric is not cached yet"))
@@ -249,12 +267,12 @@ fn fabric_unreachable(anchor: &str, error: &FabricRegistryError, offline: bool) 
         FabricRegistryError::Incomplete(detail) => {
             CliError::failed(format!("the fabric at {host} could not be cached"))
                 .context(detail.clone())
-                .hint("run the command again; if it keeps failing, report it")
+                .hint(then_report("run the command again"))
         }
         FabricRegistryError::Charter(detail) => {
             CliError::failed(format!("the fabric at {host} could not be trusted"))
                 .context(detail.clone())
-                .hint("if this is a staging fabric, name it with --fabric <url>; otherwise report it")
+                .hint(then_report("run the command again, on a network that does not change what it fetches"))
         }
         other => CliError::failed(format!("the fabric at {host} could not be opened"))
             .context(other.to_string())
@@ -262,17 +280,65 @@ fn fabric_unreachable(anchor: &str, error: &FabricRegistryError, offline: bool) 
     }
 }
 
+/// `wait`, and `say` once it has gone on for `after`: a wait that ends sooner
+/// is not said.
+async fn said_after<T>(after: std::time::Duration, wait: impl std::future::Future<Output = T>, say: impl FnOnce()) -> T {
+    tokio::pin!(wait);
+    tokio::select! {
+        biased;
+        done = &mut wait => return done,
+        () = tokio::time::sleep(after) => {}
+    }
+    say();
+    wait.await
+}
+
+/// What is said of a wait for the network: what is fetched, by its name.
+pub fn fetching_line(what: &str) -> String {
+    format!("Fetching {what}…")
+}
+
+/// The same as a `--json` record.
+pub fn fetching_record(what: &str) -> serde_json::Value {
+    serde_json::json!({ "type": "fetching", "what": what })
+}
+
+/// What to do where there is no home folder, nor the cache folder under it.
+const NO_HOME_HINT: &str = "set HOME to your home folder, then run the command again";
+
 /// What the host could not do, said as what the command was doing (`what`)
-/// and why.
-pub fn host_failure(what: impl Into<String>, error: HostError) -> CliError {
+/// and why, and what to do: as the failure itself says, else `next`.
+pub fn host_failure(what: impl Into<String>, error: HostError, next: impl Into<String>) -> CliError {
     match error {
-        HostError::NoHome => CliError::failed(error.to_string()),
-        HostError::File { path, done, detail } => {
-            CliError::failed(format!("{} could not be {done}", path.display())).context(detail)
+        HostError::NoHome => CliError::failed(error.to_string()).hint(NO_HOME_HINT),
+        HostError::File { path, done, error } => {
+            let hint = if done == "read" { read_hint(&path, &error) } else { write_hint(&path, &error) };
+            CliError::failed(format!("{} could not be {done}", path.display())).context(error.to_string()).hint(hint)
         }
-        HostError::Engine(detail) => CliError::failed(what).context(detail),
+        HostError::Engine(detail) => CliError::failed(what).context(detail).hint(next),
+        HostError::Dev(error) => super::dev::dev_failure(what, error),
+        HostError::Update(error) => {
+            let said = CliError::failed(what).context(error.to_string());
+            said.hint(match error {
+                UpdateError::Packaged { upgrade, .. } => upgrade,
+                UpdateError::Unreachable(_) => "check the connection, then run the command again".to_string(),
+                UpdateError::Untrusted(_) => {
+                    then_report("this capdag is as it was, and nothing of that release was installed: run the command again later")
+                }
+                UpdateError::Io { source, .. } => match source.kind() {
+                    std::io::ErrorKind::PermissionDenied => {
+                        "run it as the user capdag was installed by, who may write its folder".to_string()
+                    }
+                    std::io::ErrorKind::StorageFull => {
+                        "the disk is full: free some room, then run the command again".to_string()
+                    }
+                    _ => then_report("run the command again"),
+                },
+                UpdateError::Unavailable(_) => next.into(),
+            })
+        }
         HostError::Execution(error) => {
-            let mut said = CliError::failed(what).context(error.to_string());
+            let said = CliError::failed(what).context(error.to_string());
             // Under --json the record carries the failure as the engine
             // declared it, a registry's state by its wire name.
             let mut failure = serde_json::json!({
@@ -284,13 +350,23 @@ pub fn host_failure(what: impl Into<String>, error: HostError) -> CliError {
             if let Some(registry) = registry_record(&error) {
                 failure["registry"] = registry;
             }
-            said.failure = Some(failure);
+            let said = said.failure(failure);
             match error.failure_hint() {
                 Some(hint) => said.hint(hint),
-                None => said,
+                None => said.hint(next),
             }
         }
-        HostError::NotReady(not_ready) => CliError::failed(what).context(not_ready.to_string()),
+        HostError::NotReady(not_ready) => {
+            let said = CliError::failed(what).context(not_ready.to_string());
+            match not_ready {
+                capdag::NotReady::StillStarting { .. } => said.hint("the machine may be busy: run the command again"),
+                capdag::NotReady::CartridgeFailed { cartridge, .. } => {
+                    said.hint(format!("see whether {cartridge} is built for this capdag: capdag cartridge list"))
+                }
+                capdag::NotReady::HostFailed { .. } => said.hint(then_report("run the command again")),
+                capdag::NotReady::NotProvided => said.ours(),
+            }
+        }
     }
 }
 
@@ -315,4 +391,61 @@ pub fn bind_fabric(host: &dyn Host, flag: Option<&str>) -> CliResult<()> {
     }
     host.bind_fabric(flag);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    // TEST20247: a wait is said once it goes on, before it ends, and gives
+    // what it gives all the same; one that ends sooner is not said. What is
+    // fetched is said by its name, with no address.
+    #[tokio::test]
+    async fn test20247_a_wait_is_said_once_it_goes_on() {
+        let said = std::cell::Cell::new(0);
+        let count = || said.set(said.get() + 1);
+        assert_eq!(said_after(Duration::from_secs(60), async { 7 }, count).await, 7);
+        assert_eq!(said.get(), 0, "it ended at once");
+        let slow = async {
+            while said.get() == 0 {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            8
+        };
+        assert_eq!(said_after(Duration::from_millis(5), slow, count).await, 8);
+        assert_eq!(said.get(), 1, "it was said while it went on, once");
+        assert_eq!(fetching_line("the list of cartridges"), "Fetching the list of cartridges…");
+        assert_eq!(fetching_record("the list of cartridges")["what"], "the list of cartridges");
+    }
+
+    // TEST20259: the first command on a machine with no connection says that
+    // the fabric cannot be reached, and what a connection made once gives.
+    #[test]
+    fn test20259_the_first_command_without_a_connection_says_what_to_do() {
+        let error = FabricRegistryError::Charter("cannot reach https://fabric.capdag.com/charter.json".to_string());
+        assert_eq!(
+            fabric_unreachable("https://fabric.capdag.com", &error, false).render(&super::super::term::Style::plain()),
+            "error: cannot reach fabric.capdag.com, and the fabric is not cached yet\n  \
+             capdag reads its capabilities from https://fabric.capdag.com\n\
+             hint: check the connection; once the fabric is cached, `capdag --offline` works without one\n"
+        );
+    }
+
+    // TEST20260: a capdag a package manager installed is updated by it: the
+    // command to type is the hint, not a part of the reason.
+    #[test]
+    fn test20260_an_update_a_package_manager_makes_gives_its_command() {
+        let error = UpdateError::Packaged {
+            manager: "Homebrew".to_string(),
+            upgrade: "brew upgrade machinefabric/tap/capdag".to_string(),
+        };
+        assert_eq!(
+            host_failure("capdag was not updated", HostError::Update(error), super::super::INSTALL_ANEW)
+                .render(&super::super::term::Style::plain()),
+            "error: capdag was not updated\n  \
+             this capdag was installed by Homebrew, which is what updates it\n\
+             hint: brew upgrade machinefabric/tap/capdag\n"
+        );
+    }
 }

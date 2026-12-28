@@ -252,6 +252,12 @@
     "renamed": false
   },
   {
+    "lean_name": "CapDAG.Registry.Serve.Source",
+    "kind": "type",
+    "rust_path": "registry::serve::Source",
+    "renamed": false
+  },
+  {
     "lean_name": "CapDAG.RouteKey",
     "kind": "type",
     "rust_path": "RouteKey",
@@ -891,6 +897,18 @@
     "lean_name": "CapDAG.Registry.Install.resolve",
     "kind": "function",
     "rust_path": "registry::install::resolve",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Serve.order",
+    "kind": "function",
+    "rust_path": "registry::serve::order",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Serve.serves",
+    "kind": "function",
+    "rust_path": "registry::serve::serves",
     "renamed": false
   },
   {
@@ -2158,6 +2176,30 @@
     "kind": "field",
     "rust_path": "registry::install::Listed.builds",
     "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Serve.Source.dev",
+    "kind": "constructor",
+    "rust_path": "registry::serve::Source::Dev",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Serve.Source.bundle",
+    "kind": "constructor",
+    "rust_path": "registry::serve::Source::Bundle",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Serve.Source.registry",
+    "kind": "constructor",
+    "rust_path": "registry::serve::Source::Registry",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Serve.Source.otherRegistry",
+    "kind": "constructor",
+    "rust_path": "registry::serve::Source::OtherRegistry",
+    "renamed": true
   },
   {
     "lean_name": "CapDAG.RouteKey.mk",

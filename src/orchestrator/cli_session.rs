@@ -16,14 +16,15 @@ use std::sync::Arc;
 use crate::orchestrator::cli_output::{emit_terminals_by_output, EmitOptions, EmitRefusal, OutputNaming, UnsavedContent, WrittenPaths};
 use crate::orchestrator::cli_runtime::{CliRuntime, TransientSink};
 use crate::orchestrator::execute_plan::{
-    execute_plan, EngineRuntime, PipelineResult, PlanInput, RunVerdict, StepFailure, StepOutcome,
+    execute_plan, EngineRuntime, ForEachBodyCoordinate, PipelineResult, PlanInput, RunVerdict, StepFailure,
+    StepOutcome, StepReport,
 };
 use crate::orchestrator::machine_plan::StrandPlan;
 use crate::orchestrator::observe::{RunKey, RunObserver};
 use crate::orchestrator::run_arguments::RunArgumentLedger;
 use crate::planner::ExecutionNodeType;
 use crate::orchestrator::run_control::RunControl;
-use crate::ExecutionError;
+use crate::{AttributionClass, ExecutionError};
 
 /// One strand of one run, planned: its plan, what each input slot is given
 /// and whether it is a sequence, and the values of the arguments the machine
@@ -154,6 +155,8 @@ pub enum StrandNote {
     /// and the run went on. `cap_urn` is the step that failed; `message` what
     /// it said.
     Dropped { cap_urn: String, item: usize, message: String },
+    /// The run was stopped before a step outside every map could finish.
+    Stopped { cap_urn: String },
 }
 
 /// A finished strand, reported: the failure that ended it, whether a step's
@@ -307,8 +310,26 @@ pub fn emit_strand(
             _ => node.clone(),
         }
     };
+    // What a stop kept from finishing did not fail, and is not said as if it
+    // had: an item of a map is counted among those not done, and a step
+    // outside every map is said to have been stopped.
+    let by_a_stop = |report: &StepReport| match &report.outcome {
+        StepOutcome::Skipped { absent } => absent.is_empty(),
+        StepOutcome::FailedTolerated { failure, .. } => failure.class == AttributionClass::User,
+        StepOutcome::Completed { .. } => false,
+    };
+    let cut: Vec<&ForEachBodyCoordinate> =
+        result.steps.iter().filter(|report| by_a_stop(report)).filter_map(|report| report.body.as_ref()).collect();
     for report in &result.steps {
         let item = report.body.as_ref().map(|body| body.body_index);
+        // A later step of an item the stop cut short is skipped for it.
+        if report.body.as_ref().is_some_and(|body| cut.contains(&body)) {
+            continue;
+        }
+        if by_a_stop(report) {
+            notes.push(StrandNote::Stopped { cap_urn: report.cap_urn.clone() });
+            continue;
+        }
         match &report.outcome {
             StepOutcome::Skipped { absent } => notes.push(StrandNote::Skipped {
                 cap_urn: report.cap_urn.clone(),
@@ -341,7 +362,18 @@ pub fn emit_strand(
     // above.
     for body in result.body_outcomes.iter().filter(|body| !body.success && body.foreach_token_id.is_some()) {
         let said = notes.iter().any(|note| matches!(note, StrandNote::Tolerated { item: Some(item), .. } if *item == body.body_index));
-        if said {
+        let stopped = cut.iter().any(|at| {
+            at.body_index == body.body_index
+                && Some(&at.foreach_token_id) == body.foreach_token_id.as_ref()
+                && at.enclosing == body.enclosing
+        });
+        // A run of a map around one the stop cut short was cut short with it.
+        let around = cut.iter().any(|at| {
+            at.enclosing.iter().any(|run| {
+                Some(&run.foreach_token_id) == body.foreach_token_id.as_ref() && run.body_index == body.body_index
+            })
+        });
+        if said || stopped || around {
             continue;
         }
         let cap_urn = body

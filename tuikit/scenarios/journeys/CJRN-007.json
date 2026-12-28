@@ -1,5 +1,5 @@
 {
-  "title": "List the machines that make text of a file, running nothing",
+  "title": "A dry run asked for a machine that several ways make settles on none: stdout stays empty, exit 2",
   "world": "ordinary",
   "args": [
     "run",
@@ -11,24 +11,30 @@
   "modes": {
     "plain": {
       "expect": {
-        "exit": 0,
-        "stdout": [
-          "32 machines make txt of 1 pdf:",
-          "[(input=pdf) -> disbind-pdf -> (output=txt)]",
-          "[(input=png) -> ocr-gguf -> (output=txt)]"
-        ],
+        "exit": 2,
         "shown": [
-          "Run the first:  capdag run '[(input=pdf) -> disbind-pdf -> (output=txt)]' report.pdf",
-          "Keep the first: echo '[(input=pdf) -> disbind-pdf -> (output=txt)]' > txt.machine"
+          "error: there are several ways to make txt of report.pdf, and nobody can be asked which",
+          "1. Extract Text from PDF Pages",
+          "1 step · recommended",
+          "hint: run the recommended one: capdag run '[(input=pdf) -> disbind-pdf -> (output=txt)]' report.pdf"
+        ],
+        "absent": [
+          "media:",
+          "cap:"
         ]
       }
     },
     "json": {
       "expect": {
-        "exit": 0,
+        "exit": 2,
         "stdout": [
           "\"type\":\"machine\"",
-          "\"index\":32"
+          "\"index\":1",
+          "\"offered\":\"first\"",
+          "\"recommended\":true",
+          "\"offered\":\"left out\"",
+          "no cartridge in the registry provides",
+          "\"type\":\"error\""
         ]
       }
     }

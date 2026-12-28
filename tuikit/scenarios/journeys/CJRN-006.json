@@ -11,7 +11,7 @@
     "inline": {
       "keys": [
         {
-          "wait": "Choose what to make"
+          "wait": "What should report.pdf become?"
         },
         {
           "type": "txt"
@@ -20,7 +20,7 @@
           "press": "Enter"
         },
         {
-          "wait": "Choose the machine"
+          "wait": "How should report.pdf become txt?"
         },
         {
           "press": "Enter"
@@ -43,11 +43,12 @@
       "expect": {
         "exit": 2,
         "shown": [
-          "options for what to make, and nobody to ask",
-          "--to txt"
+          "error: report.pdf can become several things, and nobody can be asked which",
+          "hint: say which: capdag run report.pdf --to txt"
         ],
         "absent": [
-          "disbind-pdf  done"
+          "disbind-pdf  done",
+          "media:"
         ]
       }
     }

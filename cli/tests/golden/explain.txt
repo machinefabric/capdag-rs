@@ -5,8 +5,8 @@ exit: 0
   inputs:  doc (enc=utf8)
   outputs: loud (dag-shout;enc=utf8)
 
-  [(input=value) -> words -> (output=value_2)]
-  [(input=value_2) -> shout -> (output=value_3)]
+  [(input=doc) -> words -> (output=w)]
+  [(input=w) -> shout -> (output=loud)]
 
 Run it: capdag run loud.machine <doc>
 --- stderr ---

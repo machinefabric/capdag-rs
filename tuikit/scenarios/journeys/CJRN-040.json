@@ -22,8 +22,8 @@
       "expect": {
         "exit": 1,
         "shown": [
-                    "✗ report.pdf  2 steps · 1 item",
-          "summarize-en cancelled (2/3 pages, 1 failed)",
+                    "✗ report.pdf  2 steps · 1 of 3 pages done · 1 failed",
+          "summarize-en failed (2/3 pages · 1 failed)",
           "error: summarize-en ran out of memory for its model",
           "hint: free GPU or host memory, or choose a smaller model, and run it again"
         ]

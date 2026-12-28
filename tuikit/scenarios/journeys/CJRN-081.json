@@ -12,7 +12,7 @@
       "expect": {
         "exit": 0,
         "stdout": [
-          "[(input=pdf) -> "
+          "[(input=doc) -> "
         ],
         "shown": [
           "Run it with: capdag run summaries.machine report.pdf"

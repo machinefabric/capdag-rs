@@ -2,8 +2,9 @@ $ capdag run fails.machine in.txt --dev-bin <cartridge>
 exit: 1
 --- stdout ---
 --- stderr ---
+[1/1] fail    0%
 ✗ in.txt  1 step · <time> · failed
   fail failed
 error: fail failed
   the page table is corrupt
-hint: run it again with -v to see what fail's cartridge said; if it fails the same way, report it
+hint: run it again with -v to see what fail's cartridge said; if it fails the same way, report it at https://github.com/machinefabric/capdag-rs/issues

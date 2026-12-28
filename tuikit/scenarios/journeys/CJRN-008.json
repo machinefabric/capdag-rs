@@ -12,7 +12,7 @@
     "inline": {
       "keys": [
         {
-          "wait": "Choose the machine"
+          "wait": "How should report.pdf become txt?"
         },
         {
           "press": "Enter"
@@ -33,7 +33,7 @@
     },
     "json": {
       "expect": {
-        "exit": 0,
+        "exit": 2,
         "stdout": [
           "\"type\":\"machine\"",
           "\"index\":1"

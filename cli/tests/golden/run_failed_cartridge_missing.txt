@@ -2,6 +2,7 @@ $ capdag run asks-nobody.machine in.txt --dev-bin <cartridge>
 exit: 1
 --- stdout ---
 --- stderr ---
+[1/1] ask    0%
 ✗ in.txt  1 step · <time> · failed
   ask failed
 error: ask needs a capability no cartridge provides

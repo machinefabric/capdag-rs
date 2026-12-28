@@ -6495,6 +6495,135 @@
       }
     },
     {
+      "name": "CapDAG.Registry.Serve.mem_order",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Registry.Serve.order"
+      ],
+      "specifications": [],
+      "statement": "∀ (copies : List CapDAG.Registry.Serve.Source) (i : Nat),\n  i ∈ CapDAG.Registry.Serve.order copies ↔ ∃ s, copies[i]? = some s ∧ s ≠ CapDAG.Registry.Serve.Source.otherRegistry",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "ddbdeb501547d58b5ac798d1b2e99c6e4810bd59a6104e715fd29c384ab2eaf6",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Registry/Laws/Serve.lean",
+        "start": {
+          "line": 26,
+          "column": 1
+        },
+        "end": {
+          "line": 41,
+          "column": 45
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Registry.Serve.order_sorted",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Registry.Serve.order"
+      ],
+      "specifications": [],
+      "statement": "∀ (copies : List CapDAG.Registry.Serve.Source),\n  List.Pairwise\n    (fun i j => ∀ (s t : CapDAG.Registry.Serve.Source), copies[i]? = some s → copies[j]? = some t → s.rank ≤ t.rank)\n    (CapDAG.Registry.Serve.order copies)",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "5182ef4794db6e51f662183783b5edc0bd0db7bec7bee6a8bcc7abc458ffe2a3",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Registry/Laws/Serve.lean",
+        "start": {
+          "line": 43,
+          "column": 1
+        },
+        "end": {
+          "line": 71,
+          "column": 56
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Registry.Serve.serves_first",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Registry.Serve.serves"
+      ],
+      "specifications": [],
+      "statement": "∀ (copies : List CapDAG.Registry.Serve.Source) (i : Nat),\n  CapDAG.Registry.Serve.serves copies = some i →\n    ∃ s,\n      copies[i]? = some s ∧\n        s ≠ CapDAG.Registry.Serve.Source.otherRegistry ∧\n          ∀ (j : Nat) (t : CapDAG.Registry.Serve.Source),\n            copies[j]? = some t → t ≠ CapDAG.Registry.Serve.Source.otherRegistry → s.rank ≤ t.rank",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "160db96536e50b65cba92b2cf4978917315ce49b1ccf4dda2b68d41781bc76c4",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Registry/Laws/Serve.lean",
+        "start": {
+          "line": 73,
+          "column": 1
+        },
+        "end": {
+          "line": 98,
+          "column": 65
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Registry.Serve.serves_none_iff",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Registry.Serve.serves"
+      ],
+      "specifications": [],
+      "statement": "∀ (copies : List CapDAG.Registry.Serve.Source),\n  CapDAG.Registry.Serve.serves copies = none ↔\n    ∀ (i : Nat) (s : CapDAG.Registry.Serve.Source), copies[i]? = some s → s = CapDAG.Registry.Serve.Source.otherRegistry",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "73170c87cf65afb83a1ba4f16af9b1c02a9632f3b533af49f15c4248b08cac99",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Registry/Laws/Serve.lean",
+        "start": {
+          "line": 100,
+          "column": 1
+        },
+        "end": {
+          "line": 113,
+          "column": 28
+        }
+      }
+    },
+    {
       "name": "CapDAG.Run.Control.admission_closes",
       "relation": "lungo.law",
       "subjects": [
@@ -11714,6 +11843,80 @@
         "end": {
           "line": 88,
           "column": 33
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Registry.Serve.order",
+      "module": "CapDAG.Registry.Serve",
+      "async": false,
+      "trust": {
+        "axioms": [
+          "propext"
+        ],
+        "depends_on_sorry": false,
+        "unsafe_dependencies": [],
+        "partial_dependencies": [],
+        "extern_dependencies": [
+          "lean_nat_add",
+          "lean_nat_dec_eq",
+          "lean_nat_sub"
+        ]
+      },
+      "claims": [
+        "CapDAG.Registry.Serve.mem_order",
+        "CapDAG.Registry.Serve.order_sorted"
+      ],
+      "assumptions": [],
+      "facilities": [],
+      "roles": [],
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Registry/Serve.lean",
+        "start": {
+          "line": 45,
+          "column": 1
+        },
+        "end": {
+          "line": 48,
+          "column": 82
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Registry.Serve.serves",
+      "module": "CapDAG.Registry.Serve",
+      "async": false,
+      "trust": {
+        "axioms": [
+          "propext"
+        ],
+        "depends_on_sorry": false,
+        "unsafe_dependencies": [],
+        "partial_dependencies": [],
+        "extern_dependencies": [
+          "lean_nat_add",
+          "lean_nat_dec_eq",
+          "lean_nat_sub"
+        ]
+      },
+      "claims": [
+        "CapDAG.Registry.Serve.serves_first",
+        "CapDAG.Registry.Serve.serves_none_iff"
+      ],
+      "assumptions": [],
+      "facilities": [],
+      "roles": [],
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Registry/Serve.lean",
+        "start": {
+          "line": 50,
+          "column": 1
+        },
+        "end": {
+          "line": 52,
+          "column": 71
         }
       }
     },

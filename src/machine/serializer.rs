@@ -171,6 +171,74 @@ impl Machine {
     }
 }
 
+impl Machine {
+    /// Serialize in alias form, as [`Machine::to_machine_notation_aliased`]
+    /// does, with every value under the name `names` gives it: what a person
+    /// wrote stays as they wrote it. `names` is what
+    /// `parse_machine_with_node_names` gave, strand by strand.
+    ///
+    /// Each value has exactly one name there, or it is refused. A name that
+    /// would not read — one a step is written by, or one that names a value
+    /// inside an included machine (`report#1/draft`) — is written as one that
+    /// does, on the next free number where it is taken: `summary_2`.
+    pub fn to_machine_notation_named(
+        &self,
+        registry: &FabricRegistry,
+        names: &[crate::machine::StrandNodeNames],
+        format: NotationFormat,
+    ) -> Result<String, MachineAbstractionError> {
+        if self.is_empty() {
+            return Ok(String::new());
+        }
+        let mismatch = |details: String| MachineAbstractionError::NodeNamesMismatch { details };
+        if names.len() != self.strand_count() {
+            return Err(mismatch(format!("{} strands, and names for {}", self.strand_count(), names.len())));
+        }
+        let mut plan = build_serialization_plan(self, CapRendering::Aliased(registry))?;
+        let mut taken: std::collections::HashSet<String> = plan
+            .strands
+            .iter()
+            .flat_map(|strand| strand.edge_tokens.iter().cloned())
+            .chain(names.iter().flat_map(|strand| strand.keys().cloned()))
+            .collect();
+        let steps: std::collections::HashSet<String> =
+            plan.strands.iter().flat_map(|strand| strand.edge_tokens.iter().cloned()).collect();
+        for (at, (strand, given)) in plan.strands.iter_mut().zip(names).enumerate() {
+            let mut named: Vec<Option<String>> = vec![None; strand.node_names.len()];
+            let mut in_order: Vec<(&String, &crate::machine::NodeId)> = given.iter().collect();
+            in_order.sort();
+            for (name, id) in in_order {
+                let slot = named
+                    .get_mut(*id as usize)
+                    .ok_or_else(|| mismatch(format!("strand {at} names node {id}, which it does not have")))?;
+                if let Some(other) = slot {
+                    return Err(mismatch(format!("strand {at} names node {id} both '{other}' and '{name}'")));
+                }
+                let mut written = node_identifier(name);
+                if written != *name || steps.contains(&written) {
+                    let base = written.clone();
+                    let mut n = 2usize;
+                    while taken.contains(&written) {
+                        written = format!("{base}_{n}");
+                        n += 1;
+                    }
+                    taken.insert(written.clone());
+                }
+                *slot = Some(written);
+            }
+            strand.node_names = named
+                .into_iter()
+                .enumerate()
+                .map(|(id, name)| name.ok_or_else(|| mismatch(format!("strand {at} gives node {id} no name"))))
+                .collect::<Result<_, _>>()?;
+        }
+        match format {
+            NotationFormat::Bracketed => emit_bracketed(self, &plan),
+            NotationFormat::LineBased => emit_line_based(self, &plan),
+        }
+    }
+}
+
 /// Per-machine serialization plan: per-strand alias and node-
 /// name allocations, all keyed by global indices.
 struct SerializationPlan {

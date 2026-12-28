@@ -44,14 +44,13 @@ fn play_on(world: &str, args: &[&str], mode: Mode, keys: serde_json::Value, dir:
         .unwrap_or_else(|e| panic!("capdag {} could not be played on {world}: {e}", args.join(" ")))
 }
 
-/// The commands a dry run printed for a person to type next: the text after
-/// a line's label, `<label>:  capdag …` or `<label>: echo …`.
+/// The commands printed for a person to type next: the text after a line's
+/// label, `Make one: capdag …`, `hint: run the recommended one: capdag …`.
 fn hints(shown: &str) -> Vec<String> {
     shown
         .lines()
-        .filter_map(|line| line.split_once(':'))
-        .map(|(_, rest)| rest.trim().to_string())
-        .filter(|command| command.starts_with("capdag ") || command.starts_with("echo "))
+        .filter_map(|line| line.split_once(": capdag "))
+        .map(|(_, rest)| format!("capdag {}", rest.trim()))
         .collect()
 }
 
@@ -67,7 +66,7 @@ fn runs_as_printed(hint: &str, dir: &Path) {
         return;
     }
     assert!(
-        plain.code == Some(2) && plain.shown.contains("nobody to ask"),
+        plain.code == Some(2) && plain.shown.contains("nobody can be asked"),
         "the hint `{hint}` runs as printed: it exited {:?}\n--- stdout ---\n{}\n--- stderr ---\n{}",
         plain.code,
         plain.stdout,
@@ -76,52 +75,37 @@ fn runs_as_printed(hint: &str, dir: &Path) {
     let asked = play(
         &args,
         Mode::Inline,
-        serde_json::json!([{ "wait": "Choose" }, { "press": "Enter" }]),
+        serde_json::json!([{ "wait": "Enter choose" }, { "press": "Enter" }]),
         dir,
     );
     assert_eq!(asked.code, Some(0), "the hint `{hint}` runs at a terminal, the first choice taken\n{}", asked.shown);
 }
 
-// TEST23349: every command a dry run prints for a person to type next runs as
-// printed. What a PDF can become names each target by the alias `--to` takes,
-// and its two lines, listing the machines that make one and making one, run;
-// the machines that make text of it name the first of them, which runs on the
-// same file, and kept in a file by the line that keeps it, runs from there.
+// TEST23349: every command capdag prints for a person to type next runs as
+// printed. What a PDF can become is a row for each short name, and the line
+// that makes the first runs. Asked for text, which several ways make, with
+// nobody to ask, a dry run settles on none: nothing is on stdout, where a
+// machine would be, it exits 2, and the line it recommends runs on the same
+// file.
 #[test]
 fn test23349_every_hint_a_dry_run_prints_runs_as_printed() {
     let dir = tempfile::tempdir().expect("a working directory");
     let targets = play(&["run", "report.pdf", "--dry-run"], Mode::Plain, serde_json::json!([]), dir.path());
     assert_eq!(targets.code, Some(0), "{}", targets.shown);
+    assert!(!targets.stdout.contains("media:"), "no URN is read in the list\n{}", targets.stdout);
     let printed = hints(&targets.shown);
-    assert_eq!(printed.len(), 2, "two lines to type next\n{}", targets.shown);
-    // Each hint runs where nothing else has run: two machines may write
-    // files of one name, and a run refuses to overwrite what it did not write.
-    for hint in &printed {
-        let own = tempfile::tempdir().expect("a working directory");
-        runs_as_printed(hint, own.path());
-    }
-
-    let machines = play(&["run", "report.pdf", "--to", "txt", "--dry-run"], Mode::Plain, serde_json::json!([]), dir.path());
-    assert_eq!(machines.code, Some(0), "{}", machines.shown);
-    let printed = hints(&machines.shown);
-    assert_eq!(printed.len(), 2, "a line that runs the first machine, and one that keeps it\n{}", machines.shown);
+    assert_eq!(printed.len(), 1, "one line to type next\n{}", targets.shown);
     let own = tempfile::tempdir().expect("a working directory");
     runs_as_printed(&printed[0], own.path());
-    let keep = shell_words(&printed[1]);
-    assert_eq!(keep.len(), 4, "echo <machine> > <file>: {}", printed[1]);
-    assert_eq!((keep[0].as_str(), keep[2].as_str()), ("echo", ">"), "{}", printed[1]);
-    // Kept where nothing has run yet, so its result is the only one written.
-    let fresh = tempfile::tempdir().expect("a working directory");
-    let kept = std::process::Command::new("sh")
-        .arg("-c")
-        .arg(&printed[1])
-        .current_dir(fresh.path())
-        .status()
-        .expect("sh runs the line that keeps the machine");
-    assert!(kept.success(), "{}", printed[1]);
-    let file = &keep[3];
-    let from_file = play(&["run", file, "report.pdf"], Mode::Plain, serde_json::json!([]), fresh.path());
-    assert_eq!(from_file.code, Some(0), "the kept machine runs from {file}\n{}", from_file.shown);
+
+    let ways = play(&["run", "report.pdf", "--to", "txt", "--dry-run"], Mode::Plain, serde_json::json!([]), dir.path());
+    assert_eq!(ways.code, Some(2), "{}", ways.shown);
+    assert_eq!(ways.stdout, "", "what is kept in a file is a machine, or nothing");
+    let printed = hints(&ways.shown);
+    assert_eq!(printed.len(), 1, "the line that runs the recommended way\n{}", ways.shown);
+    let own = tempfile::tempdir().expect("a working directory");
+    let run = play(&shell_words(&printed[0])[1..].iter().map(String::as_str).collect::<Vec<_>>(), Mode::Plain, serde_json::json!([]), own.path());
+    assert_eq!(run.code, Some(0), "the recommended way runs, asking nothing: {}\n{}", printed[0], run.shown);
 }
 
 /// The notation of the machine a `--json` dry run lists first.
@@ -147,11 +131,11 @@ fn first_listed(played: &Played) -> String {
 #[test]
 fn test23350_a_csv_to_json_saves_every_machines_json_as_a_file() {
     let dir = tempfile::tempdir().expect("a working directory");
-    let value = play(&["run", "people.csv", "--to", "json", "--dry-run"], Mode::Json, serde_json::json!([]), dir.path());
-    assert_eq!(value.code, Some(0), "{}", value.shown);
+    let value = play_on("tables", &["run", "people.csv", "--to", "json", "--dry-run"], Mode::Json, serde_json::json!([]), dir.path());
+    assert_eq!(value.code, Some(2), "several ways, and nobody to ask\n{}", value.shown);
     let records =
-        play(&["run", "people.csv", "--to", "json-records", "--dry-run"], Mode::Json, serde_json::json!([]), dir.path());
-    assert_eq!(records.code, Some(0), "{}", records.shown);
+        play_on("tables", &["run", "people.csv", "--to", "json-records", "--dry-run"], Mode::Json, serde_json::json!([]), dir.path());
+    assert_eq!(records.code, Some(2), "several ways, and nobody to ask\n{}", records.shown);
 
     for (to, played) in [("json", &value), ("json-records", &records)] {
         let machines: Vec<String> = played
@@ -190,70 +174,43 @@ fn test23350_a_csv_to_json_saves_every_machines_json_as_a_file() {
     }
 }
 
-/// The machines a `--json` dry run lists, each as its notation and whether it
-/// needs a cartridge download.
-fn listed_downloads(played: &Played) -> Vec<(String, bool)> {
-    played
-        .stdout
-        .lines()
-        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap_or_else(|e| panic!("a JSON line ({e}): {line}")))
-        .filter(|r| r["type"] == "machine")
-        .map(|r| {
-            (
-                r["notation"].as_str().expect("a machine has its notation").to_string(),
-                r["downloads"].as_bool().expect("a machine says whether it needs a download"),
-            )
-        })
-        .collect()
-}
-
-// TEST24406: a planned machine needs a cartridge download only when a cap it
-// runs has no cartridge on this machine. With the PDF cartridge installed
-// from the registry and nothing bundled, the machine that renders a PDF's
-// pages with pdf2png, and the one that takes its text with disbind-pdf, need
-// no download, in the listing and in the JSON alike; the machine that renders
-// that text with render-txt2png, which no cartridge here provides, still does.
+// TEST24406: a way downloads only what no cartridge on this machine provides,
+// and says how much. With the PDF cartridge installed from the registry and
+// nothing bundled, the way that renders a PDF's pages needs no download, in
+// the list and in the JSON alike; the way that renders its text says the size
+// of the cartridge it needs; and a way whose cartridge the registry has no
+// build of for this machine is not offered, and is in the JSON with why.
 #[test]
-fn test24406_a_cap_an_installed_cartridge_provides_needs_no_download() {
+fn test24406_a_way_says_what_it_downloads_and_one_that_cannot_run_is_not_offered() {
     let dir = tempfile::tempdir().expect("a working directory");
-    let downloads = |to: &str| -> Vec<(String, bool)> {
+    let records = |to: &str| -> Vec<serde_json::Value> {
         let played = play_on("installed", &["run", "report.pdf", "--to", to, "--dry-run"], Mode::Json, serde_json::json!([]), dir.path());
-        assert_eq!(played.code, Some(0), "--to {to}\n{}", played.shown);
-        listed_downloads(&played)
+        played
+            .stdout
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap_or_else(|e| panic!("a JSON line ({e}): {line}")))
+            .filter(|r| r["type"] == "machine")
+            .collect()
     };
-    let needs_download = |listed: &[(String, bool)], notation: &str| -> bool {
-        listed
-            .iter()
-            .find(|(listed, _)| listed == notation)
-            .unwrap_or_else(|| panic!("{notation} is listed: {listed:?}"))
-            .1
+    let way = |listed: &[serde_json::Value], notation: &str| -> serde_json::Value {
+        listed.iter().find(|r| r["notation"] == notation).unwrap_or_else(|| panic!("{notation} is among {listed:#?}")).clone()
     };
 
-    let png = downloads("png");
-    assert!(
-        !needs_download(&png, "[(input=pdf) -> pdf2png -> (output=png)]"),
-        "the installed pdfcartridge runs pdf2png: {png:?}"
-    );
-    assert!(
-        needs_download(&png, "[(input=pdf) -> disbind-pdf -> (output=txt)]\n[(input=txt) -> render-txt2png -> (output=png)]"),
-        "no cartridge here runs render-txt2png: {png:?}"
-    );
-    let txt = downloads("txt");
-    assert!(
-        !needs_download(&txt, "[(input=pdf) -> disbind-pdf -> (output=txt)]"),
-        "the installed pdfcartridge runs disbind-pdf: {txt:?}"
-    );
+    let png = records("png");
+    let pages = way(&png, "[(input=pdf) -> pdf2png -> (output=png)]");
+    assert_eq!((&pages["downloads"], &pages["download_bytes"]), (&serde_json::json!(false), &serde_json::json!(0)), "{pages}");
+    let text = way(&png, "[(input=pdf) -> disbind-pdf -> (output=txt)]\n[(input=txt) -> render-txt2png -> (output=png)]");
+    assert_eq!((&text["downloads"], &text["download_bytes"]), (&serde_json::json!(true), &serde_json::json!(48_000_000)), "{text}");
 
-    let shown = play_on("installed", &["run", "report.pdf", "--to", "png", "--dry-run"], Mode::Plain, serde_json::json!([]), dir.path());
-    assert_eq!(shown.code, Some(0), "{}", shown.shown);
-    let lines: Vec<&str> = shown.stdout.lines().collect();
-    let at = lines
-        .iter()
-        .position(|line| line.trim() == "[(input=pdf) -> pdf2png -> (output=png)]")
-        .unwrap_or_else(|| panic!("the pdf2png machine is listed\n{}", shown.stdout));
-    assert!(
-        at > 0 && lines[at - 1].trim().ends_with("1 step"),
-        "the pdf2png machine is said to be one step and nothing more\n{}",
-        shown.stdout
-    );
+    let txt = records("txt");
+    let described = way(&txt, "[(input=pdf) -> pdf2png -> (output=png)]\n[(input=png) -> describe-image-mlx -> (output=txt)]");
+    assert_eq!(described["offered"], "left out", "{described}");
+    assert!(described["reason"].as_str().is_some_and(|why| why.contains("mlxcartridge")), "it says why: {described}");
+    assert!(described["index"].is_null(), "{described}");
+
+    let shown = play_on("installed", &["-v", "run", "report.pdf", "--to", "png", "--dry-run"], Mode::Plain, serde_json::json!([]), dir.path());
+    assert_eq!(shown.code, Some(2), "{}", shown.shown);
+    assert!(shown.shown.contains("Extract Text from PDF Pages, then Render Text Page Image"), "{}", shown.shown);
+    assert!(shown.shown.contains("2 steps · downloads 48 MB"), "{}", shown.shown);
+    assert!(!shown.shown.contains("MLX"), "a way that cannot run here is not listed\n{}", shown.shown);
 }

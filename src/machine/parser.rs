@@ -1405,13 +1405,13 @@ fn type_nodes(
 /// exists so the async wrappers below can warm the cap cache
 /// before delegating to the existing sync resolver, without
 /// duplicating the resolver itself.
-fn extract_header_cap_urns(input: &str) -> Result<Vec<String>, MachineParseError> {
+fn extract_header_caps(input: &str) -> Result<Vec<(String, String)>, MachineParseError> {
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let mut urns: Vec<String> = Vec::new();
+    let mut urns: Vec<(String, String)> = Vec::new();
     for statement in parse_syntax(input.trim())? {
-        if let SyntaxStatementKind::CapHeader { cap_urn, .. } = statement.kind {
+        if let SyntaxStatementKind::CapHeader { alias, cap_urn } = statement.kind {
             if seen.insert(cap_urn.value.clone()) {
-                urns.push(cap_urn.value);
+                urns.push((alias.value, cap_urn.value));
             }
         }
     }
@@ -1541,10 +1541,12 @@ async fn fetch_named_caps(input: &str, registry: &FabricRegistry) -> Result<(), 
             .into(),
         }
     };
-    let cap_urns = extract_header_cap_urns(input)?;
-    for urn in &cap_urns {
+    for (name, urn) in &extract_header_caps(input)? {
         registry.get_cap(urn).await.map_err(|e| {
-            unresolved(urn, e, &|e| format!("registry could not resolve cap: {}", e))
+            unresolved(name, e, &|e| match e {
+                FabricRegistryError::NotFound(_) => "the fabric has no such capability".to_string(),
+                e => e.to_string(),
+            })
         })?;
     }
 
@@ -1560,11 +1562,9 @@ async fn fetch_named_caps(input: &str, registry: &FabricRegistry) -> Result<(), 
         {
             Ok(target_cap_urn) => {
                 registry.get_cap(&target_cap_urn).await.map_err(|e| {
-                    unresolved(name, e, &|e| {
-                        format!(
-                            "alias resolved to cap '{}' but the registry could not load it: {}",
-                            target_cap_urn, e
-                        )
+                    unresolved(name, e, &|e| match e {
+                        FabricRegistryError::NotFound(_) => "the fabric has the name, and not its capability".to_string(),
+                        e => e.to_string(),
                     })
                 })?;
             }

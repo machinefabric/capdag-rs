@@ -8,12 +8,13 @@ use super::error::{CliError, CliResult, Exit};
 use super::formal as f;
 use super::line;
 use super::names;
+use super::search::{self, Described, Query};
 use super::term::{emit_record, outln};
 use capdag::Cap;
 
 #[derive(Debug, clap::Args)]
 pub struct Args {
-    /// Words a capability's alias, title or media must all contain
+    /// What it does, in words: its name, its title, its description, the types it takes and gives. "pdf to text" is from pdf to text
     #[arg(value_name = "QUERY")]
     pub query: Vec<String>,
     /// Only capabilities that take this type: a media alias, an extension or a URN
@@ -38,8 +39,8 @@ pub struct Listed {
 
 pub async fn caps(ctx: &Ctx, args: Args) -> CliResult<Exit> {
     let registry = ctx.registry().await?;
-    let mut all = ctx.fabric_caps(&registry).await?;
-    all.retain(|cap| !cap.aliases.is_empty() && cap.primary_alias() != "identity");
+    let all = search::searchable(ctx.fabric_caps(&registry).await?);
+    let query = Query::read(&args.query.join(" "));
     let takes = match &args.input {
         Some(t) => Some(line::media_type(&registry, t).await?),
         None => None,
@@ -73,18 +74,25 @@ pub async fn caps(ctx: &Ctx, args: Args) -> CliResult<Exit> {
             }
             if let Some(wanted) = &gives {
                 if !gives_only(&cap.urn, wanted).map_err(|e| {
-                    CliError::failed(format!("what {} gives could not be read", cap.urn)).context(e.to_string())
+                    CliError::failed(format!("what {} gives could not be read", cap.primary_alias())).context(e.to_string()).ours()
                 })? {
                     continue;
                 }
             }
             let entry = listed_cap(&registry, cap, input.as_ref(), output.as_ref())?;
-            if matches_query(&args.query, cap, &entry) {
-                listed.push((entry, cap));
-            }
+            listed.push((entry, cap));
         }
     }
     listed.sort_by(|a, b| a.0.alias.cmp(&b.0.alias));
+    if !query.is_empty() {
+        // Best first: the order is the model's.
+        let things = listed.iter().map(|(_, cap)| Described::cap(&registry, cap)).collect::<CliResult<Vec<_>>>()?;
+        let mut held: Vec<Option<(Listed, &Cap)>> = listed.into_iter().map(Some).collect();
+        listed = search::find(&query, &things)
+            .into_iter()
+            .map(|at| held[at].take().expect("the model lists nothing twice"))
+            .collect();
+    }
     let found = match listed.len() {
         0 => f::Choices::None,
         1 => f::Choices::One,
@@ -98,10 +106,10 @@ pub async fn caps(ctx: &Ctx, args: Args) -> CliResult<Exit> {
             detail: format!("{} · {} → {}", l.title, l.takes, l.gives),
             urn: Some(l.urn.clone()),
             value: names::one_step_machine(&registry, cap)
-                .map_err(|e| CliError::failed(format!("the machine of {}'s one step could not be written", l.alias)).context(e))?,
+                .map_err(|e| CliError::failed(format!("the machine of {}'s one step could not be written", l.alias)).context(e).ours())?,
         });
     }
-    let question = Question { what: "a capability".into(), flag: String::new() };
+    let question = Question::choose("a capability".into(), String::new());
     let verdict = ctx.decide(f::Command::Caps { pick: args.pick, types_known, type_cues: f::list(clues.cues()), found }, false);
     let picked = match &verdict {
         f::CliVerdict::Is { v: f::Verdict::Answers } if args.pick => Some(0),
@@ -112,26 +120,36 @@ pub async fn caps(ctx: &Ctx, args: Args) -> CliResult<Exit> {
         },
         f::CliVerdict::Is { v: f::Verdict::Names { .. } } => {
             return Err(super::say::with_exit(
-                ask::named(ctx, &question, &choices).hint("add words to the query until one matches, or leave out --pick to list them"),
+                ask::named_with(ctx, &question, &choices, "add words to the query until one matches, or leave out --pick to list them"),
                 &verdict,
             ))
         }
         f::CliVerdict::Is { v: f::Verdict::Nothing { .. } } => {
-            let mut error = CliError::failed("no capability matches");
-            if !args.query.is_empty() {
-                error = error.context(format!("looked for: {}", args.query.join(" ")));
+            let words = args.query.join(" ");
+            let filtered = args.input.is_some() || args.output.is_some();
+            let mut error = match (query.is_empty(), filtered) {
+                (true, _) => CliError::failed("no capability takes and gives these types"),
+                (false, true) => CliError::failed(format!("no capability of these types does this: {words}")),
+                (false, false) => CliError::failed(format!("no capability does this: {words}")),
+            };
+            if query.is_directed() {
+                error = error.context(format!(
+                    "none does it in one step; what several steps make of a file is listed by {}",
+                    super::offer(ctx, &["run", "<file>", "--dry-run"]).replace("'<file>'", "<file>")
+                ));
             }
-            return Err(super::say::with_exit(error.hint(format!("fewer words find more; `{}` lists every capability", super::offer(ctx, &["caps"]))), &verdict));
+            error = error.context(super::propose());
+            return Err(super::say::with_exit(error.hint(super::every_capability(ctx)), &verdict));
         }
         f::CliVerdict::Refused { r: r @ f::CliRefusal::NoSuchType { cues } } => {
             return Err(super::say::with_exit(super::say::type_refusal(ctx, &clues, &cues.0, &f::says(r)), &verdict));
         }
-        other => return Err(super::ends(other).expect("a verdict other than answers ends the command")),
+        other => return Err(super::ends(ctx, other).expect("a verdict other than answers ends the command")),
     };
     if let Some(at) = picked {
         let (entry, cap) = &listed[at];
         let machine = names::one_step_machine(&registry, cap)
-            .map_err(|e| CliError::failed(format!("the machine of {}'s one step could not be written", entry.alias)).context(e))?;
+            .map_err(|e| CliError::failed(format!("the machine of {}'s one step could not be written", entry.alias)).context(e).ours())?;
         if ctx.term.json {
             let mut record = record(entry);
             record["machine"] = serde_json::Value::String(machine);
@@ -190,22 +208,6 @@ fn listed_cap(
         gives: kind(output)?,
         urn: cap.urn.to_string(),
     })
-}
-
-/// Every word appears in an alias, the title, or what it takes or gives.
-fn matches_query(query: &[String], cap: &Cap, listed: &Listed) -> bool {
-    let haystack = format!(
-        "{} {} {} {}",
-        cap.aliases.join(" "),
-        listed.title,
-        listed.takes,
-        listed.gives
-    )
-    .to_lowercase();
-    query
-        .iter()
-        .flat_map(|q| q.split_whitespace())
-        .all(|word| haystack.contains(&word.to_lowercase()))
 }
 
 fn record(l: &Listed) -> serde_json::Value {

@@ -13,7 +13,7 @@
         "exit": 1,
         "shown": [
           "error: no machine makes flac of 1 pdf",
-          "hint: see what the inputs can become: capdag run <inputs> --dry-run"
+          "hint: see what can be made of it: capdag run report.pdf --dry-run"
         ],
         "absent": [
           "no machine could be planned"

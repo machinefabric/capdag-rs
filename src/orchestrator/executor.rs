@@ -219,7 +219,7 @@ pub enum ExecutionError {
         source: Box<ExecutionError>,
     },
 
-    #[error("Cartridge not found for cap: {cap_urn}")]
+    #[error("no cartridge provides {cap_urn}")]
     CartridgeNotFound { cap_urn: String },
 
     /// Several of the registry's cartridges provide a cap and none of them
@@ -393,6 +393,11 @@ pub enum ExecutionError {
         sources: Vec<(String, usize)>,
     },
 
+    /// A person stopped the run while `what` was still being downloaded: the
+    /// download was dropped, and what needed it did not run.
+    #[error("stopped while {what} was being downloaded")]
+    NotFetched { what: String },
+
     /// This step did not fail: it was stopped because another did. Carries
     /// the class of the failure it is the collateral of, and what failed.
     #[error("stopped as collateral: {detail}")]
@@ -427,6 +432,7 @@ impl ExecutionError {
             ExecutionError::CartridgeExecutionFailed { class, .. } => *class,
             ExecutionError::LiveInputFailed { class, .. } => *class,
             ExecutionError::Collateral { class, .. } => *class,
+            ExecutionError::NotFetched { .. } => AttributionClass::User,
             ExecutionError::ZipLengthMismatch { .. }
             | ExecutionError::AbstractCapNotNarrowed { .. } => AttributionClass::Input,
             ExecutionError::CartridgeNotFound { .. }
@@ -537,6 +543,36 @@ impl ExecutionError {
             ExecutionError::StreamContractViolation { cap_urn, .. } => Some(cap_urn),
             ExecutionError::OutputContractViolation { cap_urn, .. } => Some(cap_urn),
             _ => None,
+        }
+    }
+
+    /// Every URN this error's own text holds, a cap's or a type's: what a
+    /// command that calls each by its short name writes the name in place of.
+    /// What a cartridge said in its own words holds what it holds.
+    pub fn urns(&self) -> Vec<&str> {
+        match self {
+            ExecutionError::StepFailed { source, .. } => source.urns(),
+            ExecutionError::CartridgeNotFound { cap_urn }
+            | ExecutionError::CartridgeNotChosen { cap_urn, .. }
+            | ExecutionError::CartridgeExecutionFailed { cap_urn, .. }
+            | ExecutionError::StreamContractViolation { cap_urn, .. }
+            | ExecutionError::OutputContractViolation { cap_urn, .. }
+            | ExecutionError::CartridgeUnavailable { cap_urn, .. }
+            | ExecutionError::CapMetadataInvalid { cap_urn, .. } => vec![cap_urn],
+            ExecutionError::EffectContractViolation { cap_urn, runtime_input, expected, actual, .. } => {
+                vec![cap_urn, runtime_input, expected, actual]
+            }
+            ExecutionError::AbstractCapNotNarrowed { cap_urn, input, .. } => vec![cap_urn, input],
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether this is a download a stop dropped before its step ran.
+    pub fn is_not_fetched(&self) -> bool {
+        match self {
+            ExecutionError::StepFailed { source, .. } => source.is_not_fetched(),
+            ExecutionError::NotFetched { .. } => true,
+            _ => false,
         }
     }
 
@@ -947,6 +983,136 @@ pub struct CartridgeManager {
     /// Whether the registry's manifest kept on this machine is held: read and
     /// verified at `init` when the manager has no network.
     held: bool,
+    /// What the run this manager installs for has asked of its downloads.
+    downloads: Arc<Downloads>,
+}
+
+/// The downloads of a run, or of a command: ended together when a person stops
+/// it. What is being downloaded is not work that started, so a stop does not
+/// wait for it (15.2 §Runs stop): it is dropped at once, and leaves nothing.
+///
+/// Whoever shows the run hears what they come to ([`Self::tell`]).
+pub struct Downloads {
+    stopped: tokio::sync::watch::Sender<bool>,
+    told: std::sync::OnceLock<Box<dyn Fn(DownloadNews) + Send + Sync>>,
+}
+
+/// What is said of what a run fetches before its steps can start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DownloadNews {
+    /// The registry's list of cartridges is waited for, and has been for
+    /// [`WAIT_SAID_AFTER`].
+    List,
+    /// A cartridge's download, where it is.
+    Cartridge(CartridgeDownload),
+}
+
+/// How long a wait for the network goes unsaid.
+pub const WAIT_SAID_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Where a cartridge's download is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CartridgeDownload {
+    pub cartridge: String,
+    pub version: String,
+    pub state: DownloadState,
+    /// How much of it has come.
+    pub bytes: u64,
+    /// How much there is of it: its binary and the libraries it loads.
+    /// `None` when nothing says.
+    pub of: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadState {
+    Started,
+    /// Some of it came: said at most every tenth of a second.
+    Coming,
+    /// All of a file came, and it is being checked.
+    Checking,
+    Installed,
+    /// It ended without the cartridge: it failed, or was stopped.
+    Dropped,
+}
+
+/// A download being told: one that ends any other way than installed is told
+/// dropped.
+struct Telling<'a> {
+    downloads: &'a Downloads,
+    at: CartridgeDownload,
+}
+
+impl Telling<'_> {
+    fn is(&mut self, state: DownloadState) {
+        self.at.state = state;
+        self.downloads.say(DownloadNews::Cartridge(self.at.clone()));
+    }
+}
+
+impl Drop for Telling<'_> {
+    fn drop(&mut self) {
+        if self.at.state != DownloadState::Installed {
+            self.is(DownloadState::Dropped);
+        }
+    }
+}
+
+impl Default for Downloads {
+    fn default() -> Self {
+        Self { stopped: tokio::sync::watch::channel(false).0, told: std::sync::OnceLock::new() }
+    }
+}
+
+impl Downloads {
+    /// Tell `heard` what the downloads come to from now on. The first to ask
+    /// is told; a run is shown in one place.
+    pub fn tell(&self, heard: impl Fn(DownloadNews) + Send + Sync + 'static) {
+        let _ = self.told.set(Box::new(heard));
+    }
+
+    /// Say `news` to whoever asked to be told.
+    pub fn say(&self, news: DownloadNews) {
+        if let Some(told) = self.told.get() {
+            told(news);
+        }
+    }
+
+    /// `listing`, the wait for the registry's list, said when it goes on for
+    /// [`WAIT_SAID_AFTER`].
+    pub async fn listing<T>(&self, listing: impl std::future::Future<Output = T>) -> T {
+        tokio::pin!(listing);
+        tokio::select! {
+            biased;
+            listed = &mut listing => return listed,
+            () = tokio::time::sleep(WAIT_SAID_AFTER) => {}
+        }
+        self.say(DownloadNews::List);
+        listing.await
+    }
+
+    /// Drop what is being downloaded, and let nothing more be.
+    pub fn stop(&self) {
+        self.stopped.send_replace(true);
+    }
+
+    /// `download`, unless it is stopped first, or was before: it is then
+    /// dropped where it stands — waiting for an answer, part way through a
+    /// file, or between two — and `what` was not fetched. One that is done
+    /// when the stop comes stays done.
+    pub async fn unless_stopped<T>(
+        &self,
+        what: &str,
+        download: impl std::future::Future<Output = Result<T, ExecutionError>>,
+    ) -> Result<T, ExecutionError> {
+        let mut stopped = self.stopped.subscribe();
+        tokio::select! {
+            biased;
+            done = download => done,
+            () = async { let _ = stopped.wait_for(|stopped| *stopped).await; } => {
+                Err(ExecutionError::NotFetched { what: what.to_string() })
+            }
+        }
+    }
 }
 
 /// Whether a [`CartridgeManager`] asks its registry.
@@ -957,6 +1123,19 @@ enum Reach {
     Offline,
     /// The registry gave no answer at `init`: what its sync came to.
     Unreachable(String),
+}
+
+/// The commands that replace a refused installed cartridge with the registry's:
+/// `version_dir` is `{slug}/v{n}/{channel}/{id}/{version}`, and only the copy in
+/// that registry's folder is removed.
+pub fn replace_refused_cartridge(id: &str, version_dir: &Path) -> String {
+    let from = version_dir
+        .ancestors()
+        .nth(4)
+        .and_then(Path::file_name)
+        .map(|folder| format!(" --from={}", folder.to_string_lossy()))
+        .unwrap_or_default();
+    format!("capdag cartridge remove {id}{from} && capdag cartridge install {id}")
 }
 
 /// The registries this process has said are unreachable: each is said once,
@@ -1060,7 +1239,19 @@ impl CartridgeManager {
                 .collect(),
             reach: Reach::Online,
             held: false,
+            downloads: Arc::default(),
         }
+    }
+
+    /// This manager's downloads: to be told of them, or to stop them.
+    pub fn downloads(&self) -> &Arc<Downloads> {
+        &self.downloads
+    }
+
+    /// End this manager's downloads with those of `downloads`.
+    pub fn with_downloads(mut self, downloads: Arc<Downloads>) -> Self {
+        self.downloads = downloads;
+        self
     }
 
     /// The same manager, offline: it asks its registry nothing, and runs the
@@ -1131,8 +1322,14 @@ impl CartridgeManager {
     }
 
     pub async fn init(&mut self) -> Result<(), ExecutionError> {
-        fs::create_dir_all(&self.cartridge_dir)?;
+        self.learn_dev_cartridges().await?;
+        self.sync_registry().await
+    }
 
+    /// Learn what the dev cartridges this manager was given provide: each is
+    /// started once and asked. No registry is asked anything. One that cannot
+    /// be started or asked is an error: it was given to be used.
+    pub async fn learn_dev_cartridges(&mut self) -> Result<(), ExecutionError> {
         let dev_paths: Vec<PathBuf> = self.dev_cartridges.keys().cloned().collect();
         for bin_path in &dev_paths {
             let interpreter = self.dev_cartridges[bin_path].interpreter.clone();
@@ -1149,7 +1346,27 @@ impl CartridgeManager {
                 }
             }
         }
+        Ok(())
+    }
 
+    /// The dev cartridges this manager was given, as a host is given them, in
+    /// the order of their entry points, once
+    /// [`Self::learn_dev_cartridges`] learned what each provides.
+    pub async fn hostable_dev_cartridges(&self) -> Result<Vec<HostableCartridge>, ExecutionError> {
+        let mut paths: Vec<PathBuf> = self.dev_cartridges.keys().cloned().collect();
+        paths.sort();
+        let mut hostable = Vec::with_capacity(paths.len());
+        for path in paths {
+            hostable.push(self.hostable(CartridgeRef::Dev(path)).await?);
+        }
+        Ok(hostable)
+    }
+
+    /// Sync this manager's registry and verify it, or, with no network, load
+    /// the manifest of it kept on this machine. A manager bound to no registry
+    /// has nothing to sync.
+    pub async fn sync_registry(&mut self) -> Result<(), ExecutionError> {
+        fs::create_dir_all(&self.cartridge_dir)?;
         let Some(registry_url) = self.registry_url.clone() else {
             return Ok(());
         };
@@ -1665,7 +1882,7 @@ impl CartridgeManager {
             }
         }
 
-        self.download_cartridge(cartridge_id).await
+        self.downloads.unless_stopped(cartridge_id, self.download_cartridge(cartridge_id)).await
     }
 
     /// The installed version of cartridge `cartridge_id`, with no network:
@@ -1722,18 +1939,14 @@ impl CartridgeManager {
         let release_keys = self.release_keys(&registry_url, cartridge_id).await?;
         for artifact in &artifacts {
             let path = installed.version_dir.join(&artifact.installed_as);
-            let verified = fs::read(&path)
-                .map_err(|e| format!("its {} at {} could not be read: {e}", artifact.what, path.display()))
-                .and_then(|bytes| {
-                    artifact.verify(&release_keys, &registry_url, &bytes).map_err(|e| {
-                        format!(
-                            "its {} at {} failed verification against the manifest {registry_url} last gave: {e}",
-                            artifact.what,
-                            path.display()
-                        )
-                    })
-                });
-            if let Err(reason) = verified {
+            let verified = artifact.verify(&release_keys, &registry_url, &path);
+            if let Err(reason) = verified.map_err(|e| {
+                format!(
+                    "its {} at {} failed verification against the manifest {registry_url} last gave: {e}",
+                    artifact.what,
+                    path.display()
+                )
+            }) {
                 return Err(ExecutionError::CartridgeRefused {
                     cartridge_id: cartridge_id.to_string(),
                     version_dir: installed.version_dir.clone(),
@@ -1934,13 +2147,7 @@ impl CartridgeManager {
         };
         for artifact in &artifacts {
             let path = installed.version_dir.join(&artifact.installed_as);
-            let bytes = fs::read(&path).map_err(|e| {
-                failed(format!(
-                    "failed to read installed {} {:?} for integrity verification: {}",
-                    artifact.what, path, e
-                ))
-            })?;
-            artifact.verify(&release_keys, &registry_url, &bytes).map_err(|e| {
+            artifact.verify(&release_keys, &registry_url, &path).map_err(|e| {
                 failed(format!(
                     "installed {} at {:?} failed integrity verification: {}",
                     artifact.what, path, e
@@ -1955,13 +2162,14 @@ impl CartridgeManager {
     /// directory layout:
     /// `{cartridge_dir}/{slug}/v{N}/{channel}/{id}/{version}/cartridge.json + binary + libraries`.
     ///
-    /// Each artifact must pass sha256, size, and the minisign signature under
+    /// Each artifact is written, as it comes, to a staging folder no host
+    /// scans, and must pass sha256, size, and the minisign signature under
     /// a certificate-authorized release key (chain: baked roots → release-key
     /// certificate from the verified manifest sidecar → artifact signature)
-    /// before it is written, and it is written to a staging folder the
-    /// version's folder is renamed from once every artifact and the
-    /// `cartridge.json` are there: a download that fails leaves nothing, and
-    /// no host ever sees part of a version. Installer packages are never a
+    /// there. The staging folder is renamed to the version's folder once every
+    /// artifact has passed and the `cartridge.json` is there: a download that
+    /// fails or is dropped leaves nothing, and no host ever sees part of a
+    /// version, or a byte that was not verified. Installer packages are never a
     /// fallback.
     async fn download_cartridge(&self, cartridge_id: &str) -> Result<InstalledCartridge, ExecutionError> {
         let registry_url = self.registry_url_required(cartridge_id)?.to_string();
@@ -1975,12 +2183,49 @@ impl CartridgeManager {
             self.cartridge_dir
                 .join(format!(".download-{}-{}", cartridge_id, std::process::id())),
         )?;
+        let mut telling = Telling {
+            downloads: &self.downloads,
+            at: CartridgeDownload {
+                cartridge: cartridge_id.to_string(),
+                version: resolved.version.clone(),
+                state: DownloadState::Started,
+                bytes: 0,
+                of: Some(artifacts.iter().map(|artifact| artifact.size).sum()),
+            },
+        };
+        telling.is(DownloadState::Started);
         for artifact in &artifacts {
-            let bytes = fetch_artifact(&self.cartridge_repo, artifact).await?;
-            artifact
-                .verify(&release_keys, &registry_url, &bytes)
-                .map_err(ExecutionError::CartridgeDownloadFailed)?;
-            artifact.write(&staging.path, &bytes)?;
+            let path = staging.path.join(&artifact.installed_as);
+            let before = telling.at.bytes;
+            {
+                // Said often enough to be followed, not for every piece.
+                let last = std::sync::Mutex::new(std::time::Instant::now());
+                let at = telling.at.clone();
+                let came = |bytes: u64| {
+                    let mut last = last.lock().expect("when it was last said");
+                    if last.elapsed() >= std::time::Duration::from_millis(100) {
+                        *last = std::time::Instant::now();
+                        self.downloads.say(DownloadNews::Cartridge(CartridgeDownload {
+                            state: DownloadState::Coming,
+                            bytes: before + bytes,
+                            ..at.clone()
+                        }));
+                    }
+                };
+                fetch_artifact(&self.cartridge_repo, artifact, &path, &came).await?;
+            }
+            telling.at.bytes = before + artifact.size;
+            telling.is(DownloadState::Checking);
+            // Checked off the async threads: it takes seconds for a large
+            // artifact, and a stop is heard meanwhile.
+            let (checked, keys, registry) = (artifact.clone(), release_keys.clone(), registry_url.clone());
+            tokio::task::spawn_blocking(move || {
+                checked.verify(&keys, &registry, &path)?;
+                checked.permit(&path).map_err(|e| format!("the {} could not be made ready to run: {e}", checked.what))
+            })
+            .await
+            .map_err(|e| ExecutionError::HostError(format!("checking the {} ended unexpectedly: {e}", artifact.what)))?
+            .map_err(ExecutionError::CartridgeDownloadFailed)?;
         }
 
         // Write cartridge.json. `registry_url` is verbatim the manager's
@@ -2035,6 +2280,7 @@ impl CartridgeManager {
         let version_dir = name_dir.join(&resolved.version);
         let entry_point = version_dir.join(&binary.installed_as);
         staging.place(&version_dir)?;
+        telling.is(DownloadState::Installed);
         Ok(InstalledCartridge { version_dir, entry_point })
     }
 }
@@ -2092,17 +2338,21 @@ impl Artifact {
         artifacts
     }
 
-    /// Verify `bytes` against this artifact's manifest entry: sha256, size,
-    /// and the minisign signature under one of `release_keys`. Every failure
-    /// is a hard, named error.
+    /// Verify the file at `path` against this artifact's manifest entry: size,
+    /// sha256, and the minisign signature under one of `release_keys`. Every
+    /// failure is a hard, named error. The one place that decides whether a
+    /// file of a registry's cartridge is trusted: what was just fetched, and
+    /// what is installed, before every run.
     fn verify(
         &self,
         release_keys: &[(String, String)],
         registry_url: &str,
-        bytes: &[u8],
+        path: &Path,
     ) -> Result<(), String> {
         use sha2::{Digest, Sha256};
-        let computed = format!("{:x}", Sha256::digest(bytes));
+        // The signature is checked over the whole file at once.
+        let bytes = fs::read(path).map_err(|e| format!("it could not be read: {e}"))?;
+        let computed = format!("{:x}", Sha256::digest(&bytes));
         if computed != self.sha256 {
             return Err(format!(
                 "SECURITY: SHA256 mismatch for the {}!\n  Expected: {}\n  Computed: {}",
@@ -2119,7 +2369,7 @@ impl Artifact {
         }
         let mut last_error: Option<mg_srel::SignatureError> = None;
         for (_key_id, pubkey) in release_keys {
-            match mg_srel::verify_minisign(pubkey, &self.signature, bytes) {
+            match mg_srel::verify_minisign(pubkey, &self.signature, &bytes) {
                 Ok(()) => return Ok(()),
                 Err(e) => last_error = Some(e),
             }
@@ -2134,22 +2384,22 @@ impl Artifact {
         ))
     }
 
-    /// Write verified `bytes` into `dir` under this artifact's name; the
-    /// binary is made executable.
-    fn write(&self, dir: &Path, bytes: &[u8]) -> Result<(), ExecutionError> {
-        let path = dir.join(&self.installed_as);
-        fs::write(&path, bytes)?;
+    /// Give the verified file at `path` its permissions: the binary is made
+    /// executable.
+    fn permit(&self, path: &Path) -> std::io::Result<()> {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             let mode = if self.executable { 0o755 } else { 0o644 };
-            fs::set_permissions(&path, fs::Permissions::from_mode(mode))?;
+            fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
         }
+        #[cfg(not(unix))]
+        let _ = path;
         Ok(())
     }
 }
 
-/// Fetch an artifact's bytes from the URL its manifest commits to, with the
+/// Fetch an artifact into the file `into` from the URL its manifest commits to, with the
 /// client the registry is read with — the one a deployment hands the manager
 /// — so an artifact served under the deployment's own certificate authority,
 /// or behind its proxy, is reached as the registry that names it is. The
@@ -2158,14 +2408,19 @@ impl Artifact {
 /// artifact at the same path gets a new cache entry instead of serving the
 /// stale object until TTL expiry. No URL derivation: a wrong URL fails
 /// against the URL the publisher actually committed to.
-async fn fetch_artifact(repo: &CartridgeRepo, artifact: &Artifact) -> Result<Vec<u8>, ExecutionError> {
+async fn fetch_artifact(
+    repo: &CartridgeRepo,
+    artifact: &Artifact,
+    into: &Path,
+    came: &(dyn Fn(u64) + Send + Sync),
+) -> Result<(), ExecutionError> {
     let download_url = format!(
         "{}{}sha256={}",
         artifact.url,
         if artifact.url.contains('?') { "&" } else { "?" },
         artifact.sha256
     );
-    repo.fetch_artifact(&download_url).await.map_err(|e| {
+    repo.fetch_artifact(&download_url, into, artifact.size, came).await.map_err(|e| {
         ExecutionError::CartridgeDownloadFailed(format!(
             "Download of the {} failed: {}",
             artifact.what, e

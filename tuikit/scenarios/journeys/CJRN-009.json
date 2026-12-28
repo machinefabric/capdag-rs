@@ -13,7 +13,7 @@
     "inline": {
       "keys": [
         {
-          "wait": "Choose the machine"
+          "wait": "How should report.pdf become txt?"
         },
         {
           "press": "Enter"
@@ -36,8 +36,8 @@
       "expect": {
         "exit": 2,
         "stdout": [
-          "\"type\":\"choice\"",
-          "\"of\":\"the machine\"",
+          "\"type\":\"machine\"",
+          "\"recommended\":true",
           "\"type\":\"error\""
         ],
         "absent": [

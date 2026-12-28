@@ -16,7 +16,9 @@ use std::sync::Arc;
 
 use super::explain;
 use super::ctx::Ctx;
-use super::error::{CliError, CliResult, Exit};
+use super::error::{
+    machine_path_unusable, stdout_unwritable, unreadable, working_directory_unreadable, CliError, CliResult, Exit,
+};
 use super::formal::{self as f, index, list};
 use super::line::{MachineEntry, MachineFacts, Resolved};
 use super::names;
@@ -84,7 +86,7 @@ pub async fn graph(ctx: &Ctx, args: GraphArgs) -> CliResult<Exit> {
         f::CliVerdict::Is { v: f::Verdict::Answers } => {}
         f::CliVerdict::Refused { r: r @ f::CliRefusal::WidthWithoutText } => {
             return Err(super::say::with_exit(
-                super::say::cli_refusal(r).hint(format!(
+                CliError::usage(f::says(r)).hint(format!(
                     "--width fits the text picture; drawn as asked: {}",
                     super::Retyped::of(&ctx.argv).without("--width").line()
                 )),
@@ -99,7 +101,7 @@ pub async fn graph(ctx: &Ctx, args: GraphArgs) -> CliResult<Exit> {
             let drawing = typed.without_switch("--json");
             let drawing = if text { drawing } else { drawing.without("--width") }.line();
             return Err(super::say::with_exit(
-                super::say::cli_refusal(r).hint(format!("the machine as records: {records}; or a drawing: {drawing}")),
+                CliError::usage(f::says(r)).hint(format!("the machine as records: {records}; or a drawing: {drawing}")),
                 &verdict,
             ));
         }
@@ -146,7 +148,7 @@ async fn show(
                         .resolution
                         .plan(strand, &capdag::orchestrator::machine_plan::RunInputs::declared())
                         .await
-                        .map_err(|e| CliError::failed("the machine could not be drawn").context(e.to_string()))?
+                        .map_err(|e| CliError::failed("the machine could not be drawn").context(e.to_string()).ours())?
                         .plan,
                 );
             }
@@ -230,7 +232,7 @@ struct PayloadOutput {
 /// constants; an edge goes from a node to the argument of a step it feeds, or
 /// from a step's output to the node it goes to.
 fn print_records(ctx: &Ctx, registry: &Arc<capdag::FabricRegistry>, entry: &MachineEntry, resolved: &Resolved) -> CliResult<()> {
-    let undrawn = |e: String| CliError::failed(format!("{} could not be given as records", entry.shown())).context(e);
+    let undrawn = |e: String| CliError::failed(format!("{} could not be given as records", entry.shown())).context(e).ours();
     let payload = resolved.resolution.render_payload_json().map_err(|e| undrawn(e.to_string()))?;
     let payload: Payload = serde_json::from_str(&payload)
         .map_err(|e| undrawn(format!("the machine's render payload is not what it is declared to be: {e}")))?;
@@ -347,7 +349,7 @@ async fn print_picture(
     let cap_name = |urn: &str| if urns { urn.to_string() } else { unnamed.name(names::cap_urn(registry, urn), urn) };
     let scenes = crate::tui::scene::planned_scenes(resolved, registry, &cap_name)
         .await
-        .map_err(|e| CliError::failed("the machine could not be drawn").context(e.to_string()))?;
+        .map_err(|e| CliError::failed("the machine could not be drawn").context(e.to_string()).ours())?;
     unnamed.check()?;
     let mut stdout = std::io::stdout();
     for (strand, scene) in scenes.iter().enumerate() {
@@ -355,14 +357,14 @@ async fn print_picture(
             Some(width) => layout::fit(scene, width, i32::MAX, &[Arrangement::Rows, arrangement]),
             None => layout::layout(scene, &LayoutOptions { lod: Lod::Full, arrangement }),
         }
-        .map_err(|e| CliError::failed("the machine could not be laid out").context(e.to_string()))?;
+        .map_err(|e| CliError::failed("the machine could not be laid out").context(e.to_string()).ours())?;
         if scenes.len() > 1 {
             let _ = writeln!(stdout, "part {}", strand + 1);
         }
         let picture = crate::tui::canvas::to_text(&crate::tui::canvas::render_whole(scene, &laid, &theme), colour);
         stdout
             .write_all(picture.as_bytes())
-            .map_err(|e| CliError::failed("the picture could not be written").context(e.to_string()))?;
+            .map_err(|e| stdout_unwritable("the picture could not be written", &e))?;
     }
     Ok(())
 }
@@ -408,14 +410,14 @@ pub async fn view(ctx: &Ctx, args: ViewArgs) -> CliResult<Exit> {
             return Err(super::say::line_verdict_error(ctx, &mut world, &state, &inputs, &verdict).await);
         }
         f::CliVerdict::Refused { r: r @ (f::CliRefusal::AskingOff | f::CliRefusal::ViewInputsWithoutTerminal) } => {
-            return Err(super::say::with_exit(super::say::cli_refusal(r).hint(run_hint(&args.machine, &args.inputs)), &verdict));
+            return Err(super::say::with_exit(CliError::usage(f::says(r)).hint(run_hint(&args.machine, &args.inputs)), &verdict));
         }
         other => return Err(explain::showing_error(&world, &m, other)),
     }
     let entry = world.tables.machines[index(&m.base)].clone();
     let text = match &entry {
         MachineEntry::File(path) => std::fs::read_to_string(path).map_err(|e| {
-            CliError::failed(format!("the machine file '{}' could not be read", path.display())).context(e.to_string())
+            unreadable(format!("the machine file '{}' could not be read", path.display()), path, &e)
         })?,
         MachineEntry::Inline(notation) => notation.clone(),
     };
@@ -444,7 +446,7 @@ pub async fn edit(ctx: &Ctx, args: EditArgs) -> CliResult<Exit> {
         }
         f::CliVerdict::Refused { r: r @ (f::CliRefusal::NeedsTerminal | f::CliRefusal::AskingOff) } => {
             return Err(super::say::with_exit(
-                super::say::cli_refusal(r).hint(format!(
+                CliError::usage(f::says(r)).hint(format!(
                     "edit {} in any editor, then: {}",
                     super::shell_word(&args.machine),
                     super::offer(ctx, &["run", &args.machine, "--explain"])
@@ -452,15 +454,14 @@ pub async fn edit(ctx: &Ctx, args: EditArgs) -> CliResult<Exit> {
                 &verdict,
             ))
         }
-        other => return Err(super::ends(other).expect("a verdict other than opens ends the command")),
+        other => return Err(super::ends(ctx, other).expect("a verdict other than opens ends the command")),
     }
     let path = PathBuf::from(&args.machine);
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => {
-            return Err(CliError::failed(format!("the machine file '{}' could not be read", path.display()))
-                .context(e.to_string()))
+            return Err(unreadable(format!("the machine file '{}' could not be read", path.display()), &path, &e))
         }
     };
     let outcome = editor(ctx, path.clone(), text, false, !args.inputs.is_empty()).await?;
@@ -518,28 +519,39 @@ async fn run_from_view(ctx: &Ctx, machine: &str, inputs: Vec<String>, output: Op
 async fn editor(ctx: &Ctx, path: PathBuf, text: String, read_only: bool, inputs_given: bool) -> CliResult<EditorOutcome> {
     let registry = ctx.registry().await?;
     let working = std::env::current_dir()
-        .map_err(|e| CliError::failed("the working directory could not be read").context(e.to_string()))?;
+        .map_err(|e| working_directory_unreadable(&e))?;
     // A new machine is known by where it will be written, so the machines it
     // includes are read beside it from the start.
     let machine_id = if path.is_file() {
         capdag::FileMachineSource::id_of(&path)
-            .map_err(|e| CliError::failed(format!("'{}' could not be read", path.display())).context(e.to_string()))?
+            .map_err(|e| machine_path_unusable(&path, e))?
     } else {
         let parent = match path.parent() {
             Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
             _ => PathBuf::from("."),
         };
         let dir = std::fs::canonicalize(&parent).map_err(|e| {
-            CliError::failed(format!("the directory of '{}' could not be read", path.display())).context(e.to_string())
+            unreadable(format!("the directory of '{}' could not be read", path.display()), &parent, &e)
         })?;
         let name = path
             .file_name()
-            .ok_or_else(|| CliError::usage(format!("'{}' names no file", path.display())))?;
+            .ok_or_else(|| {
+                CliError::usage(format!("'{}' names no file", path.display()))
+                    .hint(format!("end it in the file's name: capdag edit {}", super::shell_word(&path.join("<file>.machine").display().to_string())))
+            })?;
         dir.join(name).to_string_lossy().into_owned()
     };
     let catalog = CatalogCap::from_registry(&registry)
         .await
-        .map_err(|e| CliError::failed("the capabilities could not be listed for the editor").context(e.to_string()))?;
+        .map_err(|e| CliError::failed("the capabilities could not be listed for the editor")
+            .context(e.to_string())
+            .hint("connect, run `capdag cache refresh`, then the command again"))?;
+    let machine = super::shell_word(&path.display().to_string());
+    let (stopped, instead) = if read_only {
+        ("the view stopped", "draw the machine as text instead: capdag graph <machine>".to_string())
+    } else {
+        ("the editor stopped", format!("edit it in any editor, then: capdag run {machine} --explain"))
+    };
     let spec = EditorSpec {
         path,
         text,
@@ -552,5 +564,5 @@ async fn editor(ctx: &Ctx, path: PathBuf, text: String, read_only: bool, inputs_
     };
     edit_session(spec, settings(ctx))
         .await
-        .map_err(|e| CliError::failed(if read_only { "the view stopped" } else { "the editor stopped" }).context(e.to_string()))
+        .map_err(|e| CliError::failed(stopped).context(e.to_string()).hint(instead))
 }

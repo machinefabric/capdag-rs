@@ -67,6 +67,12 @@ pub enum UpdateError {
     /// replace itself.
     #[error("{0}")]
     Unavailable(String),
+    /// A package manager installed this `capdag`, and is what updates it.
+    #[error("this capdag was installed by {manager}, which is what updates it")]
+    Packaged { manager: String, upgrade: String },
+    /// The release registry could not be reached.
+    #[error("{0}")]
+    Unreachable(String),
     /// What the registry served is not a release this `capdag` trusts.
     #[error("{0}")]
     Untrusted(String),
@@ -299,9 +305,9 @@ fn package_manager(bundle: &Path) -> Result<Option<String>, UpdateError> {
 /// What updates a `capdag` that `manager` installed.
 fn upgrade_with(manager: &str) -> String {
     match manager {
-        "Homebrew" => "`brew upgrade machinefabric/tap/capdag`".to_string(),
-        "apt" => "`sudo apt update && sudo apt install --only-upgrade capdag`".to_string(),
-        "dnf" => "`sudo dnf upgrade capdag`".to_string(),
+        "Homebrew" => "brew upgrade machinefabric/tap/capdag".to_string(),
+        "apt" => "sudo apt update && sudo apt install --only-upgrade capdag".to_string(),
+        "dnf" => "sudo dnf upgrade capdag".to_string(),
         other => format!("update the capdag package with {other}"),
     }
 }
@@ -382,7 +388,7 @@ pub async fn update(current: &str) -> Result<Updated, UpdateError> {
 /// The bytes at `url`, or `None` where nothing is published there.
 async fn fetch(client: &reqwest::Client, url: String) -> Result<Option<Vec<u8>>, UpdateError> {
     let unreachable =
-        |e: reqwest::Error| UpdateError::Unavailable(format!("cannot download {url}: {e}"));
+        |e: reqwest::Error| UpdateError::Unreachable(format!("cannot download {url}: {e}"));
     let response = crate::net_retry::retry_request(
         &crate::net_retry::RetryPolicy::download(),
         "download a capdag release",
@@ -415,10 +421,8 @@ where
         ))
     })?;
     if let Some(manager) = package_manager(bundle)? {
-        return Err(UpdateError::Unavailable(format!(
-            "this capdag was installed by {manager}, which is what updates it: {}",
-            upgrade_with(&manager)
-        )));
+        let upgrade = upgrade_with(&manager);
+        return Err(UpdateError::Packaged { manager, upgrade });
     }
     // An update that stopped half way is put back before anything else is
     // decided: what is installed is then what it was.

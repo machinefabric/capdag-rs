@@ -33,11 +33,15 @@ pub mod model;
 pub mod names;
 pub mod run;
 pub mod say;
+pub mod search;
 pub mod setting;
 pub mod term;
 pub mod watch;
+pub mod ways;
 
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+
+use capdag::fabric::registry::FabricRegistryError;
 
 use self::ctx::Ctx;
 use self::error::{CliError, CliResult, Exit};
@@ -104,7 +108,8 @@ pub enum Command {
         visible_alias = "search",
         after_help = "Examples:\n  \
             capdag caps                       every capability\n  \
-            capdag caps pdf                   capabilities whose name, title or media mention pdf\n  \
+            capdag caps pdf                   capabilities that do something with pdf\n  \
+            capdag caps pdf to text           capabilities that make text of pdf\n  \
             capdag caps --in pdf --out png    capabilities that make PNG of PDF\n  \
             capdag caps --pick pdf            choose one; the machine of its one step is printed\n  \
             capdag run \"$(capdag caps --pick pdf)\" report.pdf"
@@ -124,12 +129,12 @@ pub enum Command {
         capdag run '[(doc, index-range=\"1-5\") -> disbind-pdf -> pages]' report.pdf\n  \
         # a machine saved in a file, and an input given by its name in it\n  \
         capdag run pages.machine report.pdf\n  \
-        capdag run pages.machine --input doc=@report.pdf\n  \
+        capdag run pages.machine --input pdf=@report.pdf\n  \
         # stdin as an input\n  \
         cat notes.txt | capdag run summary.machine -\n  \
-        # plan a machine that makes text of it, and run it\n  \
+        # convert it: plan a machine that makes text of it, and run it\n  \
         capdag run report.pdf --to txt\n  \
-        # what it can become, and the machines that make text of it, running nothing\n  \
+        # what it can become, and the machine that makes text of it, running nothing\n  \
         capdag run report.pdf --dry-run\n  \
         capdag run report.pdf --to txt --dry-run\n  \
         # keep the machine chosen in a file\n  \
@@ -148,7 +153,8 @@ pub enum Command {
         Ctrl-C again aborts it.\n\n\
         --dry-run decides what the run would, asking what it would ask, and runs and installs\n\
         nothing: the machine it would run goes to stdout, and the line that runs it to stderr.\n\
-        Where nobody can be asked it lists what is still open and exits 0.\n\n\
+        Where nobody can be asked it says what is still open and exits 0; asked for a machine\n\
+        (--to) that several ways make, it prints none and exits 2.\n\n\
         `capdag info <cap>` shows a capability's own options.")]
     Run(run::Args),
     /// Draw a machine: as text, Mermaid or Graphviz
@@ -305,14 +311,15 @@ fn unreadable_error(error: &clap::Error, verdict: &f::CliVerdict) -> CliError {
     let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
     let problem = lines.next().expect("clap says what it could not read");
     let problem = problem.strip_prefix("error: ").unwrap_or(problem);
-    let mut said = say::with_exit(CliError::usage(problem), verdict);
+    let mut said = CliError::usage(problem);
+    let mut pointer = None;
     for line in lines {
-        said = match line.strip_prefix("For more information, ") {
-            Some(pointer) => said.hint(pointer.trim_end_matches('.')),
-            None => said.context(line),
-        };
+        match line.strip_prefix("For more information, ") {
+            Some(line) => pointer = Some(line.trim_end_matches('.').to_string()),
+            None => said = said.context(line),
+        }
     }
-    said
+    say::with_exit(said.hint(pointer.unwrap_or_else(|| "see every command with: capdag help".to_string())), verdict)
 }
 
 /// What a line the parser did not hand over is, as the model knows it.
@@ -360,6 +367,11 @@ pub fn with_brackets(argv: &[String], token: &str) -> Option<String> {
 /// the name itself would find nothing.
 pub fn every_capability(ctx: &Ctx) -> String {
     format!("see every capability with: {}", offer(ctx, &["caps"]))
+}
+
+/// Where a capability there is not yet is proposed, said.
+pub fn propose() -> String {
+    format!("no capability of the fabric does it; one can be proposed at {}", search::PROPOSE)
 }
 
 /// Another line than the one typed, offered in its place: `words`, with the
@@ -619,12 +631,12 @@ async fn dispatch(ctx: &Ctx, command: Command) -> CliResult<Exit> {
 
 /// What a command's own verdict comes to, when it is not to go on: the error
 /// it ends with. `answers` and `opens` go on, and are the caller's.
-pub fn ends(verdict: &f::CliVerdict) -> Option<CliError> {
+pub fn ends(ctx: &Ctx, verdict: &f::CliVerdict) -> Option<CliError> {
     match verdict {
         f::CliVerdict::Is { v: f::Verdict::Answers } | f::CliVerdict::Is { v: f::Verdict::Opens } => None,
-        f::CliVerdict::Refused { r } => Some(say::with_exit(say::cli_refusal(r), verdict)),
+        f::CliVerdict::Refused { r } => Some(say::with_exit(say::cli_refusal(&ctx.argv, r), verdict)),
         f::CliVerdict::Is { v } => Some(say::with_exit(
-            CliError::failed(format!("the command came to {v:?}")).hint("report it: the command says what each verdict means"),
+            CliError::failed(format!("the command came to {v:?}")).ours(),
             verdict,
         )),
     }
@@ -643,10 +655,15 @@ fn command_at(path: &[&str]) -> Option<clap::Command> {
 
 /// A command's long help, on stdout.
 pub fn print_command_help(path: &[&str]) -> CliResult<()> {
-    let mut command = command_at(path).ok_or_else(|| CliError::failed(format!("there is no command {}", path.join(" "))))?;
+    let mut command = command_at(path).ok_or_else(|| CliError::failed(format!("there is no command {}", path.join(" "))).ours())?;
     command
         .print_long_help()
-        .map_err(|e| CliError::failed("the help could not be written").context(e.to_string()))
+        .map_err(help_unwritten)
+}
+
+/// The help is printed on stdout, which did not take it.
+fn help_unwritten(e: std::io::Error) -> CliError {
+    error::stdout_unwritable("the help could not be written", &e)
 }
 
 /// `capdag help <command> [<subcommand>]`: that command's long help.
@@ -658,20 +675,23 @@ fn help(ctx: &Ctx, path: &[String]) -> CliResult<Exit> {
         if words.is_empty() {
             Cli::command()
                 .print_long_help()
-                .map_err(|e| CliError::failed("the help could not be written").context(e.to_string()))?;
+                .map_err(help_unwritten)?;
         } else {
             print_command_help(&words)?;
         }
         return Ok(Exit::Ok);
     }
-    let mut error = ends(&verdict).expect("help names a command, or is refused");
-    error.problem = format!("'{}': {}", words.join(" "), error.problem);
+    let f::CliVerdict::Refused { r } = &verdict else {
+        return Err(CliError::failed(format!("the help of '{}' came to {verdict:?}", words.join(" "))).ours());
+    };
+    let error = CliError::usage(format!("'{}': {}", words.join(" "), f::says(r)));
     let depth = (1..=words.len()).rev().find(|n| command_at(&words[..n - 1]).is_some()).unwrap_or(1);
-    if let Some(parent) = command_at(&words[..depth - 1]) {
+    let every = say::next_step(&ctx.argv, r);
+    let error = if let Some(parent) = command_at(&words[..depth - 1]) {
         let known: Vec<String> = parent.get_subcommands().filter(|c| !c.is_hide_set()).map(|c| c.get_name().to_string()).collect();
         let near = line::typos_of(words[depth - 1], known.iter().map(String::as_str));
-        error = if near.is_empty() {
-            error.context(format!("the commands are: {}", known.join(", ")))
+        if near.is_empty() {
+            error.context(format!("the commands are: {}", known.join(", "))).hint(every)
         } else {
             let fixes: Vec<String> = near
                 .iter()
@@ -683,9 +703,11 @@ fn help(ctx: &Ctx, path: &[String]) -> CliResult<Exit> {
                 })
                 .collect();
             error.hint(fixes.join("; or "))
-        };
-    }
-    Err(error)
+        }
+    } else {
+        error.hint(every)
+    };
+    Err(say::with_exit(error, &verdict))
 }
 
 /// A first word that is no command: a machine, a file, a word close to a
@@ -729,8 +751,10 @@ async fn unknown(ctx: &Ctx, words: Vec<String>) -> CliResult<Exit> {
         }
     };
     let verdict = f::cli(ctx_free_world(), f::Invocation::Unknown { kind: kind.clone() });
-    let mut error = ends(&verdict).expect("a word that is no command is refused");
-    error.problem = format!("'{word}': {}", error.problem);
+    let f::CliVerdict::Refused { r } = &verdict else {
+        return Err(CliError::failed(format!("the word '{word}' came to {verdict:?}")).ours());
+    };
+    let error = CliError::usage(format!("'{word}': {}", f::says(r)));
     let error = match kind {
         f::WordKind::MachineFile | f::WordKind::InlineMachine => {
             error.hint(Retyped::of(&ctx.argv).first(&word).naming_command("run").line())
@@ -764,10 +788,46 @@ async fn unknown(ctx: &Ctx, words: Vec<String>) -> CliResult<Exit> {
             error.hint(fixes.join("; or "))
         }
         f::WordKind::Unknown => {
-            error.context(format!("the commands are: {}", commands.join(", "))).hint(every_capability(ctx))
+            let mut fixes = commands_doing(ctx, &words);
+            if fixes.is_empty() {
+                let registry = ctx.registry().await?;
+                let (caps, more) = search::capabilities_meant(ctx, &registry, &word).await?;
+                for cap in &caps {
+                    fixes.push(format!("{} does it: {}", names::cap(&registry, cap)?, one_step_line(ctx, &registry, cap, alone)?));
+                }
+                if more > 0 {
+                    fixes.push(format!("{more} more: {}", offer(ctx, &["caps", &word])));
+                }
+            }
+            if fixes.is_empty() {
+                error.context(format!("the commands are: {}", commands.join(", "))).context(propose()).hint(every_capability(ctx))
+            } else {
+                error.hint(fixes.join("; or "))
+            }
         }
     };
-    Err(error)
+    Err(say::with_exit(error, &verdict))
+}
+
+/// The lines of the commands that do what the first of `words`, which is no
+/// command, says: with what followed it on the line, or what each must be
+/// given where nothing did.
+fn commands_doing(ctx: &Ctx, words: &[String]) -> Vec<String> {
+    let (word, rest) = words.split_first().expect("a line that is no command has a first word");
+    search::commands_meant(&Cli::command(), word)
+        .into_iter()
+        .map(|(path, wants)| {
+            let mut line: Vec<&str> = path.iter().map(String::as_str).collect();
+            // `run` wants a type too, which the line did not give.
+            let given = !rest.is_empty();
+            line.extend(rest.iter().map(String::as_str));
+            let mut said = offer(ctx, &line);
+            for want in wants.iter().filter(|want| !given || (path == ["run"] && *want != "<file>")) {
+                said.push_str(&format!(" {want}"));
+            }
+            said
+        })
+        .collect()
 }
 
 /// The line typed, whose first word names capability `cap` or was meant to,
@@ -775,7 +835,7 @@ async fn unknown(ctx: &Ctx, words: Vec<String>) -> CliResult<Exit> {
 /// on an input to name when nothing does (`alone`).
 fn one_step_line(ctx: &Ctx, registry: &capdag::FabricRegistry, cap: &capdag::Cap, alone: bool) -> CliResult<String> {
     let machine = names::one_step_machine(registry, cap).map_err(|e| {
-        CliError::failed(format!("the machine of one step of {} could not be written", cap.title)).context(e)
+        CliError::failed(format!("the machine of one step of {} could not be written", cap.title)).context(e).ours()
     })?;
     let line = Retyped::of(&ctx.argv).first(&machine).naming_command("run").line();
     Ok(if alone { format!("{line} <input>") } else { line })
@@ -812,7 +872,7 @@ async fn cache(ctx: &Ctx, command: CacheCommand) -> CliResult<Exit> {
         CacheCommand::Refresh => f::Command::CacheRefresh,
         CacheCommand::Clear => f::Command::CacheClear,
     };
-    if let Some(error) = ends(&ctx.decide(decided, false)) {
+    if let Some(error) = ends(ctx, &ctx.decide(decided, false)) {
         return Err(error);
     }
     // Neither opens a registry on the cache: a cache holding a corrupt entry
@@ -823,6 +883,14 @@ async fn cache(ctx: &Ctx, command: CacheCommand) -> CliResult<Exit> {
             let dir = ctx.host.clear_fabric_cache().await.map_err(|e| {
                 CliError::failed(format!("the fabric cache of {} could not be cleared", ctx.host.fabric_anchor()))
                     .context(e.to_string())
+                    .hint(match e {
+                        FabricRegistryError::Charter(_)
+                        | FabricRegistryError::Unreachable(_)
+                        | FabricRegistryError::FetchFailed(_) => {
+                            "check the connection, then run the command again".to_string()
+                        }
+                        _ => error::then_report("stop every other capdag that is running, then run the command again"),
+                    })
             })?;
             (dir, None)
         }
@@ -836,6 +904,7 @@ async fn cache(ctx: &Ctx, command: CacheCommand) -> CliResult<Exit> {
                     "the fabric cache of {} was not refreshed, and is kept as it was: {e}",
                     ctx.host.fabric_anchor()
                 ))
+                .hint("check the connection, then run it again: until then every command uses the cache as it was")
             })?;
             (dir, Some(manifest))
         }
@@ -857,18 +926,21 @@ async fn cache(ctx: &Ctx, command: CacheCommand) -> CliResult<Exit> {
     Ok(Exit::Ok)
 }
 
+/// What to do where this capdag cannot replace itself.
+pub const INSTALL_ANEW: &str = "install the latest release, as https://machinefabric.com/capdag/docs/18.0-installing/ says for your system";
+
 /// `capdag self update`: replace this capdag, and the cartridges bundled
 /// beside it, with its channel's latest release — installed only when the
 /// release's manifest chains to this build's roots ([`capdag::self_update`]).
 async fn self_update(ctx: &Ctx) -> CliResult<Exit> {
-    if let Some(error) = ends(&ctx.decide(f::Command::SelfUpdate, false)) {
+    if let Some(error) = ends(ctx, &ctx.decide(f::Command::SelfUpdate, false)) {
         return Err(error);
     }
     let updated = ctx
         .host
         .self_update(ctx::VERSION)
         .await
-        .map_err(|e| CliError::failed("capdag was not updated").context(e.to_string()))?;
+        .map_err(|e| ctx::host_failure("capdag was not updated", e, INSTALL_ANEW))?;
     if ctx.term.json {
         term::emit_record(&serde_json::json!({
             "type": "self_update",
