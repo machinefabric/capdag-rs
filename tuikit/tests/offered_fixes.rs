@@ -106,7 +106,8 @@ fn test24728_a_mistyped_cartridge_to_install_is_offered_as_spelt() {
 // TEST24729: `model remove` of a well-formed spec this machine has no model of
 // is said with the listed one it is a typo of, by its repository where the
 // spec names no files and by its whole spec where it does; the line offered
-// removes it. With none near, no name is offered.
+// removes it. With none near, no name is offered, and the hint is where the
+// models are listed.
 #[test]
 fn test24729_a_mistyped_model_to_remove_is_offered_as_listed() {
     let dir = dir();
@@ -131,7 +132,8 @@ fn test24729_a_mistyped_model_to_remove_is_offered_as_listed() {
     let far = play(&["model", "remove", "hf:nobody/nothing"], dir.path());
     assert_eq!(far.code, Some(2), "{}", said(&far));
     assert_eq!(
-        far.shown, "error: 'hf:nobody/nothing': this machine has no model of that spec: see capdag model list\n",
+        far.shown, "error: 'hf:nobody/nothing': this machine has no model of that spec: see capdag model list\n\
+         hint: see the models on this machine: capdag model list\n",
         "no model is named"
     );
 }
@@ -183,8 +185,8 @@ fn test24731_a_mistyped_live_source_is_offered_as_spelt() {
     takes_the_microphone(&line, dir.path());
 }
 
-// TEST24741: this release has no camera, and a line that names one says so and
-// nothing else: beside a machine, under a machine's input, planned from, near
+// TEST24741: this release has no camera, and a line that names one says so, and
+// to give a recorded file instead: beside a machine, under a machine's input, planned from, near
 // a typo of it, on the machine made for it given nothing, and in what `info`
 // says of it. No refusal offers it or names it as a choice.
 #[test]
@@ -197,7 +199,7 @@ fn test24741_a_camera_is_refused_as_not_in_this_release() {
     for args in [vec!["run", FRAMES, "--live", &given], vec!["run", FRAMES, WEBCAM], vec!["run", WEBCAM, "--to", "png"]] {
         let run = play(&args, dir.path());
         assert_eq!(run.code, Some(2), "{args:?}: {}", said(&run));
-        assert_eq!(run.shown, format!("error: {WEBCAM}: {NO_CAMERA}\n"), "{args:?}");
+        assert_eq!(run.shown, format!("error: {WEBCAM}: {NO_CAMERA}\nhint: give the run a file recorded beforehand instead\n"), "{args:?}");
     }
 
     let typo = play(&["run", FRAMES, "--live", "cam=media:image;live;webcma"], dir.path());
@@ -287,7 +289,7 @@ fn test24734_every_line_offered_for_what_is_there_runs() {
         ),
         (
             vec!["run", "report.pdf", "--to", "txt"],
-            "run the first on the same inputs: capdag run '[(input=pdf) -> disbind-pdf -> (output=txt)]' report.pdf",
+            "run the recommended one: capdag run '[(input=pdf) -> disbind-pdf -> (output=txt)]' report.pdf",
         ),
         (vec!["dev", "new", "sentiment"], "capdag dev new sentiment --lang python"),
     ] {

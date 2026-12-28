@@ -1150,10 +1150,8 @@ fn test7270_retry_is_refused_on_a_step_that_streams() {
                 }
                 other => panic!("expected RetryOnStreamingStep, got {other:?}"),
             }
-            assert!(
-                error.to_string().ends_with("a streaming output cannot be held"),
-                "{error}"
-            );
+            let said = error.to_string();
+            assert!(said.contains("cannot have retry=2: its output rows is sent as it is made"), "{said}");
         }
         Err(other) => panic!("expected a resolution error, got {other}"),
         Ok(_) => panic!("retry on a streaming step must be refused"),

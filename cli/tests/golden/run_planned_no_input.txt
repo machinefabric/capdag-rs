@@ -3,7 +3,7 @@ exit: 2
 --- stdout ---
 --- stderr ---
 error: in.txt can become several things, and nobody can be asked which
-  dag-joined;enc=utf8   dag-joined;enc=utf8   1 step
   dag-shout;enc=utf8    dag-shout;enc=utf8    1 step
   dag-word;enc=utf8     dag-word;enc=utf8     1 step
-hint: say which: capdag --no-input run in.txt --to 'media:dag-joined;enc=utf8'
+  dag-joined;enc=utf8   dag-joined;enc=utf8   2 steps
+hint: say which: capdag --no-input run in.txt --to 'media:dag-shout;enc=utf8'
