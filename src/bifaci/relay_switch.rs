@@ -1581,6 +1581,12 @@ impl RelaySwitch {
         switch.rebuild_capabilities().await;
         switch.rebuild_limits().await;
 
+        // The first graph. The file types and live feeds a plan begins on are
+        // the fabric's, whatever is advertised, and with no cartridge up and
+        // the fabric's definitions cached nothing else asks for a build: every
+        // file was then refused as no file type.
+        switch.live_cap_fab.request("switch_made");
+
         Ok(switch)
     }
 
@@ -5693,6 +5699,33 @@ mod tests {
                 other => panic!("expected {source} to be refused for want of the file types, got {other:?}"),
             }
         }
+    }
+
+    // TEST8497: A host none of whose cartridges is up plans from what the fabric cache
+    // already holds: a file's type is a source though no cap is advertised and
+    // no definition has been fetched since the switch was made.
+    #[tokio::test]
+    async fn test8497_the_first_graph_is_built_with_no_cartridge_up_and_the_definitions_cached() {
+        let registry = test_fabric_registry();
+        registry.insert_cached_media_def_for_test(test_media_def(
+            "media:enc=utf8;ext=tsrc;test-source",
+            "Test Source",
+            &["tsrc"],
+        )).expect("the registry cache holds the test media def");
+        let switch = Arc::new(
+            RelaySwitch::new(wrap_with_test_ids(vec![]), registry.clone(), test_policy())
+                .await
+                .expect("empty relay switch must construct"),
+        );
+        switch.start_background_pump();
+
+        let source = MediaUrn::from_string("media:enc=utf8;ext=tsrc;test-source")
+            .expect("test source media URN must parse");
+        switch
+            .get_reachable_targets(&source, false, 2)
+            .await
+            .expect("a file type is a source, whatever is advertised");
+        assert_eq!(switch.bookends().await.expect("the file types are had"), vec![source]);
     }
 
     // TEST0130: A cartridge can advertise a cap before the registry cache
