@@ -143,7 +143,8 @@ impl StrandPlan {
     /// a map by its node (named for the step that opens it, not by a token),
     /// and a step that holds no value — a sink — by everything else it is.
     /// With the pairs, this plan's tokens are renamed to `fresh`'s, and the two
-    /// must then be equal field for field.
+    /// must then be equal field for field, but for the type the machine began
+    /// with, which depends on how the machine was made ([`normalized`]).
     ///
     /// The pairing exists for this check only. What runs is this plan, with
     /// its own tokens, so every argument value keyed by them reaches the step
@@ -335,10 +336,16 @@ fn rename_tokens(value: serde_json::Value, renamed: &HashMap<String, String>) ->
     }
 }
 
-/// A plan value with the lists whose order means nothing put in one order:
-/// the plan's edges, entry nodes and output nodes.
+/// A plan value with the lists whose order means nothing put in one order —
+/// the plan's edges, entry nodes and output nodes — and without the type the
+/// machine began with. That type is the file's own in a machine made from the
+/// path found for a file, and the first step's in the same machine read from
+/// its notation. No step runs by it: what the run binds is in the plan's slots.
 fn normalized(mut value: serde_json::Value) -> serde_json::Value {
     if let Some(plan) = value.get_mut("plan").and_then(|plan| plan.as_object_mut()) {
+        if let Some(serde_json::Value::Object(metadata)) = plan.get_mut("metadata") {
+            metadata.remove("source_media_urn");
+        }
         for list in ["edges", "entry_nodes", "output_nodes"] {
             if let Some(serde_json::Value::Array(items)) = plan.get_mut(list) {
                 items.sort_by_key(|item| item.to_string());
@@ -2131,6 +2138,49 @@ pub(crate) mod tests {
         let many_again = resolved_plan(&notation, reg, &many_inputs).await;
         many.check_is_a_resolution_of(&many_again).expect("the same run inputs, the same plan");
         assert!(one.check_is_a_resolution_of(&many).is_err(), "one value is not a sequence");
+    }
+
+    // TEST8584: a run made of a file dropped on the app is run again. Its
+    // machine was made from the path found for the file, whose first value is
+    // the file's own type; the machine kept is its notation, whose first value
+    // is the type the first step takes. The plan the run keeps is still the
+    // machine's, for one file and for several. What the plan records beyond
+    // where the path began is compared as ever.
+    #[tokio::test]
+    async fn test8584_a_run_of_a_dropped_file_is_run_again() {
+        use crate::machine::test_fixtures::{cap_step, strand_from_steps};
+        const CSV_FILE: &str = "media:enc=utf8;ext=csv;fmt=csv;list;record";
+        const ROWS: &str = "media:enc=utf8;fmt=json;list;record";
+        const JSON_FILE: &str = "media:enc=utf8;ext=json;fmt=json;list;record";
+        const TO_ROWS: &str = r#"cap:in="media:enc=utf8;fmt=csv;list;record";out="media:enc=utf8;fmt=json;list;record";to-rows"#;
+        const SAVE: &str = r#"cap:in="media:enc=utf8;!ext;fmt=json;list;record";out="media:enc=utf8;ext=json;fmt=json;list;record";save-as-json"#;
+        let reg = registry(vec![cap(TO_ROWS, false), cap(SAVE, false)]);
+
+        let path = strand_from_steps(
+            vec![cap_step(TO_ROWS, "To rows", CSV_FILE, ROWS), cap_step(SAVE, "Save", ROWS, JSON_FILE)],
+            "csv to json",
+        );
+        let machine = Machine::from_strand(&path, &reg).expect("the path is a machine");
+        let notation = machine.to_machine_notation().expect("the machine is written");
+        let made = ResolvedNotation::from_machine(machine, reg.clone()).expect("the path resolves");
+        let kept_machine = ResolvedNotation::resolve(&notation, reg).await.expect("the notation resolves");
+        let input = made.inputs().unwrap().remove(0).name;
+
+        for sequences in [HashSet::new(), HashSet::from([input.clone()])] {
+            let run = RunInputs {
+                sequences,
+                media: HashMap::from([(input.clone(), MediaUrn::from_string(CSV_FILE).unwrap())]),
+            };
+            let kept = made.plan(0, &run).await.expect("the run is planned");
+            let kept: StrandPlan = serde_json::from_str(&serde_json::to_string(&kept).unwrap()).unwrap();
+            let now = kept_machine.plan(0, &run).await.expect("the machine is planned again");
+            kept.check_is_a_resolution_of(&now).expect("the run's plan is still its machine's");
+
+            let mut other = kept.clone();
+            other.plan.metadata.get_or_insert_default().insert("note".to_string(), serde_json::json!("changed"));
+            let refused = other.check_is_a_resolution_of(&now).expect_err("the plan says something the machine's does not");
+            assert!(refused.reason.contains("/plan/metadata"), "it says where: {refused}");
+        }
     }
 }
 
