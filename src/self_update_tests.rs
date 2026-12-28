@@ -338,16 +338,16 @@ async fn test12695_a_package_managers_capdag_is_left_to_the_package_manager() {
     let served = Served::publishing(&line, "1.200.0", &archive(scratch.path(), ARCHIVE_ROOT, "1.200.0", true));
     let record = capdag.with_file_name(INSTALLED_BY);
     for (manager, command) in [
-        ("Homebrew\n", "`brew upgrade machinefabric/tap/capdag`"),
-        ("apt\n", "`sudo apt update && sudo apt install --only-upgrade capdag`"),
-        ("dnf", "`sudo dnf upgrade capdag`"),
+        ("Homebrew\n", "brew upgrade machinefabric/tap/capdag"),
+        ("apt\n", "sudo apt update && sudo apt install --only-upgrade capdag"),
+        ("dnf", "sudo dnf upgrade capdag"),
         ("pacman\n", "update the capdag package with pacman"),
     ] {
         std::fs::write(&record, manager).unwrap();
         let e = served.update(&line, &capdag, "1.100.0").await.unwrap_err();
-        assert!(matches!(e, UpdateError::Unavailable(_)), "{e}");
-        let text = e.to_string();
-        assert!(text.contains(&format!("installed by {}", manager.trim())) && text.contains(command), "{text}");
+        assert_eq!(e.to_string(), format!("this capdag was installed by {}, which is what updates it", manager.trim()));
+        let UpdateError::Packaged { upgrade, .. } = e else { panic!("not a package's capdag: {e:?}") };
+        assert_eq!(upgrade, command, "what updates it");
     }
     // A record that names nobody is still a package's.
     std::fs::write(&record, "\n").unwrap();
