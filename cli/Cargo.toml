@@ -4,7 +4,7 @@ description = "The capdag command: find capabilities, run them on files, and pla
 edition = "2021"
 license = "MIT"
 name = "capdag-cli"
-version = "1.1282.103"
+version = "1.1283.320"
 
 [[bin]]
 name = "capdag"
@@ -17,7 +17,7 @@ capdag = { path = "..", features = ["capture"] }
 capdag-tuikit = { path = "../tuikit" }
 async-trait = "0.1"
 dirs = "5.0"
-mg-srel = "0.9"
+mg-srel = "0.10"
 tokio = { version = "1.0", features = ["full"] }
 
 [dev-dependencies]

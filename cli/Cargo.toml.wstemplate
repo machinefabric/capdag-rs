@@ -17,7 +17,7 @@ capdag = { path = "..", features = ["capture"] }
 capdag-tuikit = { path = "../tuikit" }
 async-trait = "0.1"
 dirs = "5.0"
-mg-srel = "0.9"
+mg-srel = "0.10"
 tokio = { version = "1.0", features = ["full"] }
 
 [dev-dependencies]
