@@ -1,0 +1,23 @@
+{
+  "title": "A search from one type to another finds what takes the one and gives the other, and not what goes the other way",
+  "world": "ordinary",
+  "args": [
+    "caps",
+    "csv",
+    "to",
+    "json"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "csv2json"
+        ],
+        "absent": [
+          "json2csv"
+        ]
+      }
+    }
+  }
+}

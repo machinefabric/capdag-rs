@@ -182,7 +182,11 @@ fn constant(pair: &Pair<'_, Rule>) -> Result<Spanned<serde_json::Value>, Machine
     // no float holds (`1e999`), and a string escape that names half a
     // character (`"\ud800"`).
     let value = serde_json::from_str(pair.as_str()).map_err(|error| MachineSyntaxError::ParseError {
-        details: format!("{} is not a JSON value: {error}", pair.as_str().trim()),
+        details: format!(
+            "{} is not a JSON value: {error}\n{}",
+            pair.as_str().trim(),
+            super::mistake::place(pair.get_input(), pair.as_span().start())
+        ),
     })?;
     Ok(Spanned::of(pair, value))
 }
@@ -360,68 +364,6 @@ fn wiring(pair: Pair<'_, Rule>, position: usize) -> Result<SyntaxWiring, Machine
     })
 }
 
-/// The line and column of the byte `offset` of `text`, both counted from 1,
-/// the column in characters. `\r\n`, `\n` and `\r` each end a line.
-fn line_column(text: &str, offset: usize) -> (usize, usize) {
-    let before = &text[..offset];
-    let line_start = before.rfind(['\n', '\r']).map_or(0, |at| at + 1);
-    let lines = before.matches('\n').count() + before.matches('\r').count() - before.matches("\r\n").count();
-    (lines + 1, before[line_start..].chars().count() + 1)
-}
-
-/// What is wrong with the quoted values of a text the grammar refused, having
-/// given up at the byte `position`, or `None` when nothing is.
-///
-/// Every quote in machine notation opens a quoted value, a JSON string or a
-/// cap URN's quoted value, which ends at the next quote no backslash escapes.
-/// A value still open where the text ends is never closed, and no reading of
-/// the text can close it, so it is named wherever the grammar gave up. A
-/// closed one the grammar gave up in holds what a JSON string cannot: a raw
-/// control character, a line break the likeliest. The grammar's own error
-/// says only which token it expected where it gave up, so a refusal says this
-/// instead.
-fn quoted_fault(text: &str, position: usize) -> Option<String> {
-    let mut opened: Option<usize> = None;
-    let mut escaped = false;
-    for (offset, c) in text.char_indices() {
-        match opened {
-            None if c == '"' => opened = Some(offset),
-            None => {}
-            Some(_) if escaped => escaped = false,
-            Some(_) if c == '\\' => escaped = true,
-            Some(start) if c == '"' => {
-                if (start..=offset).contains(&position) {
-                    return control_fault(text, start, offset);
-                }
-                opened = None;
-            }
-            Some(_) => {}
-        }
-    }
-    let start = opened?;
-    let (line, column) = line_column(text, start);
-    Some(format!("the quote opened at line {line}, column {column} is not closed"))
-}
-
-/// What the quoted value from the quote at byte `opened` to the one at byte
-/// `closed` holds that a quoted value writes as an escape, or `None` when it
-/// holds none.
-fn control_fault(text: &str, opened: usize, closed: usize) -> Option<String> {
-    let c = text[opened + 1..closed].chars().find(|c| (*c as u32) < 0x20)?;
-    let (held, escape) = match c {
-        '\n' | '\r' => ("a line break".to_string(), "\\n".to_string()),
-        '\t' => ("a tab".to_string(), "\\t".to_string()),
-        other => (
-            format!("the control character U+{:04X}", other as u32),
-            format!("\\u{:04x}", other as u32),
-        ),
-    };
-    let (line, column) = line_column(text, opened);
-    Some(format!(
-        "the quoted value opened at line {line}, column {column} holds {held}, which a quoted value writes as {escape}"
-    ))
-}
-
 /// Read `input` into its statements, in the order written.
 ///
 /// Fails on text the grammar does not accept (`ParseError`) and on the rules
@@ -430,14 +372,9 @@ fn control_fault(text: &str, opened: usize, closed: usize) -> Option<String> {
 /// caller's question.
 pub fn parse_syntax(input: &str) -> Result<Vec<SyntaxStatement>, MachineSyntaxError> {
     let program = MachineParser::parse(Rule::program, input)
-        .map_err(|e| {
-            let position = match e.location {
-                pest::error::InputLocation::Pos(position) => position,
-                pest::error::InputLocation::Span((start, _)) => start,
-            };
-            MachineSyntaxError::ParseError {
-                details: quoted_fault(input, position).unwrap_or_else(|| format!("{}", e)),
-            }
+        .map_err(|_| {
+            let mistake = super::mistake::find(input).expect("the grammar refused the text");
+            MachineSyntaxError::ParseError { details: mistake.shown(input) }
         })?
         .next()
         .expect("pest produces a program rule");
@@ -473,7 +410,11 @@ pub fn parse_syntax(input: &str) -> Result<Vec<SyntaxStatement>, MachineSyntaxEr
                 // what it cannot say: an escape that names half a character.
                 let reference: String =
                     serde_json::from_str(string.as_str()).map_err(|error| MachineSyntaxError::ParseError {
-                        details: format!("{} is not a JSON string: {error}", string.as_str().trim()),
+                        details: format!(
+                            "{} is not a JSON string: {error}\n{}",
+                            string.as_str().trim(),
+                            super::mistake::place(input, string.as_span().start())
+                        ),
                     })?;
                 SyntaxStatementKind::MachineHeader {
                     alias,
@@ -888,11 +829,14 @@ mod tests {
             ("[a -> -> b]\n[(c=\"x) -> f -> d]", 2, 5),
         ] {
             match refused(input) {
-                MachineSyntaxError::ParseError { details } => assert_eq!(
-                    details,
-                    format!("the quote opened at line {line}, column {column} is not closed"),
-                    "{input:?}"
-                ),
+                MachineSyntaxError::ParseError { details } => {
+                    assert_eq!(
+                        details.lines().next(),
+                        Some(format!("the quote opened at line {line}, column {column} is not closed").as_str()),
+                        "{input:?}"
+                    );
+                    assert!(details.contains(&format!(" --> {line}:{column}\n")), "{input:?}: {details}");
+                }
                 other => panic!("{input:?}: {other:?}"),
             }
         }
@@ -921,7 +865,9 @@ mod tests {
             ("x machine \"a\nb\"", holds(1, 11, "a line break", "\\n")),
         ] {
             match refused(input) {
-                MachineSyntaxError::ParseError { details: given } => assert_eq!(given, details, "{input:?}"),
+                MachineSyntaxError::ParseError { details: given } => {
+                    assert_eq!(given.lines().next(), Some(details.as_str()), "{input:?}")
+                }
                 other => panic!("{input:?}: {other:?}"),
             }
         }

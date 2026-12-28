@@ -1,0 +1,20 @@
+{
+  "title": "A type that is none is answered with the types whose names say what it says",
+  "world": "ordinary",
+  "args": [
+    "run",
+    "report.pdf",
+    "--to",
+    "image"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 2,
+        "shown": [
+          "did you mean png: capdag run report.pdf --to png"
+        ]
+      }
+    }
+  }
+}

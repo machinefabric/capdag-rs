@@ -1,0 +1,29 @@
+{
+  "title": "List a cartridge installed several times",
+  "world": "copies",
+  "args": [
+    "cartridge",
+    "list"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "pdfcartridge 1.42.0 (installed from cartridges.capdag.com) is not used for what 1.43.0 from dev provides while pdfcartridge 1.43.0 (a dev cartridge) is here; to remove it: capdag cartridge remove pdfcartridge --from=cartridges.capdag.com",
+          "pdfcartridge 1.44.0 (installed from cartridges-staging.capdag.com) is not used by this capdag, which uses cartridges.capdag.com."
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "\"from\":\"cartridges-staging.capdag.com\"",
+          "\"serves\":true",
+          "\"serves\":false"
+        ]
+      }
+    }
+  }
+}

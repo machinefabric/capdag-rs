@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::error::{CliError, CliResult};
+use super::error::{unreadable, CliError, CliResult};
 use super::inspect::Inspection;
 use super::names;
 use capdag::fabric::registry::FabricRegistry;
@@ -21,7 +21,9 @@ pub fn expand(given: &str) -> CliResult<Vec<PathBuf>> {
     let path = PathBuf::from(given);
     if given.contains('*') || given.contains('?') {
         let pattern = glob::glob(given).map_err(|e| {
-            CliError::usage(format!("'{given}' is not a valid glob pattern")).context(e.to_string())
+            CliError::usage(format!("'{given}' is not a valid glob pattern"))
+                .context(e.to_string())
+                .hint("give the files by name, or a pattern such as '*.pdf'")
         })?;
         let mut files: Vec<PathBuf> = pattern.filter_map(Result::ok).filter(|p| p.is_file()).collect();
         if files.is_empty() {
@@ -33,7 +35,7 @@ pub fn expand(given: &str) -> CliResult<Vec<PathBuf>> {
     }
     if path.is_dir() {
         let entries = std::fs::read_dir(&path).map_err(|e| {
-            CliError::failed(format!("the directory '{given}' could not be read")).context(e.to_string())
+            unreadable(format!("the directory '{given}' could not be read"), &path, &e)
         })?;
         let mut files: Vec<PathBuf> = entries
             .filter_map(Result::ok)
@@ -66,7 +68,7 @@ fn is_content_file(path: &Path) -> bool {
 /// Read a file the run is given.
 pub fn read(path: &Path) -> CliResult<Vec<u8>> {
     std::fs::read(path).map_err(|e| {
-        CliError::failed(format!("'{}' could not be read", path.display())).context(e.to_string())
+        unreadable(format!("'{}' could not be read", path.display()), path, &e)
     })
 }
 
@@ -74,7 +76,7 @@ pub fn read(path: &Path) -> CliResult<Vec<u8>> {
 pub fn value(flag: &str, name: &str, given: &str) -> CliResult<Vec<u8>> {
     match given.strip_prefix('@') {
         Some(path) => std::fs::read(path).map_err(|e| {
-            CliError::failed(format!("{flag} {name}: '{path}' could not be read")).context(e.to_string())
+            unreadable(format!("{flag} {name}: '{path}' could not be read"), Path::new(path), &e)
         }),
         None => Ok(given.as_bytes().to_vec()),
     }
@@ -106,11 +108,14 @@ pub async fn detect(file: &Path, inspection: &Inspection<'_>) -> CliResult<Media
     MediaUrn::from_string(found.primary()).map_err(|e| {
         CliError::failed(format!("'{}' was detected as an invalid media type", file.display()))
             .context(e.to_string())
+            .ours()
     })
 }
 
 /// Why `file`'s media could not be detected, as a person is told it.
-pub fn detection_failure(file: &Path, error: capdag::InputResolverError) -> CliError {
+/// `starting`: a cartridge that inspects it was still starting when asked.
+pub fn detection_failure(file: &Path, error: capdag::InputResolverError, starting: bool) -> CliError {
+    let say_what_it_is = format!("say what it is: capdag run - --from <type> … < {}, or --input <name>=@<path>", file.display());
     let unknown = || CliError::failed(format!("capdag does not know what kind of file '{}' is", file.display()));
     match error {
         capdag::InputResolverError::UnknownExtension { extension, .. } => unknown()
@@ -122,10 +127,13 @@ pub fn detection_failure(file: &Path, error: capdag::InputResolverError) -> CliE
         two @ capdag::InputResolverError::TwoKinds { .. } => {
             CliError::failed(format!("capdag cannot tell which kind of file '{}' is", file.display()))
                 .context(two.to_string())
-                .hint(format!("say what it is: capdag run - --from <type> … < {}, or --input <name>=@<path>", file.display()))
+                .hint(say_what_it_is)
         }
         not_inspected @ capdag::InputResolverError::NotInspected { .. } => {
-            CliError::failed(not_inspected.to_string()).hint("run it again with -vv to see what the cartridge wrote")
+            CliError::failed(not_inspected.to_string()).hint(match starting {
+                true => "the machine may be busy: run the command again".to_string(),
+                false => say_what_it_is,
+            })
         }
         capdag::InputResolverError::FileTypesNotCached { reason, .. } => {
             CliError::failed(format!("the type of '{}' could not be detected", file.display()))
@@ -133,7 +141,8 @@ pub fn detection_failure(file: &Path, error: capdag::InputResolverError) -> CliE
                 .hint("connect, then run `capdag cache refresh`")
         }
         other => CliError::failed(format!("the type of '{}' could not be detected", file.display()))
-            .context(other.to_string()),
+            .context(other.to_string())
+            .hint(say_what_it_is),
     }
 }
 
@@ -161,8 +170,7 @@ pub fn dev_binaries(given: &[PathBuf]) -> CliResult<Vec<PathBuf>> {
             out.push(path.clone());
         } else if path.is_dir() {
             let entries = std::fs::read_dir(path).map_err(|e| {
-                CliError::failed(format!("--dev-bin {}: the directory could not be read", path.display()))
-                    .context(e.to_string())
+                unreadable(format!("--dev-bin {}: the directory could not be read", path.display()), path, &e)
             })?;
             let found: Vec<PathBuf> = entries
                 .filter_map(Result::ok)
@@ -173,11 +181,13 @@ pub fn dev_binaries(given: &[PathBuf]) -> CliResult<Vec<PathBuf>> {
                 return Err(CliError::usage(format!(
                     "--dev-bin {}: the directory holds no executable",
                     path.display()
-                )));
+                ))
+                .hint("build the cartridge, then give the folder its executable is in"));
             }
             out.extend(found);
         } else {
-            return Err(CliError::usage(format!("--dev-bin {}: no such file or directory", path.display())));
+            return Err(CliError::usage(format!("--dev-bin {}: no such file or directory", path.display()))
+                .hint("check the path: give a built cartridge's executable, or a folder of them"));
         }
     }
     Ok(out)
@@ -213,7 +223,7 @@ mod tests {
     #[test]
     fn test20115_inputs_name_what_is_missing() {
         let error = expand("no/such/file.pdf").unwrap_err();
-        assert_eq!(error.problem, "'no/such/file.pdf' does not exist");
+        assert_eq!(error.problem(), "'no/such/file.pdf' does not exist");
         assert_eq!(error.exit, super::super::error::Exit::Usage);
 
         let dir = tempfile::tempdir().unwrap();
@@ -239,7 +249,7 @@ mod tests {
         assert_eq!(stem(Path::new("report.txt")).unwrap(), "report");
         for given in ["/", "cvs/.."] {
             let error = stem(Path::new(given)).unwrap_err();
-            assert_eq!(error.problem, format!("'{given}' has no file name to name what is made of it"));
+            assert_eq!(error.problem(), format!("'{given}' has no file name to name what is made of it"));
             assert_eq!(error.exit, super::super::error::Exit::Usage);
         }
     }
@@ -257,15 +267,40 @@ mod tests {
                 second: "media:ext=ts;video".to_string(),
                 proven: false,
             },
+            false,
         );
-        assert_eq!(error.problem, "capdag cannot tell which kind of file 'main.ts' is");
+        assert_eq!(error.problem(), "capdag cannot tell which kind of file 'main.ts' is");
         assert_eq!(
-            error.context,
+            error.context(),
             ["main.ts could be 'media:enc=utf8;ext=typescript' or 'media:ext=ts;video': nothing in its bytes proves either, and no file is both"]
         );
         assert_eq!(
-            error.hint.as_deref(),
+            error.hint(),
             Some("say what it is: capdag run - --from <type> … < main.ts, or --input <name>=@<path>")
+        );
+    }
+
+    // TEST20257: a file that is not there is said by the name given, and what
+    // an input is.
+    #[test]
+    fn test20257_a_file_that_is_not_there_says_to_check_its_path() {
+        assert_eq!(
+            expand("no/such/file.pdf").unwrap_err().render(&super::super::term::Style::plain()),
+            "error: 'no/such/file.pdf' does not exist\n\
+             hint: check the path; inputs are files, directories or globs\n"
+        );
+    }
+
+    // TEST20258: a file no cartridge could inspect is asked about again while
+    // a cartridge is still starting; otherwise the person says what it is.
+    #[test]
+    fn test20258_a_file_not_inspected_is_answered_by_why() {
+        let error = || capdag::InputResolverError::NotInspected { path: "a.json".into(), failures: Vec::new() };
+        let hint = |starting| detection_failure(Path::new("a.json"), error(), starting).hint().map(str::to_string);
+        assert_eq!(hint(true).as_deref(), Some("the machine may be busy: run the command again"));
+        assert_eq!(
+            hint(false).as_deref(),
+            Some("say what it is: capdag run - --from <type> … < a.json, or --input <name>=@<path>")
         );
     }
 }

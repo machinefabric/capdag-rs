@@ -2,6 +2,9 @@ $ capdag run '[doc -> shuot -> loud]' in.txt --dev-bin <cartridge>
 exit: 1
 --- stdout ---
 --- stderr ---
-error: the machine is not a machine that can run
-  wiring references undefined alias 'shuot' (not a local header and not a registered cap alias)
+error: there is no capability named shuot
+   --> 1:9
+    |
+  1 | [doc -> shuot -> loud]
+    |         ^
 hint: did you mean shout: capdag run '[doc -> shout -> loud]' in.txt --dev-bin <cartridge>

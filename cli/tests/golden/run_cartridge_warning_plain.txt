@@ -3,7 +3,7 @@ exit: 0
 --- stdout ---
 HELLO BRAVE WORLD
 --- stderr ---
+[1/1] shout    0%
 warning: shout: the shout is loud
-[1/1] shout  waiting
 [1/1] shout  done
 ✓ in.txt  1 step · <time>

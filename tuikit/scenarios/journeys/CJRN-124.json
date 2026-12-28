@@ -1,0 +1,25 @@
+{
+  "title": "A bracket left out is said where it goes, with the line as it should be",
+  "world": "ordinary",
+  "args": [
+    "run",
+    "[(doc -> disbind-pdf -> pages]",
+    "report.pdf"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 1,
+        "shown": [
+          "error: the machine is missing a ): the ( before `doc` is not closed",
+          "--> 1:6",
+          "hint: write it so: capdag run '[(doc) -> disbind-pdf -> pages]' report.pdf"
+        ],
+        "absent": [
+          "expected target_group",
+          "is not a machine that can run"
+        ]
+      }
+    }
+  }
+}

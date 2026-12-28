@@ -6,11 +6,13 @@
 //! it names), one record per line: what cartridges' builds read to snapshot
 //! the caps they implement (`--no-cache` reads the fabric afresh).
 
+use super::cartridge::Copy;
 use super::ctx::Ctx;
 use super::error::{CliError, CliResult, Exit};
 use super::names;
 use super::term::emit_record;
 use super::formal as f;
+use capdag::cartridge_discovery::CartridgeSource;
 use capdag::orchestrator::cli_cap::{render_cap_interface, InterfaceNames};
 use capdag::Cap;
 use super::term::{out, outln};
@@ -57,9 +59,15 @@ pub async fn info(ctx: &Ctx, args: Args) -> CliResult<Exit> {
     let verdict = ctx.decide(f::Command::Info { all_known, no_cache: args.no_cache, cues: f::list(cues) }, false);
     if let f::CliVerdict::Refused { r: r @ f::CliRefusal::NoSuchName { cues } } = &verdict {
         let name = unknown.expect("a name nothing has was found above");
-        return Err(super::say::with_exit(unknown_name(ctx, &name, &near, &cues.0, &f::says(r)), &verdict));
+        let meant = if near.is_empty() && cues.0.is_empty() {
+            let (caps, _) = super::search::capabilities_meant(ctx, &registry, &name).await?;
+            caps.iter().map(|cap| super::names::cap(&registry, cap)).collect::<CliResult<Vec<_>>>()?
+        } else {
+            Vec::new()
+        };
+        return Err(super::say::with_exit(unknown_name(ctx, &name, &near, &meant, &cues.0, &f::says(r)), &verdict));
     }
-    if let Some(error) = super::ends(&verdict) {
+    if let Some(error) = super::ends(ctx, &verdict) {
         return Err(error);
     }
     for (index, found) in named.iter().enumerate() {
@@ -91,8 +99,8 @@ fn name_clues(registry: &capdag::FabricRegistry, token: &str) -> CliResult<(Vec<
 }
 
 /// No capability or media type has this name: said with what it may be
-/// instead, each with the line that does what was meant.
-fn unknown_name(ctx: &Ctx, token: &str, near: &[String], cues: &[f::InfoCue], says: &str) -> CliError {
+/// instead, and with the capabilities that do what it says (`meant`), each with the line that does what was meant.
+fn unknown_name(ctx: &Ctx, token: &str, near: &[String], meant: &[String], cues: &[f::InfoCue], says: &str) -> CliError {
     let mut error = CliError::usage(format!("'{token}': {says}"));
     let typed = super::Retyped::of(&ctx.argv);
     let mut fixes: Vec<String> = Vec::new();
@@ -109,8 +117,11 @@ fn unknown_name(ctx: &Ctx, token: &str, near: &[String], cues: &[f::InfoCue], sa
             }
         }
     }
+    for name in meant {
+        fixes.push(format!("{name} does it: {}", typed.clone().replacing(token, name).line()));
+    }
     if fixes.is_empty() {
-        error.hint(super::every_capability(ctx))
+        error.context(super::propose()).hint(super::every_capability(ctx))
     } else {
         error.hint(fixes.join("; or "))
     }
@@ -148,10 +159,8 @@ async fn media_named(registry: &capdag::FabricRegistry, name: &str) -> CliResult
 /// Where a cap's cartridge is: bundled with capdag, installed, in the
 /// registry, or nowhere.
 enum Provider {
-    /// A bundled cartridge that declares it, as `<id> <version>`.
-    Bundled(String),
-    /// An installed cartridge that declares it, as `<id> <version>`.
-    Installed(String),
+    /// The cartridge on this machine a run takes it from.
+    Here(Copy),
     /// None bundled or installed, and the registry is not asked offline.
     NotLookedUpOffline,
     /// The registry's cartridge that declares it, the likeliest of them.
@@ -166,8 +175,16 @@ impl Provider {
     /// The sentence `info` says it in.
     fn sentence(&self) -> String {
         match self {
-            Provider::Bundled(cartridge) => format!("Provided by {cartridge}, bundled with capdag."),
-            Provider::Installed(cartridge) => format!("Provided by {cartridge}, installed."),
+            Provider::Here(copy) => {
+                let (id, version) = (&copy.id, &copy.version);
+                match copy.source {
+                    CartridgeSource::Dev => format!("Provided by {id} {version}, a dev cartridge."),
+                    CartridgeSource::Bundle => format!("Provided by {id} {version}, bundled with capdag."),
+                    CartridgeSource::Registry | CartridgeSource::OtherRegistry => {
+                        format!("Provided by {id} {version}, installed.")
+                    }
+                }
+            }
             Provider::NotLookedUpOffline => {
                 "Provided by a cartridge that is not installed; it is not looked up offline.".to_string()
             }
@@ -180,67 +197,93 @@ impl Provider {
     }
 }
 
-/// The cartridges a cap's provider is looked for among: the bundled and the
-/// installed, read once for every cap one `info` names, and the registry's,
+/// The cartridges a cap's provider is looked for among: every copy on this
+/// machine, read once for every cap one `info` names, and the registry's,
 /// opened the first time a cap neither declares is looked up.
 struct Cartridges {
-    bundled: Vec<capdag::orchestrator::executor::HostableCartridge>,
-    installed: Vec<capdag::cartridge_discovery::DiscoveredCartridge>,
+    copies: Vec<Copy>,
     store: tokio::sync::OnceCell<Result<Box<dyn super::host::CartridgeStore>, String>>,
 }
 
 impl Cartridges {
     async fn read(ctx: &Ctx) -> CliResult<Self> {
         Ok(Cartridges {
-            bundled: super::cartridge::bundled(ctx).await?,
-            installed: super::cartridge::installed(ctx).await?,
+            copies: super::cartridge::copies(ctx).await?,
             store: tokio::sync::OnceCell::new(),
         })
     }
 
-    /// The bundled cartridges that declare `urn` itself (`is_equivalent`, the
-    /// relation a run resolves a cap to a cartridge by), as `<id> <version>`.
+    /// The copies on this machine that declare `urn` itself (`is_equivalent`, the
+    /// relation a run resolves a cap to a cartridge by).
+    fn declaring(&self, urn: &capdag::CapUrn) -> Vec<&Copy> {
+        self.copies.iter().filter(|copy| copy.caps().any(|cap| cap.is_equivalent(urn))).collect()
+    }
+
+    /// The copy a run takes `urn` from, when one on this machine provides it.
+    fn serving(&self, urn: &capdag::CapUrn) -> Option<&Copy> {
+        super::cartridge::first_to_serve(self.declaring(urn))
+    }
+
+    /// The bundled cartridges that declare `urn` itself, as `<id> <version>`.
     fn bundled_declaring(&self, urn: &capdag::CapUrn) -> Vec<String> {
-        self.bundled
-            .iter()
-            .filter(|cartridge| cartridge.cap_groups.iter().any(|g| g.caps.iter().any(|c| c.urn.is_equivalent(urn))))
-            .map(|cartridge| {
-                let (id, version, _) =
-                    cartridge.identity.as_ref().expect("discovery gives every hostable bundled cartridge its identity");
-                format!("{id} {version}")
-            })
+        self.declaring(urn)
+            .into_iter()
+            .filter(|copy| matches!(copy.source, CartridgeSource::Bundle))
+            .map(|copy| format!("{} {}", copy.id, copy.version))
             .collect()
     }
 
     /// The installed cartridges that declare `urn` itself, as `<id> <version>`.
     fn installed_declaring(&self, urn: &capdag::CapUrn) -> Vec<String> {
-        self.installed
-            .iter()
-            .filter_map(|found| match found {
-                capdag::cartridge_discovery::DiscoveredCartridge::Directory { id, version, cap_groups, .. }
-                    if cap_groups.iter().any(|g| g.caps.iter().any(|c| c.urn.is_equivalent(urn))) =>
-                {
-                    Some(format!("{id} {version}"))
-                }
-                _ => None,
+        self.declaring(urn)
+            .into_iter()
+            .filter(|copy| !matches!(copy.source, CartridgeSource::Bundle))
+            .map(|copy| format!("{} {}", copy.id, copy.version))
+            .collect()
+    }
+
+    /// The copies that declare `urn` as `info` records them: where each is from,
+    /// and whether it is the one a run takes the cap from.
+    fn copies_recorded(&self, urn: &capdag::CapUrn) -> Vec<serde_json::Value> {
+        let serving = self.serving(urn);
+        self.declaring(urn)
+            .into_iter()
+            .map(|copy| {
+                serde_json::json!({
+                    "id": copy.id,
+                    "version": copy.version,
+                    "from": copy.from,
+                    "serves": serving.is_some_and(|serving| std::ptr::eq(serving, copy)),
+                })
             })
+            .collect()
+    }
+
+    /// What is said of the other copies of the cartridge that serves `urn`, and
+    /// of the copies no run of this capdag uses: a sentence each.
+    fn others_said(&self, ctx: &Ctx, urn: &capdag::CapUrn) -> Vec<String> {
+        let serving = self.serving(urn);
+        self.declaring(urn)
+            .into_iter()
+            .filter(|copy| match serving {
+                Some(serving) => !std::ptr::eq(serving, *copy) && serving.id == copy.id,
+                None => true,
+            })
+            .map(|copy| super::cartridge::unused_said(ctx, copy, serving, "it"))
             .collect()
     }
 
     /// Where the cartridge that declares `urn` is.
     async fn provider(&self, ctx: &Ctx, urn: &capdag::CapUrn) -> Provider {
-        if let Some(cartridge) = self.bundled_declaring(urn).into_iter().next() {
-            return Provider::Bundled(cartridge);
-        }
-        if let Some(cartridge) = self.installed_declaring(urn).into_iter().next() {
-            return Provider::Installed(cartridge);
+        if let Some(copy) = self.serving(urn) {
+            return Provider::Here(copy.clone());
         }
         if ctx.offline {
             return Provider::NotLookedUpOffline;
         }
         let store = self
             .store
-            .get_or_init(|| async { super::cartridge::manager(ctx).await.map_err(|e| e.problem) })
+            .get_or_init(|| async { super::cartridge::manager(ctx).await.map_err(|e| e.problem().to_string()) })
             .await;
         match store {
             Ok(store) => match store.providers_of(&urn.to_string()).await.into_iter().next() {
@@ -274,21 +317,24 @@ async fn show_cap(ctx: &Ctx, registry: &capdag::FabricRegistry, cap: &Cap) -> Cl
         // The definition is written as the fabric publishes it, its fields in
         // their declared order: cartridges' builds embed it as it is.
         let definition = serde_json::to_string(cap)
-            .map_err(|e| CliError::failed(format!("{alias} could not be written as JSON")).context(e.to_string()))?;
+            .map_err(|e| CliError::failed(format!("{alias} could not be written as JSON")).context(e.to_string()).ours())?;
         // What the cap is held with: the definition of each shape of every
         // media URN it names, as the registry holds them at the manifest's
         // versions. A cartridge embeds them beside the cap.
         let held_with = registry
             .media_defs_held_with(cap)
-            .map_err(|e| CliError::failed(format!("the media definitions {alias} is held with are not at hand")).context(e.to_string()))?;
+            .map_err(|e| CliError::failed(format!("the media definitions {alias} is held with are not at hand"))
+                .context(e.to_string())
+                .hint("connect, then run `capdag cache refresh`"))?;
         let media = serde_json::to_string(&held_with)
-            .map_err(|e| CliError::failed(format!("{alias}'s media definitions could not be written as JSON")).context(e.to_string()))?;
+            .map_err(|e| CliError::failed(format!("{alias}'s media definitions could not be written as JSON")).context(e.to_string()).ours())?;
         let mut head = serde_json::json!({
             "type": "cap",
             "alias": alias,
             "urn": cap.urn.to_string(),
             "bundled": cartridges.bundled_declaring(&cap.urn),
             "installed": cartridges.installed_declaring(&cap.urn),
+            "copies": cartridges.copies_recorded(&cap.urn),
         });
         if let Some(specialized_by) = &specialized_by {
             head["specialized_by"] = specialized_by
@@ -312,7 +358,7 @@ async fn show_cap(ctx: &Ctx, registry: &capdag::FabricRegistry, cap: &Cap) -> Cl
     let media = |urn: &str| unnamed.name(names::media_urn(registry, urn), urn);
     let interface = InterfaceNames { cap: alias.clone(), media: &media, urns: ctx.term.verbosity >= 1 };
     let text = render_cap_interface(cap, &interface)
-        .map_err(|e| CliError::failed(format!("{alias} could not be shown")).context(e))?;
+        .map_err(|e| CliError::failed(format!("{alias} could not be shown")).context(e).ours())?;
     unnamed.check()?;
     out!("{text}");
     if let Some(description) = cap.cap_description.as_deref().filter(|d| !d.trim().is_empty()) {
@@ -320,18 +366,23 @@ async fn show_cap(ctx: &Ctx, registry: &capdag::FabricRegistry, cap: &Cap) -> Cl
     }
     let default_model = cap
         .default_model_spec()
-        .map_err(|e| CliError::failed(format!("{alias} could not be shown")).context(e.to_string()))?;
+        .map_err(|e| CliError::failed(format!("{alias} could not be shown")).context(e.to_string()).ours())?;
     if let Some(model) = default_model {
         let option = cap
             .model_spec_arg()
-            .map_err(|e| CliError::failed(format!("{alias} could not be shown")).context(e.to_string()))?
+            .map_err(|e| CliError::failed(format!("{alias} could not be shown")).context(e.to_string()).ours())?
             .map(|arg| arg.name.clone())
             .unwrap_or_default();
         outln!("\nRuns a model: {model} by default; another is written in the machine as {option}=\"<spec>\"");
     }
     outln!();
     match &specialized_by {
-        None => outln!("{}", cartridges.provider(ctx, &cap.urn).await.sentence()),
+        None => {
+            outln!("{}", cartridges.provider(ctx, &cap.urn).await.sentence());
+            for said in cartridges.others_said(ctx, &cap.urn) {
+                outln!("{said}");
+            }
+        }
         // An abstract cap is never a cartridge's: each call of a step that
         // names it runs the concrete cap that specializes it for what the
         // step is sent, from that cap's cartridge.
@@ -350,7 +401,7 @@ async fn show_cap(ctx: &Ctx, registry: &capdag::FabricRegistry, cap: &Cap) -> Cl
         }
     }
     let machine = names::one_step_machine(registry, cap)
-        .map_err(|e| CliError::failed(format!("the machine of {alias}'s one step could not be written")).context(e))?;
+        .map_err(|e| CliError::failed(format!("the machine of {alias}'s one step could not be written")).context(e).ours())?;
     let input = if machine.starts_with("[()") { "" } else { " <input>" };
     outln!("\nRun it as a machine of one step:\n  capdag run {}{input} -o <dir>", super::shell_word(&machine));
     Ok(())
@@ -361,7 +412,7 @@ async fn show_media(ctx: &Ctx, registry: &capdag::FabricRegistry, media: &capdag
     let def = registry
         .get_media_def(&media.to_string())
         .await
-        .map_err(|e| CliError::failed(format!("the media type {alias} could not be read")).context(e.to_string()))?;
+        .map_err(|e| super::ctx::registry_failure(e).with_context(format!("the media type {alias} could not be read")))?;
     let caps = ctx.fabric_caps(registry).await?;
     let takes: Vec<String> = caps
         .iter()

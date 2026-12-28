@@ -4,3 +4,4 @@ exit: 1
 --- stderr ---
 error: the fabric cache of https://fabric.golden.invalid could not be cleared
   Charter: cannot reach https://fabric.golden.invalid/charter.json: error sending request for url (https://fabric.golden.invalid/charter.json?cb=<time>)
+hint: check the connection, then run the command again

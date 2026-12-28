@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use capdag_tuikit::cli::host::{CartridgeStore, Host, HostError, Removal, RunHost, RunSetup, Update};
+use capdag_tuikit::cli::host::{CartridgeStore, Host, HostError, RunHost, RunSetup, Update};
 use capdag::bifaci::cartridge_repo::CartridgeChannel;
 use capdag::bifaci::live_feed::{StopInputsError, StopInputsOutcome};
 use capdag::cartridge_discovery::{discover_cartridges, DiscoveredCartridge, DiscoveryIdentity};
@@ -124,7 +124,7 @@ pub fn bind_cartridge_caches() -> Result<(), HostError> {
         std::fs::create_dir_all(&dir).map_err(|e| HostError::File {
             path: dir.clone(),
             done: "made",
-            detail: e.to_string(),
+            error: e,
         })?;
         std::env::set_var(variable, &dir);
     }
@@ -166,6 +166,17 @@ fn cartridge_dirs(root: &Path, id: &str) -> Result<Vec<PathBuf>, HostError> {
     Ok(found)
 }
 
+/// The name of the folder `up` levels above `dir`: the registry folder, or
+/// `dev`, of a directory under a cartridge root.
+fn folder_at(dir: &Path, up: usize) -> String {
+    dir.ancestors()
+        .nth(up)
+        .and_then(Path::file_name)
+        .unwrap_or_else(|| panic!("{} is not in a cartridge folder", dir.display()))
+        .to_string_lossy()
+        .into_owned()
+}
+
 fn subdirs(dir: &Path) -> Result<Vec<PathBuf>, HostError> {
     if !dir.is_dir() {
         return Ok(Vec::new());
@@ -173,7 +184,7 @@ fn subdirs(dir: &Path) -> Result<Vec<PathBuf>, HostError> {
     let entries = std::fs::read_dir(dir).map_err(|e| HostError::File {
         path: dir.to_path_buf(),
         done: "read",
-        detail: e.to_string(),
+        error: e,
     })?;
     Ok(entries.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_dir()).collect())
 }
@@ -339,23 +350,29 @@ impl Host for EngineHost {
         Ok(Box::new(EngineStore { manager }))
     }
 
-    fn remove_cartridge(&self, id: &str) -> Result<Removal, HostError> {
-        // `{slug}/v{n}/{channel}/{name}/`: every version of the cartridge, in
-        // every registry and the dev slot.
-        let removed = cartridge_dirs(&self.user_cartridge_dir()?, id)?;
+    fn cartridge_folder(&self, version_dir: &Path) -> String {
+        // `{slug}/v{n}/{channel}/{name}/{version}`.
+        folder_at(version_dir, 4)
+    }
+
+    fn folders_of(&self, id: &str) -> Result<Vec<String>, HostError> {
+        // `{slug}/v{n}/{channel}/{name}`.
+        let dirs = cartridge_dirs(&self.user_cartridge_dir()?, id)?;
+        let folders: std::collections::BTreeSet<String> = dirs.iter().map(|dir| folder_at(dir, 3)).collect();
+        Ok(folders.into_iter().collect())
+    }
+
+    fn remove_cartridge(&self, id: &str, folders: &[String]) -> Result<Vec<PathBuf>, HostError> {
+        let mut removed = cartridge_dirs(&self.user_cartridge_dir()?, id)?;
+        removed.retain(|dir| folders.contains(&folder_at(dir, 3)));
         for dir in &removed {
             std::fs::remove_dir_all(dir).map_err(|e| HostError::File {
                 path: dir.clone(),
                 done: "removed",
-                detail: e.to_string(),
+                error: e,
             })?;
         }
-        // Whether it is bundled is asked only of a name nothing was removed of.
-        let bundled = match bundled_cartridges_dir() {
-            Some(bundle) if removed.is_empty() => !cartridge_dirs(&bundle, id)?.is_empty(),
-            _ => false,
-        };
-        Ok(Removal { removed, bundled })
+        Ok(removed)
     }
 
     fn find_dev_cap(&self, alias: &str) -> Result<Option<(Cap, PathBuf)>, HostError> {
@@ -363,15 +380,15 @@ impl Host for EngineHost {
     }
 
     fn dev_project_entry(&self, project: &Path) -> Result<PathBuf, HostError> {
-        capdag::dev::project_entry(project).map_err(HostError::engine)
+        capdag::dev::project_entry(project).map_err(HostError::Dev)
     }
 
     fn dev_project_interpreter(&self, project: &Path, entry: &Path) -> Result<Option<PathBuf>, HostError> {
-        capdag::dev::project_interpreter(project, entry).map_err(HostError::engine)
+        capdag::dev::project_interpreter(project, entry).map_err(HostError::Dev)
     }
 
     fn dev_entry_manifest(&self, entry: &Path, interpreter: Option<&Path>) -> Result<CapManifest, HostError> {
-        capdag::dev::read_entry_manifest(entry, interpreter).map_err(HostError::engine)
+        capdag::dev::read_entry_manifest(entry, interpreter).map_err(HostError::Dev)
     }
 
     fn install_dev_cartridge(&self, project: &Path, manifest: &CapManifest) -> Result<PathBuf, HostError> {
@@ -384,7 +401,7 @@ impl Host for EngineHost {
     }
 
     async fn self_update(&self, current: &str) -> Result<Update, HostError> {
-        let updated = capdag::self_update::update(current).await.map_err(HostError::engine)?;
+        let updated = capdag::self_update::update(current).await.map_err(HostError::Update)?;
         Ok(Update { from: updated.from, to: updated.to })
     }
 
@@ -435,6 +452,26 @@ impl CartridgeStore for EngineStore {
             .collect()
     }
 
+    fn downloads(&self) -> Arc<capdag::orchestrator::executor::Downloads> {
+        self.manager.downloads().clone()
+    }
+
+    async fn download_of(&self, id: &str) -> Result<u64, String> {
+        let Some(cartridge) = self.manager.registry_cartridge(id).await else {
+            return Err(format!("the cartridge registry lists no {id}"));
+        };
+        let resolved = cartridge.resolve_for_host(
+            &capdag::bifaci::cartridge_repo::host_platform(),
+            capdag::FABRIC_MANIFEST_VERSION,
+            capdag::InstallFrom::Binary,
+        );
+        match resolved.resolved_build {
+            Some(build) => Ok(build.binary.as_ref().map_or(0, |binary| binary.size)
+                + build.libraries.iter().map(|library| library.size).sum::<u64>()),
+            None => Err(resolved.reason.unwrap_or_else(|| format!("{id} has no build for this machine"))),
+        }
+    }
+
     async fn install(&self, id: &str) -> Result<PathBuf, ExecutionError> {
         self.manager.get_cartridge_path(id).await
     }
@@ -447,6 +484,10 @@ struct EngineRuns {
 
 #[async_trait]
 impl RunHost for EngineRuns {
+    fn downloads(&self) -> Arc<capdag::orchestrator::executor::Downloads> {
+        self.runtime.downloads().clone()
+    }
+
     fn spawn(
         &self,
         observer: &RunObserver,

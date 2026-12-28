@@ -1,0 +1,22 @@
+{
+  "title": "Remove every copy of a cartridge",
+  "world": "copies",
+  "args": [
+    "cartridge",
+    "remove",
+    "pdfcartridge",
+    "--all"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "shown": [
+          "dev/pdfcartridge",
+          "cartridges.capdag.com/pdfcartridge",
+          "cartridges-staging.capdag.com/pdfcartridge"
+        ]
+      }
+    }
+  }
+}

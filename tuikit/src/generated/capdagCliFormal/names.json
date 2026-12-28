@@ -108,9 +108,21 @@
     "renamed": false
   },
   {
+    "lean_name": "CapdagCli.ProgressFlag",
+    "kind": "type",
+    "rust_path": "ProgressFlag",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.Refusal",
     "kind": "type",
     "rust_path": "Refusal",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.RowPhase",
+    "kind": "type",
+    "rust_path": "RowPhase",
     "renamed": false
   },
   {
@@ -126,9 +138,21 @@
     "renamed": false
   },
   {
+    "lean_name": "CapdagCli.RunView",
+    "kind": "type",
+    "rust_path": "RunView",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.Settled",
     "kind": "type",
     "rust_path": "Settled",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Shown",
+    "kind": "type",
+    "rust_path": "Shown",
     "renamed": false
   },
   {
@@ -141,6 +165,12 @@
     "lean_name": "CapdagCli.Stage",
     "kind": "type",
     "rust_path": "Stage",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.StdoutGoes",
+    "kind": "type",
+    "rust_path": "StdoutGoes",
     "renamed": false
   },
   {
@@ -165,6 +195,24 @@
     "lean_name": "CapdagCli.Verdict",
     "kind": "type",
     "rust_path": "Verdict",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Way",
+    "kind": "type",
+    "rust_path": "Way",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Ways",
+    "kind": "type",
+    "rust_path": "Ways",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Where",
+    "kind": "type",
+    "rust_path": "Where",
     "renamed": false
   },
   {
@@ -246,6 +294,12 @@
     "renamed": false
   },
   {
+    "lean_name": "CapdagCli.arrange",
+    "kind": "function",
+    "rust_path": "arrange",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.cli",
     "kind": "function",
     "rust_path": "cli",
@@ -273,6 +327,18 @@
     "lean_name": "CapdagCli.firstStop",
     "kind": "function",
     "rust_path": "first_stop",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.focus",
+    "kind": "function",
+    "rust_path": "focus",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.formRows",
+    "kind": "function",
+    "rust_path": "form_rows",
     "renamed": true
   },
   {
@@ -324,6 +390,12 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.ranked",
+    "kind": "function",
+    "rust_path": "ranked",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.reachableFor",
     "kind": "function",
     "rust_path": "reachable_for",
@@ -360,10 +432,28 @@
     "renamed": false
   },
   {
+    "lean_name": "CapdagCli.runView",
+    "kind": "function",
+    "rust_path": "run_view",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.search",
+    "kind": "function",
+    "rust_path": "search",
+    "renamed": false
+  },
+  {
     "lean_name": "CapdagCli.settle",
     "kind": "function",
     "rust_path": "settle",
     "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.sharedEnd",
+    "kind": "function",
+    "rust_path": "shared_end",
+    "renamed": true
   },
   {
     "lean_name": "CapdagCli.shortFlags",
@@ -372,10 +462,28 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.shownRows",
+    "kind": "function",
+    "rust_path": "shown_rows",
+    "renamed": true
+  },
+  {
     "lean_name": "CapdagCli.stdinCandidates",
     "kind": "function",
     "rust_path": "stdin_candidates",
     "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.strongest",
+    "kind": "function",
+    "rust_path": "strongest",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.worded",
+    "kind": "function",
+    "rust_path": "worded",
+    "renamed": false
   },
   {
     "lean_name": "CapdagCli.Answer.pick",
@@ -592,6 +700,12 @@
     "kind": "field",
     "rust_path": "CliRefusal::NotInstalled.near",
     "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.CliRefusal.notInstalledFrom",
+    "kind": "constructor",
+    "rust_path": "CliRefusal::NotInstalledFrom",
+    "renamed": true
   },
   {
     "lean_name": "CapdagCli.CliRefusal.notAModelSpec",
@@ -957,6 +1071,12 @@
     "lean_name": "CapdagCli.Command.cartridgeRemove.near",
     "kind": "field",
     "rust_path": "Command::CartridgeRemove.near",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Command.cartridgeRemove.copies",
+    "kind": "field",
+    "rust_path": "Command::CartridgeRemove.copies",
     "renamed": false
   },
   {
@@ -1428,6 +1548,30 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.ProgressFlag.auto",
+    "kind": "constructor",
+    "rust_path": "ProgressFlag::Auto",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.ProgressFlag.live",
+    "kind": "constructor",
+    "rust_path": "ProgressFlag::Live",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.ProgressFlag.plain",
+    "kind": "constructor",
+    "rust_path": "ProgressFlag::Plain",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.ProgressFlag.none",
+    "kind": "constructor",
+    "rust_path": "ProgressFlag::None",
+    "renamed": true
+  },
+  {
     "lean_name": "CapdagCli.Refusal.nothingToRun",
     "kind": "constructor",
     "rust_path": "Refusal::NothingToRun",
@@ -1698,6 +1842,24 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.RowPhase.waiting",
+    "kind": "constructor",
+    "rust_path": "RowPhase::Waiting",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.RowPhase.working",
+    "kind": "constructor",
+    "rust_path": "RowPhase::Working",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.RowPhase.ended",
+    "kind": "constructor",
+    "rust_path": "RowPhase::Ended",
+    "renamed": true
+  },
+  {
     "lean_name": "CapdagCli.RunLine.mk",
     "kind": "constructor",
     "rust_path": "RunLine",
@@ -1770,6 +1932,48 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.RunView.block",
+    "kind": "constructor",
+    "rust_path": "RunView::Block",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.RunView.lines",
+    "kind": "constructor",
+    "rust_path": "RunView::Lines",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.RunView.summary",
+    "kind": "constructor",
+    "rust_path": "RunView::Summary",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.RunView.records",
+    "kind": "constructor",
+    "rust_path": "RunView::Records",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.RunView.needsTerminal",
+    "kind": "constructor",
+    "rust_path": "RunView::NeedsTerminal",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.RunView.needsCursor",
+    "kind": "constructor",
+    "rust_path": "RunView::NeedsCursor",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.RunView.needsStdout",
+    "kind": "constructor",
+    "rust_path": "RunView::NeedsStdout",
+    "renamed": true
+  },
+  {
     "lean_name": "CapdagCli.Settled.given",
     "kind": "constructor",
     "rust_path": "Settled::Given",
@@ -1804,6 +2008,36 @@
     "kind": "constructor",
     "rust_path": "Settled::Nothing",
     "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Shown.mk",
+    "kind": "constructor",
+    "rust_path": "Shown",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Shown.first",
+    "kind": "field",
+    "rust_path": "Shown.first",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Shown.count",
+    "kind": "field",
+    "rust_path": "Shown.count",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Shown.before",
+    "kind": "field",
+    "rust_path": "Shown.before",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Shown.after",
+    "kind": "field",
+    "rust_path": "Shown.after",
+    "renamed": false
   },
   {
     "lean_name": "CapdagCli.Spelling.bracket",
@@ -1914,6 +2148,12 @@
     "renamed": true
   },
   {
+    "lean_name": "CapdagCli.Stage.copy",
+    "kind": "constructor",
+    "rust_path": "Stage::Copy",
+    "renamed": true
+  },
+  {
     "lean_name": "CapdagCli.Stage.live",
     "kind": "constructor",
     "rust_path": "Stage::Live",
@@ -1924,6 +2164,24 @@
     "kind": "field",
     "rust_path": "Stage::Live.r",
     "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.StdoutGoes.terminal",
+    "kind": "constructor",
+    "rust_path": "StdoutGoes::Terminal",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.StdoutGoes.program",
+    "kind": "constructor",
+    "rust_path": "StdoutGoes::Program",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.StdoutGoes.file",
+    "kind": "constructor",
+    "rust_path": "StdoutGoes::File",
+    "renamed": true
   },
   {
     "lean_name": "CapdagCli.Terminal.mk",
@@ -2127,6 +2385,108 @@
     "lean_name": "CapdagCli.Verdict.opens",
     "kind": "constructor",
     "rust_path": "Verdict::Opens",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Way.mk",
+    "kind": "constructor",
+    "rust_path": "Way",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Way.steps",
+    "kind": "field",
+    "rust_path": "Way.steps",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Way.kinds",
+    "kind": "field",
+    "rust_path": "Way.kinds",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Way.hosted",
+    "kind": "field",
+    "rust_path": "Way.hosted",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Way.closest",
+    "kind": "field",
+    "rust_path": "Way.closest",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Way.merges",
+    "kind": "field",
+    "rust_path": "Way.merges",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Way.joins",
+    "kind": "field",
+    "rust_path": "Way.joins",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Way.whole",
+    "kind": "field",
+    "rust_path": "Way.whole",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Way.keeps",
+    "kind": "field",
+    "rust_path": "Way.keeps",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Ways.mk",
+    "kind": "constructor",
+    "rust_path": "Ways",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Ways.first",
+    "kind": "field",
+    "rust_path": "Ways.first",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Ways.more",
+    "kind": "field",
+    "rust_path": "Ways.more",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Ways.leftOut",
+    "kind": "field",
+    "rust_path": "Ways.left_out",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Where.name",
+    "kind": "constructor",
+    "rust_path": "Where::Name",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Where.title",
+    "kind": "constructor",
+    "rust_path": "Where::Title",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Where.description",
+    "kind": "constructor",
+    "rust_path": "Where::Description",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Where.nowhere",
+    "kind": "constructor",
+    "rust_path": "Where::Nowhere",
     "renamed": true
   },
   {

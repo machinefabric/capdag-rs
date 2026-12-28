@@ -14,8 +14,8 @@ use std::sync::Arc;
 
 use crate::cap::registry::FabricRegistry;
 use crate::machine::{
-    parse_machine_with_sources_async, Machine, MachineSource, NoMachineSource, NodeId,
-    StrandNodeNames,
+    parse_machine_with_sources_async, Machine, MachineAbstractionError, MachineSource, NoMachineSource,
+    NodeId, NotationFormat, StrandNodeNames,
 };
 use crate::planner::{
     AnchorInput, ExecutionNodeType, InputCardinality, MachinePlan, MachinePlanBuilder,
@@ -404,6 +404,9 @@ impl RunInputs {
 pub struct ResolvedNotation {
     machine: Machine,
     names: Vec<StrandNodeNames>,
+    /// Whether the names are those a text gave, not those canonical notation
+    /// gives.
+    written: bool,
     registry: Arc<FabricRegistry>,
 }
 
@@ -438,6 +441,7 @@ impl ResolvedNotation {
         Ok(Self {
             machine,
             names,
+            written: true,
             registry,
         })
     }
@@ -460,6 +464,7 @@ impl ResolvedNotation {
         Ok(Self {
             machine,
             names,
+            written: false,
             registry,
         })
     }
@@ -467,6 +472,18 @@ impl ResolvedNotation {
     /// The resolved machine: every included machine inlined.
     pub fn machine(&self) -> &Machine {
         &self.machine
+    }
+
+    /// The machine written in alias form: each step by its capability's short
+    /// name, and each value by the name the notation gave it. A machine made
+    /// from the planner's path was given none, and its values are named by
+    /// their types.
+    pub fn notation(&self, format: NotationFormat) -> Result<String, MachineAbstractionError> {
+        if self.written {
+            self.machine.to_machine_notation_named(&self.registry, &self.names, format)
+        } else {
+            self.machine.to_machine_notation_aliased(&self.registry, format)
+        }
     }
 
     /// How the machine is drawn: its render payload, each node carrying the
@@ -1070,7 +1087,7 @@ pub(crate) mod tests {
         let notation = format!("{}[doc -> summarize -> s]", header("summarize", SUMMARIZE));
         match build_plans_from_notation(&notation, reg).await {
             Err(ParseOrchestrationError::MachineSyntaxParseFailed(message)) => {
-                assert!(message.contains("in header"), "{message}");
+                assert!(message.contains("the cap: URN given the name"), "{message}");
                 assert!(message.contains("summarize"), "{message}");
             }
             other => panic!("expected a parse failure at the header, got {other:?}"),

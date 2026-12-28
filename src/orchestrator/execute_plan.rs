@@ -143,7 +143,9 @@ pub enum StepOutcome {
     /// It completed after failing: each failed attempt, in order.
     Completed { failed_attempts: Vec<StepFailure> },
     /// It did not run: a required arg of it was wired to an absent value.
-    /// `absent` names the nodes that were. Every output of it is absent.
+    /// `absent` names the nodes that were; it is empty when the run was
+    /// stopped while the step's cartridge was being downloaded. Every output
+    /// of it is absent.
     Skipped { absent: Vec<String> },
     /// It failed for good and its policy tolerates that: every output of it
     /// is absent and the run went on. `failure` is the last attempt's;
@@ -347,11 +349,56 @@ pub type BodyOutcomeFn = Arc<dyn Fn(&[BodyOutcome]) -> Result<(), ExecutionError
 pub type ForEachItemsFn =
     Arc<dyn Fn(&str, &[ForEachItemSnapshot]) -> Result<(), ExecutionError> + Send + Sync>;
 
+/// How a step inside a map ended one run of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BodyStepEnd {
+    /// It ran, and gave what it gives.
+    Completed,
+    /// It did not run: a required input of it was absent.
+    Skipped,
+    /// It failed, tolerated or not.
+    Failed,
+    /// The run was stopped before it could finish: what it would have given
+    /// is absent.
+    Stopped,
+}
+
+/// What a map says of itself while it runs, beside its items and their
+/// outcomes: how many it will run, and how far each step of its body is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MapReport {
+    /// It opened: it runs its body once for each of `total` items, or, when
+    /// `total` is none, for as many as its source turns out to give (a live
+    /// feed). Said before its first item.
+    Opened { foreach_token_id: StepToken, enclosing: Vec<MapRun>, total: Option<usize> },
+    /// A step of its body started, for the item `body` names.
+    StepStarted { step_token_id: StepToken, body: ForEachBodyCoordinate },
+    /// A step of its body ended for that item, once for each item it is
+    /// reached for. Not said of a step cancelled because something else ended
+    /// the run.
+    StepEnded { step_token_id: StepToken, body: ForEachBodyCoordinate, end: BodyStepEnd },
+}
+
+/// Delivers what a map says of itself, in the order it happens.
+pub type MapReportFn = Arc<dyn Fn(&MapReport) + Send + Sync>;
+
 /// Delivers each step's report the moment its outcome is known.
 pub type StepReportFn = Arc<dyn Fn(&StepReport) + Send + Sync>;
 
-/// What a host is told while a plan runs. Every one is optional.
-#[derive(Clone, Default)]
+/// Whether a host hears what a map says of itself. A host states which: one
+/// that shows a run and does not hear it shows a map's steps as one, and no
+/// total.
+#[derive(Clone)]
+pub enum MapReports {
+    /// The host shows nothing of a map's steps.
+    Unheard,
+    To(MapReportFn),
+}
+
+/// What a host is told while a plan runs. Every one but `map_report` is
+/// optional; that one has no default, so each host says what it does with it
+/// ([`RunCallbacks::hearing_maps`]).
+#[derive(Clone)]
 pub struct RunCallbacks {
     /// The run's overall progress, `0.0..=1.0`: the sum of what every step has
     /// contributed (15.2 §Progress subdivision). Never goes down.
@@ -366,6 +413,25 @@ pub struct RunCallbacks {
     pub body_outcome: Option<BodyOutcomeFn>,
     pub foreach_items: Option<ForEachItemsFn>,
     pub step_report: Option<StepReportFn>,
+    /// How many items each map runs, and how far each step of its body is.
+    pub map_report: MapReports,
+}
+
+impl RunCallbacks {
+    /// Callbacks that hear of maps as `map_report` says, and nothing else:
+    /// what a host that hears more starts from.
+    pub fn hearing_maps(map_report: MapReports) -> Self {
+        RunCallbacks {
+            progress: None,
+            step_progress: None,
+            log: None,
+            note: None,
+            body_outcome: None,
+            foreach_items: None,
+            step_report: None,
+            map_report,
+        }
+    }
 }
 
 /// Output of running one resolved segment through an [`EngineRuntime`]: every
@@ -1401,6 +1467,23 @@ struct BodyCtx {
     coordinate: ForEachBodyCoordinate,
     /// The outermost map's stall tracker: any frame of any run touches it.
     stall_tracker: Arc<PipelineProgressTracker>,
+    /// What a stop of the run kept this run of the body from finishing: the
+    /// first step it did, when it did one.
+    cut: Arc<Mutex<Option<CutShort>>>,
+}
+
+impl BodyCtx {
+    fn cut_short(&self, cut: CutShort) {
+        self.cut.lock().expect("what a stop cut short").get_or_insert(cut);
+    }
+}
+
+/// A step a stop of the run kept from finishing, and what it said of it. The
+/// run of the body it is in has not succeeded, whatever else of it finished.
+#[derive(Debug, Clone)]
+struct CutShort {
+    step: StepToken,
+    reason: String,
 }
 
 /// Everything a run shares.
@@ -1744,6 +1827,22 @@ impl Run {
             callback(&report);
         }
         self.reports.lock().expect("step reports").push(report);
+    }
+
+    /// Say what a map says of itself.
+    fn map_report(&self, report: MapReport) {
+        if let MapReports::To(callback) = &self.callbacks.map_report {
+            callback(&report);
+        }
+    }
+
+    /// Say that `steps` ended the run of a map's body they are in, `body`; a
+    /// step outside every map says nothing of this.
+    fn body_steps_ended(&self, steps: &[ResolvedStep], body: Option<&ForEachBodyCoordinate>, end: BodyStepEnd) {
+        let Some(body) = body else { return };
+        for step in steps {
+            self.map_report(MapReport::StepEnded { step_token_id: step.token_id.clone(), body: body.clone(), end });
+        }
     }
 
     /// Say what the run itself observes, once, in its own form (13.4).
@@ -2183,6 +2282,7 @@ impl Run {
                 body: coordinate.clone(),
                 outcome: StepOutcome::Skipped { absent },
             });
+            self.body_steps_ended(std::slice::from_ref(step), coordinate.as_ref(), BodyStepEnd::Skipped);
             for node in step.produced_nodes() {
                 seen.insert(node.clone(), Held::Absent);
             }
@@ -2236,10 +2336,24 @@ impl Run {
                         kept.push((node.clone(), path.clone(), label.clone()));
                         input.keep = Some(path);
                     }
+                    self.note(RunNote::LiveInput {
+                        step_token_id: head.token_id.clone(),
+                        input: node.clone(),
+                        reference_urn: feed.reference_urn().to_string(),
+                    });
                     (PlanInput::Feed(input), true, label.clone())
                 }
                 other => other.as_plan_input(node)?,
             };
+            // A reference of a cartridge's own family opens as the step that
+            // reads it is sent it: its cartridge opens it.
+            if let Some(reference_urn) = input.live_reference_urn() {
+                self.note(RunNote::LiveInput {
+                    step_token_id: head.token_id.clone(),
+                    input: node.clone(),
+                    reference_urn: reference_urn.to_string(),
+                });
+            }
             initial_inputs.insert(node.clone(), input);
             initial_is_sequence.insert(node.clone(), is_sequence);
             initial_labels.insert(node.clone(), label);
@@ -2302,6 +2416,20 @@ impl Run {
             self.callbacks.step_progress.as_ref()
         };
 
+        // Each step starts now, as its request is sent: it is running, at
+        // nothing of its share yet (15.2 §Progress subdivision), whether or
+        // not its cartridge ever reports progress of its own.
+        if let Some(step_progress) = step_progress {
+            for step in &steps {
+                step_progress(0.0, &step.cap_urn, step.token_id.as_str());
+            }
+        }
+        if let Some(body) = &coordinate {
+            for step in &steps {
+                self.map_report(MapReport::StepStarted { step_token_id: step.token_id.clone(), body: body.clone() });
+            }
+        }
+
         let policy = head.policy;
         let backoff = crate::net_retry::RetryPolicy::default();
         let mut failed_attempts: Vec<StepFailure> = Vec::new();
@@ -2329,6 +2457,47 @@ impl Run {
                 Err(error) => error,
             };
             let class = error.attribution_class();
+            // A stop drops what is still being downloaded and lets the rest of
+            // the run finish (15.2 §Runs stop). A step whose own cartridge was
+            // being downloaded did not run; one that had started, and called a
+            // cartridge that was, is ended by the stop. Neither fails the run:
+            // what they would have given is absent.
+            if class == AttributionClass::User
+                && !error.is_collateral()
+                && self.control.phase() == crate::orchestrator::run_control::RunPhase::Stopping
+            {
+                // The cartridges of a chain are there before any of it starts:
+                // where one was not, no step of the chain ran.
+                let at = error
+                    .step_token_id()
+                    .and_then(|token| steps.iter().position(|step| step.token_id == *token))
+                    .unwrap_or(0);
+                let (ended, outcome) = if error.is_not_fetched() {
+                    (&steps[..], StepOutcome::Skipped { absent: Vec::new() })
+                } else {
+                    (&steps[at..=at], StepOutcome::FailedTolerated { failure: StepFailure::of(&error), failed_attempts })
+                };
+                for step in ended {
+                    self.report(StepReport {
+                        step_token_id: step.token_id.clone(),
+                        cap_urn: step.cap_urn.clone(),
+                        body: coordinate.clone(),
+                        outcome: outcome.clone(),
+                    });
+                }
+                self.body_steps_ended(&steps, coordinate.as_ref(), BodyStepEnd::Stopped);
+                if let Some(body) = &body {
+                    body.cut_short(CutShort {
+                        step: error.step_token_id().unwrap_or(&head.token_id).clone(),
+                        reason: error.failure_reason(),
+                    });
+                }
+                return Ok(last
+                    .produced_nodes()
+                    .chain(keeps.iter())
+                    .map(|node| (node.clone(), Held::Absent))
+                    .collect());
+            }
             // Stopped because something else failed, or cancelled: neither is
             // this step's failure to attempt again or to tolerate.
             if error.is_collateral() || class == AttributionClass::User {
@@ -2368,6 +2537,7 @@ impl Run {
                         failed_attempts,
                     },
                 });
+                self.body_steps_ended(&steps, coordinate.as_ref(), BodyStepEnd::Failed);
                 // A feed it kept for others was cut short with it: not the
                 // feed's items, and so not there.
                 return Ok(head
@@ -2376,8 +2546,15 @@ impl Run {
                     .map(|node| (node.clone(), Held::Absent))
                     .collect());
             }
+            // The failure is of one step of the chain: those before it gave
+            // what they give, and those after it were never given anything.
+            let failed_at = error.step_token_id().and_then(|token| steps.iter().position(|step| step.token_id == *token));
+            let at = failed_at.unwrap_or(0);
+            self.body_steps_ended(&steps[..at], coordinate.as_ref(), BodyStepEnd::Completed);
+            self.body_steps_ended(&steps[at..=at], coordinate.as_ref(), BodyStepEnd::Failed);
             return Err(error);
         };
+        self.body_steps_ended(&steps, coordinate.as_ref(), BodyStepEnd::Completed);
         if !failed_attempts.is_empty() {
             self.report(StepReport {
                 step_token_id: head.token_id.clone(),
@@ -2583,6 +2760,11 @@ impl Run {
                     } else {
                         None
                     };
+                    self.note(RunNote::LiveInput {
+                        step_token_id: token_id.clone(),
+                        input: source.node.clone(),
+                        reference_urn: feed.reference_urn().to_string(),
+                    });
                     region_source_from_live(feed.reference_urn().to_string(), reader.feed, Some(reader.end), keep)
                 }
                 // A LIVE reference of a cartridge's own family feeding a map
@@ -2626,6 +2808,11 @@ impl Run {
                     // Register the tap so a run stop closes it (drain
                     // semantics, 15.2 §Runs Stop).
                     self.runtime.on_host_feed_open(&opened.handle);
+                    self.note(RunNote::LiveInput {
+                        step_token_id: token_id.clone(),
+                        input: source.node.clone(),
+                        reference_urn: reference_urn.clone(),
+                    });
                     let keep = if keeps.contains(&source.node) {
                         let path = std::env::temp_dir()
                             .join(format!("capdag-feed-spool-{}", uuid::Uuid::new_v4()));
@@ -2650,6 +2837,11 @@ impl Run {
         let mut zip = ZippedSources::new(token_id.clone(), source_nodes, item_sources)
             .map_err(&at_step)?;
         let known_total = zip.known_total();
+        self.map_report(MapReport::Opened {
+            foreach_token_id: token_id.clone(),
+            enclosing: enclosing.clone(),
+            total: known_total,
+        });
 
         // Per-run progress slots, grown as items are dispatched (a live
         // feed's total is unknown until it ends). The map's own progress is
@@ -2695,7 +2887,7 @@ impl Run {
         // values each time.
         let shared: Arc<Values> = Arc::new(inputs);
         let permits = Arc::new(tokio::sync::Semaphore::new(REGION_BODY_MAX_IN_FLIGHT));
-        let mut bodies: tokio::task::JoinSet<(usize, Result<Values, ExecutionError>, u64)> =
+        let mut bodies: tokio::task::JoinSet<(usize, Result<Values, ExecutionError>, u64, Option<CutShort>)> =
             tokio::task::JoinSet::new();
 
         let mut source_done = false;
@@ -2726,7 +2918,7 @@ impl Run {
                     completed += 1;
                     stall_tracker.touch();
                     stall_warning_logged = false;
-                    let (index, result, duration_ms) = match joined {
+                    let (index, result, duration_ms, cut) = match joined {
                         Ok(finished) => finished,
                         Err(join_error) => {
                             let error = at_step(ExecutionError::HostError(format!(
@@ -2802,12 +2994,25 @@ impl Run {
                                     }
                                 }
                             }
-                            if let Err(error) = record(outcome(true, None, Some(&kept))) {
+                            // A run the stop cut short gave what else of it
+                            // finished, and has not succeeded; nor has the
+                            // run of a map around it.
+                            let mut ended = outcome(cut.is_none(), None, Some(&kept));
+                            if let Some(cut) = &cut {
+                                ended.failed_token_id = Some(cut.step.clone());
+                                ended.error = Some(cut.reason.clone());
+                                if let Some(outer) = &outer {
+                                    outer.cut_short(cut.clone());
+                                }
+                            }
+                            if let Err(error) = record(ended) {
                                 cancel.raise(CollateralCause::of(&error));
                                 failure.get_or_insert(error);
                             }
                             run_values[index] = Some(kept);
-                            succeeded += 1;
+                            if cut.is_none() {
+                                succeeded += 1;
+                            }
                         }
                         Err(error) => {
                             let class = error.attribution_class();
@@ -2932,7 +3137,9 @@ impl Run {
                         shared: shared.clone(),
                         given: Arc::new(given),
                     };
+                    let cut: Arc<Mutex<Option<CutShort>>> = Arc::default();
                     let body = BodyCtx {
+                        cut: cut.clone(),
                         coordinate: ForEachBodyCoordinate {
                             foreach_token_id: token_id.clone(),
                             body_index: index,
@@ -2958,7 +3165,11 @@ impl Run {
                             }
                             tracker.touch();
                             let step = aggregate();
-                            if let Some(sink) = &step_sink {
+                            // The whole is the map's to say, once it has
+                            // ended: its items' steps can all have reached
+                            // theirs before the items are recorded as ended,
+                            // and before a live feed gives the next one.
+                            if let Some(sink) = step_sink.as_ref().filter(|_| step < 1.0) {
                                 sink(step, cap_urn, &token_id);
                             }
                             if let Some(part) = &part {
@@ -2978,7 +3189,8 @@ impl Run {
                         let result = run
                             .run_scope(body_scope, env, Some(body), run_progress, run_cancel)
                             .await;
-                        (index, result, started.elapsed().as_millis() as u64)
+                        let cut = cut.lock().expect("what a stop cut short").take();
+                        (index, result, started.elapsed().as_millis() as u64, cut)
                     });
                     dispatched += 1;
                 }
@@ -3018,6 +3230,10 @@ impl Run {
             return Err(at_step(ExecutionError::HostError(format!(
                 "every run of the map failed ({failed} of {dispatched})"
             ))));
+        }
+        // The map has ended, and the outcome of every item it ran is recorded.
+        if let Some(sink) = &step_sink {
+            sink(1.0, cap_urns.last().map_or("", String::as_str), &token_id);
         }
 
         // Collect: each exported node the sequence of it over the runs, in

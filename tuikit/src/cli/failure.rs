@@ -12,8 +12,10 @@
 use capdag::failure::AttributionClass;
 use capdag::{EngineCode, ModelCode};
 
-/// What is said of a failure: the problem, and the next step when there is
-/// one.
+use super::error::then_report;
+
+/// What is said of a failure: the problem, and the next step. Only a step the
+/// person cancelled has none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Said {
     pub problem: String,
@@ -62,8 +64,8 @@ fn info(step: Option<&str>) -> String {
 /// The next step for a failure that is ours.
 fn report(step: Option<&str>) -> String {
     match step {
-        Some(step) => format!("run it again with -v to see what {step}'s cartridge said; if it fails the same way, report it"),
-        None => "run it again with -v; if it fails the same way, report it".to_string(),
+        Some(step) => then_report(&format!("run it again with -v to see what {step}'s cartridge said")),
+        None => then_report("run it again with -v to see what each cartridge said"),
     }
 }
 
@@ -93,8 +95,7 @@ fn engine_said(code: EngineCode, class: AttributionClass, step: Option<&str>) ->
         ),
         EngineCode::CartridgeDied => said(
             format!("{cartridge} stopped while it ran"),
-            "run it again with -v to see what the cartridge said before it stopped; if it stops the same way, report it"
-                .to_string(),
+            then_report("run it again with -v to see what the cartridge said before it stopped"),
         ),
         EngineCode::OomKilled => said(
             format!("{cartridge} was stopped for using too much memory"),
@@ -102,7 +103,7 @@ fn engine_said(code: EngineCode, class: AttributionClass, step: Option<&str>) ->
         ),
         EngineCode::CartridgeUnhealthy => said(
             format!("{cartridge} stopped answering, and was stopped"),
-            "run it again; if it stops answering again, run it with -v and report it".to_string(),
+            then_report("run it again, with -v to see what the cartridge said"),
         ),
         EngineCode::CartridgeRetired => {
             said(format!("{cartridge} was restarted while it ran"), "run it again".to_string())
@@ -136,7 +137,7 @@ fn engine_said(code: EngineCode, class: AttributionClass, step: Option<&str>) ->
         EngineCode::InvalidRequest => said(format!("{who} was sent a request it cannot take"), report(step)),
         EngineCode::ProtocolViolation | EngineCode::ProtocolError => said(
             format!("{cartridge} broke the protocol"),
-            "see whether it is built for this capdag: capdag cartridge list; if it is, run it again with -v and report it".to_string(),
+            then_report("see whether it is built for this capdag: capdag cartridge list; if it is, run it again with -v"),
         ),
         EngineCode::UnknownPool => said(format!("{cartridge} was sent a request it has no room for"), report(step)),
         EngineCode::MasterDied => said(format!("the host serving {who} went away"), "run it again".to_string()),
@@ -145,7 +146,10 @@ fn engine_said(code: EngineCode, class: AttributionClass, step: Option<&str>) ->
             AttributionClass::Resource => said(format!("{who} was stopped by the host"), "free memory, and run it again".to_string()),
             _ => said(format!("{who} was stopped by the host"), "run it again".to_string()),
         },
-        EngineCode::AbortedCollateral => said(format!("{who} was stopped because another step failed"), None),
+        EngineCode::AbortedCollateral => said(
+            format!("{who} was stopped because another step failed"),
+            "put right what the other step failed on, then run it again".to_string(),
+        ),
         EngineCode::LiveDeviceUnavailable => said(
             format!("the device {who} listens to could not be opened"),
             "connect it, allow it in the system's privacy settings or free it from the app that holds it, and run it again"
@@ -198,7 +202,13 @@ fn class_said(class: AttributionClass, step: Option<&str>) -> Said {
     let who = who(step);
     match class {
         AttributionClass::Input => {
-            said(format!("{who} refused its input"), step.map(|step| format!("see what {step} takes: capdag info {step}")))
+            said(
+                format!("{who} refused its input"),
+                match step {
+                    Some(step) => format!("see what {step} takes: capdag info {step}"),
+                    None => "see what each step takes: capdag info <step>".to_string(),
+                },
+            )
         }
         AttributionClass::User => said(format!("{who} was cancelled"), None),
         AttributionClass::Resource => {
@@ -224,7 +234,7 @@ mod tests {
         for code in EngineCode::ALL {
             let said = said_of(Some(code.as_str()), AttributionClass::Environment, Some("summarize-en"));
             assert!(said.problem.contains("summarize-en"), "{code}: {}", said.problem);
-            let quiet = matches!(code, EngineCode::Cancelled | EngineCode::AbortedCollateral);
+            let quiet = matches!(code, EngineCode::Cancelled);
             assert_eq!(said.hint.is_none(), quiet, "{code}: {:?}", said.hint);
         }
         for code in ModelCode::ALL {
@@ -249,5 +259,14 @@ mod tests {
         let ours = said_of(Some("SOMETHING_ITS_OWN"), AttributionClass::Internal, Some("disbind-pdf"));
         assert!(ours.hint.unwrap().contains("report it"));
         assert_eq!(said_of(None, AttributionClass::User, Some("disbind-pdf")).hint, None);
+    }
+
+    // TEST20261: a model spec that names no model that is there is answered
+    // with how to find one.
+    #[test]
+    fn test20261_a_model_that_is_not_found_says_how_to_find_one() {
+        let said = said_of(Some(ModelCode::ModelNotFound.as_str()), AttributionClass::Input, Some("summarize-en"));
+        assert_eq!(said.problem, "summarize-en was given a model that could not be found");
+        assert_eq!(said.hint.as_deref(), Some("check the model spec; find one with: capdag model search <words>"));
     }
 }

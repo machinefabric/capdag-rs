@@ -9,7 +9,7 @@
     "inline": {
       "keys": [
         {
-          "wait": "Choose what to make"
+          "wait": "What should report.pdf become?"
         },
         {
           "press": "Esc"

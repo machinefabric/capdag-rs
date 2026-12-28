@@ -2,11 +2,10 @@ $ capdag run broken.machine --explain
 exit: 1
 --- stdout ---
 --- stderr ---
-error: broken.machine is not a machine that can run
-  parse error:  --> 2:18
+error: the machine is missing a ]: the [ before `doc` is not closed
+   --> 2:19
     |
   2 | [doc -> words -> w
-    |                  ^---
-    |
-    = expected target_group
-hint: `capdag run <machine> --explain` on a machine that works shows the form; the notation is in the CapDAG docs, §Machine notation
+    |                   ^
+  it should read: [doc -> words -> w]
+hint: put it right in broken.machine, line 2

@@ -1,0 +1,22 @@
+{
+  "title": "What no capability does is said so, with where one is proposed, and fewer words are not advised",
+  "world": "ordinary",
+  "args": [
+    "caps",
+    "translate"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 1,
+        "shown": [
+          "error: no capability does this: translate",
+          "no capability of the fabric does it; one can be proposed at https://github.com/machinefabric/capfab/issues/new?template=add-definition.yml"
+        ],
+        "absent": [
+          "fewer words"
+        ]
+      }
+    }
+  }
+}

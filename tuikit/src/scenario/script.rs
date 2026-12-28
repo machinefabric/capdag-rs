@@ -17,7 +17,7 @@ use std::time::Duration;
 use capdag::orchestrator::machine_plan::StrandPlan;
 use capdag::orchestrator::run_control::RunControl;
 use capdag::orchestrator::{
-    ForEachBodyCoordinate, ForEachItemSnapshot, OutputItem, PlanTerminal, ProducedTerminal, RunCallbacks, RunVerdict,
+    BodyStepEnd, ForEachBodyCoordinate, ForEachItemSnapshot, MapReport, MapReports, OutputItem, PlanTerminal, ProducedTerminal, RunCallbacks, RunVerdict,
     StepFailure, StepOutcome, StepReport,
 };
 use capdag::planner::{BodyOutcome, ExecutionNodeType, MachinePlan, StepToken};
@@ -85,7 +85,14 @@ pub enum Signal {
         message: String,
     },
     /// The next items a map's body runs on, each by the text it begins with.
-    Items { map: String, items: Vec<String> },
+    /// The first time, `of` is how many the map runs in all, where its source
+    /// knows it: a live feed does not.
+    Items {
+        map: String,
+        items: Vec<String>,
+        #[serde(default)]
+        of: Option<usize>,
+    },
     /// The outcomes of a map's runs so far: every one that has ended.
     Outcomes { map: String, ended: Vec<ItemEnd> },
     /// What became of a step that did not simply run once and complete: in
@@ -205,14 +212,14 @@ impl Names {
         watch.add_run(key, String::new(), strand, registry).map_err(|e| e.to_string())?;
         let mut maps: HashMap<String, (StepToken, Vec<String>)> = HashMap::new();
         let mut body_of: HashMap<String, StepToken> = HashMap::new();
-        for row in watch.runs[&key].rows.iter().filter(|row| row.map.is_some()) {
-            let token = StepToken::parse(row.token.clone()).map_err(|e| format!("the map '{}' has no token: {e}", row.name))?;
-            let body = row.name.split(" → ").map(str::to_string).collect::<Vec<_>>();
+        for map in &watch.runs[&key].maps {
+            let token = StepToken::parse(map.token.clone()).map_err(|e| format!("the map '{}' has no token: {e}", map.name))?;
+            let body = map.name.split(" → ").map(str::to_string).collect::<Vec<_>>();
             for step in &body {
                 body_of.insert(step.clone(), token.clone());
             }
             let caps = body.iter().filter_map(|step| steps.get(step).map(|(_, urn)| urn.clone())).collect();
-            maps.insert(row.name.clone(), (token, caps));
+            maps.insert(map.name.clone(), (token, caps));
         }
         let mut outputs: HashMap<String, (String, String)> = HashMap::new();
         for (id, label) in strand.output_names() {
@@ -233,6 +240,12 @@ impl Names {
             known.sort();
             format!("the plan has no step '{name}'; its steps are {}", known.join(", "))
         })
+    }
+
+    /// The steps of a map's body, by token, in the order they are named.
+    fn body(&self, map: &StepToken) -> Vec<StepToken> {
+        let Some((name, _)) = self.maps.iter().find(|(_, (token, _))| token == map) else { return Vec::new() };
+        name.split(" → ").filter_map(|step| self.steps.get(step).map(|(token, _)| token.clone())).collect()
     }
 
     fn map(&self, name: &str) -> Result<&(StepToken, Vec<String>), String> {
@@ -329,6 +342,9 @@ impl Names {
             branches.push((&stop.signals, &stop.end));
         }
         for (signals, end) in branches {
+            if let Some(map) = whole_too_soon(signals) {
+                return Err(format!("the map '{map}' reaches the whole before its last item is said to have ended"));
+            }
             for signal in signals {
                 match signal {
                     Signal::Step { step, .. } => {
@@ -393,6 +409,18 @@ pub async fn play(
     let mut on_stop = script.on_stop;
     let mut reports: Vec<StepReport> = Vec::new();
     let mut started: HashMap<String, usize> = HashMap::new();
+    let mut told: std::collections::HashSet<(String, usize)> = std::collections::HashSet::new();
+    let hears = callbacks.map_report.clone();
+    let tell = |report: MapReport| {
+        if let MapReports::To(callback) = &hears {
+            callback(&report);
+        }
+    };
+    let run_on = |map: &StepToken, item: usize| ForEachBodyCoordinate {
+        foreach_token_id: map.clone(),
+        body_index: item,
+        enclosing: Vec::new(),
+    };
     let mut at = 0;
     while at < signals.len() {
         if !control.admits() {
@@ -451,9 +479,17 @@ pub async fn play(
                     });
                 }
             }
-            Signal::Items { map, items } => {
+            Signal::Items { map, items, of } => {
                 let (token, _) = names.map(&map).map_err(script_error)?;
+                if !started.contains_key(&map) {
+                    tell(MapReport::Opened { foreach_token_id: token.clone(), enclosing: Vec::new(), total: of });
+                }
                 let first = started.entry(map.clone()).or_insert(0);
+                for item in *first..*first + items.len() {
+                    for step in names.body(token) {
+                        tell(MapReport::StepStarted { step_token_id: step, body: run_on(token, item) });
+                    }
+                }
                 let snapshots: Vec<ForEachItemSnapshot> = items
                     .iter()
                     .enumerate()
@@ -472,6 +508,23 @@ pub async fn play(
             }
             Signal::Outcomes { map, ended } => {
                 let (token, caps) = names.map(&map).map_err(script_error)?;
+                // Each step of the body has ended the items said to have
+                // ended for the first time here.
+                for end in &ended {
+                    if !told.insert((map.clone(), end.item)) {
+                        continue;
+                    }
+                    let failed_at = reports.iter().find_map(|report: &StepReport| {
+                        (report.body.as_ref().is_some_and(|body| body.body_index == end.item && body.foreach_token_id == *token)
+                            && matches!(report.outcome, StepOutcome::FailedTolerated { .. }))
+                        .then(|| report.step_token_id.clone())
+                    });
+                    for (at, step) in names.body(token).into_iter().enumerate() {
+                        let failed = failed_at.as_ref() == Some(&step) || (!end.ok && at == 0);
+                        let end_ = if failed { BodyStepEnd::Failed } else { BodyStepEnd::Completed };
+                        tell(MapReport::StepEnded { step_token_id: step, body: run_on(token, end.item), end: end_ });
+                    }
+                }
                 let outcomes: Vec<BodyOutcome> = ended
                     .iter()
                     .map(|end| BodyOutcome {
@@ -599,4 +652,16 @@ fn output_media(plan: &MachinePlan, output: &str) -> Result<String, String> {
 /// is played, so reaching this is a defect of the check.
 fn script_error(message: impl Into<String>) -> ExecutionError {
     ExecutionError::HostError(format!("the run's script does not fit its plan: {}", message.into()))
+}
+
+/// The map `signals` say has reached the whole with an item of it still to
+/// start or to end: the executor says a map's whole once it has ended.
+fn whole_too_soon(signals: &[Signal]) -> Option<&str> {
+    signals.iter().enumerate().find_map(|(at, signal)| match signal {
+        Signal::Step { step, progress } if *progress >= 1.0 => signals[at..]
+            .iter()
+            .any(|later| matches!(later, Signal::Items { map, .. } | Signal::Outcomes { map, .. } if map == step))
+            .then_some(step.as_str()),
+        _ => None,
+    })
 }

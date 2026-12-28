@@ -6,7 +6,7 @@
 
 use super::ask::{self, Answered, Choice, Question};
 use super::ctx::Ctx;
-use super::error::{CliError, CliResult, Exit};
+use super::error::{then_report, CliError, CliResult, Exit};
 use super::formal as f;
 use super::live::ProgressChoice;
 use super::run::cap_value;
@@ -20,8 +20,8 @@ pub enum Command {
     /// Find models to download
     #[command(after_help = "Examples:\n  \
         capdag model search qwen gguf\n  \
-        capdag model search llava --pick          choose one; its spec is printed\n  \
-        capdag model pull $(capdag model search qwen --pick)")]
+        capdag model search qwen --limit 5\n  \
+        capdag model search llava --pick          choose one; its spec is printed")]
     Search {
         /// Words to search for
         #[arg(value_name = "QUERY", required = true)]
@@ -35,14 +35,14 @@ pub enum Command {
     },
     /// Download a model, with its progress
     #[command(after_help = "Examples:\n  \
-        capdag model pull 'hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf'")]
+        capdag model pull 'hf:bartowski/Llama-3.2-1B-Instruct-GGUF?include=*Q4_K_M*.gguf'")]
     Pull {
         /// The model's spec: hf:<owner>/<repo>[?include=<file>]
         #[arg(value_name = "SPEC")]
         spec: String,
     },
     /// Remove a downloaded model
-    #[command(after_help = "Examples:\n  capdag model remove 'hf:unsloth/Qwen3-4B-Instruct-2507-GGUF'")]
+    #[command(after_help = "Examples:\n  capdag model remove 'hf:bartowski/Llama-3.2-1B-Instruct-GGUF'")]
     Remove {
         /// The model's spec, as `capdag model list` shows it
         #[arg(value_name = "SPEC")]
@@ -71,7 +71,7 @@ pub async fn model(ctx: &Ctx, command: Command) -> CliResult<Exit> {
 
 fn json(alias: &str, bytes: &[u8]) -> CliResult<serde_json::Value> {
     serde_json::from_slice(bytes).map_err(|e| {
-        CliError::failed(format!("{alias} gave something other than JSON")).context(e.to_string())
+        CliError::failed(format!("{alias} gave something other than JSON")).context(e.to_string()).ours()
     })
 }
 
@@ -129,11 +129,11 @@ async fn downloaded(ctx: &Ctx) -> CliResult<Vec<serde_json::Value>> {
     response["models"]
         .as_array()
         .cloned()
-        .ok_or_else(|| CliError::failed("list-models gave no list of models").context(response.to_string()))
+        .ok_or_else(|| CliError::failed("list-models gave no list of models").context(response.to_string()).ours())
 }
 
 async fn list(ctx: &Ctx) -> CliResult<Exit> {
-    if let Some(error) = super::ends(&ctx.decide(f::Command::ModelList, false)) {
+    if let Some(error) = super::ends(ctx, &ctx.decide(f::Command::ModelList, false)) {
         return Err(error);
     }
     let models = downloaded(ctx).await?;
@@ -198,7 +198,7 @@ async fn search(ctx: &Ctx, query: String, limit: u32, pick: bool) -> CliResult<E
     let mut models = response["models"]
         .as_array()
         .cloned()
-        .ok_or_else(|| CliError::failed("search-models gave no list of models").context(response.to_string()))?;
+        .ok_or_else(|| CliError::failed("search-models gave no list of models").context(response.to_string()).ours())?;
     // A repository can give several models (a GGUF repository one per
     // quantisation), each its own spec; what is listed is at most --limit of
     // them.
@@ -207,7 +207,7 @@ async fn search(ctx: &Ctx, query: String, limit: u32, pick: bool) -> CliResult<E
     }
     for model in &models {
         if model["refined"]["canonical_spec"].as_str().is_none() {
-            return Err(CliError::failed("search-models gave a model with no spec").context(model.to_string()));
+            return Err(CliError::failed("search-models gave a model with no spec").context(model.to_string()).ours());
         }
     }
     let spec_of = |m: &serde_json::Value| m["refined"]["canonical_spec"].as_str().expect("checked above").to_string();
@@ -229,7 +229,7 @@ async fn search(ctx: &Ctx, query: String, limit: u32, pick: bool) -> CliResult<E
             value: spec_of(m),
         })
         .collect();
-    let question = Question { what: "a model".into(), flag: "capdag model pull ".into() };
+    let question = Question::choose("a model".into(), "capdag model pull ".into());
     let verdict = ctx.decide(f::Command::ModelSearch { pick, found }, false);
     let picked = match &verdict {
         f::CliVerdict::Is { v: f::Verdict::Answers } if pick => Some(0),
@@ -240,7 +240,7 @@ async fn search(ctx: &Ctx, query: String, limit: u32, pick: bool) -> CliResult<E
         },
         f::CliVerdict::Is { v: f::Verdict::Names { .. } } => {
             return Err(super::say::with_exit(
-                ask::named(ctx, &question, &choices).hint("add words until one model matches, or leave out --pick to list them"),
+                ask::named_with(ctx, &question, &choices, "add words until one model matches, or leave out --pick to list them"),
                 &verdict,
             ))
         }
@@ -250,7 +250,7 @@ async fn search(ctx: &Ctx, query: String, limit: u32, pick: bool) -> CliResult<E
                 &verdict,
             ))
         }
-        other => return Err(super::ends(other).expect("a verdict other than answers ends the command")),
+        other => return Err(super::ends(ctx, other).expect("a verdict other than answers ends the command")),
     };
     if let Some(at) = picked {
         if ctx.term.json {
@@ -278,7 +278,7 @@ async fn pull(ctx: &Ctx, spec: &str) -> CliResult<Exit> {
     if let f::CliVerdict::Refused { r: f::CliRefusal::NotAModelSpec { .. } } = verdict {
         return Err(not_a_spec(ctx, spec, &verdict));
     }
-    if let Some(error) = super::ends(&verdict) {
+    if let Some(error) = super::ends(ctx, &verdict) {
         return Err(error);
     }
     // The model a capability downloads is held to the pattern of model it
@@ -340,14 +340,14 @@ async fn remove(ctx: &Ctx, spec: &str) -> CliResult<Exit> {
     match &verdict {
         f::CliVerdict::Refused { r: f::CliRefusal::NotAModelSpec { .. } } => return Err(not_a_spec(ctx, spec, &verdict)),
         f::CliVerdict::Refused { r: r @ f::CliRefusal::NotOnMachine { near: typo } } => {
-            let mut error = CliError::usage(format!("'{spec}': {}", f::says(r)));
-            if *typo {
-                error = error.hint(super::did_you_mean(ctx, spec, &near));
-            }
+            let error = CliError::usage(format!("'{spec}': {}", f::says(r))).hint(match *typo {
+                true => super::did_you_mean(ctx, spec, &near),
+                false => super::say::next_step(&ctx.argv, r),
+            });
             return Err(super::say::with_exit(error, &verdict));
         }
         other => {
-            if let Some(error) = super::ends(other) {
+            if let Some(error) = super::ends(ctx, other) {
                 return Err(error);
             }
         }
@@ -356,7 +356,8 @@ async fn remove(ctx: &Ctx, spec: &str) -> CliResult<Exit> {
     let response = json("model-delete", &bytes)?;
     if response["success"].as_bool() != Some(true) {
         return Err(CliError::failed(format!("'{spec}' was not removed"))
-            .context(response["error"].as_str().unwrap_or("model-delete gave no reason").to_string()));
+            .context(response["error"].as_str().unwrap_or("model-delete gave no reason").to_string())
+            .hint(then_report("stop every run that uses the model, then run the command again")));
     }
     if ctx.term.json {
         emit_record(&serde_json::json!({ "type": "model_removed", "spec": spec, "result": response }));

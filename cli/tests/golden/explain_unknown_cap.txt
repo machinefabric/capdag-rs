@@ -2,6 +2,10 @@ $ capdag run unknown.machine --explain
 exit: 1
 --- stdout ---
 --- stderr ---
-error: unknown.machine is not a machine that can run
-  wiring references undefined alias 'nosuch' (not a local header and not a registered cap alias)
+error: there is no capability named nosuch
+   --> 1:9
+    |
+  1 | [doc -> nosuch -> w]
+    |         ^
+  no capability of the fabric does it; one can be proposed at https://github.com/machinefabric/capfab/issues/new?template=add-definition.yml
 hint: see every capability with: capdag caps

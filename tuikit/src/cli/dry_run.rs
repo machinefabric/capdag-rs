@@ -6,19 +6,21 @@
 //! the run would do, as the run decides it: the machine it would run, alone on
 //! stdout so it can be kept in a file, with the line that runs it on stderr;
 //! or, where nobody can be asked, what is still open — what the inputs can
-//! become, the machines that make what `--to` names, or the input or option
-//! a value is wanted for — and exits 0. What a line comes to is the model's
-//! decision (`dryRun`).
+//! become, or the input or option a value is wanted for — and exits 0. Only
+//! where `--to` asked for a machine and several make it does it fail, as the
+//! run does: its stdout is kept as a machine, so nothing that is none goes
+//! there. What a line comes to is the model's decision (`dryRun`).
 
 use super::ask::{self, Choice, Question};
 use super::ctx::{registry_failure, Ctx};
 use super::error::{CliError, CliResult, Exit};
 use super::formal::{self as f, index};
-use super::line::{self, MachineFacts, PlanFacts, RunState, World};
+use super::line::{MachineFacts, PlanFacts, RunState, World};
 use super::names;
 use super::run;
 use super::term::{emit_record, outln};
-use capdag::fabric::registry::{FabricRegistry, FabricRegistryError};
+use super::ways;
+use capdag::fabric::registry::FabricRegistry;
 use capdag::planner as p;
 
 /// What a dry run answers once its line is settled as far as it can be here:
@@ -46,8 +48,8 @@ pub async fn report(
             )
         })
         .await?;
-    // The inputs as they were typed, for the lines it says to type next: a
-    // line that lists what to make or the machines has no machine of its own.
+    // The inputs as they were typed, for the line it says to type next: a line
+    // that lists what to make has no machine of its own.
     let typed: Vec<String> = args.args.iter().chain(args.after.iter()).cloned().collect();
     match &verdict {
         f::CliVerdict::Is { v: f::Verdict::Runs } => settled(ctx, world, state, positionals, args).await,
@@ -59,25 +61,12 @@ pub async fn report(
         }
         f::CliVerdict::Is { v: f::Verdict::Names { s: f::Stage::Target } } => {
             let plan = world.plan(positionals).cloned().expect("what to make is named once the inputs are planned");
-            print_targets(ctx, &world.registry, &plan, &typed)?;
-            Ok(Exit::Ok)
-        }
-        f::CliVerdict::Is { v: f::Verdict::Names { s: f::Stage::Machine } } => {
-            let plan = world.plan(positionals).cloned().expect("the machines are named once they are planned");
-            for excluded in &plan.excluded {
-                say_excluded(ctx, excluded);
-            }
-            let mut made = Vec::with_capacity(world.extras.to.len());
-            for token in &world.extras.to {
-                let media = line::media_type(&world.registry, token).await?.expect("the model refuses a --to that is no type");
-                made.push(names::media(&world.registry, &media)?);
-            }
-            print_machines(ctx, &plan, &made.join(", "), &typed);
+            print_targets(ctx, &world.registry, &plan, &typed).await?;
             Ok(Exit::Ok)
         }
         f::CliVerdict::Is { v: f::Verdict::Names { .. } } => open(ctx, world, state, positionals, &verdict).await,
         other => Err(CliError::failed(format!("a dry run came to answers, and the run it stands for to {other:?}"))
-            .hint("report it: a dry run answers where the run runs, names a choice or asks for a cartridge")),
+            .ours()),
     }
 }
 
@@ -106,13 +95,13 @@ fn say_machine(ctx: &Ctx, world: &World<'_>, m: usize) -> CliResult<()> {
     let resolved = world
         .machine(m)
         .and_then(MachineFacts::resolved)
-        .ok_or_else(|| CliError::failed("the machine the line settled on is not known").hint("report it"))?;
+        .ok_or_else(|| CliError::failed("the machine the line settled on is not known").ours())?;
     let entry = &world.tables.machines[m];
     if ctx.term.json {
         return super::explain::show(ctx, &world.registry, entry, resolved);
     }
-    let aliased = names::machine(&world.registry, resolved.resolution.machine())
-        .map_err(|e| CliError::failed(format!("{} could not be written in alias form", entry.shown())).context(e))?;
+    let aliased = names::resolved(&resolved.resolution)
+        .map_err(|e| CliError::failed(format!("{} could not be written in alias form", entry.shown())).context(e).ours())?;
     outln!("{}", aliased.trim_end());
     Ok(())
 }
@@ -127,7 +116,7 @@ async fn say_provider(ctx: &Ctx, world: &mut World<'_>, state: &RunState, positi
     let (cap, providers) = world
         .needs(m)
         .and_then(|needs| needs.missing.iter().find(|(_, providers)| providers.len() > 1).cloned())
-        .ok_or_else(|| CliError::failed("a cartridge was to be chosen and none was known").hint("report it"))?;
+        .ok_or_else(|| CliError::failed("a cartridge was to be chosen and none was known").ours())?;
     let cap_name = names::cap_urn(&world.registry, &cap.to_string())?;
     if ctx.term.json {
         let choices: Vec<Choice> = providers
@@ -137,7 +126,7 @@ async fn say_provider(ctx: &Ctx, world: &mut World<'_>, state: &RunState, positi
         // The records only: what the run would ask is no error of the dry run.
         let _ = ask::named(
             ctx,
-            &Question { what: format!("the cartridge to install for {cap_name}"), flag: "capdag cartridge install ".into() },
+            &Question::choose(format!("the cartridge to install for {cap_name}"), "capdag cartridge install ".into()),
             &choices,
         );
     } else if ctx.term.verbosity >= 0 {
@@ -169,15 +158,15 @@ async fn open(
     let wanted = super::say::line_verdict_error(ctx, world, state, positionals, verdict).await;
     if ctx.term.json {
         emit_record(&serde_json::json!({
-            "type": "open", "what": wanted.problem, "context": wanted.context, "hint": wanted.hint,
+            "type": "open", "what": wanted.problem(), "context": wanted.context(), "hint": wanted.hint(),
         }));
     } else if ctx.term.verbosity >= 0 {
         let style = &ctx.term.style;
-        let mut said = format!("{} {}\n", style.hint("open:"), wanted.problem);
-        for line in &wanted.context {
+        let mut said = format!("{} {}\n", style.hint("open:"), wanted.problem());
+        for line in wanted.context() {
             said.push_str(&format!("  {line}\n"));
         }
-        if let Some(hint) = &wanted.hint {
+        if let Some(hint) = wanted.hint() {
             said.push_str(&format!("{} {hint}\n", style.hint("hint:")));
         }
         eprint!("{said}");
@@ -186,7 +175,7 @@ async fn open(
 }
 
 /// Under `--json`, what each file planned from was detected as.
-fn say_inputs(ctx: &Ctx, world: &World<'_>, inputs: &[f::Positional]) -> CliResult<()> {
+pub(super) fn say_inputs(ctx: &Ctx, world: &World<'_>, inputs: &[f::Positional]) -> CliResult<()> {
     if !ctx.term.json {
         return Ok(());
     }
@@ -205,70 +194,29 @@ fn say_inputs(ctx: &Ctx, world: &World<'_>, inputs: &[f::Positional]) -> CliResu
     Ok(())
 }
 
-fn print_targets(ctx: &Ctx, registry: &FabricRegistry, plan: &PlanFacts, inputs: &[String]) -> CliResult<()> {
-    let choices = target_choices(registry, plan)?;
+/// What the inputs can become, on stdout: a row for each short name, and the
+/// lines that go on from there on stderr. Under `--json`, a `target` record
+/// for every form.
+async fn print_targets(ctx: &Ctx, registry: &FabricRegistry, plan: &PlanFacts, inputs: &[String]) -> CliResult<()> {
     if ctx.term.json {
-        for choice in &choices {
-            let alias = match choice.urn.as_deref() {
-                Some(urn) => registry.display_alias_for_urn(urn).map_err(registry_failure)?,
-                None => None,
-            };
-            emit_record(&serde_json::json!({
-                "type": "target", "alias": alias, "detail": choice.detail, "urn": choice.urn,
-            }));
+        return ways::emit_forms(registry, plan).await;
+    }
+    let forms = ways::forms(registry, plan).await?;
+    outln!("{} can become:", plan.asked);
+    for row in ways::form_rows_said(&forms) {
+        outln!("  {row}");
+    }
+    if ctx.term.verbosity >= 1 {
+        outln!("\nas these media types:");
+        for target in &plan.targets {
+            outln!("  {}", target.media_def);
         }
-        return Ok(());
     }
-    outln!("{} can become:", plan.what);
-    let width = choices.iter().map(|c| c.label.chars().count()).max().unwrap_or(0).min(28);
-    for choice in &choices {
-        let urn = if ctx.term.verbosity >= 1 { format!("  {}", choice.urn.as_deref().unwrap_or("")) } else { String::new() };
-        outln!("  {:<width$}  {}{urn}", choice.label, choice.detail);
+    if let Some(first) = forms.first() {
+        let given: String = inputs.iter().map(|i| format!(" {}", super::shell_word(i))).collect();
+        eprintln!("\nMake one: capdag run{given} --to {}", super::shell_word(&first.value));
     }
-    let given: String = inputs.iter().map(|i| format!(" {}", super::shell_word(i))).collect();
-    let to = super::shell_word(&choices[0].value);
-    eprintln!("\nThe machines that make one: capdag run{given} --to {to} --dry-run");
-    eprintln!("Make one:                   capdag run{given} --to {to}");
     Ok(())
-}
-
-fn print_machines(ctx: &Ctx, plan: &PlanFacts, target: &str, inputs: &[String]) {
-    if ctx.term.json {
-        for (k, machine) in plan.described.iter().enumerate() {
-            emit_record(&serde_json::json!({
-                "type": "machine",
-                "index": k + 1,
-                "notation": machine.notation,
-                "canonical": machine.canonical,
-                "steps": machine.steps,
-                "model": machine.model,
-                "downloads": machine.downloads,
-            }));
-        }
-        return;
-    }
-    let n = plan.described.len();
-    outln!("{n} machine{} make{} {target} of {}:", if n == 1 { "" } else { "s" }, if n == 1 { "s" } else { "" }, plan.what);
-    for (k, machine) in plan.described.iter().enumerate() {
-        outln!("\n {:>2}. {}", k + 1, ctx.term.style.dim(&machine.summary()));
-        for line in machine.notation.lines() {
-            outln!("     {line}");
-        }
-        if ctx.term.verbosity >= 1 {
-            outln!("     {}", ctx.term.style.dim(&machine.canonical));
-        }
-    }
-    // The first machine listed, on one line, as a command that runs as
-    // printed: run on the same inputs, or kept in a file that runs.
-    let first = super::shell_word(&plan.described[0].notation.replace('\n', ""));
-    let given: String = inputs.iter().map(|i| format!(" {}", super::shell_word(i))).collect();
-    let file = if !target.is_empty() && target.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) {
-        format!("{target}.machine")
-    } else {
-        "first.machine".to_string()
-    };
-    eprintln!("\nRun the first:  capdag run {first}{given}");
-    eprintln!("Keep the first: echo {first} > {}", super::shell_word(&file));
 }
 
 /// A strand the planner found and no machine could hold: not offered, said
@@ -398,68 +346,10 @@ fn media_named(media: &p::TitledMedia) -> String {
     }
 }
 
-/// Each target of `plan`, as [`target_choice`] offers it.
-pub fn target_choices(registry: &FabricRegistry, plan: &PlanFacts) -> CliResult<Vec<Choice>> {
-    plan.targets.iter().map(|t| target_choice(registry, t)).collect()
-}
-
-/// A target as it is offered: by its alias, else its URN, with its title (or,
-/// with no title at hand for any reason but a registry that cannot read what
-/// it holds, the planner's name for it).
-pub fn target_choice(registry: &FabricRegistry, target: &p::ConvergentTargetInfo) -> CliResult<Choice> {
-    let title = match registry.get_cached_media_title(&target.media_def.to_string()) {
-        Ok(title) => title,
-        Err(poisoned @ FabricRegistryError::LockPoisoned(_)) => return Err(registry_failure(poisoned)),
-        Err(_) => target.display_name.clone(),
-    };
-    let how = if target.apex.is_some() { "combine all" } else { "each" };
-    // What --to is given to choose it, and what it is listed by: its alias,
-    // or its URN where it has none. Its title is in the detail.
-    let urn = target.media_def.to_string();
-    let value = registry.display_alias_for_urn(&urn).map_err(registry_failure)?.unwrap_or_else(|| urn.clone());
-    // A target that may be several file types (a save that writes JSON of any
-    // shape) is offered once, with the file types it may be, each by its
-    // alias or its URN; one that is a file type itself needs no such list.
-    let is_its_own_file_type = target.bookends.len() == 1 && target.bookends[0].is_equivalent(&target.media_def);
-    let may_be = if is_its_own_file_type || target.bookends.is_empty() {
-        String::new()
-    } else {
-        let files = target
-            .bookends
-            .iter()
-            .map(|file| {
-                let file_urn = file.to_string();
-                Ok(registry.display_alias_for_urn(&file_urn).map_err(registry_failure)?.unwrap_or(file_urn))
-            })
-            .collect::<CliResult<Vec<String>>>()?;
-        format!(" · as {}", files.join(" or "))
-    };
-    // A target whose routes feed a live output says which, by its alias or
-    // its URN.
-    let feeds = match &target.output {
-        None => String::new(),
-        Some(output) => {
-            let output_urn = output.to_string();
-            let named = registry.display_alias_for_urn(&output_urn).map_err(registry_failure)?.unwrap_or(output_urn);
-            format!(" · feeds the live output {named}")
-        }
-    };
-    Ok(Choice {
-        label: value.clone(),
-        detail: format!(
-            "{title} · {how} · {} step{}{may_be}{feeds}",
-            target.min_total_steps,
-            if target.min_total_steps == 1 { "" } else { "s" }
-        ),
-        urn: Some(urn),
-        value,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cli::line::PlanningFlags;
+    use crate::cli::line::{self, PlanningFlags};
 
     // TEST8211: a dry run --to lists the machines of every route whose result
     // is inside the --to, nearest to it first, on the fabric's own caps: a

@@ -79,7 +79,7 @@ pub fn install(term: &Term) -> CliResult<()> {
                 .map_err(|error| error.to_string())
         })
         .clone()
-        .map_err(|error| CliError::failed("the command's log could not be set up").context(error))?;
+        .map_err(|error| CliError::failed("the command's log could not be set up").context(error).ours())?;
     // The level shown is read when each event is: what was decided of a
     // callsite under the level before is decided again.
     tracing::callsite::rebuild_interest_cache();

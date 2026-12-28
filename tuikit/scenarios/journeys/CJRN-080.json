@@ -6,7 +6,7 @@
     "plain": {
       "expect": {
         "exit": 1,
-        "shown": ["error: broken.machine is not a machine that can run"],
+        "shown": ["error: the machine is missing a ]: the [ before `(` is not closed"],
         "absent": ["names no input of the machine"]
       }
     }

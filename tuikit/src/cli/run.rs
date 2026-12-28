@@ -26,7 +26,7 @@ use std::time::Duration;
 
 use super::ask::{self, Answered, Choice, Question};
 use super::ctx::{self, Ctx};
-use super::error::{CliError, CliResult, Exit};
+use super::error::{then_report, CliError, CliResult, Ended, Exit};
 use super::formal::{self as f, index, nat};
 use super::host::{RunHost, RunSetup};
 use super::inputs;
@@ -35,6 +35,7 @@ use super::line::{self, Extras, MachineEntry, MachineFacts, PlanningFlags, RunSt
 use super::live::{Key, ProgressChoice, Shower};
 use super::names;
 use super::watch::Watch;
+use super::ways;
 use capdag::bifaci::live_feed::{StopInputsError, StopInputsOutcome};
 use capdag::fabric::registry::FabricRegistry;
 use capdag::orchestrator::cli_cap::{synthesize_single_cap_notation, SINGLE_CAP_INPUT_NODE};
@@ -77,7 +78,7 @@ pub struct Args {
     /// What - holds, when no machine is given
     #[arg(long, value_name = "TYPE")]
     pub from: Option<String>,
-    /// What a live source captures, as JSON ('{"duration_ms":5000}')
+    /// What a live source captures, as JSON ('{"stop":{"duration_ms":5000}}')
     #[arg(long, value_name = "JSON")]
     pub selector: Option<String>,
     /// Write every result as a file in this directory. Without it, a single result goes to stdout (on a terminal, only text) and the rest are written in the working directory
@@ -329,7 +330,13 @@ pub async fn run(ctx: &Ctx, args: Args) -> CliResult<Exit> {
             f::CliVerdict::Is { v: f::Verdict::Asks { s } } => {
                 state = answer(ctx, &mut world, &positionals, state, s).await?;
             }
-            other => return Err(super::say::line_verdict_error(ctx, &mut world, &state, &positionals, &other).await),
+            other => {
+                // A dry run that lists the ways says what it took the inputs as.
+                if args.dry_run && matches!(other, f::CliVerdict::Is { v: f::Verdict::Names { .. } }) {
+                    super::dry_run::say_inputs(ctx, &world, &positionals)?;
+                }
+                return Err(super::say::line_verdict_error(ctx, &mut world, &state, &positionals, &other).await);
+            }
         }
     }
     let settled = state.line.clone();
@@ -343,7 +350,7 @@ pub async fn run(ctx: &Ctx, args: Args) -> CliResult<Exit> {
     let running = carried(&world, &rerun_state, running_line)?;
     if !running.line.inputs.is_empty() {
         return Err(CliError::failed("the run was settled with an input given by position")
-            .hint("report it: a line that runs gives every value to a named input"));
+            .ours());
     }
     if prints {
         say_rerun(ctx, &world, &rerun_state, &args, "Run it again with")?;
@@ -371,7 +378,7 @@ pub fn carried(world: &World<'_>, from: &RunState, line: f::RunLine) -> CliResul
             texts.push(from.texts[at].clone());
         } else if matches!(entry.1, f::Value::Text) {
             return Err(CliError::failed("a value of the line was lost settling it")
-                .hint("report it: settling a line never adds text it was not given"));
+                .ours());
         } else {
             texts.push(None);
         }
@@ -387,12 +394,12 @@ pub fn carried(world: &World<'_>, from: &RunState, line: f::RunLine) -> CliResul
             .machine(m)
             .and_then(MachineFacts::resolved)
             .and_then(|r| r.options.get(index(&given.option)))
-            .ok_or_else(|| CliError::failed("the model bound an option the machine does not leave to the run"))?;
+            .ok_or_else(|| CliError::failed("the model bound an option the machine does not leave to the run").ours())?;
         match option.allowed.as_deref() {
             Some([only]) => arg_values.push(only.clone()),
             _ => {
                 return Err(CliError::failed(format!("the option {} was bound without a value", option.name))
-                    .hint("report it: only an option with one value is bound without being given one"))
+                    .ours())
             }
         }
     }
@@ -430,26 +437,15 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
         }
         f::Stage::Target => {
             let plan = world.plan(positionals).cloned().expect("what to make is asked once the inputs are planned");
-            let choices = super::dry_run::target_choices(&world.registry, &plan)?;
-            let k = pick(ctx, &Question { what: "what to make".into(), flag: "--to ".into() }, &choices).await?;
+            let choices = ways::form_choices(&ways::forms(&world.registry, &plan).await?);
+            let k = pick(ctx, &ways::form_question(&plan), &choices).await?;
             world.extras.to = vec![choices[k].value.clone()];
             world.learn_types().await?;
             (f::Answer::Pick { k: nat(0) }, None)
         }
         f::Stage::Machine => {
             let plan = world.plan(positionals).cloned().expect("the machine is asked once it is planned");
-            let choices: Vec<Choice> = plan
-                .described
-                .iter()
-                .enumerate()
-                .map(|(k, d)| Choice {
-                    label: d.notation.replace('\n', " "),
-                    detail: d.summary(),
-                    urn: Some(d.canonical.clone()),
-                    value: (k + 1).to_string(),
-                })
-                .collect();
-            let k = pick(ctx, &Question { what: "the machine".into(), flag: "capdag run ".into() }, &choices).await?;
+            let k = pick(ctx, &ways::way_question(&plan), &ways::way_choices(&plan)).await?;
             (f::Answer::Pick { k: nat(k) }, None)
         }
         f::Stage::Path { p } => {
@@ -474,7 +470,7 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
                     })
                 })
                 .collect::<CliResult<_>>()?;
-            let at = pick(ctx, &Question { what: format!("the input {file} goes to"), flag: "--input ".into() }, &choices).await?;
+            let at = pick(ctx, &Question::choose(format!("the input {file} goes to"), "--input ".into()), &choices).await?;
             (f::Answer::Pick { k: nat(candidates[at]) }, None)
         }
         f::Stage::Stdin => {
@@ -498,7 +494,7 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
                     })
                 })
                 .collect::<CliResult<_>>()?;
-            let at = pick(ctx, &Question { what: "the input - goes to".into(), flag: "--input ".into() }, &choices).await?;
+            let at = pick(ctx, &Question::choose("the input - goes to".into(), "--input ".into()), &choices).await?;
             (f::Answer::Pick { k: nat(candidates[at]) }, None)
         }
         f::Stage::Input { j } => {
@@ -542,7 +538,7 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
                         .collect();
                     let at = pick(
                         ctx,
-                        &Question { what: format!("{} of step {}", option.name, option.step), flag: flag.clone() },
+                        &Question { heading: option.asks(), ..Question::choose(format!("{} of {}", option.name, option.cap), flag.clone()) },
                         &choices,
                     )
                     .await?;
@@ -550,12 +546,7 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
                 }
                 None => match ask::value(
                     ctx,
-                    &ask::ValueQuestion::option(
-                        &option.name,
-                        &option.step,
-                        &resolved.flag_name(index(j)),
-                        &names::media_urn(&world.registry, &option.media_urn)?,
-                    ),
+                    &ask::ValueQuestion::option(&option, &resolved.flag_name(index(j)))?,
                 )
                 .await?
                 {
@@ -581,7 +572,7 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
                 .collect();
             let at = pick(
                 ctx,
-                &Question { what: format!("the cartridge to install for {cap_name}"), flag: "capdag cartridge install ".into() },
+                &Question::choose(format!("the cartridge to install for {cap_name}"), "capdag cartridge install ".into()),
                 &choices,
             )
             .await?;
@@ -589,13 +580,13 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
             world.forget_needs(m);
             return Ok(state);
         }
-        f::Stage::Capability | f::Stage::Model => {
+        f::Stage::Capability | f::Stage::Model | f::Stage::Copy => {
             return Err(CliError::failed("a run was asked a question of another command")
-                .hint("report it: a run asks only what its line leaves open"))
+                .ours())
         }
         f::Stage::Live { .. } => {
             return Err(CliError::failed("a run was asked about a live source its input does not take")
-                .hint("report it: a live source that does not fit has no way, and nothing to ask"))
+                .ours())
         }
     };
     let option_answer = matches!(s, f::Stage::Option { .. });
@@ -619,7 +610,7 @@ fn carried_answer(from: &RunState, line: f::RunLine, mut text: Option<String>) -
             texts.push(from.texts[at].clone());
         } else if matches!(entry.1, f::Value::Text) {
             texts.push(Some(text.take().ok_or_else(|| {
-                CliError::failed("an answer added text that was not typed").hint("report it")
+                CliError::failed("an answer added text that was not typed").ours()
             })?));
         } else {
             texts.push(None);
@@ -627,7 +618,7 @@ fn carried_answer(from: &RunState, line: f::RunLine, mut text: Option<String>) -
     }
     let kept = line.args.len().min(from.line.args.len());
     if line.args[..kept] != from.line.args[..kept] {
-        return Err(CliError::failed("an answer changed an --arg the line gave").hint("report it"));
+        return Err(CliError::failed("an answer changed an --arg the line gave").ours());
     }
     let mut arg_values = from.arg_values.clone();
     arg_values.truncate(kept);
@@ -657,7 +648,7 @@ async fn running_machine(world: &mut World<'_>, positionals: &[f::Positional], l
     let m = index(&written.machine.as_ref().expect("the line that runs a machine writes it").base);
     world.resolve_machine(m).await?;
     if world.machine(m).and_then(MachineFacts::resolved).is_none() {
-        return Err(CliError::failed("a question was asked about a machine that does not resolve").hint("report it"));
+        return Err(CliError::failed("a question was asked about a machine that does not resolve").ours());
     }
     Ok((m, written))
 }
@@ -681,7 +672,7 @@ pub fn rerun_words(ctx: &Ctx, world: &World<'_>, rerun: &RunState, args: &Args) 
     let resolved = world
         .machine(m)
         .and_then(MachineFacts::resolved)
-        .ok_or_else(|| CliError::failed("the machine that ran is not known").hint("report it"))?;
+        .ok_or_else(|| CliError::failed("the machine that ran is not known").ours())?;
     let mut words: Vec<String> = vec!["capdag".into()];
     words.extend(ctx.global_words());
     words.push("run".into());
@@ -768,7 +759,7 @@ async fn planned_run(world: &World<'_>, running: &RunState, selector: Option<&st
     let resolved = world
         .machine(m)
         .and_then(MachineFacts::resolved)
-        .ok_or_else(|| CliError::failed("the machine that runs is not known").hint("report it"))?;
+        .ok_or_else(|| CliError::failed("the machine that runs is not known").ours())?;
     let selector = selector_bytes(selector)?;
     let mut stdin: Option<Vec<u8>> = None;
     let mut values: HashMap<String, Vec<Vec<u8>>> = HashMap::new();
@@ -855,7 +846,9 @@ async fn planned_run(world: &World<'_>, running: &RunState, selector: Option<&st
             .resolution
             .plan(strand_index, &RunInputs { sequences, media })
             .await
-            .map_err(|e| CliError::failed("the machine could not be planned").context(e.to_string()))?;
+            .map_err(|e| CliError::failed("the machine could not be planned")
+                    .context(e.to_string())
+                    .hint(format!("see how its inputs bind, running nothing: {}", super::Retyped::of(&world.ctx.argv).adding(&["--dry-run"]).line())))?;
         let mut plan_inputs = HashMap::new();
         let mut is_sequence = HashMap::new();
         slots.push(
@@ -884,12 +877,13 @@ async fn planned_run(world: &World<'_>, running: &RunState, selector: Option<&st
                     PlanInput::Bytes(capdag::orchestrator::cbor_util::wrap_raw_items_as_cbor_sequence(given).map_err(|e| {
                         CliError::failed(format!("the {} values for input '{name}' could not be put together", given.len()))
                             .context(e.to_string())
+                            .ours()
                     })?),
                     true,
                 ),
                 (None, None) => {
                     return Err(CliError::failed(format!("the input '{name}' was given nothing"))
-                        .hint("report it: a line that runs gives every input of its machine a value"))
+                        .ours())
                 }
             };
             plan_inputs.insert(slot.clone(), value);
@@ -907,7 +901,7 @@ async fn planned_run(world: &World<'_>, running: &RunState, selector: Option<&st
                 .iter()
                 .find(|(_, node)| matches!(&node.node_type, ExecutionNodeType::Cap { token_id, .. } if token_id.as_str() == option.token))
                 .map(|(id, _)| id.clone())
-                .ok_or_else(|| CliError::failed(format!("the step {} is not in the machine's plan", option.step)).hint("report it"))?;
+                .ok_or_else(|| CliError::failed(format!("the step {} is not in the machine's plan", option.step)).ours())?;
             let bytes = match value.strip_prefix('@') {
                 Some(path) => inputs::read(Path::new(path))?,
                 None => value.clone().into_bytes(),
@@ -959,14 +953,14 @@ fn source_naming(given: Given<'_>, input: &str) -> CliResult<(String, String)> {
 fn first_step(notation: &str) -> CliResult<String> {
     use capdag::machine::syntax::{parse_syntax, SyntaxStatementKind};
     let statements = parse_syntax(notation)
-        .map_err(|e| CliError::failed("the machine's notation could not be read again").context(e.to_string()).hint("report it"))?;
+        .map_err(|e| CliError::failed("the machine's notation could not be read again").context(e.to_string()).ours())?;
     statements
         .into_iter()
         .find_map(|statement| match statement.kind {
             SyntaxStatementKind::Wiring(wiring) => Some(wiring.step.value),
             _ => None,
         })
-        .ok_or_else(|| CliError::failed("the machine has no step").hint("report it"))
+        .ok_or_else(|| CliError::failed("the machine has no step").ours())
 }
 
 fn read_stdin() -> CliResult<Vec<u8>> {
@@ -974,9 +968,14 @@ fn read_stdin() -> CliResult<Vec<u8>> {
     let mut bytes = Vec::new();
     std::io::stdin()
         .read_to_end(&mut bytes)
-        .map_err(|e| CliError::failed("stdin could not be read").context(e.to_string()))?;
+        .map_err(|e| CliError::failed("stdin could not be read")
+            .context(e.to_string())
+            .hint("write what it gives to a file, and give the run that file in place of -"))?;
     Ok(bytes)
 }
+
+/// What a refused `--selector` is answered with, wherever it is refused.
+pub(super) const SELECTOR_HINT: &str = "for example: --selector '{\"stop\":{\"duration_ms\":5000}}'";
 
 /// What a live source captures: `--selector`, or everything it gives.
 fn selector_bytes(given: Option<&str>) -> CliResult<Vec<u8>> {
@@ -986,7 +985,7 @@ fn selector_bytes(given: Option<&str>) -> CliResult<Vec<u8>> {
             capdag::bifaci::live_feed::LiveFeedSelector::parse(raw.as_bytes()).map_err(|e| {
                 CliError::usage("--selector is not a valid live-feed selector")
                     .context(e.to_string())
-                    .hint("for example: --selector '{\"duration_ms\":5000}'")
+                    .hint(SELECTOR_HINT)
             })?;
             Ok(raw.as_bytes().to_vec())
         }
@@ -998,7 +997,9 @@ fn selector_bytes(given: Option<&str>) -> CliResult<Vec<u8>> {
 async fn runtime(ctx: &Ctx, registry: &Arc<FabricRegistry>, args: &Args, dev_binaries: Vec<PathBuf>) -> CliResult<Arc<dyn RunHost>> {
     let trace = match &args.trace {
         Some(path) => Some(capdag::ProtocolTraceSink::open(&path.display().to_string()).await.map_err(|e| {
-            CliError::failed(format!("the trace file {} could not be opened", path.display())).context(e.to_string())
+            CliError::failed(format!("the trace file {} could not be opened", path.display()))
+                .context(e.to_string())
+                .hint("give --trace a file in a folder that is there and that you may write to")
         })?),
         None => None,
     };
@@ -1028,7 +1029,7 @@ fn new_runtime(
 ) -> CliResult<Arc<dyn RunHost>> {
     ctx.host
         .runtime(RunSetup { registry: registry.clone(), offline: ctx.offline, dev_binaries, trace, persist_dir, map_policy })
-        .map_err(|e| ctx::host_failure("the cartridges could not be hosted", e))
+        .map_err(|e| ctx::host_failure("the cartridges could not be hosted", e, then_report("run the command again")))
 }
 
 /// Run one cap on one value, with `args` given to its other arguments by
@@ -1044,19 +1045,25 @@ pub async fn cap_value(
     let registry = ctx.registry().await?;
     let cap = registry.get_cap(alias).await.map_err(|e| match e {
         capdag::FabricRegistryError::NotFound(_) => {
-            CliError::failed(format!("the capability {alias} is not in this fabric")).context(e.to_string())
+            let said = CliError::failed(format!("the capability {alias} is not in this fabric")).context(e.to_string());
+            if ctx.argv.iter().any(|word| word == "--fabric" || word.starts_with("--fabric=")) {
+                let line = super::Retyped::of(&ctx.argv).without("--fabric").line();
+                said.hint(format!("leave --fabric out, and capdag reads the fabric it was made for: {line}"))
+            } else {
+                said.ours()
+            }
         }
         e => ctx::registry_failure(e),
     })?;
     let notation = synthesize_single_cap_notation(&cap)
-        .map_err(|e| CliError::failed(format!("'{alias}' cannot be run on its own")).context(e))?;
+        .map_err(|e| CliError::failed(format!("'{alias}' cannot be run on its own")).context(e).ours())?;
     let resolved = ResolvedNotation::resolve(&notation, registry.clone())
         .await
-        .map_err(|e| CliError::failed(format!("'{alias}' could not be planned")).context(e.to_string()))?;
+        .map_err(|e| CliError::failed(format!("'{alias}' could not be planned")).context(e.to_string()).ours())?;
     let strand = resolved
         .plan(0, &RunInputs::declared())
         .await
-        .map_err(|e| CliError::failed(format!("'{alias}' could not be planned")).context(e.to_string()))?;
+        .map_err(|e| CliError::failed(format!("'{alias}' could not be planned")).context(e.to_string()).ours())?;
     let mut cap_arguments: HashMap<String, Vec<(String, Vec<u8>)>> = HashMap::new();
     if !args.is_empty() {
         let step = strand
@@ -1065,7 +1072,7 @@ pub async fn cap_value(
             .iter()
             .find(|(_, node)| matches!(node.node_type, ExecutionNodeType::Cap { .. }))
             .map(|(id, _)| id.clone())
-            .ok_or_else(|| CliError::failed(format!("the machine of '{alias}' has no step")).hint("report it"))?;
+            .ok_or_else(|| CliError::failed(format!("the machine of '{alias}' has no step")).ours())?;
         cap_arguments.insert(step, args);
     }
     let mut plan_inputs = HashMap::new();
@@ -1089,7 +1096,14 @@ pub async fn cap_value(
     let mut value: Vec<u8> = Vec::new();
     match execute(ctx, &registry, &settings, progress, runtime, vec![run], true, Results::Into(&mut value)).await? {
         Exit::Run(RunOutcome::Completed) => Ok(value),
-        other => Err(CliError { exit: other, ..CliError::failed(format!("{alias} did not complete")) }),
+        Exit::Run(RunOutcome::Stopped | RunOutcome::Aborted) => {
+            Err(CliError::ended(Ended::Stopped, format!("stopped before {alias} completed")))
+        }
+        other => {
+            let mut error = CliError::failed(format!("{alias} did not complete")).ours();
+            error.exit = other;
+            Err(error)
+        }
     }
 }
 
@@ -1123,10 +1137,15 @@ async fn execute(
     let output_dir = settings.output.clone();
     let control = Arc::new(RunControl::new());
     let (observer, mut events) = RunObserver::new();
+    let (told, mut downloads) = tokio::sync::mpsc::unbounded_channel();
+    runtime.downloads().tell(move |news| {
+        // Nobody hears what is said once the runs are over.
+        let _ = told.send(news);
+    });
     let mut watch = Watch::new(ctx.term.verbosity);
     let mut shower = Shower::new(&ctx.term, showing)?;
     // A key in the live view is Ctrl-C; otherwise the signal is.
-    let signals_ctrl_c = !shower.reads_keys();
+    let mut interrupts = Interrupts::listen(!shower.reads_keys())?;
     // On the terminal the live view is drawn on, a run's results are printed
     // above the block rather than into it.
     // Whether what is written for stdout is read on a terminal: binary is
@@ -1171,6 +1190,15 @@ async fn execute(
                 outcomes.push(RunOutcome::Failed);
                 continue;
             }
+            // Several values given to one input are the items of the map over
+            // it: each is called what the line gave. One value may itself
+            // hold several items, which it does not name.
+            if let Some(watched) = watch.runs.get_mut(&key) {
+                for (slot, positions) in run.slots.get(strand_index).into_iter().flatten().filter(|(_, at)| at.len() > 1) {
+                    let names: Vec<String> = positions.iter().filter_map(|at| run.given.get(*at).cloned()).collect();
+                    watched.name_items(slot, &names);
+                }
+            }
             match runtime.spawn(&observer, key, planned, control.clone()) {
                 Ok(handle) => {
                     aborts.push(handle.task.abort_handle());
@@ -1187,27 +1215,30 @@ async fn execute(
             use futures_util::StreamExt;
             tokio::select! {
                 biased;
+                // Before the events: a feed that is never short of them holds
+                // no stop up.
+                () = interrupts.next() => {
+                    act(&control, &runtime, &mut shower, &mut watch, RunAsk::Interrupt, &mut grace_deadline, &mut stop_verdict, &mut killed, &aborts);
+                }
                 Some(event) = events.recv() => {
                     match watch.apply(&event) {
                         Ok(changed) => shower.changed(&watch, event.key, changed),
-                        Err(e) => failures.push(CliError::failed("the run reported something this command cannot show").context(e.to_string())),
+                        Err(e) => failures.push(CliError::failed("the run reported something this command cannot show").context(e.to_string()).ours()),
                     }
                 }
+                Some(news) = downloads.recv() => shower.download(&news),
                 key = shower.key() => match key {
                     Key::Interrupt => {
-                        act(&control, &runtime, &mut shower, RunAsk::Interrupt, &mut grace_deadline, &mut stop_verdict, &mut killed, &aborts);
+                        act(&control, &runtime, &mut shower, &mut watch, RunAsk::Interrupt, &mut grace_deadline, &mut stop_verdict, &mut killed, &aborts);
                     }
                     Key::View(key) => {
                         shower.press(&watch, key);
                         shower.tick(&watch, control.phase())?;
                     }
                 },
-                Ok(()) = tokio::signal::ctrl_c(), if signals_ctrl_c => {
-                    act(&control, &runtime, &mut shower, RunAsk::Interrupt, &mut grace_deadline, &mut stop_verdict, &mut killed, &aborts);
-                }
                 _ = async { tokio::time::sleep_until(grace_deadline.expect("guarded")).await }, if grace_deadline.is_some() => {
                     grace_deadline = None;
-                    act(&control, &runtime, &mut shower, RunAsk::GraceOver, &mut grace_deadline, &mut stop_verdict, &mut killed, &aborts);
+                    act(&control, &runtime, &mut shower, &mut watch, RunAsk::GraceOver, &mut grace_deadline, &mut stop_verdict, &mut killed, &aborts);
                 }
                 verdict = async { stop_verdict.as_mut().expect("guarded").await }, if stop_verdict.is_some() => {
                     stop_verdict = None;
@@ -1217,6 +1248,9 @@ async fn execute(
                     shower.tick(&watch, control.phase())?;
                 }
                 Some((key, joined)) = joining.next() => {
+                    while let Ok(news) = downloads.try_recv() {
+                        shower.download(&news);
+                    }
                     // Everything the strand said reaches the watch before its end.
                     while let Ok(event) = events.try_recv() {
                         if let Ok(changed) = watch.apply(&event) {
@@ -1247,7 +1281,7 @@ async fn execute(
                             };
                             if let Some(token) = failed_at {
                                 if let Err(e) = watch.failed_at(key, &token) {
-                                    failures.push(CliError::failed("the run reported something this command cannot show").context(e.to_string()));
+                                    failures.push(CliError::failed("the run reported something this command cannot show").context(e.to_string()).ours());
                                 }
                             }
                             let outcome = if killed {
@@ -1270,7 +1304,7 @@ async fn execute(
                             }
                             if let Some(mut failure) = report_failure(registry, &strand, &report, ctx.term.verbosity >= 1) {
                                 for line in delivered {
-                                    failure = failure.context(line);
+                                    failure = failure.with_context(line);
                                 }
                                 if outcome != RunOutcome::Aborted {
                                     failures.push(failure);
@@ -1280,12 +1314,12 @@ async fn execute(
                         }
                         Err(join) if join.is_cancelled() => (RunOutcome::Aborted, Vec::new()),
                         Err(join) => {
-                            failures.push(CliError::failed("a run ended unexpectedly").context(join.to_string()));
+                            failures.push(CliError::failed("a run ended unexpectedly").context(join.to_string()).ours());
                             (RunOutcome::Failed, Vec::new())
                         }
                     };
                     if let Err(e) = watch.end_run(key, outcome.clone()) {
-                        failures.push(CliError::failed("the run reported something this command cannot show").context(e.to_string()));
+                        failures.push(CliError::failed("the run reported something this command cannot show").context(e.to_string()).ours());
                     }
                     shower.run_ended(&watch, key, &outputs, names_outputs);
                     outcomes.push(outcome);
@@ -1305,7 +1339,7 @@ async fn execute(
                         shower.tick(&watch, control.phase())?;
                     }
                 },
-                Ok(()) = tokio::signal::ctrl_c(), if signals_ctrl_c => return Ok(()),
+                () = interrupts.next() => return Ok(()),
             }
         }
     };
@@ -1347,6 +1381,49 @@ async fn execute(
     }
 }
 
+/// The Ctrl-C signals this process is sent, from [`Interrupts::listen`] on.
+///
+/// One listener is kept for as long as the runs go: it holds a signal that
+/// comes while something else is being handled until it is asked for the next.
+/// `tokio::signal::ctrl_c()` made anew each time it is waited on hears only
+/// what comes during that wait, and a Ctrl-C between two waits is lost.
+pub(super) struct Interrupts(Option<InterruptListener>);
+
+#[cfg(unix)]
+type InterruptListener = tokio::signal::unix::Signal;
+#[cfg(windows)]
+type InterruptListener = tokio::signal::windows::CtrlC;
+
+impl Interrupts {
+    /// Listen from now on; or, when Ctrl-C is not a signal here
+    /// (`by_signal` is false), never hear one.
+    pub(super) fn listen(by_signal: bool) -> CliResult<Self> {
+        if !by_signal {
+            return Ok(Self(None));
+        }
+        #[cfg(unix)]
+        let listener = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt());
+        #[cfg(windows)]
+        let listener = tokio::signal::windows::ctrl_c();
+        listener
+            .map(|listener| Self(Some(listener)))
+            .map_err(|e| CliError::failed("Ctrl-C could not be listened for, so the run could not be stopped")
+                .context(e.to_string())
+                .hint("run it in a terminal with --progress live, which reads Ctrl-C as a key"))
+    }
+
+    /// The next signal not yet taken. Dropped before it resolves, it takes
+    /// none.
+    pub(super) async fn next(&mut self) {
+        match &mut self.0 {
+            Some(listener) => {
+                listener.recv().await;
+            }
+            None => std::future::pending().await,
+        }
+    }
+}
+
 /// What a person, or the grace running out, asks of the runs: the model
 /// decides, and this does what it decided.
 #[allow(clippy::too_many_arguments)]
@@ -1354,6 +1431,7 @@ fn act(
     control: &Arc<RunControl>,
     runtime: &Arc<dyn RunHost>,
     shower: &mut Shower,
+    watch: &mut Watch,
     ask: RunAsk,
     grace_deadline: &mut Option<tokio::time::Instant>,
     stop_verdict: &mut Option<tokio::task::JoinHandle<Result<StopInputsOutcome, StopInputsError>>>,
@@ -1363,6 +1441,7 @@ fn act(
     match control.ask(ask) {
         RunAct::None | RunAct::Finish => {}
         RunAct::Stop => {
+            watch.close_live_inputs();
             shower.say(
                 "Stopping: nothing new starts; what started finishes and is written. Ctrl-C again aborts.",
                 serde_json::json!({ "type": "stopping" }),
@@ -1379,6 +1458,7 @@ fn act(
             }));
         }
         RunAct::Cancel => {
+            watch.close_live_inputs();
             shower.say(
                 &format!(
                     "Aborting: the cartridges are cancelled and have {} s to end. Ctrl-C again ends them now.",
@@ -1491,7 +1571,7 @@ fn say_notes(ctx: &Ctx, registry: &FabricRegistry, shower: &mut Shower, report: 
             ),
             StrandNote::Tolerated { cap_urn, item: at, failure, earlier_attempts } => (
                 format!(
-                    "failed, and tolerated: {}{} {} — {}{}",
+                    "failed: {}{} {} — {}{}; the run went on without it",
                     names::cap_urn(registry, cap_urn)?,
                     item(at),
                     failure_identity(failure),
@@ -1503,6 +1583,10 @@ fn say_notes(ctx: &Ctx, registry: &FabricRegistry, shower: &mut Shower, report: 
                     "class": failure.class.to_string(), "code": failure.code, "message": failure.message,
                     "arg_urn": failure.arg_urn,
                 }),
+            ),
+            StrandNote::Stopped { cap_urn } => (
+                format!("{}: the run was stopped before it finished", names::cap_urn(registry, cap_urn)?),
+                serde_json::json!({ "type": "step_stopped", "step": names::cap_urn(registry, cap_urn)?, "urn": cap_urn }),
             ),
             StrandNote::Dropped { cap_urn, item: at, message } => (
                 format!(
@@ -1517,7 +1601,12 @@ fn say_notes(ctx: &Ctx, registry: &FabricRegistry, shower: &mut Shower, report: 
                 }),
             ),
         };
-        if ctx.term.verbosity >= 0 || ctx.term.json {
+        // The summary names the items that failed, the first of them, and
+        // counts the rest: each is said on its own line with -v.
+        let of_an_item =
+            matches!(note, StrandNote::Dropped { .. } | StrandNote::Tolerated { item: Some(_), .. });
+        let asked = if of_an_item { 1 } else { 0 };
+        if ctx.term.verbosity >= asked || ctx.term.json {
             shower.say(&line, record);
         }
     }
@@ -1534,7 +1623,7 @@ fn report_failure(registry: &FabricRegistry, strand: &StrandPlan, report: &Stran
                 .hint(if refusal.reason.contains("--force") {
                     "pass --force to overwrite them, or -o <dir> to write them elsewhere".to_string()
                 } else {
-                    "check the output directory".to_string()
+                    "write them elsewhere: -o <dir>, a folder you may write to on a disk with room".to_string()
                 }),
         ),
     }
@@ -1668,13 +1757,26 @@ pub fn explain(registry: &FabricRegistry, strand: &StrandPlan, error: &Execution
         .or_else(|| error.failure_cap_urn().map(str::to_string));
     let unnamed = names::Unnamed::default();
     let name = step.as_deref().map(|urn| unnamed.name(names::cap_urn(registry, urn), urn));
-    let reason = one_line(&error.failure_reason());
+    // The longest first: one URN may begin another.
+    let mut urns = error.urns();
+    urns.sort_by_key(|urn| std::cmp::Reverse(urn.len()));
+    let reason = urns
+        .into_iter()
+        .filter(|urn| !urn.is_empty())
+        .fold(one_line(&error.failure_reason()), |said, urn| said.replace(urn, &unnamed.name(names::urn(registry, urn), urn)));
     let class = error.attribution_class();
     let said = super::failure::said_of(error.failure_code(), class, name.as_deref());
-    let mut cli = CliError::failed(said.problem).context(reason);
+    // The failure's own next step, when its emit source said one — a peer's
+    // refusal its step forwarded names the command that installs what is
+    // missing — and otherwise the one its code points to. A step the person
+    // cancelled has neither.
+    let mut cli = match error.failure_hint().map(str::to_string).or(said.hint) {
+        Some(hint) => CliError::failed(said.problem).context(reason).hint(hint),
+        None => CliError::ended(Ended::Stopped, said.problem).with_context(reason),
+    };
     // Under --json the record carries the failure as its source declared it:
     // the run's one record of it.
-    cli.failure = Some(serde_json::json!({
+    let mut failure = serde_json::json!({
         "step": name,
         "urn": step,
         "class": class.to_string(),
@@ -1682,29 +1784,24 @@ pub fn explain(registry: &FabricRegistry, strand: &StrandPlan, error: &Execution
         "message": error.failure_reason(),
         "arg_urn": error.failure_arg_urn(),
         "hint": error.failure_hint(),
-    }));
-    if let (Some(failure), Some(registry)) = (cli.failure.as_mut(), super::ctx::registry_record(error)) {
+    });
+    if let Some(registry) = super::ctx::registry_record(error) {
         failure["registry"] = registry;
     }
+    cli = cli.with_failure(failure);
     if let Some(arg) = error.failure_arg_urn() {
-        cli = cli.context(format!("about its argument {}", unnamed.name(names::media_urn(registry, arg), arg)));
+        cli = cli.with_context(format!("about its argument {}", unnamed.name(names::media_urn(registry, arg), arg)));
         if verbose {
-            cli = cli.context(format!("argument: {arg}"));
+            cli = cli.with_context(format!("argument: {arg}"));
         }
     }
     if verbose {
         if let Some(urn) = &step {
-            cli = cli.context(format!("step: {urn}"));
+            cli = cli.with_context(format!("step: {urn}"));
         }
         if let Some(code) = error.failure_code() {
-            cli = cli.context(format!("code: {code} ({class})"));
+            cli = cli.with_context(format!("code: {code} ({class})"));
         }
-    }
-    // The failure's own next step, when its emit source said one — a peer's
-    // refusal its step forwarded names the command that installs what is
-    // missing — and otherwise the one its code points to.
-    if let Some(hint) = error.failure_hint().map(str::to_string).or(said.hint) {
-        cli = cli.hint(hint);
     }
     unnamed.said_in(cli)
 }
@@ -1720,7 +1817,10 @@ pub fn refused_cartridge(id: &str, dir: &Path, error: &ExecutionError) -> CliErr
     CliError::failed(format!("the installed {id} cannot be used"))
         .context(one_line(&reason))
         .context(format!("it is in {}", dir.display()))
-        .hint(format!("replace it with the registry's: capdag cartridge remove {id} && capdag cartridge install {id}"))
+        .hint(format!(
+            "replace it with the registry's: {}",
+            capdag::orchestrator::executor::replace_refused_cartridge(id, dir)
+        ))
 }
 
 /// A failure's declared identity: `[class/CODE]`, or `[class]` with no code.
@@ -1739,6 +1839,29 @@ fn one_line(message: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // TEST8985: every example of a `--selector` the command shows — in the
+    // option's help, in the refusal of one that is no selector, and in the hint
+    // of one that is no live feed's — is a selector that stops the capture.
+    #[test]
+    fn test8985_every_selector_the_command_shows_is_one_it_takes() {
+        use clap::CommandFactory;
+        let command = super::super::Cli::command();
+        let run = command.find_subcommand("run").expect("the command has run");
+        let help = run
+            .get_arguments()
+            .find(|arg| arg.get_id() == "selector")
+            .and_then(|arg| arg.get_help())
+            .expect("--selector has a help text")
+            .to_string();
+        let hint = selector_bytes(Some("{not a selector")).err().and_then(|e| e.hint().map(str::to_string)).expect("a refused selector has a hint");
+        for shown in [help, f::refusal::says(f::Refusal::SelectorUnread), hint] {
+            let example = shown.split('\'').nth(1).unwrap_or_else(|| panic!("no quoted example in: {shown}"));
+            let selector = capdag::bifaci::live_feed::LiveFeedSelector::parse(example.as_bytes())
+                .unwrap_or_else(|e| panic!("the example {example} is refused: {e}"));
+            assert_eq!(selector.stop.duration_ms, Some(5000), "{example}");
+        }
+    }
 
     // TEST8570: a live source's results are named by the machine input it was
     // given to, as the notation names it, never by its media URN made into a
@@ -1797,14 +1920,45 @@ mod tests {
         };
 
         let hinted = explain(&registry, &strand, &failure(Some("capdag cartridge install ggufcartridge")), false);
-        assert_eq!(hinted.hint.as_deref(), Some("capdag cartridge install ggufcartridge"));
+        assert_eq!(hinted.hint(), Some("capdag cartridge install ggufcartridge"));
         let shown = hinted.render(&super::super::term::Style::plain());
         assert!(shown.ends_with("\nhint: capdag cartridge install ggufcartridge\n"), "{shown}");
         assert!(shown.contains("ggufcartridge provides the inference cap"), "{shown}");
 
         let plain = explain(&registry, &strand, &failure(None), false);
-        let hint = plain.hint.expect("CARTRIDGE_INSTALL_FAILED points somewhere");
+        let hint = plain.hint().expect("CARTRIDGE_INSTALL_FAILED points somewhere");
         assert!(hint.starts_with("check the connection, then see which cartridge it is and install it: "), "{hint}");
+    }
+
+    // TEST20280: what a run says of a step that failed calls the capability
+    // and what it was sent by their names, never by their URNs.
+    #[test]
+    fn test20280_a_failed_step_is_said_without_a_urn() {
+        use capdag::machine::test_fixtures::{build_cap, registry_with};
+        const URN: &str = r#"cap:in="media:document";disbind;out="media:enc=utf8""#;
+        let mut disbind = build_cap(URN, "Extract Text", &["media:document"], "media:enc=utf8");
+        disbind.aliases = vec!["disbind".to_string()];
+        let urn = disbind.urn.to_string();
+        let registry = registry_with(vec![disbind]);
+        capdag::machine::test_fixtures::seed_media_titles(&registry, &["media:enc=utf8;ext=txt"]);
+        let strand = StrandPlan {
+            strand: 0,
+            plan: capdag::planner::MachinePlan::new("disbind"),
+            node_names: std::collections::HashMap::new(),
+        };
+        for error in [
+            ExecutionError::CartridgeNotFound { cap_urn: urn.clone() },
+            ExecutionError::CartridgeNotChosen { cap_urn: urn.clone(), providers: vec!["a".into(), "b".into()] },
+            ExecutionError::AbstractCapNotNarrowed {
+                cap_urn: urn.clone(),
+                input: "media:enc=utf8;ext=txt".to_string(),
+                detail: "no concrete cap specializes 'disbind' for input 'media:enc=utf8;ext=txt'".to_string(),
+            },
+        ] {
+            let shown = explain(&registry, &strand, &error, false).render(&super::super::term::Style::plain());
+            assert!(shown.contains("disbind"), "{shown}");
+            assert!(!shown.contains("cap:"), "{shown}");
+        }
     }
 
     fn feeds_stopped() -> StopInputsOutcome {
@@ -1846,4 +2000,232 @@ mod tests {
         assert!(watched.is_finished(), "the abandoned stop is ended");
     }
 
+    /// One Ctrl-C, sent to this process while the loop that shows the runs is
+    /// at work on something else.
+    #[cfg(unix)]
+    mod interrupted {
+        use super::*;
+        use crate::cli::host::HostError;
+        use crate::cli::term::{ColorChoice, Term};
+        use crate::scenario::host::ScenarioHost;
+        use crate::scenario::world::{FabricSnapshot, World};
+        use capdag::orchestrator::cli_session::StrandHandle;
+        use capdag::orchestrator::executor::HostableCartridge;
+        use capdag::orchestrator::RunArgumentLedger;
+        use capdag::{CapProgressFn, PipelineResult};
+        use std::sync::Mutex;
+        use tokio::signal::unix::{signal, SignalKind};
+
+        /// A signal is the whole process's: one test sends them at a time.
+        static SIGNALS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+        /// How many events wait to be handled when the Ctrl-C comes: handling
+        /// them takes far longer than a signal takes to arrive.
+        const WAITING_EVENTS: usize = 200_000;
+
+        fn send_interrupt() {
+            assert_eq!(unsafe { libc::raise(libc::SIGINT) }, 0, "the interrupt is sent");
+        }
+
+        fn ended(strand: StrandPlan) -> capdag::orchestrator::cli_session::StrandRun {
+            (strand, Err(ExecutionError::HostError("the test's strand makes nothing".to_string())))
+        }
+
+        fn nothing_made() -> StrandReport {
+            StrandReport { failure: None, tolerated: false, notes: Vec::new(), outputs: Default::default() }
+        }
+
+        /// Run `strands` empty strands on `host`, whose Ctrl-C is a signal.
+        async fn run_on(host: Arc<dyn RunHost>, strands: usize) -> Exit {
+            let world: World = serde_json::from_value(serde_json::json!({ "description": "no cartridge", "fabric": "none" }))
+                .expect("a world with nothing in it");
+            let fabric = FabricSnapshot {
+                anchor: "https://fabric.invalid".to_string(),
+                manifest_version: 1,
+                caps: Vec::new(),
+                media: Vec::new(),
+                aliases: Vec::new(),
+            };
+            let root = tempfile::tempdir().expect("a folder for the world");
+            let engine = Arc::new(ScenarioHost::new("interrupted", world, fabric, root.path(), 1.0).expect("the world is served"));
+            let registry = engine.registry();
+            let term = Term::decide(false, true, ColorChoice::Never, 0, false, false);
+            let ctx = Ctx::new(term, true, engine, Vec::new(), vec!["capdag".to_string()]);
+            let planned = |strand| PlannedStrand {
+                strand: StrandPlan { strand, plan: capdag::planner::MachinePlan::new("feed"), node_names: HashMap::new() },
+                inputs: HashMap::new(),
+                is_sequence: HashMap::new(),
+                cap_arguments: HashMap::new(),
+            };
+            let run = PlannedRun {
+                label: "feed".to_string(),
+                strands: (0..strands).map(planned).collect(),
+                sources: Vec::new(),
+                given: Vec::new(),
+                slots: vec![Vec::new(); strands],
+                machine_name: "feed".to_string(),
+            };
+            let settings = RunSettings { output: None, force: false };
+            let mut value = Vec::new();
+            execute(&ctx, &registry, &settings, None, host, vec![run], false, Results::Into(&mut value))
+                .await
+                .expect("a stopped run is no failure")
+        }
+
+        /// Two strands: one that ends at once, and a feed that gives until it
+        /// is stopped. While the end of the first is handled the feed's events
+        /// pile up, and the Ctrl-C comes as they are being handled.
+        struct BusyFeed {
+            feed: Mutex<Option<CapProgressFn>>,
+            handling: Arc<tokio::sync::Notify>,
+        }
+
+        #[async_trait::async_trait]
+        impl RunHost for BusyFeed {
+            fn downloads(&self) -> Arc<capdag::orchestrator::executor::Downloads> {
+                Arc::default()
+            }
+
+            fn spawn(
+                &self,
+                observer: &RunObserver,
+                key: RunKey,
+                planned: PlannedStrand,
+                control: Arc<RunControl>,
+            ) -> Result<StrandHandle, (StrandPlan, ExecutionError)> {
+                let strand = planned.strand;
+                let ledger = Arc::new(RunArgumentLedger::new(&strand.plan, HashMap::new()).expect("no arguments"));
+                let task = if key.strand == 0 {
+                    tokio::spawn(async move { ended(strand) })
+                } else {
+                    *self.feed.lock().unwrap() = observer.callbacks(key).progress;
+                    let handling = self.handling.clone();
+                    tokio::spawn(async move {
+                        handling.notified().await;
+                        send_interrupt();
+                        control.admission_closed().await;
+                        ended(strand)
+                    })
+                };
+                Ok(StrandHandle { key, ledger, task })
+            }
+
+            fn finish(
+                &self,
+                strand: &StrandPlan,
+                _result: Result<PipelineResult, ExecutionError>,
+                _target: &EmitTarget,
+                _stdout: &mut dyn std::io::Write,
+            ) -> StrandReport {
+                if strand.strand == 0 {
+                    let feed = self.feed.lock().unwrap();
+                    let give = feed.as_ref().expect("both strands were started");
+                    for _ in 0..WAITING_EVENTS {
+                        give(0.0, "cap:count", "an item");
+                    }
+                    self.handling.notify_one();
+                }
+                nothing_made()
+            }
+
+            async fn stop_live_inputs(&self) -> Result<StopInputsOutcome, StopInputsError> {
+                Ok(feeds_stopped())
+            }
+
+            async fn inspect(&self, _: &str, _: HostableCartridge, _: &Path) -> Result<Option<Vec<String>>, HostError> {
+                unreachable!("a run inspects no file")
+            }
+        }
+
+        // TEST24880: one Ctrl-C that comes while the loop is busy with a
+        // feed's events stops the run: it is held until the loop takes it, and
+        // no second one is needed.
+        #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+        async fn test24880_one_ctrl_c_stops_a_run_busy_with_a_feeds_events() {
+            let _alone = SIGNALS.lock().await;
+            // Before any is sent: an interrupt nothing listens for ends the process.
+            let _caught = signal(SignalKind::interrupt()).expect("interrupts are listened for");
+            let host = Arc::new(BusyFeed { feed: Mutex::new(None), handling: Arc::new(tokio::sync::Notify::new()) });
+            let exit = tokio::time::timeout(Duration::from_secs(30), run_on(host, 2))
+                .await
+                .expect("the Ctrl-C was lost: the run went on");
+            assert_eq!(exit, Exit::Run(RunOutcome::Stopped));
+        }
+
+        /// A strand stopped by one Ctrl-C, whose feed never says it ended, and
+        /// a second Ctrl-C that comes while what the strand made is written.
+        struct UnendingStop {
+            /// Told once the second interrupt has reached every listener.
+            arrived: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+            written: Arc<std::sync::atomic::AtomicBool>,
+        }
+
+        #[async_trait::async_trait]
+        impl RunHost for UnendingStop {
+            fn downloads(&self) -> Arc<capdag::orchestrator::executor::Downloads> {
+                Arc::default()
+            }
+
+            fn spawn(
+                &self,
+                _observer: &RunObserver,
+                key: RunKey,
+                planned: PlannedStrand,
+                control: Arc<RunControl>,
+            ) -> Result<StrandHandle, (StrandPlan, ExecutionError)> {
+                let strand = planned.strand;
+                let ledger = Arc::new(RunArgumentLedger::new(&strand.plan, HashMap::new()).expect("no arguments"));
+                let (tell, arrived) = std::sync::mpsc::channel();
+                *self.arrived.lock().unwrap() = Some(arrived);
+                let task = tokio::spawn(async move {
+                    // The first comes while the loop is idle.
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    send_interrupt();
+                    control.admission_closed().await;
+                    let mut second = signal(SignalKind::interrupt()).expect("interrupts are listened for");
+                    tokio::spawn(async move {
+                        second.recv().await;
+                        let _ = tell.send(());
+                    });
+                    ended(strand)
+                });
+                Ok(StrandHandle { key, ledger, task })
+            }
+
+            fn finish(
+                &self,
+                _strand: &StrandPlan,
+                _result: Result<PipelineResult, ExecutionError>,
+                _target: &EmitTarget,
+                _stdout: &mut dyn std::io::Write,
+            ) -> StrandReport {
+                send_interrupt();
+                let arrived = self.arrived.lock().unwrap().take().expect("the strand was started");
+                arrived.recv_timeout(Duration::from_secs(10)).expect("the second interrupt arrives");
+                self.written.store(true, std::sync::atomic::Ordering::SeqCst);
+                nothing_made()
+            }
+
+            async fn stop_live_inputs(&self) -> Result<StopInputsOutcome, StopInputsError> {
+                std::future::pending().await
+            }
+
+            async fn inspect(&self, _: &str, _: HostableCartridge, _: &Path) -> Result<Option<Vec<String>>, HostError> {
+                unreachable!("a run inspects no file")
+            }
+        }
+
+        // TEST24881: a second Ctrl-C that comes while a stopped run's results
+        // are written ends the wait for a feed that never says it ended.
+        #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+        async fn test24881_a_ctrl_c_while_results_are_written_ends_the_wait_for_the_feeds() {
+            let _alone = SIGNALS.lock().await;
+            let _caught = signal(SignalKind::interrupt()).expect("interrupts are listened for");
+            let written = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let host = Arc::new(UnendingStop { arrived: Mutex::new(None), written: written.clone() });
+            let exit = tokio::time::timeout(Duration::from_secs(30), run_on(host, 1)).await;
+            assert!(written.load(std::sync::atomic::Ordering::SeqCst), "the first Ctrl-C stopped the run");
+            assert_eq!(exit.expect("the second Ctrl-C was lost: the wait went on"), Exit::Run(RunOutcome::Stopped));
+        }
+    }
 }

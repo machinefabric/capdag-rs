@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use capdag::FabricRegistry;
 
 use super::ctx::{self, Ctx};
-use super::error::{CliError, CliResult, Exit};
+use super::error::{unreadable, unwritable, CliError, CliResult, Exit};
 use super::formal as f;
 use super::term::{emit_record, outln};
 
@@ -14,8 +14,8 @@ use super::term::{emit_record, outln};
 pub enum Command {
     /// Start a cartridge project in any language capdag scaffolds
     #[command(after_help = "Examples:\n  \
-        capdag dev new sentiment --lang rust       a Rust project in ./sentiment\n  \
-        capdag dev new carts/sentiment --lang python")]
+        capdag dev new sentiment --lang python     a Python project in ./sentiment\n  \
+        capdag dev new carts/sentiment --lang rust")]
     New {
         /// Where to make it; its last part is the cartridge's name
         #[arg(value_name = "PATH")]
@@ -96,9 +96,10 @@ fn decided(ctx: &Ctx, command: &Command) -> CliResult<()> {
     };
     match &verdict {
         f::CliVerdict::Refused { r } => {
-            Err(super::say::with_exit(CliError::usage(format!("{subject}: {}", f::says(r))), &verdict))
+            let error = CliError::usage(format!("{subject}: {}", f::says(r))).hint(super::say::next_step(&ctx.argv, r));
+            Err(super::say::with_exit(error, &verdict))
         }
-        other => match super::ends(other) {
+        other => match super::ends(ctx, other) {
             Some(error) => Err(error),
             None => Ok(()),
         },
@@ -112,7 +113,7 @@ pub async fn dev(ctx: &Ctx, command: Command) -> CliResult<Exit> {
         Command::Install { dir } => install(ctx, &dir).await,
         Command::HashDir { dir } => {
             let hash = capdag::hash_cartridge_directory(&dir).map_err(|e| {
-                CliError::failed(format!("{} could not be hashed", dir.display())).context(e.to_string())
+                unreadable(format!("{} could not be hashed", dir.display()), &dir, &e)
             })?;
             if ctx.term.json {
                 emit_record(&serde_json::json!({ "type": "hash", "dir": dir.display().to_string(), "hash": hash }));
@@ -146,7 +147,7 @@ fn new(ctx: &Ctx, path: &std::path::Path, lang: Option<&str>) -> CliResult<Exit>
         _ => PathBuf::from("."),
     };
     let project = capdag::dev::scaffold_cartridge(&name, language, &parent)
-        .map_err(|e| CliError::failed(format!("the project {} could not be made", path.display())).context(e.to_string()))?;
+        .map_err(|e| dev_failure(format!("the project {} could not be made", path.display()), e))?;
     if ctx.term.json {
         emit_record(&serde_json::json!({ "type": "project", "dir": project.display().to_string(), "language": language.id }));
         return Ok(Exit::Ok);
@@ -165,18 +166,16 @@ fn new(ctx: &Ctx, path: &std::path::Path, lang: Option<&str>) -> CliResult<Exit>
 
 async fn install(ctx: &Ctx, dir: &std::path::Path) -> CliResult<Exit> {
     let entry = ctx.host.dev_project_entry(dir).map_err(|e| {
-        CliError::failed(format!("{} is not a cartridge project that is built", dir.display()))
-            .context(e.to_string())
-            .hint("build it first, as `capdag dev new` said; then run this again")
+        ctx::host_failure(format!("{} is not a cartridge project that is built", dir.display()), e, BUILD_FIRST)
     })?;
     let interpreter = ctx
         .host
         .dev_project_interpreter(dir, &entry)
-        .map_err(|e| CliError::failed("the cartridge's interpreter could not be found").context(e.to_string()))?;
+        .map_err(|e| ctx::host_failure("the cartridge's interpreter could not be found", e, BUILD_FIRST))?;
     let manifest = ctx
         .host
         .dev_entry_manifest(&entry, interpreter.as_deref())
-        .map_err(|e| CliError::failed("the cartridge's manifest could not be read").context(e.to_string()))?;
+        .map_err(|e| ctx::host_failure("the cartridge's manifest could not be read", e, BUILD_FIRST))?;
     // A dev cartridge may declare caps the fabric does not know, but none of
     // its aliases may mean another cap upstream, and the types its caps name
     // are the fabric's: each must be published there before it is installed.
@@ -185,14 +184,14 @@ async fn install(ctx: &Ctx, dir: &std::path::Path) -> CliResult<Exit> {
         for cap in &group.caps {
             capdag::dev::check_no_fabric_conflict(&registry, cap)
                 .await
-                .map_err(|e| CliError::failed("the cartridge's caps conflict with the fabric").context(e.to_string()))?;
+                .map_err(|e| dev_failure("the cartridge's caps conflict with the fabric", e))?;
         }
     }
     check_dev_media_published(&registry, manifest.cap_groups.iter().flat_map(|group| group.caps.iter()))?;
     let version_dir = ctx
         .host
         .install_dev_cartridge(dir, &manifest)
-        .map_err(|e| ctx::host_failure("the cartridge could not be installed", e))?;
+        .map_err(|e| ctx::host_failure("the cartridge could not be installed", e, BUILD_FIRST))?;
     let runnable = manifest
         .cap_groups
         .iter()
@@ -209,11 +208,55 @@ async fn install(ctx: &Ctx, dir: &std::path::Path) -> CliResult<Exit> {
     eprintln!("Installed the dev cartridge '{}' {} at {}", manifest.name, manifest.version, version_dir.display());
     if let Some((alias, cap)) = runnable {
         let machine = capdag::orchestrator::one_step_machine(&cap, &alias)
-            .map_err(|e| CliError::failed(format!("the machine of {alias}'s one step could not be written")).context(e))?;
+            .map_err(|e| CliError::failed(format!("the machine of {alias}'s one step could not be written")).context(e).ours())?;
         eprintln!("Run it: capdag run {} <input>", super::shell_word(&machine));
     }
     outln!("{}", version_dir.display());
     Ok(Exit::Ok)
+}
+
+/// What to do where a project is not built, or was not set up.
+const BUILD_FIRST: &str = "build it first, as `capdag dev new` said; then run this again";
+
+/// What to do where a capability names a type the fabric does not have.
+const PUBLISHED_TYPE: &str = "a type a cartridge names is published in the fabric first; name a published type";
+
+/// A cartridge being developed is not what the command takes: what the
+/// command was doing (`what`), why, and what its developer does about it.
+pub(crate) fn dev_failure(what: impl Into<String>, error: capdag::dev::DevError) -> CliError {
+    use capdag::dev::DevError;
+    let shown = |path: &std::path::Path| super::shell_word(&path.display().to_string());
+    let hint = match &error {
+        DevError::Io(_) => "see that you may write the folder and that its disk has room, then run this again".to_string(),
+        DevError::InvalidName(_) => "for example: capdag dev new sentiment-tagger --lang rust".to_string(),
+        DevError::AlreadyExists(path) => format!("give another name, or first remove {}", shown(path)),
+        DevError::NoEntry(_) => BUILD_FIRST.to_string(),
+        DevError::AmbiguousEntry { found, .. } => {
+            let others: Vec<String> = found.iter().skip(1).map(|path| shown(path)).collect();
+            format!("keep one of them: to keep the first, remove {}", others.join(" and "))
+        }
+        DevError::ManifestSpawn { entry, .. }
+        | DevError::ManifestFailed { entry, .. }
+        | DevError::ManifestParse { entry, .. }
+        | DevError::ManifestInvalid { entry, .. } => {
+            format!("put right what {} prints when it is run with the word manifest, build it, then run this again", shown(entry))
+        }
+        DevError::NotDev { .. } => {
+            "set registry_url to null in the cartridge's manifest, build it, then run this again".to_string()
+        }
+        DevError::FabricConflict { alias, .. } => {
+            format!("give the capability another alias than {alias}, build it, then run this again")
+        }
+        DevError::FabricUnavailable { .. } | DevError::MediaUnchecked { .. } => {
+            "check the connection, then run the command again".to_string()
+        }
+        DevError::UnpublishedMedia { .. } => PUBLISHED_TYPE.to_string(),
+        DevError::VenvWithoutInterpreter { venv, .. } => {
+            format!("remove {}, set the project up again as `capdag dev new` said, then run this again", shown(venv))
+        }
+        DevError::NoInterpreter { interpreter, .. } => format!("install {interpreter}, on PATH, then run this again"),
+    };
+    CliError::failed(what).context(error.to_string()).hint(hint)
 }
 
 /// Refuse dev caps that name media the host's fabric publishes no
@@ -228,14 +271,14 @@ pub(crate) fn check_dev_media_published<'a>(
         match capdag::dev::check_media_published(registry, cap) {
             Ok(()) => {}
             Err(capdag::dev::DevError::UnpublishedMedia { lines: shapes }) => lines.extend(shapes),
-            Err(e) => return Err(CliError::failed(e.to_string())),
+            Err(e) => return Err(dev_failure("the types the cartridge's capabilities name could not be checked", e)),
         }
     }
     if lines.is_empty() {
         return Ok(());
     }
     Err(CliError::failed(lines.join("\n"))
-        .hint("a type a cartridge names is published in the fabric first; name a published type"))
+        .hint(PUBLISHED_TYPE))
 }
 
 /// Record what a build ships: every cartridge staged under `root`, with the
@@ -261,7 +304,7 @@ async fn bundle_manifest(ctx: &Ctx, root: &std::path::Path, environment: &str) -
         asked.insert(key, capdag::AskedCartridge { staged: staged_cartridge(&dir, &record), cap_groups });
     }
     let manifest = capdag::bundle_manifest_for(environment, &asked)
-        .map_err(|e| CliError::failed("the bundle manifest could not be made").context(e.to_string()))?;
+        .map_err(|e| CliError::failed("the bundle manifest could not be made").context(e.to_string()).hint(STAGE_AGAIN))?;
     write_bundle_manifest(ctx, root, &manifest, "recorded")?;
     if !ctx.term.json {
         eprintln!("next: sign the cartridges for their platform, then run `capdag dev bundle-rehash` and sign what it writes");
@@ -283,19 +326,22 @@ fn bundle_rehash(ctx: &Ctx, root: &std::path::Path, environment: &str) -> CliRes
     let bytes = std::fs::read(&path).map_err(|e| {
         CliError::failed(format!("{} could not be read", path.display()))
             .context(e.to_string())
-            .hint("record it first, before the cartridges are signed: capdag dev bundle-manifest --root <dir> --environment <env>")
+            .hint(RECORD_AGAIN)
     })?;
     let recorded: capdag::BundleManifest = serde_json::from_slice(&bytes)
-        .map_err(|e| CliError::failed(format!("{} is not a bundle manifest", path.display())).context(e.to_string()))?;
+        .map_err(|e| {
+            CliError::failed(format!("{} is not a bundle manifest", path.display())).context(e.to_string()).hint(RECORD_AGAIN)
+        })?;
     if recorded.format != capdag::BUNDLE_MANIFEST_FORMAT {
         return Err(CliError::failed(format!("{} is not a bundle manifest", path.display())).context(format!(
             "its format is '{}', and this capdag writes '{}'",
             recorded.format,
             capdag::BUNDLE_MANIFEST_FORMAT
-        )));
+        ))
+        .hint(RECORD_AGAIN));
     }
     let manifest = capdag::bundle_manifest_rehashed(&recorded, environment, &staged)
-        .map_err(|e| CliError::failed("the bundle manifest could not be hashed again").context(e.to_string()))?;
+        .map_err(|e| CliError::failed("the bundle manifest could not be hashed again").context(e.to_string()).hint(RECORD_AGAIN))?;
     write_bundle_manifest(ctx, root, &manifest, "rehashed")?;
     if !ctx.term.json {
         eprintln!("next: sign it, and put the envelope at {}", capdag::bundle_manifest_paths(root).1.display());
@@ -309,10 +355,10 @@ fn bundle_rehash(ctx: &Ctx, root: &std::path::Path, environment: &str) -> CliRes
 fn write_bundle_manifest(ctx: &Ctx, root: &std::path::Path, manifest: &capdag::BundleManifest, done: &str) -> CliResult<()> {
     let bytes = manifest
         .to_bytes()
-        .map_err(|e| CliError::failed("the bundle manifest could not be written").context(e.to_string()))?;
+        .map_err(|e| CliError::failed("the bundle manifest could not be written").context(e.to_string()).ours())?;
     let (path, signature) = capdag::bundle_manifest_paths(root);
     std::fs::write(&path, &bytes)
-        .map_err(|e| CliError::failed(format!("{} could not be written", path.display())).context(e.to_string()))?;
+        .map_err(|e| unwritable(format!("{} could not be written", path.display()), &path, &e))?;
     // A signature of earlier bytes describes bytes that are gone: left, it
     // would be found, fail verification and read as tampering.
     let _ = std::fs::remove_file(&signature);
@@ -341,13 +387,22 @@ fn write_bundle_manifest(ctx: &Ctx, root: &std::path::Path, manifest: &capdag::B
     Ok(())
 }
 
+/// What to do where what is staged under a bundle's root is not whole.
+const STAGE_AGAIN: &str = "stage the built cartridges under --root again, then run this again";
+
+/// What to do where a bundle's record is missing, or is not of what is staged.
+const RECORD_AGAIN: &str =
+    "record it first, before the cartridges are signed: capdag dev bundle-manifest --root <dir> --environment <env>";
+
 /// A staged cartridge's `cartridge.json`.
 fn cartridge_record(dir: &std::path::Path) -> CliResult<capdag::CartridgeJson> {
     let path = dir.join("cartridge.json");
     let bytes = std::fs::read(&path)
-        .map_err(|e| CliError::failed(format!("{} could not be read", path.display())).context(e.to_string()))?;
+        .map_err(|e| unreadable(format!("{} could not be read", path.display()), &path, &e))?;
     serde_json::from_slice(&bytes)
-        .map_err(|e| CliError::failed(format!("{} is not a cartridge.json", path.display())).context(e.to_string()))
+        .map_err(|e| {
+        CliError::failed(format!("{} is not a cartridge.json", path.display())).context(e.to_string()).hint(STAGE_AGAIN)
+    })
 }
 
 /// A staged cartridge, as its `cartridge.json` describes it.
@@ -363,7 +418,8 @@ fn staged_dirs(root: &std::path::Path) -> CliResult<std::collections::BTreeMap<c
     collect_staged(root, &mut dirs)?;
     if dirs.is_empty() {
         return Err(CliError::failed(format!("{} holds no staged cartridges", root.display()))
-            .context("a manifest listing nothing would describe a bundle that verifies and hosts nothing"));
+            .context("a manifest listing nothing would describe a bundle that verifies and hosts nothing")
+            .hint(STAGE_AGAIN));
     }
     Ok(dirs)
 }
@@ -376,7 +432,7 @@ fn collect_staged(
 ) -> CliResult<()> {
     let dirs = |at: &std::path::Path| -> CliResult<Vec<PathBuf>> {
         let entries = std::fs::read_dir(at)
-            .map_err(|e| CliError::failed(format!("{} could not be read", at.display())).context(e.to_string()))?;
+            .map_err(|e| unreadable(format!("{} could not be read", at.display()), at, &e))?;
         let mut out: Vec<PathBuf> = entries.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_dir()).collect();
         out.sort();
         Ok(out)

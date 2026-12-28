@@ -73,7 +73,7 @@
         { "wait": 400 },
         { "step": { "step": "disbind-pdf", "progress": 1.0 } },
         { "log": { "step": "disbind-pdf", "level": "info", "message": "the document has 3 pages" } },
-        { "items": { "map": "summarize-en", "items": ["Quarterly report. Revenue rose by a tenth over the quarter."] } },
+        { "items": { "map": "summarize-en", "items": ["Quarterly report. Revenue rose by a tenth over the quarter."], "of": 3 } },
         { "items": { "map": "summarize-en", "items": ["Costs held level; the new office opened in March."] } },
         { "items": { "map": "summarize-en", "items": ["Outlook: two hires in the summer, and a second product in the autumn."] } },
         { "step": { "step": "summarize-en", "progress": 0.1 } },
@@ -83,7 +83,6 @@
         { "wait": 800 },
         { "step": { "step": "summarize-en", "progress": 0.7 } },
         { "wait": 800 },
-        { "step": { "step": "summarize-en", "progress": 1.0 } },
         { "outcomes": { "map": "summarize-en", "ended": [{ "item": 0, "ok": true }] } },
         { "progress": { "value": 0.78, "message": "Completed 1/3" } },
         { "wait": 300 },
@@ -93,6 +92,7 @@
         {
           "outcomes": { "map": "summarize-en", "ended": [{ "item": 0, "ok": true }, { "item": 1, "ok": true }, { "item": 2, "ok": true }] }
         },
+        { "step": { "step": "summarize-en", "progress": 1.0 } },
         { "progress": { "value": 1.0, "message": "Completed 3/3" } }
       ],
       "end": {
@@ -109,13 +109,13 @@
       "on_stop": {
         "signals": [
           { "wait": 6000 },
-          { "step": { "step": "summarize-en", "progress": 1.0 } },
           {
             "outcomes": {
               "map": "summarize-en",
               "ended": [{ "item": 0, "ok": true }, { "item": 1, "ok": true }, { "item": 2, "ok": true }]
             }
           },
+          { "step": { "step": "summarize-en", "progress": 1.0 } },
           { "progress": { "value": 1.0, "message": "Completed 3/3" } }
         ],
         "end": {

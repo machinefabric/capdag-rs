@@ -3,4 +3,5 @@ exit: 2
 --- stdout ---
 --- stderr ---
 error: 'nosuch': nothing of that name: see capdag caps, capdag cartridge list
+  no capability of the fabric does it; one can be proposed at https://github.com/machinefabric/capfab/issues/new?template=add-definition.yml
 hint: see every capability with: capdag caps

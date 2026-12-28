@@ -22,11 +22,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use super::ctx::{self, Ctx};
-use super::error::{CliError, CliResult};
+use super::error::{then_report, unreadable, CliError, CliResult};
 use super::formal::{self as f, index, list, nat};
 use super::inputs;
 use super::inspect::Inspection;
 use super::names;
+use super::ways::{self, LeftOut, Way};
 use capdag::fabric::registry::{FabricRegistry, FabricRegistryError};
 use capdag::orchestrator::machine_plan::{MachineAnchor, ResolvedNotation, RunInputs, StrandPlan};
 use capdag::planner as p;
@@ -108,7 +109,7 @@ pub fn files_of(tables: &mut Tables, given: &str) -> CliResult<Vec<usize>> {
     if given.contains('*') || given.contains('?') || path.is_dir() {
         match inputs::expand(given) {
             Ok(files) => return Ok(files.into_iter().map(|file| tables.add_file(file, true)).collect()),
-            Err(error) if error.problem.starts_with("no file matches") => {
+            Err(error) if error.problem().starts_with("no file matches") => {
                 return Ok(vec![tables.add_file(path, false)]);
             }
             Err(error) => return Err(error),
@@ -229,6 +230,9 @@ pub struct TypeClues {
     pub near: Vec<String>,
     pub undotted: Option<String>,
     pub extension: Option<String>,
+    /// The types whose names or titles say what the token says, looked for
+    /// when it is nothing else.
+    pub meant: Vec<String>,
 }
 
 impl TypeClues {
@@ -264,7 +268,15 @@ pub async fn type_clues(registry: &FabricRegistry, flag: &str, token: &str) -> C
         Some(ext) if undotted.is_none() && media_type(registry, ext).await?.is_some() => Some(ext.to_string()),
         _ => None,
     };
-    Ok(TypeClues { flag: flag.to_string(), token: token.to_string(), near, undotted, extension })
+    let mut meant = Vec::new();
+    if near.is_empty() && undotted.is_none() && extension.is_none() {
+        for name in super::search::types_meant(registry, token, matches!(flag, "--to" | "--out")).await? {
+            if media_type(registry, &name).await?.is_some() {
+                meant.push(name);
+            }
+        }
+    }
+    Ok(TypeClues { flag: flag.to_string(), token: token.to_string(), near, undotted, extension, meant })
 }
 
 /// The entries of `path`'s directory a typo away from its name, of those
@@ -372,6 +384,10 @@ pub struct OpenOption {
     pub step: String,
     /// The option's name in its cap's definition.
     pub name: String,
+    /// The step's capability, by its short name.
+    pub cap: String,
+    /// What the capability says it is.
+    pub description: String,
     /// What it takes.
     pub media_urn: String,
     /// The values it can take, when its definition lists them.
@@ -382,6 +398,22 @@ pub struct OpenOption {
 }
 
 impl OpenOption {
+    /// What the option is for, as a question: the capability that needs it,
+    /// and what the capability says it is.
+    pub fn asks(&self) -> String {
+        let description = self.description.trim().trim_end_matches('.');
+        if description.is_empty() {
+            return format!("{} needs `{}`", self.cap, self.name);
+        }
+        // A sentence in the definition, the end of one here: its first letter
+        // is small, unless the word is an acronym's.
+        let mut letters = description.chars();
+        let first = letters.next().expect("it is not empty");
+        let small = !letters.clone().next().is_some_and(char::is_uppercase);
+        let said = if small { format!("{}{}", first.to_lowercase(), letters.as_str()) } else { description.to_string() };
+        format!("{} needs `{}`: {said}", self.cap, self.name)
+    }
+
     /// How `--arg` names it: by its name alone when no other step has an
     /// option of that name, and `<step>.<option>` otherwise.
     pub fn flag_name(&self, shared: bool) -> String {
@@ -461,38 +493,24 @@ impl Needs {
 pub struct PlanFacts {
     /// What the inputs can become, when no `--to` says.
     pub targets: Vec<p::ConvergentTargetInfo>,
-    /// The machines that make what `--to` names, nearest first: each as the
-    /// number of its entry in the tables.
+    /// The machines that make what `--to` names, in the order they are
+    /// offered: each as the number of its entry in the tables.
     pub machines: Vec<usize>,
-    /// How each machine is shown.
-    pub described: Vec<Described>,
+    /// How each machine is offered: those listed at once, the recommended one
+    /// first, then the less direct ones.
+    pub described: Vec<Way>,
+    /// How many of `machines` are listed at once.
+    pub first: usize,
+    /// Machines that cannot run here, and why: not offered.
+    pub left_out: Vec<LeftOut>,
     /// Ways the planner found and could not write as machines.
     pub excluded: Vec<p::ExcludedCandidate>,
     /// What the inputs are, said for a person: `2 pdf and 1 txt`.
     pub what: String,
-}
-
-/// A planned machine, as it is listed.
-#[derive(Debug, Clone)]
-pub struct Described {
-    pub notation: String,
-    pub canonical: String,
-    pub steps: usize,
-    pub model: bool,
-    pub downloads: bool,
-}
-
-impl Described {
-    pub fn summary(&self) -> String {
-        let mut parts = vec![format!("{} step{}", self.steps, if self.steps == 1 { "" } else { "s" })];
-        if self.model {
-            parts.push("runs a model".into());
-        }
-        if self.downloads {
-            parts.push("needs a cartridge download".into());
-        }
-        parts.join(" · ")
-    }
+    /// What a question calls the inputs: `report.pdf`, `these 3 files`.
+    pub asked: String,
+    /// What `--to` names, as it was given.
+    pub made: String,
 }
 
 /// The planning flags, as `run` and `plan` take them.
@@ -549,7 +567,8 @@ impl PlanningFlags {
                 Some(Ok(depth)) => p::ConvergenceLocation::AtDepth(depth),
                 _ => {
                     return Err(CliError::usage(format!("--where '{other}' is not a place converging paths meet"))
-                        .context("it is auto, earliest, latest, source, target or depth=<n>"))
+                        .context("it is auto, earliest, latest, source, target or depth=<n>")
+                        .hint("give --where one of those, or leave it out: it is then auto"))
                 }
             },
         };
@@ -666,7 +685,7 @@ pub async fn from_type(registry: &FabricRegistry, token: &str) -> CliResult<Opti
             Err(e) => {
                 return Err(CliError::failed(format!("what a .{token} file is by its name could not be known"))
                     .context(e.to_string())
-                    .hint("run the command again; if it keeps failing, report it"))
+                    .hint(then_report("run the command again")))
             }
         },
     })
@@ -693,12 +712,20 @@ pub fn from_no_source(token: &str, from: &FromType) -> String {
 pub const NO_SOURCE_HINT: &str =
     "a plan begins on a media type that lists file extensions, or on what a live source delivers: see capdag caps";
 
+/// What to do when the planner itself failed: it reads the fabric's
+/// definitions, and a cache that lacks some, or holds a broken one, fails it.
+const PLANNER_HINT: &str = "connect, run `capdag cache refresh`, then the command again";
+
 /// The refusal of a machine's input that takes what only a device this release
 /// withholds gives ([`capdag::capture::withheld_content`]), so nothing on a
 /// line can be given to it: which input, and why. `None` for any other input.
 fn input_withheld(name: &str, media: &MediaUrn) -> Option<CliError> {
     capdag::capture::withheld_content(media)
-        .map(|why| CliError::failed(format!("nothing can be given to the input {name}: {why}")).context(format!("it takes {media}")))
+        .map(|why| {
+            CliError::failed(format!("nothing can be given to the input {name}: {why}"))
+                .context(format!("it takes {media}"))
+                .hint("run a machine whose input is a file instead: `capdag run <file> --dry-run` shows what a file can become")
+        })
 }
 
 /// The planner's refusal of sources no plan begins on, said as the model
@@ -848,6 +875,8 @@ pub struct World<'a> {
     /// For each live source the fabric defines none for, those it defines a
     /// typo away.
     pub live_near: Vec<Vec<String>>,
+    /// Every live source the fabric defines, once one it does not was given.
+    pub live_known: Vec<String>,
 }
 
 impl<'a> World<'a> {
@@ -882,6 +911,7 @@ impl<'a> World<'a> {
             unknown_inputs: Vec::new(),
             unknown_options: Vec::new(),
             live_near: Vec::new(),
+            live_known: Vec::new(),
         }
     }
 
@@ -953,8 +983,11 @@ impl<'a> World<'a> {
             // A bare binary given by path: a script among them runs under the
             // interpreter PATH holds, as it would from a shell.
             let manifest = self.ctx.host.dev_entry_manifest(binary, None).map_err(|e| {
-                CliError::failed(format!("--dev-bin {}: what it provides could not be read", binary.display()))
-                    .context(e.to_string())
+                ctx::host_failure(
+                    format!("--dev-bin {}: what it provides could not be read", binary.display()),
+                    e,
+                    format!("build it again, then see that it starts: {} manifest", super::shell_word(&binary.display().to_string())),
+                )
             })?;
             caps.extend(manifest.cap_groups.iter().flat_map(|g| g.caps.iter().cloned()));
         }
@@ -1035,7 +1068,8 @@ impl<'a> World<'a> {
         if let Some(fab) = &self.fabric_graph {
             return Ok(fab.clone());
         }
-        let fab = Arc::new(p::LiveCapFab::from_fabric(&self.registry).await.map_err(|e| self.ctx.caps_unreadable(e))?);
+        let whole = self.ctx.fetching("the capabilities", p::LiveCapFab::from_fabric(&self.registry)).await;
+        let fab = Arc::new(whole.map_err(|e| self.ctx.caps_unreadable(e))?);
         self.fabric_graph = Some(fab.clone());
         Ok(fab)
     }
@@ -1051,14 +1085,14 @@ impl<'a> World<'a> {
             Err(e @ (p::PlanError::FileTypesUnavailable { .. } | p::PlanError::LiveFeedsUnavailable { .. })) => {
                 let nothing_fetched = self.ctx.offline || self.ctx.registry().await?.unreachable().is_some();
                 Err(CliError::failed(e.to_string()).hint(if nothing_fetched {
-                    "they are not all cached: connect, then run `capdag cache refresh`"
+                    "they are not all cached: connect, then run `capdag cache refresh`".to_string()
                 } else {
-                    "check the connection, then run the command again; if it keeps failing, report it"
+                    then_report("check the connection, then run the command again")
                 }))
             }
             Err(e) => Err(CliError::failed(format!("whether a plan begins on '{media}' could not be known"))
                 .context(e.to_string())
-                .hint("report it: the planner admits a source or refuses it")),
+                .ours()),
         }
     }
 
@@ -1083,8 +1117,8 @@ impl<'a> World<'a> {
             return Ok(None);
         };
         self.registry.live_source_content_urn(&urn).await.map_err(|e| match e {
-            FabricRegistryError::Withheld(why) => CliError::usage(format!("{named}: {why}")),
-            e => CliError::failed(format!("the live source '{named}' could not be looked up")).context(e.to_string()),
+            FabricRegistryError::Withheld(why) => CliError::usage(format!("{named}: {why}")).hint("give the run a file recorded beforehand instead"),
+            e => ctx::registry_failure(e).with_context(format!("the live source '{named}' could not be looked up")),
         })
     }
 
@@ -1098,6 +1132,7 @@ impl<'a> World<'a> {
         if self.live_defined.iter().any(|defined| !defined) {
             let sources = self.registry.live_source_defs().await.map_err(ctx::registry_failure)?;
             let urns: Vec<&str> = sources.iter().map(|(urn, _, _)| urn.as_str()).collect();
+            self.live_known = urns.iter().map(|urn| urn.to_string()).collect();
             self.live_near = self
                 .tables
                 .lives
@@ -1255,6 +1290,7 @@ impl<'a> World<'a> {
                     Some(content) => Some(MediaUrn::from_string(&content).map_err(|e| {
                         CliError::failed(format!("the fabric's content for '{}' is no media URN", self.tables.lives[r]))
                             .context(e.to_string())
+                            .ours()
                     })?),
                     None => None,
                 };
@@ -1283,16 +1319,16 @@ impl<'a> World<'a> {
         }
     }
 
-    /// The caps a cartridge on this machine provides: the bundled
+    /// The caps a cartridge on this machine provides a run: the bundled
     /// cartridges, the `--dev-bin` binaries, and the cartridges installed for
-    /// the user, from the registry or as dev cartridges. A cap none of them
-    /// provides is one a run needs a cartridge download for.
+    /// the user, from this capdag's registry or as dev cartridges. A cap none of
+    /// them provides is one a run needs a cartridge download for: a copy from
+    /// another registry is one no run uses.
     async fn caps_here(&mut self) -> CliResult<Vec<CapUrn>> {
-        let mut here: Vec<CapUrn> = super::cartridge::bundled_caps(self.ctx).await?;
-        here.extend(self.dev_caps()?);
-        for found in super::cartridge::installed(self.ctx).await? {
-            if let capdag::cartridge_discovery::DiscoveredCartridge::Directory { cap_groups, .. } = found {
-                here.extend(cap_groups.iter().flat_map(|g| g.caps.iter().map(|c| c.urn.clone())));
+        let mut here: Vec<CapUrn> = self.dev_caps()?;
+        for copy in super::cartridge::copies(self.ctx).await? {
+            if super::cartridge::first_to_serve([&copy]).is_some() {
+                here.extend(copy.caps().cloned());
             }
         }
         Ok(here)
@@ -1351,7 +1387,7 @@ impl<'a> World<'a> {
                     Some(media) => (media, false),
                     None => {
                         return Err(CliError::failed("planning from - was reached with no --from")
-                            .hint("report it: what - holds is settled before anything is planned"))
+                            .ours())
                     }
                 },
                 f::Positional::Live { r } => {
@@ -1388,20 +1424,25 @@ impl<'a> World<'a> {
 
     async fn find_plan(&mut self, inputs: &[f::Positional]) -> CliResult<PlanFacts> {
         let (sources, what) = self.sources(inputs).await?;
+        let nothing = PlanFacts {
+            targets: Vec::new(),
+            machines: Vec::new(),
+            described: Vec::new(),
+            first: 0,
+            left_out: Vec::new(),
+            excluded: Vec::new(),
+            what: what.clone(),
+            asked: ways::inputs_said(&self.tables, inputs),
+            made: self.extras.to.join(" and "),
+        };
         let fab = self.fabric_graph().await?;
         if self.extras.to.is_empty() {
             let max_depth = self.planning.depth.unwrap_or(p::PlanRequest::DEFAULT_MAX_DEPTH);
             let discovered = fab.discover_convergent_targets(&sources, max_depth).map_err(|e| match e {
                 p::PlanError::SourceNotAFileType { sources } => no_source(&sources),
-                e => CliError::failed(format!("what {what} can become could not be worked out")).context(e.to_string()),
+                e => CliError::failed(format!("what {what} can become could not be worked out")).context(e.to_string()).hint(PLANNER_HINT),
             })?;
-            return Ok(PlanFacts {
-                targets: discovered.targets,
-                machines: Vec::new(),
-                described: Vec::new(),
-                excluded: Vec::new(),
-                what,
-            });
+            return Ok(PlanFacts { targets: discovered.targets, ..nothing });
         }
         let mut targets = Vec::new();
         for token in &self.extras.to {
@@ -1413,22 +1454,33 @@ impl<'a> World<'a> {
         // planner is a failure to plan at all.
         let outcome = match fab.plan(&request, self.registry.as_ref()) {
             Ok(outcome) => outcome,
-            Err(p::PlanError::NoPlan { .. }) => {
-                return Ok(PlanFacts { targets: Vec::new(), machines: Vec::new(), described: Vec::new(), excluded: Vec::new(), what })
-            }
+            Err(p::PlanError::NoPlan { .. }) => return Ok(nothing),
             Err(p::PlanError::SourceNotAFileType { sources }) => return Err(no_source(&sources)),
-            Err(e) => return Err(CliError::failed("no machine could be planned").context(e.to_string())),
+            Err(e) => return Err(CliError::failed("no machine could be planned").context(e.to_string()).hint(PLANNER_HINT)),
         };
         let here = self.caps_here().await?;
-        let mut machines = Vec::with_capacity(outcome.candidates.len());
-        let mut described = Vec::with_capacity(outcome.candidates.len());
-        for candidate in &outcome.candidates {
-            let shown = describe(&self.registry, &here, candidate).await?;
-            let m = self.tables.add_machine(MachineEntry::Inline(shown.notation.replace('\n', "")));
-            machines.push(m);
-            described.push(shown);
-        }
-        Ok(PlanFacts { targets: Vec::new(), machines, described, excluded: outcome.excluded, what })
+        // What a way downloads, and whether it can run here, is the cartridge
+        // registry's to say. With none to ask, or one that does not answer, a
+        // way that needs a cartridge says it needs a download, and the run
+        // says why it cannot be had.
+        let store = match self.ctx.host.cartridge_registry() {
+            Some(_) if !self.ctx.offline => {
+                self.ctx.fetching("the list of cartridges", self.ctx.host.cartridge_store()).await.ok()
+            }
+            _ => None,
+        };
+        let offered =
+            ways::offer(&self.registry, &here, store.as_deref(), &outcome.candidates, &nothing.made, inputs.len()).await?;
+        let described = offered.ways;
+        let machines = described.iter().map(|way| self.tables.add_machine(MachineEntry::Inline(way.on_one_line()))).collect();
+        Ok(PlanFacts {
+            machines,
+            described,
+            first: offered.first,
+            left_out: offered.left_out,
+            excluded: outcome.excluded,
+            ..nothing
+        })
     }
 
     /// The model's world, as it is known: what is not known yet is recorded
@@ -1814,7 +1866,7 @@ impl Snapshot {
                             found.len(),
                             resolved.inputs.iter().map(|i| i.name.as_str()).collect::<Vec<_>>().join(", ")
                         ))
-                        .hint("report it: the planner and the machine it wrote disagree"),
+                        .ours(),
                 );
                 NOWHERE
             }
@@ -1853,17 +1905,6 @@ fn writable(dir: &Path) -> bool {
     tempfile::Builder::new().prefix(".capdag-check").tempfile_in(dir).is_ok()
 }
 
-/// The ways an arrow is mistyped: `=>`, a dash before `>` set apart, and the
-/// typographic arrows and dashes a text editor or a document puts in.
-const MISSPELLED_ARROWS: &[&str] = &["=>", "- >", "→", "–>", "—>", "‐>"];
-
-/// The notation with every misspelled arrow written `->`, when it has one and
-/// reads as notation so.
-pub fn arrows_spelled(notation: &str) -> Option<String> {
-    let fixed = MISSPELLED_ARROWS.iter().fold(notation.to_string(), |text, wrong| text.replace(wrong, "->"));
-    (fixed != notation && capdag::machine::syntax::parse_syntax(&fixed).is_ok()).then_some(fixed)
-}
-
 /// The notation with each step named `name` written `meant`: the name between
 /// two arrows, with the step's policy or without. An input, an output or an
 /// option of the same name is left as it is.
@@ -1887,10 +1928,11 @@ fn step_named(notation: &str, name: &str, meant: &str) -> String {
 }
 
 /// The hint of a step whose name is no capability's: every capability it is a
-/// typo of, with the line that runs the machine written so — for a machine
+/// typo of, or, being no typo, those that do what it says, with the line that runs the machine written so — for a machine
 /// kept in a file, with the file to write it in. A machine that does not
 /// resolve with the name put right has something else wrong with it too, and
-/// no line is offered: written so, it says what.
+/// no line is offered: written so, it says what. `None` when the fabric has
+/// nothing of the kind.
 async fn step_meant(
     ctx: &Ctx,
     registry: &Arc<FabricRegistry>,
@@ -1899,11 +1941,18 @@ async fn step_meant(
     declared: &str,
     notation: &str,
     name: &str,
-) -> CliResult<String> {
+) -> CliResult<Option<String>> {
     let aliases = registry.cached_cap_aliases().map_err(ctx::registry_failure)?;
     let near = typos_of(name, aliases.iter().map(|(alias, _)| alias.as_str()));
+    let typo = !near.is_empty();
+    let (near, more) = if typo {
+        (near, 0)
+    } else {
+        let (caps, more) = super::search::capabilities_meant(ctx, registry, name).await?;
+        (caps.iter().map(|cap| names::cap(registry, cap)).collect::<CliResult<Vec<_>>>()?, more)
+    };
     if near.is_empty() {
-        return Ok(super::every_capability(ctx));
+        return Ok(None);
     }
     let mut fixes = Vec::new();
     for meant in &near {
@@ -1911,7 +1960,7 @@ async fn step_meant(
             MachineEntry::File(file) => format!("did you mean {meant}? Write it in {}", file.display()),
             MachineEntry::Inline(written) => {
                 let fixed = step_named(notation, name, meant);
-                match super::explain::resolve_notation(registry, path, &format!("{declared}{fixed}")).await {
+                match super::explain::resolve_notation(registry, path, declared, &fixed).await {
                     Ok(_) => format!(
                         "did you mean {meant}: {}",
                         super::Retyped::of(&ctx.argv).replacing(written, &fixed).line()
@@ -1921,7 +1970,10 @@ async fn step_meant(
             }
         });
     }
-    Ok(fixes.join("; or "))
+    if more > 0 {
+        fixes.push(format!("{more} more: {}", super::offer(ctx, &["caps", name])));
+    }
+    Ok(Some(fixes.join("; or ")))
 }
 
 /// Resolve a machine against the fabric: what it takes, gives and leaves to
@@ -1937,9 +1989,8 @@ pub async fn resolve_entry(ctx: &Ctx, registry: &Arc<FabricRegistry>, entry: &Ma
                         .hint(super::explain::NO_SUCH_MACHINE_HINT),
                 ));
             }
-            let notation = std::fs::read_to_string(path).map_err(|e| {
-                CliError::failed(format!("the machine file '{}' could not be read", path.display())).context(e.to_string())
-            })?;
+            let notation = std::fs::read_to_string(path)
+                .map_err(|e| unreadable(format!("the machine file '{}' could not be read", path.display()), path, &e))?;
             (notation, Some(path.as_path()))
         }
         MachineEntry::Inline(notation) => (notation.clone(), None),
@@ -1952,59 +2003,52 @@ pub async fn resolve_entry(ctx: &Ctx, registry: &Arc<FabricRegistry>, entry: &Ma
     let mut declared = String::new();
     let mut found: HashSet<String> = HashSet::new();
     let resolution = loop {
-        match super::explain::resolve_notation(registry, path, &format!("{declared}{notation}")).await {
+        match super::explain::resolve_notation(registry, path, &declared, &notation).await {
             Ok(resolution) => break resolution,
-            Err(super::explain::Unresolved::UndefinedAlias { alias, error }) => {
+            Err(super::explain::Unresolved::UndefinedAlias { alias, error, misplaced }) => {
                 if !found.insert(alias.clone()) {
                     return Err(CliError::failed(format!(
                         "the dev cartridge's cap '{alias}' was declared, and the machine still does not name it"
                     ))
-                    .context(error.problem)
-                    .hint("report it"));
+                    .ours());
                 }
                 match ctx.host.find_dev_cap(&alias) {
                     Ok(Some((cap, dir))) => {
                         capdag::dev::check_no_fabric_conflict(registry, &cap)
                             .await
-                            .map_err(|e| CliError::failed(e.to_string()))?;
+                            .map_err(|e| super::dev::dev_failure(format!("the dev cartridge's '{alias}' cannot be used"), e))?;
                         super::dev::check_dev_media_published(registry, [&cap])?;
                         if ctx.term.verbosity >= 0 && !ctx.term.json {
                             eprintln!("'{alias}' is not in the fabric: running the dev cartridge at {}", dir.display());
                         }
                         declared.push_str(&format!("[{alias} {}]\n", cap.urn));
-                        let urn = cap.urn.to_string();
                         registry.add_caps_to_cache(vec![cap]).map_err(|e| {
-                            CliError::failed(format!("the dev cartridge's cap '{alias}' ({urn}) cannot be added to the registry"))
+                            CliError::failed(format!("the dev cartridge's cap '{alias}' cannot be added to the registry"))
                                 .context(e.to_string())
+                                .ours()
                         })?;
                     }
                     Ok(None) => {
                         let hint = step_meant(ctx, registry, entry, path, &declared, &notation, &alias).await?;
-                        return Ok(MachineFacts::Unresolved(error.hint(hint)));
+                        return Ok(MachineFacts::Unresolved(match hint {
+                            Some(hint) => error.hint(hint),
+                            None => misplaced.unwrap_or(error).context(super::propose()).hint(super::every_capability(ctx)),
+                        }));
                     }
                     Err(e) => {
-                        return Err(ctx::host_failure(format!("the dev cartridges could not be read for '{alias}'"), e))
+                        return Err(ctx::host_failure(format!("the dev cartridges could not be read for '{alias}'"), e, then_report("build and install it again")))
                     }
                 }
             }
-            Err(super::explain::Unresolved::Other(error)) => {
-                // A machine written on the line whose arrows are spelled
-                // otherwise, and that reads with `->`, is answered with the
-                // line that spells them so.
-                let error = match (entry, arrows_spelled(&notation)) {
-                    (MachineEntry::Inline(written), Some(fixed)) => error.hint(format!(
-                        "an arrow is written ->: {}",
-                        super::Retyped::of(&ctx.argv).replacing(written, &fixed).line()
-                    )),
-                    _ => error,
-                };
-                return Ok(MachineFacts::Unresolved(error));
+            Err(super::explain::Unresolved::Other(error)) => return Ok(MachineFacts::Unresolved(error)),
+            Err(super::explain::Unresolved::Unreadable(mistake)) => {
+                return Ok(MachineFacts::Unresolved(super::explain::mistaken(ctx, entry, &notation, &mistake)));
             }
         }
     };
     let shown = entry.shown();
     let unrunnable = |e: capdag::orchestrator::ParseOrchestrationError| {
-        CliError::failed(format!("{shown} is not a machine that can run")).context(e.to_string())
+        super::explain::unrunnable(registry, &shown, e)
     };
     let inputs = resolution.inputs().map_err(unrunnable)?;
     let outputs = resolution.outputs().map_err(unrunnable)?;
@@ -2031,7 +2075,7 @@ async fn open_options(registry: &Arc<FabricRegistry>, plan: &StrandPlan) -> CliR
     let requirements = p::MachinePlanBuilder::new(registry.clone())
         .analyze_plan_arguments(&plan.plan)
         .await
-        .map_err(|e| CliError::failed("the machine's steps could not be read").context(e.to_string()))?;
+        .map_err(|e| CliError::failed("the machine's steps could not be read").context(e.to_string()).hint(PLANNER_HINT))?;
     let mut sinks: HashMap<String, usize> = HashMap::new();
     let mut options = Vec::new();
     for step in &requirements.steps {
@@ -2041,7 +2085,7 @@ async fn open_options(registry: &Arc<FabricRegistry>, plan: &StrandPlan) -> CliR
             .iter()
             .find(|(_, node)| matches!(&node.node_type, p::ExecutionNodeType::Cap { token_id, .. } if token_id == &step.token_id))
             .map(|(id, _)| id.clone())
-            .ok_or_else(|| CliError::failed(format!("the machine's plan has no step {}", step.token_id.as_str())))?;
+            .ok_or_else(|| CliError::failed(format!("the machine's plan has no step {}", step.token_id.as_str())).ours())?;
         let open: Vec<&p::ArgumentInfo> = step
             .slots
             .iter()
@@ -2067,6 +2111,8 @@ async fn open_options(registry: &Arc<FabricRegistry>, plan: &StrandPlan) -> CliR
             options.push(OpenOption {
                 step: step_name.clone(),
                 name: slot.name.clone(),
+                cap: names::cap_urn(registry, &step.cap_urn)?,
+                description: slot.description.clone(),
                 media_urn: slot.media_urn.clone(),
                 allowed,
                 strand: plan.strand,
@@ -2100,37 +2146,6 @@ fn allowed_values(validations: &[p::ShapeValidation]) -> Option<Vec<String>> {
         }
     }
     Some(allowed)
-}
-
-/// A planned machine, as it is listed: in alias form, with its step count and
-/// whether a step runs a model or needs a cartridge download. `here` is
-/// every cap a cartridge on this machine provides.
-async fn describe(registry: &Arc<FabricRegistry>, here: &[CapUrn], candidate: &p::PlanCandidate) -> CliResult<Described> {
-    let machine = capdag::machine::parse_machine_async(&candidate.notation, registry)
-        .await
-        .map_err(|e| CliError::failed("a planned machine could not be read back").context(e.to_string()))?;
-    let notation = names::machine(registry, &machine)
-        .map_err(|e| CliError::failed("a planned machine could not be written in alias form").context(e))?;
-    let mut model = false;
-    let mut downloads = false;
-    for strand in machine.strands() {
-        for edge in strand.edges() {
-            let cap = registry.get_cap(&edge.cap_urn.to_string()).await.map_err(ctx::registry_failure)?;
-            // A cap that takes a model spec runs a model, default or not.
-            model |= cap
-                .model_spec_arg()
-                .map_err(|e| CliError::failed("a planned machine could not be described").context(e.to_string()))?
-                .is_some();
-            downloads |= !here.iter().any(|provided| provided.is_equivalent(&edge.cap_urn));
-        }
-    }
-    Ok(Described {
-        notation,
-        canonical: candidate.notation.clone(),
-        steps: candidate.cost.cap_steps,
-        model,
-        downloads,
-    })
 }
 
 #[cfg(test)]

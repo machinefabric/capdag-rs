@@ -13,9 +13,9 @@
       "expect": {
         "exit": 2,
         "shown": [
-          "32 options for the machine, and nobody to ask",
-          "capdag run '[(input=pdf) -> disbind-pdf -> (output=txt)]'",
-          "hint: run the first on the same inputs: capdag --no-input run '[(input=pdf)"
+          "error: there are several ways to make txt of report.pdf, and nobody can be asked which",
+          "1. Extract Text from PDF Pages",
+          "hint: run the recommended one: capdag --no-input run '[(input=pdf) -> disbind-pdf -> (output=txt)]' report.pdf"
         ]
       }
     },
@@ -23,8 +23,9 @@
       "expect": {
         "exit": 2,
         "shown": [
-          "32 options for the machine, and nobody to ask",
-          "hint: run the first on the same inputs: capdag --no-input run '[(input=pdf) -> disbind-pdf -> (output=txt)]' report.pdf"
+          "error: there are several ways to make txt of report.pdf, and nobody can be asked which",
+          "1. Extract Text from PDF Pages",
+          "hint: run the recommended one: capdag --no-input run '[(input=pdf) -> disbind-pdf -> (output=txt)]' report.pdf"
         ]
       }
     }
