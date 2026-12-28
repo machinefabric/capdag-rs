@@ -2339,7 +2339,8 @@ impl Artifact {
     }
 
     /// Verify the file at `path` against this artifact's manifest entry: size,
-    /// sha256, and the minisign signature under one of `release_keys`. Every
+    /// sha256, and the minisign signature under one of `release_keys`. The file
+    /// is read once, in pieces, and never held whole, whatever its size. Every
     /// failure is a hard, named error. The one place that decides whether a
     /// file of a registry's cartridge is trusted: what was just fetched, and
     /// what is installed, before every run.
@@ -2349,39 +2350,51 @@ impl Artifact {
         registry_url: &str,
         path: &Path,
     ) -> Result<(), String> {
-        use sha2::{Digest, Sha256};
-        // The signature is checked over the whole file at once.
-        let bytes = fs::read(path).map_err(|e| format!("it could not be read: {e}"))?;
-        let computed = format!("{:x}", Sha256::digest(&bytes));
-        if computed != self.sha256 {
+        let unread = |e: std::io::Error| format!("it could not be read: {e}");
+        let file = fs::File::open(path).map_err(unread)?;
+        let (sha256, size, signed) = read_beside_sha256(file, |bytes| self.signed(release_keys, bytes)).map_err(unread)?;
+        if sha256 != self.sha256 {
             return Err(format!(
                 "SECURITY: SHA256 mismatch for the {}!\n  Expected: {}\n  Computed: {}",
-                self.what, self.sha256, computed
+                self.what, self.sha256, sha256
             ));
         }
-        if bytes.len() as u64 != self.size {
+        if size != self.size {
             return Err(format!(
                 "SECURITY: size mismatch for the {} (manifest says {} bytes, got {})",
-                self.what,
-                self.size,
-                bytes.len()
+                self.what, self.size, size
             ));
         }
-        let mut last_error: Option<mg_srel::SignatureError> = None;
+        signed.map_err(|refused| {
+            format!(
+                "SECURITY: the signature of the {} does not verify under any of the {} \
+                 certificate-authorized release key(s) of registry '{}': {}",
+                self.what,
+                release_keys.len(),
+                registry_url,
+                refused
+            )
+        })
+    }
+
+    /// Whether what `bytes` gives is signed under one of `release_keys`, with
+    /// the last key's refusal when it is under none. A signature names its key,
+    /// and one another key made is refused before anything is read, so only
+    /// the key it names reads `bytes`.
+    fn signed(
+        &self,
+        release_keys: &[(String, String)],
+        bytes: &mut dyn std::io::Read,
+    ) -> std::io::Result<Result<(), mg_srel::SignatureError>> {
+        let mut refused = None;
         for (_key_id, pubkey) in release_keys {
-            match mg_srel::verify_minisign(pubkey, &self.signature, &bytes) {
-                Ok(()) => return Ok(()),
-                Err(e) => last_error = Some(e),
+            match mg_srel::verify_minisign_reader(pubkey, &self.signature, &mut *bytes) {
+                Ok(()) => return Ok(Ok(())),
+                Err(mg_srel::ReaderSignatureError::Read(e)) => return Err(e),
+                Err(mg_srel::ReaderSignatureError::Signature(e)) => refused = Some(e),
             }
         }
-        Err(format!(
-            "SECURITY: the signature of the {} does not verify under any of the {} \
-             certificate-authorized release key(s) of registry '{}': {}",
-            self.what,
-            release_keys.len(),
-            registry_url,
-            last_error.expect("the caller holds a non-empty key list")
-        ))
+        Ok(Err(refused.expect("the caller holds a non-empty key list")))
     }
 
     /// Give the verified file at `path` its permissions: the binary is made
@@ -2397,6 +2410,57 @@ impl Artifact {
         let _ = path;
         Ok(())
     }
+}
+
+/// How many pieces of a file wait for its sha256 at most: with the piece each
+/// side holds, all of a file that is in memory while it is checked.
+const PIECES_AHEAD: usize = 4;
+
+/// Read `file` once, to its end, giving `check` its bytes and making their
+/// sha256 from the same pieces on a thread beside it: a check that is itself a
+/// sum of the bytes takes about as long as the slower of the two. What `check`
+/// leaves unread is read after it. Answers the sha256 in hex, the number of
+/// bytes, and what `check` said; a read that fails, for `check` or after it,
+/// is the error.
+fn read_beside_sha256<T>(
+    file: impl std::io::Read,
+    check: impl FnOnce(&mut dyn std::io::Read) -> std::io::Result<T>,
+) -> std::io::Result<(String, u64, T)> {
+    use sha2::{Digest, Sha256};
+
+    struct Handing<R> {
+        file: R,
+        size: u64,
+        pieces: std::sync::mpsc::SyncSender<Vec<u8>>,
+    }
+    impl<R: std::io::Read> std::io::Read for Handing<R> {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            let read = self.file.read(buffer)?;
+            if read > 0 {
+                self.size += read as u64;
+                self.pieces.send(buffer[..read].to_vec()).expect("the sha256 takes every piece");
+            }
+            Ok(read)
+        }
+    }
+
+    std::thread::scope(|scope| {
+        let (pieces, taken) = std::sync::mpsc::sync_channel::<Vec<u8>>(PIECES_AHEAD);
+        let sha256 = scope.spawn(move || {
+            let mut sha256 = Sha256::new();
+            for piece in taken {
+                sha256.update(&piece);
+            }
+            format!("{:x}", sha256.finalize())
+        });
+        let mut handing = Handing { file, size: 0, pieces };
+        let checked = check(&mut handing)?;
+        std::io::copy(&mut handing, &mut std::io::sink())?;
+        // The sha256 ends when no more pieces can come.
+        let Handing { size, pieces, .. } = handing;
+        drop(pieces);
+        Ok((sha256.join().expect("a sha256 of bytes in memory"), size, checked))
+    })
 }
 
 /// Fetch an artifact into the file `into` from the URL its manifest commits to, with the

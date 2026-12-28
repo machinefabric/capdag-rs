@@ -44,11 +44,16 @@ struct Published {
     signature: Vec<u8>,
 }
 
-/// The binary [`Published`] publishes.
+/// The binary [`Published::start`] publishes.
 const BINARY: &[u8] = b"#!/bin/sh\necho testcart\n";
 
 impl Published {
     async fn start() -> Published {
+        Published::publishing(BINARY.to_vec()).await
+    }
+
+    /// The registry whose [`ID`] is `binary`.
+    async fn publishing(binary: Vec<u8>) -> Published {
         let line = Line::current();
         let served: Arc<Mutex<HashMap<String, Vec<u8>>>> = Arc::new(Mutex::new(HashMap::new()));
         let down = Arc::new(AtomicBool::new(false));
@@ -84,7 +89,6 @@ impl Published {
             "issued_at": line.issued_at,
             "not_after": null,
         }));
-        let binary = BINARY.to_vec();
         let manifest = manifest(&line, &anchor, &format!("{}/bin", stub.anchor), &binary);
         let signature = line.sign(&manifest);
         {
@@ -94,7 +98,7 @@ impl Published {
             table.insert("/cartridges/charter.json.sig".to_string(), charter_signature);
             table.insert(format!("{manifest_path}.sig"), signature.clone());
             table.insert(manifest_path, manifest.clone());
-            table.insert("/bin".to_string(), binary.clone());
+            table.insert("/bin".to_string(), binary);
         }
         Published { line, stub, anchor, down, served, binary_answer, manifest, signature }
     }
@@ -538,4 +542,121 @@ async fn test20243_what_was_installed_before_the_stop_stays() {
     downloads.stop();
     assert_eq!(manager.get_cartridge_path(ID).await.expect("it is there"), path);
     assert_eq!(std::fs::read(&path).unwrap(), BINARY);
+}
+
+// TEST20283: a file is read once, and its sha256 and size are of all of it
+// whether the check beside it reads everything, a part or nothing; a read that
+// fails is that failure, wherever it comes, and never a sum of what came
+// before it.
+#[test]
+fn test20283_a_file_is_read_once_beside_its_sha256() {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+
+    struct Counted<'a>(&'a [u8], &'a std::cell::Cell<usize>);
+    impl Read for Counted<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            let read = self.0.read(buffer)?;
+            self.1.set(self.1.get() + read);
+            Ok(read)
+        }
+    }
+    struct Fails;
+    impl Read for Fails {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("the disk said no"))
+        }
+    }
+
+    // More pieces than wait for the sha256 at once.
+    let bytes: Vec<u8> = (0..1_000_003u32).map(|i| (i * 31 % 251) as u8).collect();
+    let sha256 = format!("{:x}", Sha256::digest(&bytes));
+    for part in [0, 1, 300_000, bytes.len()] {
+        let read = std::cell::Cell::new(0);
+        let (computed, size, seen) = read_beside_sha256(Counted(&bytes, &read), |reader| {
+            let mut seen = Vec::new();
+            reader.take(part as u64).read_to_end(&mut seen)?;
+            Ok(seen)
+        })
+        .expect("bytes in memory read");
+        assert_eq!((computed, size), (sha256.clone(), bytes.len() as u64), "the check read {part}");
+        assert_eq!(seen, bytes[..part], "the check is given the file's own bytes");
+        assert_eq!(read.get(), bytes.len(), "each byte is read once");
+
+        // The failure comes after the last byte: during the check when it
+        // reads on, after it when it stopped.
+        let failed = read_beside_sha256(bytes.as_slice().chain(Fails), |reader| {
+            let mut sink = std::io::sink();
+            if part == bytes.len() { std::io::copy(reader, &mut sink) } else { std::io::copy(&mut reader.take(part as u64), &mut sink) }
+        });
+        assert_eq!(failed.expect_err("the file could not be read to its end").to_string(), "the disk said no");
+    }
+}
+
+/// Set for the process TEST20284 starts to measure itself in.
+#[cfg(target_os = "linux")]
+const MEASURED_ALONE: &str = "CAPDAG_TEST_MEASURED_ALONE";
+
+/// The most memory this process has held since [`forget_the_peak`], in bytes.
+#[cfg(target_os = "linux")]
+fn peak_memory() -> usize {
+    let status = std::fs::read_to_string("/proc/self/status").expect("this process's status");
+    let line = status.lines().find_map(|line| line.strip_prefix("VmHWM:")).expect("its peak resident memory");
+    line.trim().trim_end_matches(" kB").parse::<usize>().expect("a number of kB") * 1024
+}
+
+#[cfg(target_os = "linux")]
+fn forget_the_peak() {
+    std::fs::write("/proc/self/clear_refs", "5").expect("the peak is reset");
+}
+
+// TEST20284: a cartridge's file is never held in memory, however large it is:
+// installing one of 64 MiB, checked as it is installed, and checking it again
+// before it is used, each raise the memory of the process by less than a
+// quarter of the file. Measured in a process of its own, where nothing else
+// runs.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn test20284_a_large_cartridge_is_never_held_in_memory() {
+    const SIZE: usize = 64 * 1024 * 1024;
+    if std::env::var_os(MEASURED_ALONE).is_none() {
+        let this_binary = std::env::current_exe().expect("this test's own executable");
+        let ended = crate::bifaci::launch::tokio_command(&this_binary, None)
+            .args([
+                "orchestrator::executor::offline_cartridges_tests::test20284_a_large_cartridge_is_never_held_in_memory",
+                "--exact",
+                "--nocapture",
+            ])
+            .env(MEASURED_ALONE, "1")
+            .output()
+            .await
+            .expect("this test runs in a process of its own");
+        let said = format!("{}{}", String::from_utf8_lossy(&ended.stdout), String::from_utf8_lossy(&ended.stderr));
+        assert!(ended.status.success(), "{said}");
+        assert!(said.contains("1 passed"), "the test ran there: {said}");
+        return;
+    }
+
+    let source = tempfile::tempdir().unwrap();
+    let file = source.path().join("binary");
+    let published = {
+        let binary: Vec<u8> = (0..SIZE).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&file, &binary).unwrap();
+        Published::publishing(binary).await
+    };
+    // From here on, only the disk holds the published binary.
+    published.served.lock().unwrap().remove("/bin").expect("the binary was served from memory");
+    published.answer_binary_with(Answer::File(file.clone()));
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut manager = published.manager(dir.path());
+    manager.init().await.expect("the signed registry syncs");
+    for what in ["installing it", "checking it before it is used"] {
+        forget_the_peak();
+        let before = peak_memory();
+        let path = manager.get_cartridge_path(ID).await.unwrap_or_else(|e| panic!("{what}: {e}"));
+        let raised = peak_memory().saturating_sub(before);
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), SIZE as u64);
+        assert!(raised < SIZE / 4, "{what} raised the memory held by {raised} bytes, for a file of {SIZE}");
+    }
 }
