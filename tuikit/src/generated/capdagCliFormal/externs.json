@@ -24,6 +24,14 @@
     "source": "<lean>/Init/Prelude.lean:3376:1"
   },
   {
+    "declaration": "Array.pop",
+    "key": "lean_array_pop",
+    "resolution": "runtime",
+    "implementation": "lungo::__runtime::intrinsics::lean_array_pop",
+    "lean_type": "{α : Type u} → Array α → Array α",
+    "source": "<lean>/Init/Data/Array/Basic.lean:196:1"
+  },
+  {
     "declaration": "Array.push",
     "key": "lean_array_push",
     "resolution": "runtime",

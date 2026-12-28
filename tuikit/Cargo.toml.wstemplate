@@ -49,6 +49,10 @@ version = "={{ projects.lungo_rs.latest_remote_version }}"
 [target.'cfg(unix)'.dependencies]
 vt100 = "0.15"
 
+# What stdout is on Windows: a pipe another program reads, or not.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
 [dev-dependencies]
 # The library's own test builders, for the commands' unit tests.
 capdag = { path = "..", features = ["test-fixtures"] }

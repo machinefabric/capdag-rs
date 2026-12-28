@@ -21,7 +21,7 @@ use capdag::bifaci::live_feed::{StopInputsError, StopInputsOutcome};
 use capdag::cartridge_discovery::DiscoveredCartridge;
 use capdag::fabric::registry::{FabricRegistry, FabricRegistryError};
 use capdag::orchestrator::cli_session::{EmitTarget, PlannedStrand, StrandHandle, StrandReport};
-use capdag::orchestrator::executor::{BundledProvider, CartridgeAdapterGroups, HostableCartridge};
+use capdag::orchestrator::executor::{BundledProvider, CartridgeAdapterGroups, Downloads, HostableCartridge};
 use capdag::orchestrator::machine_plan::StrandPlan;
 use capdag::orchestrator::observe::{RunKey, RunObserver};
 use capdag::orchestrator::run_control::RunControl;
@@ -37,11 +37,17 @@ pub enum HostError {
     NoHome,
     /// A file or directory of the host's could not be read or changed: what
     /// was done to it (`read`, `removed`), and why it failed.
-    #[error("{} could not be {done}: {detail}", path.display())]
-    File { path: PathBuf, done: &'static str, detail: String },
+    #[error("{} could not be {done}: {error}", path.display())]
+    File { path: PathBuf, done: &'static str, error: std::io::Error },
     /// The engine failed, and said why.
     #[error("{0}")]
     Engine(String),
+    /// A cartridge being developed is not what a command takes, and why.
+    #[error("{0}")]
+    Dev(capdag::dev::DevError),
+    /// The command was not updated, and why.
+    #[error("{0}")]
+    Update(capdag::self_update::UpdateError),
     /// The engine refused, as itself: what it says to do next
     /// ([`ExecutionError::failure_hint`]) is the command's hint.
     #[error("{0}")]
@@ -56,16 +62,6 @@ impl HostError {
     pub fn engine(error: impl std::fmt::Display) -> Self {
         HostError::Engine(error.to_string())
     }
-}
-
-/// What a cartridge removed from the per-user cartridge folder was.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Removal {
-    /// Its directories removed: every version, in every registry and the dev slot.
-    pub removed: Vec<PathBuf>,
-    /// When nothing was removed: whether a cartridge of its id is bundled with
-    /// the command, which cannot be removed.
-    pub bundled: bool,
 }
 
 /// A replacement of the command by its channel's latest release.
@@ -153,8 +149,16 @@ pub trait Host: Send + Sync {
     /// The cartridge registry's store, its manifest synced and verified.
     async fn cartridge_store(&self) -> Result<Box<dyn CartridgeStore>, HostError>;
 
-    /// Remove every installed version of cartridge `id`.
-    fn remove_cartridge(&self, id: &str) -> Result<Removal, HostError>;
+    /// The folder of the per-user cartridge folder an installed cartridge's
+    /// version directory is in: `dev`, or its registry's. What `--from` names.
+    fn cartridge_folder(&self, version_dir: &Path) -> String;
+
+    /// The folders cartridge `id` is installed in, sorted.
+    fn folders_of(&self, id: &str) -> Result<Vec<String>, HostError>;
+
+    /// Remove every version of cartridge `id` installed in each of `folders`,
+    /// and nothing of it anywhere else.
+    fn remove_cartridge(&self, id: &str, folders: &[String]) -> Result<Vec<PathBuf>, HostError>;
 
     /// The dev cartridge whose cap has alias `alias`, and its directory.
     fn find_dev_cap(&self, alias: &str) -> Result<Option<(Cap, PathBuf)>, HostError>;
@@ -198,6 +202,14 @@ pub trait CartridgeStore: Send + Sync {
     /// The registry's cartridges that provide `cap_urn`, the likeliest first.
     async fn providers_of(&self, cap_urn: &str) -> Vec<String>;
 
+    /// How many bytes installing cartridge `id` downloads on this machine: the
+    /// build the registry lists for it, with the libraries it loads. `Err`
+    /// when the registry has none for this machine, saying why.
+    async fn download_of(&self, id: &str) -> Result<u64, String>;
+
+    /// What [`Self::install`] downloads: to be told of it.
+    fn downloads(&self) -> Arc<Downloads>;
+
     /// Download, verify and install cartridge `id`: answers its entry point.
     async fn install(&self, id: &str) -> Result<PathBuf, ExecutionError>;
 }
@@ -206,6 +218,10 @@ pub trait CartridgeStore: Send + Sync {
 /// on them, and what they produce written.
 #[async_trait]
 pub trait RunHost: Send + Sync {
+    /// The cartridges the runs download before their steps start: to be told
+    /// of them. Stopping the runs ends them.
+    fn downloads(&self) -> Arc<Downloads>;
+
     /// Start one strand of one run, every signal it gives reported to
     /// `observer` under `key`, stopped and aborted through `control`.
     fn spawn(

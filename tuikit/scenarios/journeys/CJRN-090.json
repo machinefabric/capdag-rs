@@ -13,8 +13,8 @@
       "expect": {
         "exit": 2,
         "shown": [
-          "the option for of step summary is given nothing, and nobody to ask",
-          "hint: give it: --arg for=<value>, where the value is Judgment Criterion, or @<file> to read one"
+          "summarize-en needs `for`: the purpose the summary serves (what the reader will do with it)",
+          "hint: give it: --arg for=<value>, where the value is text, or @<file> to read it from a file"
         ],
         "absent": [
           "does not have",
@@ -27,16 +27,16 @@
       "expect": {
         "exit": 2,
         "stdout": [
-          "{\"flag\":\"--arg for=\",\"forms\":\"Judgment Criterion, or @<file> to read one\",\"of\":\"the option for of step summary\",\"type\":\"choice\",\"value\":null}",
-          "\"problem\":\"the option for of step summary is given nothing, and nobody to ask\"",
-          "\"hint\":\"give it: --arg for=<value>, where the value is Judgment Criterion, or @<file> to read one\""
+          "{\"flag\":\"--arg for=\",\"forms\":\"text, or @<file> to read it from a file\",\"of\":\"the option for of summarize-en\",\"type\":\"choice\",\"value\":null}",
+          "\"problem\":\"summarize-en needs `for`: the purpose the summary serves (what the reader will do with it)\"",
+          "\"hint\":\"give it: --arg for=<value>, where the value is text, or @<file> to read it from a file\""
         ]
       }
     },
     "inline": {
       "keys": [
         {
-          "wait": "the option for of step summary"
+          "wait": "summarize-en needs `for`: the purpose th"
         },
         {
           "type": "a reader in a hurry"

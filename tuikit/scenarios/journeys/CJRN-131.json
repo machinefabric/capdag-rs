@@ -1,0 +1,18 @@
+{
+  "title": "A word that is no command, and installs, is answered with the command that installs",
+  "world": "ordinary",
+  "args": [
+    "install",
+    "imagecartridge"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 2,
+        "shown": [
+          "capdag cartridge install imagecartridge"
+        ]
+      }
+    }
+  }
+}

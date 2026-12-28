@@ -7,13 +7,18 @@
 
 use super::ask::{self, Answered, Choice, Question};
 use super::ctx::{self, Ctx};
-use super::error::{CliError, CliResult, Exit};
+use super::error::{then_report, CliError, CliResult, Ended, Exit};
 use super::formal as f;
 use super::host::CartridgeStore;
+use super::live::{Key, ProgressChoice, Shower};
 use super::names;
 use super::term::{emit_record, outln};
-use capdag::cartridge_discovery::DiscoveredCartridge;
+use capdag::bifaci::registry_verdict::registry_host;
+use capdag::cartridge_discovery::{installed_source, serving, CartridgeSource, DiscoveredCartridge};
+use capdag::orchestrator::executor::HostableCartridge;
+use capdag::orchestrator::run_control::RunPhase;
 use capdag::CapUrn;
+use std::collections::BTreeSet;
 
 #[derive(Debug, clap::Subcommand)]
 pub enum Command {
@@ -30,11 +35,18 @@ pub enum Command {
         name: String,
     },
     /// Remove an installed cartridge; a run downloads it again when it needs it
-    #[command(after_help = "Examples:\n  capdag cartridge remove pdfcartridge")]
+    #[command(after_help = "Examples:\n  capdag cartridge remove pdfcartridge\n  capdag cartridge remove pdfcartridge --from=dev")]
     Remove {
         /// The cartridge's id, as `capdag cartridge list` shows it
         #[arg(value_name = "CARTRIDGE")]
         id: String,
+        /// Remove only the copy from here: `dev`, or the registry's folder, as
+        /// `capdag cartridge list` shows it
+        #[arg(long, value_name = "PLACE", conflicts_with = "all")]
+        from: Option<String>,
+        /// Remove every copy, wherever it is from
+        #[arg(long)]
+        all: bool,
     },
 }
 
@@ -43,7 +55,9 @@ pub fn placeholder(command: &Command) -> f::Command {
     match command {
         Command::List => f::Command::CartridgeList,
         Command::Install { .. } => f::Command::CartridgeInstall { target: f::InstallTarget::Unknown { near: false } },
-        Command::Remove { .. } => f::Command::CartridgeRemove { installed: false, near: false },
+        Command::Remove { .. } => {
+            f::Command::CartridgeRemove { installed: false, near: false, copies: f::Choices::None }
+        },
     }
 }
 
@@ -51,27 +65,22 @@ pub async fn cartridge(ctx: &Ctx, command: Command) -> CliResult<Exit> {
     match command {
         Command::List => list(ctx).await,
         Command::Install { name } => install(ctx, &name).await,
-        Command::Remove { id } => remove(ctx, &id).await,
+        Command::Remove { id, from, all } => remove(ctx, &id, from.as_deref(), all).await,
     }
 }
 
 /// The bundled cartridges could not be read.
 fn bundle_unreadable(error: capdag::ExecutionError) -> CliError {
-    CliError::failed("the cartridges bundled with capdag could not be read").context(error.to_string())
+    let said = CliError::failed("the cartridges bundled with capdag could not be read").context(error.to_string());
+    match error.failure_hint() {
+        Some(hint) => said.hint(hint),
+        None => said.hint(super::INSTALL_ANEW),
+    }
 }
 
 /// Every bundled cartridge, as the host's discovery accepts it.
 pub async fn bundled(ctx: &Ctx) -> CliResult<Vec<capdag::orchestrator::executor::HostableCartridge>> {
     ctx.host.bundled_cartridges().await.map_err(bundle_unreadable)
-}
-
-/// Every cap the bundled cartridges declare.
-pub async fn bundled_caps(ctx: &Ctx) -> CliResult<Vec<CapUrn>> {
-    Ok(bundled(ctx)
-        .await?
-        .into_iter()
-        .flat_map(|cartridge| cartridge.cap_groups.into_iter().flat_map(|g| g.caps.into_iter().map(|c| c.urn)))
-        .collect())
 }
 
 /// The bundled cartridges that declare a cap.
@@ -84,7 +93,111 @@ pub async fn installed(ctx: &Ctx) -> CliResult<Vec<DiscoveredCartridge>> {
     ctx.host
         .installed_cartridges()
         .await
-        .map_err(|e| ctx::host_failure("the installed cartridges could not be read", e))
+        .map_err(|e| ctx::host_failure("the installed cartridges could not be read", e, then_report("run the command again")))
+}
+
+/// What a bundled copy is said to be from, beside `dev` and the registries'
+/// folders.
+const BUNDLE: &str = "bundle";
+
+/// One copy of a cartridge on this machine that a host would run: a cartridge
+/// may be bundled, installed as a dev cartridge and installed from registries,
+/// all at once.
+#[derive(Debug, Clone)]
+pub struct Copy {
+    pub id: String,
+    pub version: String,
+    /// Where it came from: what decides which copy serves.
+    pub source: CartridgeSource,
+    /// The place it is from, as `--from` names it: `dev`, or its registry's
+    /// folder; `bundle` for a bundled copy.
+    pub from: String,
+    pub hostable: HostableCartridge,
+}
+
+impl Copy {
+    /// The caps it declares.
+    pub fn caps(&self) -> impl Iterator<Item = &CapUrn> {
+        self.hostable.cap_groups.iter().flat_map(|group| group.caps.iter().map(|cap| &cap.urn))
+    }
+
+    /// How it is named beside another copy: its version, and where it is from.
+    fn said(&self) -> String {
+        match self.source {
+            CartridgeSource::Dev => format!("{} {} (a dev cartridge)", self.id, self.version),
+            CartridgeSource::Bundle => format!("{} {} (bundled with capdag)", self.id, self.version),
+            CartridgeSource::Registry | CartridgeSource::OtherRegistry => {
+                format!("{} {} (installed from {})", self.id, self.version, self.from)
+            }
+        }
+    }
+}
+
+/// Every copy of every cartridge on this machine, but those discovery refuses:
+/// a refused cartridge is never run.
+pub async fn copies(ctx: &Ctx) -> CliResult<Vec<Copy>> {
+    let mut copies: Vec<Copy> = Vec::new();
+    for hostable in bundled(ctx).await? {
+        let (id, version, _) = hostable.identity.clone().expect("bundled discovery names every cartridge it returns");
+        copies.push(Copy { id, version, source: CartridgeSource::Bundle, from: BUNDLE.to_string(), hostable });
+    }
+    let ours = ctx.host.cartridge_registry();
+    for found in installed(ctx).await? {
+        if let DiscoveredCartridge::Directory { entry_point, version_dir, id, version, registry_url, cap_groups, .. } = found {
+            copies.push(Copy {
+                id,
+                version,
+                source: installed_source(registry_url.as_deref(), ours.as_deref()),
+                from: ctx.host.cartridge_folder(&version_dir),
+                hostable: HostableCartridge {
+                    entry_point,
+                    version_dir: Some(version_dir),
+                    identity: None,
+                    cap_groups,
+                    bundle_sha256: None,
+                },
+            });
+        }
+    }
+    Ok(copies)
+}
+
+/// The one of `copies` a run takes a capability from, and that is asked what a
+/// file is: the first by the rule every host follows ([`serving`]). None when
+/// this capdag uses none of them.
+pub fn first_to_serve<'a>(copies: impl IntoIterator<Item = &'a Copy>) -> Option<&'a Copy> {
+    let copies: Vec<&Copy> = copies.into_iter().collect();
+    let sources: Vec<CartridgeSource> = copies.iter().map(|copy| copy.source.clone()).collect();
+    serving(&sources).map(|at| copies[at])
+}
+
+/// What is said of `copy`, which is not used for `what`: because `serving`, a
+/// copy of the same cartridge, is, with the line that removes one of the two;
+/// or because it is from a registry this capdag does not use.
+pub fn unused_said(ctx: &Ctx, copy: &Copy, serving: Option<&Copy>, what: &str) -> String {
+    let remove = |copy: &Copy| super::offer(ctx, &["cartridge", "remove", &copy.id, &format!("--from={}", copy.from)]);
+    match (&copy.source, serving) {
+        (CartridgeSource::OtherRegistry, _) | (_, None) => {
+            let uses = match ctx.host.cartridge_registry() {
+                Some(url) => format!("which uses {}", registry_host(&url)),
+                None => "which uses no registry".to_string(),
+            };
+            format!("{} is not used by this capdag, {uses}.", copy.said())
+        }
+        // A bundled cartridge cannot be removed: the one before it can.
+        (CartridgeSource::Bundle, Some(serving)) => format!(
+            "{} is not used for {what} while {} is here; to use it, remove the other: {}",
+            copy.said(),
+            serving.said(),
+            remove(serving)
+        ),
+        (_, Some(serving)) => format!(
+            "{} is not used for {what} while {} is here; to remove it: {}",
+            copy.said(),
+            serving.said(),
+            remove(copy)
+        ),
+    }
 }
 
 /// The cartridge registry's store, its manifest synced and verified.
@@ -94,17 +207,17 @@ pub async fn manager(ctx: &Ctx) -> CliResult<Box<dyn CartridgeStore>> {
             .context("it runs bundled and dev cartridges only")
             .hint("install a release of capdag, or `capdag dev install <project>` a cartridge you build"));
     }
-    ctx.host.cartridge_store().await.map_err(registry_unreadable)
+    ctx.fetching("the list of cartridges", ctx.host.cartridge_store()).await.map_err(registry_unreadable)
 }
 
 /// The cartridge registry could not be read: what it answered, or why it
 /// could not be asked, and the next step its state warrants.
 fn registry_unreadable(error: super::host::HostError) -> CliError {
-    ctx::host_failure("the cartridge registry could not be read", error)
+    ctx::host_failure("the cartridge registry could not be read", error, "check the connection, then run the command again")
 }
 
 async fn list(ctx: &Ctx) -> CliResult<Exit> {
-    if let Some(error) = super::ends(&ctx.decide(f::Command::CartridgeList, false)) {
+    if let Some(error) = super::ends(ctx, &ctx.decide(f::Command::CartridgeList, false)) {
         return Err(error);
     }
     let mut rows: Vec<serde_json::Value> = Vec::new();
@@ -117,6 +230,7 @@ async fn list(ctx: &Ctx) -> CliResult<Exit> {
                 "id": cartridge.id,
                 "version": cartridge.version,
                 "state": "bundled",
+                "from": BUNDLE,
                 "warnings": cartridge.refused.iter().map(|r| r.statement(&cartridge.id)).collect::<Vec<_>>(),
             }));
         }
@@ -128,6 +242,7 @@ async fn list(ctx: &Ctx) -> CliResult<Exit> {
                 "id": id,
                 "version": version,
                 "state": if registry_url.is_some() { "installed" } else { "dev" },
+                "from": ctx.host.cartridge_folder(&version_dir),
                 "caps": cap_groups.iter().map(|g| g.caps.len()).sum::<usize>(),
                 "dir": version_dir.display().to_string(),
                 "warnings": Vec::<String>::new(),
@@ -137,13 +252,38 @@ async fn list(ctx: &Ctx) -> CliResult<Exit> {
                 "id": id,
                 "version": version,
                 "state": "refused",
+                "from": ctx.host.cartridge_folder(&version_dir),
                 "dir": version_dir.display().to_string(),
                 "warnings": [error.message],
             }),
         });
     }
+    // What is said of each copy a run does not use, or uses only for what the
+    // first copy of its cartridge lacks.
+    let copies = copies(ctx).await?;
+    let mut unused: Vec<(&Copy, String)> = Vec::new();
+    for id in copies.iter().map(|copy| copy.id.as_str()).collect::<BTreeSet<_>>() {
+        let of_it: Vec<&Copy> = copies.iter().filter(|copy| copy.id == id).collect();
+        let first = first_to_serve(of_it.iter().copied());
+        for copy in of_it {
+            if first.is_some_and(|first| std::ptr::eq(first, copy)) {
+                continue;
+            }
+            let what = first.map(|first| format!("what {} from {} provides", first.version, first.from)).unwrap_or_default();
+            unused.push((copy, unused_said(ctx, copy, first, &what)));
+        }
+    }
     if ctx.term.json {
-        for row in &rows {
+        for row in &mut rows {
+            if row["state"] != "refused" {
+                let note = unused.iter().find(|(copy, _)| {
+                    row["id"] == copy.id.as_str() && row["from"] == copy.from.as_str() && row["version"] == copy.version.as_str()
+                });
+                row["serves"] = serde_json::json!(note.is_none());
+                if let Some((_, said)) = note {
+                    row["unused"] = serde_json::json!(said);
+                }
+            }
             emit_record(row);
         }
         return Ok(Exit::Ok);
@@ -170,6 +310,12 @@ async fn list(ctx: &Ctx) -> CliResult<Exit> {
         );
         for warning in row["warnings"].as_array().into_iter().flatten() {
             outln!("  {} {}", style.warning("warning:"), warning.as_str().unwrap_or(""));
+        }
+    }
+    if !unused.is_empty() {
+        outln!();
+        for (_, said) in &unused {
+            outln!("{said}");
         }
     }
     Ok(Exit::Ok)
@@ -255,7 +401,8 @@ async fn install(ctx: &Ctx, name: &str) -> CliResult<Exit> {
             ))
         }
         (f::CliVerdict::Is { v: f::Verdict::Nothing { .. } }, Target::Capability { alias, .. }) => {
-            return Err(super::say::with_exit(CliError::failed(format!("no cartridge in the registry provides {alias}")), &verdict))
+            return Err(super::say::with_exit(CliError::failed(format!("no cartridge in the registry provides {alias}"))
+                    .hint("`capdag dev install <project>` installs a cartridge you build that provides it"), &verdict))
         }
         (f::CliVerdict::Refused { r: r @ f::CliRefusal::NoSuchName { cues } }, Target::Unknown { near }) => {
             let error = CliError::usage(format!("'{name}': {}", f::says(r)));
@@ -270,7 +417,7 @@ async fn install(ctx: &Ctx, name: &str) -> CliResult<Exit> {
             };
             return Err(super::say::with_exit(error, &verdict));
         }
-        (other, _) => return Err(super::ends(other).expect("a verdict other than answers ends the command")),
+        (other, _) => return Err(super::ends(ctx, other).expect("a verdict other than answers ends the command")),
     };
     let path = install_cartridge(ctx, &cartridge_id).await?;
     if ctx.term.json {
@@ -334,7 +481,7 @@ async fn near_names(ctx: &Ctx, store: &dyn CartridgeStore, name: &str) -> CliRes
 }
 
 fn provider_question(alias: &str) -> Question {
-    Question { what: format!("the cartridge to install for {alias}"), flag: "capdag cartridge install ".into() }
+    Question::choose(format!("the cartridge to install for {alias}"), "capdag cartridge install ".into())
 }
 
 fn provider_choices(alias: &str, providers: &[String]) -> Vec<Choice> {
@@ -345,17 +492,59 @@ fn provider_choices(alias: &str, providers: &[String]) -> Vec<Choice> {
 }
 
 /// Download, verify and install cartridge `id` from the registry: answers
-/// its entry point.
+/// its entry point. One Ctrl-C ends it at once, wherever it is, and leaves
+/// nothing of it.
 pub async fn install_cartridge(ctx: &Ctx, id: &str) -> CliResult<std::path::PathBuf> {
     let store = manager(ctx).await?;
-    if !ctx.term.json {
-        eprintln!("Installing {id}…");
+    let (told, mut downloads) = tokio::sync::mpsc::unbounded_channel();
+    store.downloads().tell(move |news| {
+        // Nobody hears what is said once the install is over.
+        let _ = told.send(news);
+    });
+    // Shown as a run shows the cartridges it downloads. Nothing runs, so what
+    // is watched holds no run.
+    let watch = super::watch::Watch::new(ctx.term.verbosity);
+    let mut shower = Shower::new(&ctx.term, Some(ProgressChoice::Auto))?;
+    // A key in the live view is Ctrl-C; otherwise the signal is.
+    let mut interrupts = super::run::Interrupts::listen(!shower.reads_keys())?;
+    let mut tick = tokio::time::interval(std::time::Duration::from_millis(100));
+    let mut downloaded = false;
+    let installed = {
+        let install = store.install(id);
+        tokio::pin!(install);
+        loop {
+            tokio::select! {
+                biased;
+                () = interrupts.next() => break None,
+                key = shower.key() => match key {
+                    Key::Interrupt => break None,
+                    Key::View(_) => {}
+                },
+                Some(news) = downloads.recv() => {
+                    downloaded = true;
+                    shower.download(&news);
+                }
+                installed = &mut install => break Some(installed),
+                _ = tick.tick() => shower.tick(&watch, RunPhase::Running)?,
+            }
+        }
+    };
+    // How the download ended was said as it was dropped, or is still to be.
+    while let Ok(news) = downloads.try_recv() {
+        downloaded = true;
+        shower.download(&news);
     }
-    let path = store.install(id).await.map_err(|e| install_failed(id, e))?;
-    if !ctx.term.json {
-        eprintln!("Installed and verified {id}");
+    if !downloaded && matches!(installed, Some(Ok(_))) {
+        shower.say(
+            &format!("{id} is installed already, and verified"),
+            serde_json::json!({ "type": "already_installed", "cartridge": id }),
+        );
     }
-    Ok(path)
+    shower.close()?;
+    match installed {
+        Some(installed) => installed.map_err(|e| install_failed(id, e)),
+        None => Err(CliError::ended(Ended::Stopped, format!("stopped before {id} was installed"))),
+    }
 }
 
 /// Installing cartridge `id` failed: why, and the next step the failure
@@ -369,15 +558,49 @@ fn install_failed(id: &str, error: capdag::ExecutionError) -> CliError {
             let said = CliError::failed(format!("{id} could not be installed")).context(error.to_string());
             match error.failure_hint() {
                 Some(hint) => said.hint(hint),
-                None => said,
+                None => said.hint(then_report(&format!(
+                    "check the connection and the room on the disk, then: capdag cartridge install {id}"
+                ))),
             }
         }
     }
 }
 
-async fn remove(ctx: &Ctx, id: &str) -> CliResult<Exit> {
-    let ids: Vec<String> = installed(ctx)
-        .await?
+/// The question which copy of cartridge `id` to remove, and its choices: each
+/// folder it is in, and all of them.
+fn copy_question(id: &str, folders: &[String], found: &[DiscoveredCartridge], ctx: &Ctx) -> (Question, Vec<Choice>) {
+    let version_in = |folder: &str| {
+        found.iter().find_map(|found| match found {
+            DiscoveredCartridge::Directory { id: have, version, version_dir, .. }
+            | DiscoveredCartridge::Incompatible { id: have, version, version_dir, .. }
+                if have == id && ctx.host.cartridge_folder(version_dir) == folder =>
+            {
+                Some(version.clone())
+            }
+            _ => None,
+        })
+    };
+    let mut choices: Vec<Choice> = folders
+        .iter()
+        .map(|folder| Choice {
+            label: folder.clone(),
+            detail: match version_in(folder) {
+                Some(version) => format!("{id} {version}"),
+                None => format!("{id}, for another capdag"),
+            },
+            urn: None,
+            value: format!("--from={folder}"),
+        })
+        .collect();
+    choices.push(Choice { label: "all of them".into(), detail: String::new(), urn: None, value: "--all".into() });
+    let question =
+        Question::choose(format!("the copy of {id} to remove"), format!("capdag cartridge remove {} ", super::shell_word(id)));
+    (question, choices)
+}
+
+async fn remove(ctx: &Ctx, id: &str, from: Option<&str>, all: bool) -> CliResult<Exit> {
+    let found = installed(ctx).await?;
+    let ids: Vec<String> = found
         .iter()
         .map(|found| match found {
             DiscoveredCartridge::Directory { id: have, .. } | DiscoveredCartridge::Incompatible { id: have, .. } => have.clone(),
@@ -385,29 +608,81 @@ async fn remove(ctx: &Ctx, id: &str) -> CliResult<Exit> {
         .collect();
     let present = ids.iter().any(|have| have == id);
     let near = super::line::typos_of(id, ids.iter().map(String::as_str));
-    let verdict = ctx.decide(f::Command::CartridgeRemove { installed: present, near: !near.is_empty() }, false);
-    if let f::CliVerdict::Refused { r: r @ f::CliRefusal::NotInstalled { near: typo } } = &verdict {
-        let mut error = CliError::usage(format!("'{id}': {}", f::says(r)));
-        if bundled(ctx).await?.iter().any(|b| b.identity.as_ref().is_some_and(|(name, _, _)| name == id)) {
-            error = error.context(format!("{id} is bundled with capdag, and a bundled cartridge cannot be removed"));
+    let everywhere = if present {
+        ctx.host.folders_of(id).map_err(|e| ctx::host_failure(format!("where {id} is installed could not be read"), e, then_report("run the command again")))?
+    } else {
+        Vec::new()
+    };
+    // The folders the line names: one place's, or every one.
+    let named: Vec<String> = match from {
+        Some(from) => everywhere.iter().filter(|folder| *folder == from).cloned().collect(),
+        None => everywhere.clone(),
+    };
+    let copies = match named.len() {
+        0 => f::Choices::None,
+        1 => f::Choices::One,
+        _ if all => f::Choices::One,
+        _ => f::Choices::Many,
+    };
+    let verdict = ctx.decide(f::Command::CartridgeRemove { installed: present, near: !near.is_empty(), copies }, false);
+    let folders = match &verdict {
+        f::CliVerdict::Is { v: f::Verdict::Answers } => named,
+        f::CliVerdict::Is { v: f::Verdict::Asks { s: f::Stage::Copy } } => {
+            let (question, choices) = copy_question(id, &named, &found, ctx);
+            match ask::pick(ctx, &question, &choices).await? {
+                // The last choice is all of them.
+                Answered::Given(at) => named.get(at).map(|folder| vec![folder.clone()]).unwrap_or(named),
+                Answered::Declined => return Err(ask::declined()),
+            }
         }
-        if *typo {
-            error = error.hint(super::did_you_mean(ctx, id, &near));
+        f::CliVerdict::Is { v: f::Verdict::Names { s: f::Stage::Copy } } => {
+            let (question, choices) = copy_question(id, &named, &found, ctx);
+            return Err(super::say::with_exit(ask::named(ctx, &question, &choices), &verdict));
         }
-        return Err(super::say::with_exit(error, &verdict));
-    }
-    if let Some(error) = super::ends(&verdict) {
-        return Err(error);
-    }
-    let removal = ctx
+        f::CliVerdict::Refused { r: r @ f::CliRefusal::NotInstalledFrom } => {
+            let from = from.expect("only a line with --from names a place it is not installed from");
+            let mut error = CliError::usage(format!("'{id}' from '{from}': {}", f::says(r)))
+                .context(format!("{id} is installed from {}", everywhere.join(", ")));
+            if from == BUNDLE {
+                error = error.context("a bundled cartridge cannot be removed");
+            }
+            let fixes: Vec<String> = everywhere
+                .iter()
+                .filter(|place| place.as_str() != BUNDLE)
+                .map(|place| {
+                    let line = super::Retyped::of(&ctx.argv).without("--from").adding(&["--from", place]).line();
+                    format!("the one from {place}: {line}")
+                })
+                .collect();
+            let error = error.hint(if fixes.is_empty() {
+                super::say::next_step(&ctx.argv, r)
+            } else {
+                fixes.join("; or ")
+            });
+            return Err(super::say::with_exit(error, &verdict));
+        }
+        f::CliVerdict::Refused { r: r @ f::CliRefusal::NotInstalled { near: typo } } => {
+            let mut error = CliError::usage(format!("'{id}': {}", f::says(r)));
+            if bundled(ctx).await?.iter().any(|b| b.identity.as_ref().is_some_and(|(name, _, _)| name == id)) {
+                error = error.context(format!("{id} is bundled with capdag, and a bundled cartridge cannot be removed"));
+            }
+            let error = error.hint(match *typo {
+                true => super::did_you_mean(ctx, id, &near),
+                false => super::say::next_step(&ctx.argv, r),
+            });
+            return Err(super::say::with_exit(error, &verdict));
+        }
+        other => return Err(super::ends(ctx, other).expect("a verdict other than answers ends the command")),
+    };
+    let removed = ctx
         .host
-        .remove_cartridge(id)
-        .map_err(|e| ctx::host_failure(format!("{id} could not be removed"), e))?;
-    if removal.removed.is_empty() {
+        .remove_cartridge(id, &folders)
+        .map_err(|e| ctx::host_failure(format!("{id} could not be removed"), e, "stop every run that uses it, then run the command again"))?;
+    if removed.is_empty() {
         return Err(CliError::failed(format!("{id} was found installed, and nothing of it was removed"))
             .hint(format!("see the cartridges with: {}", super::offer(ctx, &["cartridge", "list"]))));
     }
-    for dir in &removal.removed {
+    for dir in &removed {
         if ctx.term.json {
             emit_record(&serde_json::json!({ "type": "removed", "id": id, "dir": dir.display().to_string() }));
         } else {
@@ -466,8 +741,8 @@ mod tests {
                     .unwrap(),
             },
         );
-        assert_eq!(blocked.hint.as_deref(), Some("connect, then run `capdag cartridge install pdfcartridge`"));
+        assert_eq!(blocked.hint(), Some("connect, then run `capdag cartridge install pdfcartridge`"));
         assert!(blocked.render(&style).starts_with("error: pdfcartridge could not be installed\n"));
-        assert!(!answered.hint.unwrap().contains("connect"));
+        assert!(!answered.hint().unwrap().contains("connect"));
     }
 }

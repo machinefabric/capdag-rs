@@ -2,18 +2,8 @@ $ capdag run in.txt --to 'media:dag-shout;enc=utf8' --dev-bin <cartridge>
 exit: 2
 --- stdout ---
 --- stderr ---
-error: 32 options for the machine, and nobody to ask
-  capdag run '[(input=value) -> shout -> (output=value_2)]'  1 step
-  capdag run '[(input=value) -> words -> (output=value_2)][(input=value_2) -> join -> (output=value_3)][(input=value_3) -> shout -> (output=value_4)]'  3 steps
-  capdag run '[(input=value) -> ask -> (output=value_2)][(input=value_2) -> shout -> (output=value_3)]'  2 steps
-  capdag run '[(input=value) -> fail -> (output=value_2)][(input=value_2) -> shout -> (output=value_3)]'  2 steps
-  capdag run '[(input=value) -> flaky -> (output=value_2)][(input=value_2) -> shout -> (output=value_3)]'  2 steps
-  capdag run '[(left=value) -> pair -> (output=value_2)][(input=value_2) -> shout -> (output=value_3)]'  2 steps
-  capdag run '[(input=value) -> words -> (output=value_2)][(input=value_2) -> shout -> (output=value_3)]'  2 steps
-  capdag run '[(input=value) -> ask -> (output=value_2)][(input=value_2) -> words -> (output=value_3)][(input=value_3) -> join -> (output=value_4)][(input=value_4) -> shout -> (output=value_5)]'  4 steps
-  capdag run '[(input=value) -> fail -> (output=value_2)][(input=value_2) -> words -> (output=value_3)][(input=value_3) -> join -> (output=value_4)][(input=value_4) -> shout -> (output=value_5)]'  4 steps
-  capdag run '[(input=value) -> flaky -> (output=value_2)][(input=value_2) -> words -> (output=value_3)][(input=value_3) -> join -> (output=value_4)][(input=value_4) -> shout -> (output=value_5)]'  4 steps
-  capdag run '[(left=value) -> pair -> (output=value_2)][(input=value_2) -> words -> (output=value_3)][(input=value_3) -> join -> (output=value_4)][(input=value_4) -> shout -> (output=value_5)]'  4 steps
-  capdag run '[(input=value) -> words -> (output=value_2)][(input=value_2) -> join -> (output=value_3)][(input=value_3) -> ask -> (output=value_4)][(input=value_4) -> shout -> (output=value_5)]'  4 steps
-  … and 20 more
-hint: run the first on the same inputs: capdag run '[(input=value) -> shout -> (output=value_2)]' in.txt
+error: there are several ways to make media:dag-shout;enc=utf8 of in.txt, and nobody can be asked which
+  1. Test DAG (test-dag-shout)
+     1 step · recommended
+  and 31 longer or less direct ways: -v lists them, and writes each way's machine
+hint: run the recommended one: capdag run '[(input=value) -> shout -> (output=value_2)]' in.txt

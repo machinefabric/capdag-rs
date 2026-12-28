@@ -10,7 +10,7 @@ error: 10 options for a capability, and nobody to ask
   '[in -> pair -> out]'  Test DAG (test-dag-pair) · enc=utf8 → dag-pair;enc=utf8
   '[() -> say -> out]'  Test DAG (test-dag-say) · void → dag-said;enc=utf8
   '[in -> shout -> out]'  Test DAG (test-dag-shout) · enc=utf8 → dag-shout;enc=utf8
+  '[in -> words -> out]'  Test DAG (test-dag-words) · enc=utf8 → dag-word;enc=utf8
   '[in -> test-random-numbers -> out]'  Test DAG (test-random-numbers) · random-number → random-number
   '[in -> test-random-parity -> out]'  Test DAG (test-random-parity) · random-number → enc=utf8;random-parity
-  '[in -> words -> out]'  Test DAG (test-dag-words) · enc=utf8 → dag-word;enc=utf8
 hint: add words to the query until one matches, or leave out --pick to list them

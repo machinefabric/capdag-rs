@@ -1,0 +1,21 @@
+{
+  "title": "Remove a copy of a cartridge from where it is not",
+  "world": "copies",
+  "args": [
+    "cartridge",
+    "remove",
+    "pdfcartridge",
+    "--from=nowhere"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 2,
+        "shown": [
+          "it is not installed from there",
+          "pdfcartridge is installed from cartridges-staging.capdag.com, cartridges.capdag.com, dev"
+        ]
+      }
+    }
+  }
+}

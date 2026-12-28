@@ -46,6 +46,9 @@ pub struct Term {
     /// stdout is a terminal: what the command writes for a program is read
     /// by a person, on the terminal its progress is drawn on.
     pub stdout_is_terminal: bool,
+    /// Another program is given stdout, through a pipe or a socket, and prints
+    /// what it reads when it likes: on this terminal, for all that is known.
+    pub stdout_is_program: bool,
     /// A controlling terminal can be opened to read keys from.
     pub controlling_terminal: bool,
     /// stdin is the data `-` reads.
@@ -83,6 +86,7 @@ impl Term {
             stdin_is_terminal,
             stderr_is_terminal,
             stdout_is_terminal,
+            stdout_is_program: !stdout_is_terminal && stdout_is_program(),
             controlling_terminal: !stdin_is_terminal && stdin_is_data && controlling_terminal(),
             stdin_is_data,
             no_input,
@@ -97,6 +101,19 @@ impl Term {
         };
         term.interactive = f::terminal::can_ask(term.model());
         term
+    }
+
+    /// How a run is shown when `asked` is what `--progress` says, or why it
+    /// cannot be: the model's decision.
+    pub fn run_view(&self, asked: f::ProgressFlag) -> f::RunView {
+        let stdout = if self.stdout_is_program {
+            f::StdoutGoes::Program
+        } else if self.stdout_is_terminal {
+            f::StdoutGoes::Terminal
+        } else {
+            f::StdoutGoes::File
+        };
+        f::run_view(self.model(), self.stderr_is_terminal, self.verbosity < 0, stdout, asked)
     }
 
     /// Where the command runs, as the model knows it.
@@ -114,6 +131,33 @@ impl Term {
             dumb: self.dumb,
         }
     }
+}
+
+/// Whether stdout is a pipe or a socket: another program reads it.
+#[cfg(unix)]
+fn stdout_is_program() -> bool {
+    use std::os::fd::AsFd;
+    use std::os::unix::fs::FileTypeExt;
+    // A stdout that is closed, or cannot be looked at, is read by no one.
+    std::io::stdout()
+        .as_fd()
+        .try_clone_to_owned()
+        .and_then(|fd| std::fs::File::from(fd).metadata())
+        .is_ok_and(|stdout| stdout.file_type().is_fifo() || stdout.file_type().is_socket())
+}
+
+/// Whether stdout is a pipe or a socket: another program reads it.
+#[cfg(windows)]
+fn stdout_is_program() -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{GetFileType, FILE_TYPE_PIPE};
+    // SAFETY: stdout's handle is this process's own; a missing one is of no type.
+    unsafe { GetFileType(std::io::stdout().as_raw_handle() as _) == FILE_TYPE_PIPE }
+}
+
+#[cfg(not(any(unix, windows)))]
+fn stdout_is_program() -> bool {
+    false
 }
 
 /// Whether the controlling terminal can be opened for keys.

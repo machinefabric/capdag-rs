@@ -85,6 +85,12 @@ impl Surface {
         Ok(self.terminal.size()?.width)
     }
 
+    /// The columns and the rows the terminal has.
+    pub fn size(&self) -> io::Result<(u16, u16)> {
+        let size = self.terminal.size()?;
+        Ok((size.width, size.height))
+    }
+
     /// Draw one frame, under the lines logged since the last.
     pub fn draw(&mut self, render: impl FnOnce(&mut Frame)) -> io::Result<()> {
         for line in super::log::take_kept() {

@@ -546,7 +546,7 @@ impl Machines {
                     record.message.clone(),
                 ));
             })),
-            ..Default::default()
+            ..capdag::RunCallbacks::hearing_maps(capdag::MapReports::Unheard)
         };
         let ledger = Arc::new(
             capdag::RunArgumentLedger::new(&strand.plan, cap_arguments)

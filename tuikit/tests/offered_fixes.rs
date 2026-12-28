@@ -35,7 +35,7 @@ fn said(played: &Played) -> String {
 /// the line was typed. Nothing is on stdout in text, and one record is under
 /// `--json`. A machine that does not resolve ends 1, and every other line 2.
 fn refused(args: &[&str], problem: &str, hint: &str, dir: &Path) {
-    let exit = if problem == "the machine is not a machine that can run" { 1 } else { 2 };
+    let exit = if problem.starts_with("there is no capability named ") { 1 } else { 2 };
     let plain = play(args, dir);
     assert_eq!(plain.code, Some(exit), "{}", said(&plain));
     assert_eq!(plain.stdout, "", "{}", said(&plain));
@@ -338,9 +338,6 @@ fn test24735_a_mistyped_command_is_offered_with_its_whole_line() {
 #[test]
 fn test24736_a_mistyped_capability_is_offered_with_its_whole_line() {
     let dir = dir();
-    let undefined = |name: &str| {
-        format!("  wiring references undefined alias '{name}' (not a local header and not a registered cap alias)\n")
-    };
     for (typed, fixed) in [
         ("[doc -> disbind-pfd -> pages]", "[doc -> disbind-pdf -> pages]"),
         ("[(doc, index-range=\"1-2\") -> disbind-pfd{on_error=absent} -> pages]", "[(doc, index-range=\"1-2\") -> disbind-pdf{on_error=absent} -> pages]"),
@@ -350,7 +347,7 @@ fn test24736_a_mistyped_capability_is_offered_with_its_whole_line() {
         let own = tempfile::tempdir().expect("a working directory");
         refused(
             &["run", typed, "report.pdf", "-o", "out"],
-            "the machine is not a machine that can run",
+            "there is no capability named disbind-pfd",
             &format!("did you mean disbind-pdf: {line}"),
             own.path(),
         );
@@ -375,7 +372,7 @@ fn test24736_a_mistyped_capability_is_offered_with_its_whole_line() {
 
     let two = play(&["run", "[doc -> disbind-pfd -> pages][pages -> sumarize-en -> s]", "report.pdf"], dir.path());
     assert_eq!(two.code, Some(1), "{}", said(&two));
-    assert!(two.shown.ends_with(&format!("{}hint: did you mean disbind-pdf?\n", undefined("disbind-pfd"))), "{}", said(&two));
+    assert!(two.shown.contains("error: there is no capability named disbind-pfd\n") && two.shown.ends_with("hint: did you mean disbind-pdf?\n"), "{}", said(&two));
 
     for args in [vec!["run", "[doc -> nosuchthing -> pages]", "report.pdf"], vec!["nosuchthing"], vec!["info", "nosuchthing"]] {
         let far = play(&args, dir.path());

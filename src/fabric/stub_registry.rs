@@ -18,6 +18,9 @@ pub(crate) enum Answer {
     Status(u16),
     /// 200 with this body.
     Body(Vec<u8>),
+    /// 200, saying the body has this many bytes, with only these of them: the
+    /// connection stays open, and the answer never ends.
+    Unending { says: usize, gives: Vec<u8> },
     /// Read the request and never answer: the client's timeout decides.
     Silence,
     /// Read the request and close the connection without a word, as a
@@ -85,6 +88,15 @@ impl StubRegistry {
                                 return;
                             }
                             Answer::Hangup => return,
+                            Answer::Unending { says, gives } => {
+                                let head = format!("HTTP/1.1 200 STUB\r\nContent-Length: {says}\r\n\r\n");
+                                let _ = socket.write_all(head.as_bytes()).await;
+                                let _ = socket.write_all(&gives).await;
+                                let _ = socket.flush().await;
+                                // Held until the client gives up and closes it.
+                                let _ = socket.read(&mut buf).await;
+                                return;
+                            }
                             Answer::After(mut released, then) => {
                                 if released.wait_for(|released| *released).await.is_err() {
                                     return;

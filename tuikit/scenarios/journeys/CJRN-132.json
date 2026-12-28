@@ -1,0 +1,18 @@
+{
+  "title": "A word that is no command, and converts, is answered with the run that converts",
+  "world": "ordinary",
+  "args": [
+    "convert",
+    "people.csv"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 2,
+        "shown": [
+          "hint: capdag run people.csv --to <type>"
+        ]
+      }
+    }
+  }
+}

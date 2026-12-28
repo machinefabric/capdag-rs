@@ -20,7 +20,7 @@ use capdag::planner::{ArgumentResolution, ExecutionNodeType, MachinePlanBuilder}
 use capdag::{Cap, CapArg, FabricRegistry, MediaUrn};
 
 use super::ctx::{self, Ctx};
-use super::error::{CliError, CliResult, Exit};
+use super::error::{then_report, unwritable, CliError, CliResult, Exit};
 use super::formal as f;
 use super::names;
 use super::term::{emit_record, outln};
@@ -100,6 +100,7 @@ async fn fabric_settings(ctx: &Ctx, registry: &FabricRegistry) -> CliResult<Vec<
             let media = MediaUrn::from_string(&arg.media_urn).map_err(|e| {
                 CliError::failed(format!("the capability {} takes a setting of no media type", cap.urn_string()))
                     .context(format!("'{}': {e}", arg.media_urn))
+                    .ours()
             })?;
             match settings.iter_mut().find(|s| s.media.is_equivalent(&media)) {
                 Some(setting) => {
@@ -129,9 +130,9 @@ fn named<'a>(settings: &'a [Setting], word: &str) -> Vec<&'a Setting> {
 
 /// A name that is no setting's, or the name of several: refused as the model
 /// says, naming what is there to name.
-fn not_one(word: &str, found: &[&Setting], verdict: &f::CliVerdict) -> CliError {
+fn not_one(ctx: &Ctx, word: &str, found: &[&Setting], verdict: &f::CliVerdict) -> CliError {
     let f::CliVerdict::Refused { r } = verdict else {
-        return super::ends(verdict).unwrap_or_else(|| CliError::failed("a setting's name came to nothing").hint("report it"));
+        return super::ends(ctx, verdict).unwrap_or_else(|| CliError::failed("a setting's name came to nothing").ours());
     };
     let mut error = CliError::usage(format!("'{word}': {}", f::says(r)));
     if found.len() > 1 {
@@ -140,6 +141,9 @@ fn not_one(word: &str, found: &[&Setting], verdict: &f::CliVerdict) -> CliError 
             found.iter().map(|s| format!("'{}'", s.media)).collect::<Vec<_>>().join(", ")
         ));
     }
+    let typed = super::Retyped::of(&ctx.argv);
+    let fixes: Vec<String> = found.iter().map(|s| typed.clone().replacing(word, &s.media.to_string()).line()).collect();
+    let error = error.hint(if fixes.is_empty() { super::say::next_step(&ctx.argv, r) } else { fixes.join("; or ") });
     super::say::with_exit(error, verdict)
 }
 
@@ -160,7 +164,7 @@ impl Kept {
         let unreadable = |detail: String| {
             CliError::failed(format!("the settings in {} could not be read", path.display()))
                 .context(detail)
-                .hint(format!("set them again: capdag setting set <name> <value>, after removing {}", path.display()))
+                .hint(format!("remove {}, then set them again: capdag setting set <name> <value>", path.display()))
         };
         let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
@@ -180,7 +184,7 @@ impl Kept {
     /// its place, so a write that fails leaves the settings as they were.
     fn write(&self, path: &Path) -> CliResult<()> {
         let failed = |e: std::io::Error| {
-            CliError::failed(format!("the settings could not be written to {}", path.display())).context(e.to_string())
+            unwritable(format!("the settings could not be written to {}", path.display()), path, &e)
         };
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(failed)?;
@@ -215,7 +219,7 @@ impl Kept {
 }
 
 fn kept(ctx: &Ctx) -> CliResult<(std::path::PathBuf, Kept)> {
-    let path = ctx.host.settings_file().map_err(|e| ctx::host_failure("the settings could not be found", e))?;
+    let path = ctx.host.settings_file().map_err(|e| ctx::host_failure("the settings could not be found", e, then_report("run the command again")))?;
     let kept = Kept::read(&path)?;
     Ok((path, kept))
 }
@@ -225,7 +229,7 @@ fn kept(ctx: &Ctx) -> CliResult<(std::path::PathBuf, Kept)> {
 // =============================================================================
 
 async fn list(ctx: &Ctx) -> CliResult<Exit> {
-    if let Some(error) = super::ends(&ctx.decide(f::Command::SettingList, false)) {
+    if let Some(error) = super::ends(ctx, &ctx.decide(f::Command::SettingList, false)) {
         return Err(error);
     }
     let registry = ctx.registry().await?;
@@ -334,16 +338,17 @@ async fn set(ctx: &Ctx, word: &str, value: &str) -> CliResult<Exit> {
     };
     let verdict = ctx.decide(f::Command::SettingSet { found: choices, valid }, false);
     let [setting] = found.as_slice() else {
-        return Err(not_one(word, &found, &verdict));
+        return Err(not_one(ctx, word, &found, &verdict));
     };
     if let f::CliVerdict::Refused { r: r @ f::CliRefusal::NotASettingValue } = &verdict {
         let mut error = CliError::usage(format!("'{word}': {}", f::says(r)));
         if let Some(why) = refusal {
             error = error.context(why);
         }
-        return Err(super::say::with_exit(error, &verdict));
+        let takes = super::offer(ctx, &["info", &setting.media.to_string()]);
+        return Err(super::say::with_exit(error.hint(format!("see what it takes: {takes}")), &verdict));
     }
-    if let Some(error) = super::ends(&verdict) {
+    if let Some(error) = super::ends(ctx, &verdict) {
         return Err(error);
     }
     let (path, mut kept) = kept(ctx)?;
@@ -368,9 +373,9 @@ async fn unset(ctx: &Ctx, word: &str) -> CliResult<Exit> {
     let found = named(&settings, word);
     let verdict = ctx.decide(f::Command::SettingUnset { found: f::choices::of_count(f::nat(found.len())) }, false);
     let [setting] = found.as_slice() else {
-        return Err(not_one(word, &found, &verdict));
+        return Err(not_one(ctx, word, &found, &verdict));
     };
-    if let Some(error) = super::ends(&verdict) {
+    if let Some(error) = super::ends(ctx, &verdict) {
         return Err(error);
     }
     let (path, mut kept) = kept(ctx)?;
@@ -407,7 +412,7 @@ pub async fn give(ctx: &Ctx, registry: &Arc<FabricRegistry>, strands: &mut [Plan
     let kept = match ctx.host.settings_file() {
         Ok(path) => Kept::read(&path)?,
         Err(super::host::HostError::NoHome) => Kept::default(),
-        Err(e) => return Err(ctx::host_failure("the settings could not be found", e)),
+        Err(e) => return Err(ctx::host_failure("the settings could not be found", e, then_report("run the command again"))),
     };
     if kept.is_empty() {
         return Ok(());
@@ -416,7 +421,7 @@ pub async fn give(ctx: &Ctx, registry: &Arc<FabricRegistry>, strands: &mut [Plan
         let requirements = MachinePlanBuilder::new(registry.clone())
             .analyze_plan_arguments(&planned.strand.plan)
             .await
-            .map_err(|e| CliError::failed("the machine's steps could not be read").context(e.to_string()))?;
+            .map_err(|e| CliError::failed("the machine's steps could not be read").context(e.to_string()).hint("connect, run `capdag cache refresh`, then the command again"))?;
         let mut given: HashMap<String, Vec<(String, Vec<u8>)>> = HashMap::new();
         for step in &requirements.steps {
             let node = planned
@@ -426,12 +431,13 @@ pub async fn give(ctx: &Ctx, registry: &Arc<FabricRegistry>, strands: &mut [Plan
                 .iter()
                 .find(|(_, node)| matches!(&node.node_type, ExecutionNodeType::Cap { token_id, .. } if token_id == &step.token_id))
                 .map(|(id, _)| id.clone())
-                .ok_or_else(|| CliError::failed(format!("the machine's plan has no step {}", step.token_id.as_str())).hint("report it"))?;
+                .ok_or_else(|| CliError::failed(format!("the machine's plan has no step {}", step.token_id.as_str())).ours())?;
             let already = planned.cap_arguments.get(&node).map(Vec::as_slice).unwrap_or_default();
             for slot in step.slots.iter().filter(|slot| slot.resolution == ArgumentResolution::HasDefault) {
                 let media = MediaUrn::from_string(&slot.media_urn).map_err(|e| {
                     CliError::failed(format!("the step {} takes an argument of no media type", step.token_id.as_str()))
                         .context(format!("'{}': {e}", slot.media_urn))
+                        .ours()
                 })?;
                 let Some(value) = kept.value_of(&media) else {
                     continue;

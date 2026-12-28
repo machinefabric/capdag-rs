@@ -1,0 +1,21 @@
+{
+  "title": "Remove one copy of a cartridge installed several times",
+  "world": "copies",
+  "args": [
+    "cartridge",
+    "remove",
+    "pdfcartridge",
+    "--from=dev"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "shown": [
+          "Removed",
+          "dev/pdfcartridge"
+        ]
+      }
+    }
+  }
+}

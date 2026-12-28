@@ -2867,9 +2867,8 @@ mod tests {
         match resolve_pre_interned(nodes(), &[], &wiring("document", (None, 1)), &registry, 2) {
             Err(error @ MachineAbstractionError::UnknownArgName { .. }) => {
                 let said = error.to_string();
-                assert!(said.starts_with("strand 2: "), "{said}");
                 assert!(
-                    said.contains(&format!("declares no arg named 'document' (it declares: {})", input.0)),
+                    said.contains(&format!("has no option document; its options are: {}", input.0)),
                     "{said}"
                 );
             }
@@ -2885,7 +2884,7 @@ mod tests {
             Err(error @ MachineAbstractionError::UnknownOutputName { .. }) => {
                 let said = error.to_string();
                 assert!(
-                    said.contains(&format!("declares no output named 'text' (it declares: {})", input.1)),
+                    said.contains(&format!("has no output text; its outputs are: {}", input.1)),
                     "{said}"
                 );
             }

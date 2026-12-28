@@ -56,6 +56,18 @@ pub enum CartridgeRepoError {
     },
 }
 
+/// Why an artifact a registry's manifest names was not fetched
+/// ([`CartridgeRepo::fetch_artifact`]).
+#[derive(Debug, Error)]
+pub enum ArtifactError {
+    #[error(transparent)]
+    Fetch(#[from] CartridgeRepoError),
+    #[error("{url} gave more than the {size} bytes the manifest says it has")]
+    TooLong { url: String, size: u64 },
+    #[error("{path} could not be written: {detail}")]
+    Unwritten { path: String, detail: String },
+}
+
 impl From<crate::bifaci::charter::CharterFetchError> for CartridgeRepoError {
     fn from(e: crate::bifaci::charter::CharterFetchError) -> Self {
         use crate::bifaci::charter::CharterFetchError;
@@ -973,18 +985,30 @@ impl CartridgeRepo {
         self
     }
 
-    /// The bytes of an artifact a registry's manifest names (a cartridge's
-    /// binary or a library it loads), fetched from `url` with the client this
-    /// repo reads its registries with, so an artifact is reached wherever its
-    /// registry is. A transport failure says what happened on the connection
+    /// Fetch an artifact a registry's manifest names (a cartridge's binary or
+    /// a library it loads) from `url` into the new file `into`, each piece
+    /// written as it comes: what is held in memory does not grow with the
+    /// artifact. It is fetched with the client this repo reads its registries
+    /// with, so an artifact is reached wherever its registry is. `size` is
+    /// what the manifest says it has: an answer that goes past it is refused
+    /// there and then. `came` hears how many bytes have been written, after
+    /// each piece. A transport failure says what happened on the connection
     /// (a certificate refused, a connection refused); a status other than
     /// success names it and the URL. Nothing here vouches for the bytes: the
-    /// caller verifies them against the manifest before using them.
-    pub async fn fetch_artifact(&self, url: &str) -> Result<Vec<u8>> {
+    /// caller verifies the file against the manifest before using it.
+    pub async fn fetch_artifact(
+        &self,
+        url: &str,
+        into: &std::path::Path,
+        size: u64,
+        came: &(dyn Fn(u64) + Send + Sync),
+    ) -> std::result::Result<(), ArtifactError> {
+        use tokio::io::AsyncWriteExt;
         if self.offline_flag.load(Ordering::Relaxed) {
             return Err(CartridgeRepoError::NetworkBlocked(format!(
                 "Network access blocked by policy — cannot fetch {url}"
-            )));
+            ))
+            .into());
         }
         let transport = |error: reqwest::Error| {
             // reqwest's own text names the URL; the source chain says what
@@ -998,14 +1022,27 @@ impl CartridgeRepo {
             }
             CartridgeRepoError::HttpError(format!("Failed to fetch {url}: {detail}"))
         };
-        let response = self.http_client.get(url).send().await.map_err(transport)?;
+        let mut response = self.http_client.get(url).send().await.map_err(transport)?;
         if !response.status().is_success() {
             return Err(CartridgeRepoError::StatusError {
                 url: url.to_string(),
                 status: response.status().as_u16(),
-            });
+            }
+            .into());
         }
-        Ok(response.bytes().await.map_err(transport)?.to_vec())
+        let unwritten =
+            |error: std::io::Error| ArtifactError::Unwritten { path: into.display().to_string(), detail: error.to_string() };
+        let mut file = tokio::fs::OpenOptions::new().write(true).create_new(true).open(into).await.map_err(unwritten)?;
+        let mut written = 0u64;
+        while let Some(piece) = response.chunk().await.map_err(transport)? {
+            written += piece.len() as u64;
+            if written > size {
+                return Err(ArtifactError::TooLong { url: url.to_string(), size });
+            }
+            file.write_all(&piece).await.map_err(unwritten)?;
+            came(written);
+        }
+        file.flush().await.map_err(unwritten)
     }
 
     /// The verified charter of a registry this repo has synced, by anchor.

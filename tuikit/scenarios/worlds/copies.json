@@ -1,0 +1,32 @@
+{
+  "description": "One cartridge installed three times: as a dev cartridge, from capdag's registry, and from another registry",
+  "fabric": "capdag.json",
+  "cartridge_registry": "https://cartridges.capdag.com",
+  "installed": [
+    {
+      "id": "pdfcartridge",
+      "version": "1.42.0",
+      "caps": [
+        "disbind-pdf",
+        "pdf2png"
+      ]
+    },
+    {
+      "id": "pdfcartridge",
+      "version": "1.44.0",
+      "caps": [
+        "disbind-pdf",
+        "pdf2png"
+      ],
+      "registry": "https://cartridges-staging.capdag.com"
+    },
+    {
+      "id": "pdfcartridge",
+      "version": "1.43.0",
+      "caps": [
+        "pdf2png"
+      ],
+      "dev": true
+    }
+  ]
+}

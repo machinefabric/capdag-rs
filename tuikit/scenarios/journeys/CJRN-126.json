@@ -1,0 +1,18 @@
+{
+  "title": "A search finds a capability by another form of its word",
+  "world": "ordinary",
+  "args": [
+    "caps",
+    "summary"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "summarize-en"
+        ]
+      }
+    }
+  }
+}
