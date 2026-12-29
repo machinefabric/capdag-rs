@@ -338,9 +338,23 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
     let error = match refusal {
         f::Refusal::NoSuchType { cues } => type_refusal(world.ctx, &world.type_clues, cues, &says),
         f::Refusal::FromNoSource => {
-            let from = world.extras.from.clone().expect("a --from that names no source was given");
             let named = world.from_type().expect("a --from that names no source names a type");
-            let error = CliError::usage(super::line::from_no_source(&from, named)).hint(super::line::NO_SOURCE_HINT);
+            let refused = world.from_refused().expect("why a --from names no source is known once it is refused");
+            let mut error = CliError::usage(refused.problem.clone());
+            if let Some(holding) = &refused.holding {
+                error = error.context(holding.clone());
+            }
+            let error = error.hint(match &refused.word {
+                Some(word) => {
+                    let line = super::Retyped::of(&world.ctx.argv).valuing("--from", word).line();
+                    if refused.several {
+                        format!("name the kind of file it is: {line}; or give the file by its name, and what it is is detected from what it holds")
+                    } else {
+                        format!("name the kind of file it is, such as {word}: {line}")
+                    }
+                }
+                None => super::line::NO_SOURCE_HINT.to_string(),
+            });
             match named {
                 super::line::FromType::Type(media) => error.with_context(capdag::capture::withheld_content(media).unwrap_or_default()),
                 _ => error,

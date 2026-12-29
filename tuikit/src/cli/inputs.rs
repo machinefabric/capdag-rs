@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use super::error::{unreadable, CliError, CliResult};
 use super::inspect::Inspection;
+use super::line::FileKind;
 use super::names;
 use capdag::fabric::registry::FabricRegistry;
 use capdag::MediaUrn;
@@ -114,7 +115,8 @@ pub async fn detect(file: &Path, inspection: &Inspection<'_>) -> CliResult<Media
 
 /// Why `file`'s media could not be detected, as a person is told it.
 /// `starting`: a cartridge that inspects it was still starting when asked.
-pub fn detection_failure(file: &Path, error: capdag::InputResolverError, starting: bool) -> CliError {
+/// `kinds`: the kinds it could be, when it could be two.
+pub fn detection_failure(file: &Path, error: capdag::InputResolverError, starting: bool, kinds: &[FileKind]) -> CliError {
     let say_what_it_is = format!("say what it is: capdag run - --from <type> … < {}, or --input <name>=@<path>", file.display());
     let unknown = || CliError::failed(format!("capdag does not know what kind of file '{}' is", file.display()));
     match error {
@@ -124,10 +126,18 @@ pub fn detection_failure(file: &Path, error: capdag::InputResolverError, startin
         capdag::InputResolverError::NoExtension(_) => unknown()
             .context("the file has no extension to detect its type from")
             .hint("give the file its usual extension, or --input <name>=@<path>"),
-        two @ capdag::InputResolverError::TwoKinds { .. } => {
+        capdag::InputResolverError::TwoKinds { proven, .. } => {
+            let titles: Vec<&str> = kinds.iter().map(|kind| kind.title.as_str()).collect();
+            let words: Vec<String> =
+                kinds.iter().filter_map(|kind| Some(format!("{} ({})", kind.word.as_ref()?, kind.title))).collect();
             CliError::failed(format!("capdag cannot tell which kind of file '{}' is", file.display()))
-                .context(two.to_string())
-                .hint(say_what_it_is)
+                .context(format!(
+                    "{} could be {}: {}, and no file is both",
+                    file.display(),
+                    titles.join(" or "),
+                    if proven { "its bytes prove both" } else { "nothing in its bytes proves either" }
+                ))
+                .hint(if words.is_empty() { say_what_it_is } else { format!("{say_what_it_is}; <type> is {}", words.join(" or ")) })
         }
         not_inspected @ capdag::InputResolverError::NotInspected { .. } => {
             CliError::failed(not_inspected.to_string()).hint(match starting {
@@ -255,7 +265,8 @@ mod tests {
     }
 
     // TEST8472: a file two kinds no file is at once stand for is said to be
-    // one capdag cannot tell, naming both kinds, with how to say which it is.
+    // one capdag cannot tell, naming both kinds by title, with how to say which it is
+    // and the word for each kind that has one.
     #[test]
     fn test8472_a_file_of_two_kinds_is_said_naming_both() {
         let file = Path::new("main.ts");
@@ -268,15 +279,19 @@ mod tests {
                 proven: false,
             },
             false,
+            &[
+                FileKind { title: "TypeScript Source".into(), word: Some("mts".into()) },
+                FileKind { title: "MPEG Transport Stream".into(), word: None },
+            ],
         );
         assert_eq!(error.problem(), "capdag cannot tell which kind of file 'main.ts' is");
         assert_eq!(
             error.context(),
-            ["main.ts could be 'media:enc=utf8;ext=typescript' or 'media:ext=ts;video': nothing in its bytes proves either, and no file is both"]
+            ["main.ts could be TypeScript Source or MPEG Transport Stream: nothing in its bytes proves either, and no file is both"]
         );
         assert_eq!(
             error.hint(),
-            Some("say what it is: capdag run - --from <type> … < main.ts, or --input <name>=@<path>")
+            Some("say what it is: capdag run - --from <type> … < main.ts, or --input <name>=@<path>; <type> is mts (TypeScript Source)")
         );
     }
 
@@ -296,7 +311,7 @@ mod tests {
     #[test]
     fn test20258_a_file_not_inspected_is_answered_by_why() {
         let error = || capdag::InputResolverError::NotInspected { path: "a.json".into(), failures: Vec::new() };
-        let hint = |starting| detection_failure(Path::new("a.json"), error(), starting).hint().map(str::to_string);
+        let hint = |starting| detection_failure(Path::new("a.json"), error(), starting, &[]).hint().map(str::to_string);
         assert_eq!(hint(true).as_deref(), Some("the machine may be busy: run the command again"));
         assert_eq!(
             hint(false).as_deref(),

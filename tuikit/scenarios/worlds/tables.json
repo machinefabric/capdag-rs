@@ -1,5 +1,5 @@
 {
-  "description": "Tables to turn into other tables: one cartridge bundled, which reads CSV and YAML as JSON and saves it",
+  "description": "Tables to turn into other tables: one cartridge bundled, which reads CSV and YAML as JSON, and JSON as YAML, and saves them",
   "fabric": "capdag.json",
   "cartridge_registry": "https://cartridges.capdag.com",
   "bundled": [
@@ -15,7 +15,13 @@
         "save-as-json-value",
         "save-as-json-record",
         "save-as-json-list",
-        "save-as-json-list-records"
+        "save-as-json-list-records",
+        "json2yaml",
+        "save-as-yaml",
+        "save-as-yaml-value",
+        "save-as-yaml-record",
+        "save-as-yaml-list",
+        "save-as-yaml-list-records"
       ]
     }
   ],

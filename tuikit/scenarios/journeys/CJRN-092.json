@@ -1,23 +1,26 @@
 {
-  "title": "A --from naming JSON content, which no plan begins on, is refused before anything is planned, naming what it names",
-  "world": "ordinary",
+  "title": "--from json is a JSON file of any shape, though json is also an alias of JSON content: a way from it is planned",
+  "world": "tables",
   "args": [
     "run",
     "-",
     "--from",
-    "json"
+    "json",
+    "--to",
+    "yaml",
+    "--dry-run"
   ],
   "modes": {
     "plain": {
       "expect": {
         "exit": 2,
         "shown": [
-          "--from json is media:enc=utf8;fmt=json, which is neither a file type nor a live source's content",
-          "a plan begins on a media type that lists file extensions, or on what a live source delivers: see capdag caps"
+          "Convert JSON to YAML",
+          "json2yaml"
         ],
         "absent": [
-          "no machine could be planned",
-          "can become could not be worked out"
+          "neither a file type nor a live source's content",
+          "media:"
         ]
       }
     },
@@ -25,14 +28,10 @@
       "expect": {
         "exit": 2,
         "stdout": [
-          "\"type\":\"error\"",
-          "\"problem\":\"--from json is media:enc=utf8;fmt=json, which is neither a file type nor a live source's content\"",
-          "\"hint\":\"a plan begins on a media type that lists file extensions, or on what a live source delivers: see capdag caps\"",
-          "\"exit\":2"
+          "\"type\":\"machine\""
         ],
         "absent": [
-          "no machine could be planned",
-          "can become could not be worked out"
+          "neither a file type nor a live source's content"
         ]
       }
     }

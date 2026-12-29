@@ -1,0 +1,39 @@
+{
+  "title": "--from json-records, an alias of content one file type holds, is that file: the one way from it is planned",
+  "world": "tables",
+  "args": [
+    "run",
+    "-",
+    "--from",
+    "json-records",
+    "--to",
+    "yaml",
+    "--dry-run"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "-> json2yaml ->"
+        ],
+        "absent": [
+          "neither a file type nor a live source's content",
+          "media:"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "-> json2yaml ->",
+          "\"type\":\"rerun\""
+        ],
+        "absent": [
+          "neither a file type nor a live source's content"
+        ]
+      }
+    }
+  }
+}

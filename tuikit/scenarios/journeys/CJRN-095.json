@@ -1,25 +1,39 @@
 {
-  "title": "--from an extension two unlike file types list names no source: a .ts file is TypeScript or a transport stream, and not knowing which is no file type",
+  "title": "--from an extension two unlike file types list names no source: a .ts file is TypeScript or a transport stream, and each is said by its title and the word for it",
   "world": "ordinary",
-  "args": ["run", "-", "--from", "ts", "--to", "txt"],
+  "args": [
+    "run",
+    "-",
+    "--from",
+    "ts",
+    "--to",
+    "txt"
+  ],
   "modes": {
     "plain": {
       "expect": {
         "exit": 2,
         "shown": [
-          "--from ts names no source: a .ts file is one of media:code;enc=utf8;ext=typescript;typescript, media:ext=ts;video, and not knowing which is no file type"
+          "--from ts names more than one kind of file: TypeScript Source (mts) or MPEG Transport Stream",
+          "name the kind of file it is: capdag run - --from mts --to txt; or give the file by its name"
         ],
-        "absent": ["no machine could be planned", "is media:ext=ts"]
+        "absent": [
+          "no machine could be planned",
+          "media:"
+        ]
       }
     },
     "json": {
       "expect": {
         "exit": 2,
         "stdout": [
-          "\"problem\":\"--from ts names no source: a .ts file is one of media:code;enc=utf8;ext=typescript;typescript, media:ext=ts;video, and not knowing which is no file type\"",
+          "\"problem\":\"--from ts names more than one kind of file: TypeScript Source (mts) or MPEG Transport Stream\"",
           "\"exit\":2"
         ],
-        "absent": ["no machine could be planned"]
+        "absent": [
+          "no machine could be planned",
+          "media:"
+        ]
       }
     }
   }

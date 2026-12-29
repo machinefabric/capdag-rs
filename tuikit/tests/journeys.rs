@@ -382,7 +382,8 @@ fn test24616_cartridge_list_keeps_versions_in_one_column() {
 // there. `capdag run … | tee kept` of a machine of two parts, one ending while
 // the other still runs, leaves on the screen every line tee was given, with
 // -q as without it; and --progress live, which would draw over them, is
-// refused, saying why.
+// refused, saying why. A run of one result, which is written to stdout as it
+// is, leaves the whole of it on the screen too.
 #[test]
 fn test24883_what_tee_prints_of_a_run_stays_on_the_screen() {
     use capdag_tuikit::scenario::terminal::{Attached, Session};
@@ -391,7 +392,8 @@ fn test24883_what_tee_prints_of_a_run_stays_on_the_screen() {
     let scenarios = Scenarios::bundled();
     let world = scenarios.world("ordinary").expect("the ordinary world");
     let machine = "[(notes, for=\"a reader in a hurry\") -> summarize-en -> summary]\n[doc -> disbind-pdf -> pages]\n";
-    let run = |flags: &[&str]| {
+    let both = ["both.machine", "--input", "notes=@notes.txt", "--input", "doc=@report.pdf"];
+    let run = |given: &[&str], flags: &[&str]| {
         let dir = tempfile::tempdir().expect("a working directory");
         world.write_files(dir.path()).expect("the world's files are written");
         std::fs::write(dir.path().join("both.machine"), machine).unwrap();
@@ -399,8 +401,8 @@ fn test24883_what_tee_prints_of_a_run_stays_on_the_screen() {
         command
             .args(["-c", "\"$@\" | tee kept", "sh", env!("CARGO_BIN_EXE_capdag-tuikit"), "--scenarios"])
             .arg(&scenarios.dir)
-            .args(["--world", "ordinary", "--speed", "1", "--", "run", "both.machine"])
-            .args(["--input", "notes=@notes.txt", "--input", "doc=@report.pdf"])
+            .args(["--world", "ordinary", "--speed", "1", "--", "run"])
+            .args(given)
             .args(flags)
             .current_dir(dir.path())
             .env("TMPDIR", dir.path())
@@ -411,13 +413,18 @@ fn test24883_what_tee_prints_of_a_run_stays_on_the_screen() {
         (std::fs::read_to_string(dir.path().join("kept")).expect("tee kept what it was given"), ended.screen)
     };
     for flags in [&[][..], &["-q"][..]] {
-        let (kept, screen) = run(flags);
+        let (kept, screen) = run(&["[(notes, for=\"a reader in a hurry\") -> summarize-en -> summary]", "notes.txt"], flags);
+        assert_eq!(kept, "Three errands:\nbuy milk,\ncall the bank,\nread the report.\n", "the one result, with {flags:?}:\n{screen}");
+        for line in kept.lines() {
+            assert!(screen.contains(line), "'{line}' is gone from the screen, with {flags:?}:\n{screen}");
+        }
+        let (kept, screen) = run(&both, flags);
         assert_eq!(kept.lines().count(), 4, "one summary and three pages are listed, with {flags:?}:\n{kept}\n{screen}");
         for line in kept.lines() {
             assert!(screen.contains(line), "'{line}' is gone from the screen, with {flags:?}:\n{screen}");
         }
     }
-    let (kept, screen) = run(&["--progress", "live"]);
+    let (kept, screen) = run(&both, &["--progress", "live"]);
     assert_eq!(kept, "", "nothing runs");
     assert!(screen.contains("--progress live cannot be drawn while another program reads stdout"), "{screen}");
     assert!(screen.contains("leave --progress out for plain lines"), "what to do instead is said:\n{screen}");
@@ -451,6 +458,41 @@ fn test24885_a_missing_value_is_asked_for_when_stdout_is_a_pipe() {
     let ended = session.finish(Duration::from_secs(60)).expect("the command ends");
     let kept = std::fs::read_to_string(dir.path().join("kept")).expect("tee kept what it was given");
     assert!(kept.contains("report.summary/1.txt"), "the machine ran:\n{kept}\n{}", ended.screen);
+}
+
+// TEST20307: asked what - holds, a word that names several kinds of file is
+// answered with the title and the word of each and asked again, and
+// json-records, an alias of content, is taken as the JSON file that holds it.
+#[test]
+fn test20307_what_stdin_holds_is_asked_again_with_the_words_for_it() {
+    use capdag_tuikit::scenario::terminal::{Attached, Session};
+    use std::time::Duration;
+
+    let scenarios = Scenarios::bundled();
+    let dir = tempfile::tempdir().expect("a working directory");
+    let mut command = std::process::Command::new("sh");
+    command
+        .args(["-c", "echo '[]' | \"$@\"", "sh", env!("CARGO_BIN_EXE_capdag-tuikit"), "--scenarios"])
+        .arg(&scenarios.dir)
+        .args(["--world", "tables", "--speed", "20", "--", "run", "-", "--to", "yaml", "--dry-run"])
+        .current_dir(dir.path())
+        .env("TMPDIR", dir.path())
+        .env("TERM", "xterm-256color")
+        .env_remove("CI");
+    let mut session = Session::start(command, Attached::All, 160, 32, None).expect("the command starts");
+    session.wait_for("A value for what - holds", Duration::from_secs(60)).expect("what - holds is asked for");
+    session.type_bytes(b"ts").expect("it is typed");
+    std::thread::sleep(Duration::from_millis(120));
+    session.type_bytes(b"\r").expect("and given");
+    session
+        .wait_for("TypeScript Source (mts) or MPEG Transport Stream: name one, such as mts", Duration::from_secs(60))
+        .expect("the kinds are told apart by their words");
+    std::thread::sleep(Duration::from_millis(300));
+    session.type_bytes(b"json-records").expect("it is typed");
+    std::thread::sleep(Duration::from_millis(120));
+    session.type_bytes(b"\r").expect("and given");
+    let ended = session.finish(Duration::from_secs(60)).expect("the command ends");
+    assert!(ended.screen.contains("json2yaml"), "a way from the JSON file is planned:\n{}", ended.screen);
 }
 
 // TEST24888: a world whose map reaches the whole before its last item has

@@ -68,15 +68,31 @@ impl<'a> Inspection<'a> {
         inspectors.refuse_if_under_refused(self.ctx, file, &self.registry).await?;
         // What went wrong asking about an earlier file is not this one's.
         inspectors.still_starting.lock().expect("the still-starting lock is poisoned").clear();
-        capdag::detect_file_media(
+        let found = capdag::detect_file_media(
             file,
             &self.registry,
             inspectors,
             inspectors,
             &capdag::ValueAdapterRegistry::new(),
         )
-        .await
-        .map_err(|e| inspectors.explained(file, e))
+        .await;
+        match found {
+            Ok(found) => Ok(found),
+            Err(error) => {
+                let mut kinds = Vec::new();
+                if let InputResolverError::TwoKinds { first, second, .. } = &error {
+                    for kind in [first, second] {
+                        let kind = MediaUrn::from_string(kind).map_err(|e| {
+                            CliError::failed(format!("a kind of file '{}' could be is no media URN", file.display()))
+                                .context(e.to_string())
+                                .ours()
+                        })?;
+                        kinds.push(super::line::file_kind(&self.registry, &kind).await?);
+                    }
+                }
+                Err(inspectors.explained(file, error, &kinds))
+            }
+        }
     }
 
     /// Every inspecting cartridge's adapter groups. A cartridge that is here
@@ -158,12 +174,12 @@ impl Inspectors {
 
     /// A detection error as a person is told it. A file a cartridge could
     /// not inspect because it was still starting is asked about again.
-    fn explained(&self, file: &Path, error: InputResolverError) -> CliError {
+    fn explained(&self, file: &Path, error: InputResolverError, kinds: &[super::line::FileKind]) -> CliError {
         let starting = matches!(&error, InputResolverError::NotInspected { failures, .. }
             if failures.iter().any(|failure| {
                 self.still_starting.lock().expect("the still-starting lock is poisoned").contains(&failure.cartridge)
             }));
-        super::inputs::detection_failure(file, error, starting)
+        super::inputs::detection_failure(file, error, starting, kinds)
     }
 }
 

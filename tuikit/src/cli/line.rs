@@ -700,12 +700,14 @@ pub async fn media_type(registry: &FabricRegistry, token: &str) -> CliResult<Opt
 /// What `--from` says `-` holds.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FromType {
-    /// A media alias or a media URN: the type it names, a source when the
-    /// planner admits it.
+    /// A media type as it stands, a source when the planner admits it: the
+    /// one a media URN is, or content a word names that no one file type holds.
     Type(MediaUrn),
-    /// An extension: what a file known only by it is, the join of its kinds
-    /// ([`capdag::extension_type`]), a source.
-    Extension(MediaUrn),
+    /// What a file the word names is, a source: a file type; what a file known
+    /// only by an extension is, the join of its kinds
+    /// ([`capdag::extension_type`]); or the file type that holds the content a
+    /// word names ([`file_of`]).
+    File(MediaUrn),
     /// An extension whose kinds join to a type with a shape that is no file
     /// type, which [`capdag::extension_type`] refuses: the join, and the
     /// kinds it names.
@@ -716,52 +718,180 @@ impl FromType {
     /// The type `-` is taken as.
     pub fn media(&self) -> &MediaUrn {
         match self {
-            FromType::Type(media) | FromType::Extension(media) => media,
+            FromType::Type(media) | FromType::File(media) => media,
             FromType::NoSource { join, .. } => join,
         }
     }
 }
 
-/// What `--from` names: a media alias or a media URN, as `--to` names one; or
-/// an extension, which is what a file known only by that extension is
-/// ([`capdag::extension_type`]): the join of its kinds, or the refusal naming
-/// them when the join is no source. `None` when it names none.
+/// What `--from` names. It says what `-` holds, so a word is read as a file
+/// wherever it names one, where `--to` reads a media alias first: the file
+/// type an alias names; else what a file with that extension is by its name;
+/// else, for an alias of content, the file type that holds it. A media URN is
+/// the type it is. `None` when it names none.
 pub async fn from_type(registry: &FabricRegistry, token: &str) -> CliResult<Option<FromType>> {
-    Ok(match named_type(registry, token).await? {
-        None => None,
-        Some(Named::Type(media)) => Some(FromType::Type(media)),
-        Some(Named::Extension) => match capdag::extension_type(token, registry).await {
-            Ok(join) => Some(FromType::Extension(join)),
-            Err(capdag::InputResolverError::NamesNoSource { kinds, join, .. }) => Some(FromType::NoSource { join, kinds }),
-            Err(capdag::InputResolverError::UnknownExtension { .. }) => None,
-            Err(capdag::InputResolverError::FileTypesNotCached { reason, .. }) => {
-                return Err(CliError::failed(format!("what a .{token} file is by its name could not be known"))
-                    .context(reason)
-                    .hint("connect, then run `capdag cache refresh`"))
+    let named = match named_type(registry, token).await? {
+        None => return Ok(None),
+        Some(Named::Type(media)) if token.contains(':') => return Ok(Some(FromType::Type(media))),
+        Some(Named::Type(media)) => {
+            let files = registry.file_type_bookends().await.map_err(ctx::registry_failure)?;
+            if media.ends_on(&files).is_some() {
+                return Ok(Some(FromType::File(media)));
             }
-            Err(e) => {
-                return Err(CliError::failed(format!("what a .{token} file is by its name could not be known"))
-                    .context(e.to_string())
-                    .hint(then_report("run the command again")))
-            }
-        },
-    })
+            Some((media, files))
+        }
+        Some(Named::Extension) => None,
+    };
+    match (capdag::extension_type(token, registry).await, named) {
+        (Ok(join), _) => Ok(Some(FromType::File(join))),
+        (Err(capdag::InputResolverError::NamesNoSource { kinds, join, .. }), _) => Ok(Some(FromType::NoSource { join, kinds })),
+        (Err(capdag::InputResolverError::UnknownExtension { .. }), Some((media, files))) => {
+            let Some(file) = file_of(&media, &files) else { return Ok(Some(FromType::Type(media))) };
+            let live = registry.live_source_defs().await.map_err(ctx::registry_failure)?;
+            let delivered = live.iter().any(|(_, content, _)| {
+                MediaUrn::from_string(content).is_ok_and(|content| content.is_equivalent(&media))
+            });
+            Ok(Some(if delivered { FromType::Type(media) } else { FromType::File(file) }))
+        }
+        (Err(capdag::InputResolverError::UnknownExtension { .. }), None) => Ok(None),
+        (Err(capdag::InputResolverError::FileTypesNotCached { reason, .. }), _) => {
+            Err(CliError::failed(format!("what a .{token} file is by its name could not be known"))
+                .context(reason)
+                .hint("connect, then run `capdag cache refresh`"))
+        }
+        (Err(e), _) => Err(CliError::failed(format!("what a .{token} file is by its name could not be known"))
+            .context(e.to_string())
+            .hint(then_report("run the command again"))),
+    }
 }
 
-/// What a line is told when what `--from` names is no source a plan begins
-/// on: an extension by its kinds, any other type by what it is.
-pub fn from_no_source(token: &str, from: &FromType) -> String {
+/// The file type that holds `content`: of the file types that are it, the one
+/// every other is a narrower kind of. `json-list` is a JSON list file, which a
+/// JSON list of records file is too. `None` when no file type is it, or
+/// several are and none covers the others, as for prose.
+fn file_of(content: &MediaUrn, files: &[MediaUrn]) -> Option<MediaUrn> {
+    let holding: Vec<&MediaUrn> = files.iter().filter(|file| file.conforms_to(content)).collect();
+    holding.iter().find(|file| holding.iter().all(|other| other.conforms_to(file))).map(|file| (*file).clone())
+}
+
+/// A file type as a person is told it: its title, and the word `--from` takes
+/// for it, when there is one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FileKind {
+    pub title: String,
+    pub word: Option<String>,
+}
+
+impl std::fmt::Display for FileKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.word {
+            Some(word) => write!(f, "{} ({word})", self.title),
+            None => f.write_str(&self.title),
+        }
+    }
+}
+
+/// The file type `kind` as a person is told it. Its word is one `--from` reads
+/// as that very type (`json-list`), else one it reads as a file that may be of
+/// it (`json`): an alias, the shortest first, then an extension.
+pub async fn file_kind(registry: &FabricRegistry, kind: &MediaUrn) -> CliResult<FileKind> {
+    let def = registry.get_media_def(&kind.to_string()).await.map_err(ctx::registry_failure)?;
+    let mut words: Vec<String> = Vec::new();
+    for alias in registry.cached_aliases().map_err(ctx::registry_failure)? {
+        if MediaUrn::from_string(&alias.target).is_ok_and(|target| kind.conforms_to(&target)) {
+            words.push(alias.name);
+        }
+    }
+    words.sort_by(|a, b| a.len().cmp(&b.len()).then_with(|| a.cmp(b)));
+    words.extend(def.extensions.iter().cloned());
+    let mut word = None;
+    for candidate in words {
+        if let Some(FromType::File(read)) = from_type(registry, &candidate).await? {
+            if read.is_equivalent(kind) {
+                word = Some(candidate);
+                break;
+            }
+            if word.is_none() && kind.conforms_to(&read) {
+                word = Some(candidate);
+            }
+        }
+    }
+    Ok(FileKind { title: def.title, word })
+}
+
+/// What a line is told when what `--from` names is no source a plan begins on.
+#[derive(Debug, Clone)]
+pub struct FromRefused {
+    pub problem: String,
+    /// The files that hold the content it names, when it names content.
+    pub holding: Option<String>,
+    /// The first word that names one of the files told of.
+    pub word: Option<String>,
+    /// Whether it names files, and does not tell which.
+    pub several: bool,
+}
+
+/// Why `--from <token>`, which names `from`, names no source: an extension by
+/// the kinds of file it lists, any other type by its title and the files that
+/// hold it, each with the word that names it.
+pub async fn from_no_source(registry: &FabricRegistry, token: &str, from: &FromType) -> CliResult<FromRefused> {
+    const TOLD: usize = 6;
     match from {
         FromType::NoSource { kinds, .. } => {
-            let kinds: Vec<String> = kinds.iter().map(|kind| kind.to_string()).collect();
-            format!(
-                "--from {token} names no source: a .{token} file is one of {}, and not knowing which is no file type",
-                kinds.join(", ")
-            )
+            let mut told = Vec::with_capacity(kinds.len());
+            for kind in kinds {
+                told.push(file_kind(registry, kind).await?);
+            }
+            let named: Vec<String> = told.iter().map(FileKind::to_string).collect();
+            Ok(FromRefused {
+                problem: format!("--from {token} names more than one kind of file: {}", named.join(" or ")),
+                holding: None,
+                word: told.into_iter().find_map(|kind| kind.word),
+                several: true,
+            })
         }
-        FromType::Type(media) | FromType::Extension(media) => {
-            format!("--from {token} is {media}, which is {}", f::refusal::says(f::Refusal::FromNoSource))
+        FromType::Type(media) | FromType::File(media) => {
+            let files = registry.file_type_bookends().await.map_err(ctx::registry_failure)?;
+            let holding: Vec<&MediaUrn> = files.iter().filter(|file| file.conforms_to(media)).collect();
+            // A narrower kind of a file told of is not told of.
+            let mut widest: Vec<(bool, &MediaUrn)> = Vec::new();
+            for file in &holding {
+                let narrower = holding.iter().any(|other| file.conforms_to(other) && !other.conforms_to(file));
+                if !narrower {
+                    let alias = registry.display_alias_for_urn(&file.to_string()).map_err(ctx::registry_failure)?;
+                    widest.push((alias.is_none(), file));
+                }
+            }
+            // The files with a name of their own are the ones a person knows.
+            widest.sort_by_key(|(unnamed, _)| *unnamed);
+            let mut told = Vec::new();
+            for (_, file) in widest.iter().take(TOLD) {
+                told.push(file_kind(registry, file).await?);
+            }
+            let mut named: Vec<String> = told.iter().map(FileKind::to_string).collect();
+            if widest.len() > TOLD {
+                named.push(format!("and {} more", widest.len() - TOLD));
+            }
+            Ok(FromRefused {
+                problem: format!(
+                    "--from {token} is {}, which is {}",
+                    title(registry, media)?,
+                    f::refusal::says(f::Refusal::FromNoSource)
+                ),
+                holding: (!named.is_empty()).then(|| format!("files that hold it: {}", named.join(", "))),
+                word: told.into_iter().find_map(|kind| kind.word),
+                several: false,
+            })
         }
+    }
+}
+
+/// A media type's title, or, with none at hand, its name.
+fn title(registry: &FabricRegistry, media: &MediaUrn) -> CliResult<String> {
+    match registry.get_cached_media_title(&media.to_string()) {
+        Ok(title) => Ok(title),
+        Err(poisoned @ FabricRegistryError::LockPoisoned(_)) => Err(ctx::registry_failure(poisoned)),
+        Err(_) => names::media(registry, media),
     }
 }
 
@@ -915,6 +1045,8 @@ pub struct World<'a> {
     dev_caps: Option<Vec<capdag::Cap>>,
     /// What `--from` names.
     from_type: Option<FromType>,
+    /// Why what `--from` names is no source, once it was found to be none.
+    from_refused: Option<FromRefused>,
     /// Whether a plan begins on what `--from` names, once it was asked.
     from_source: Option<bool>,
     /// The graph of the whole fabric, once it was read: what the planner
@@ -963,6 +1095,7 @@ impl<'a> World<'a> {
             dev_bins: Vec::new(),
             dev_caps: None,
             from_type: None,
+            from_refused: None,
             from_source: None,
             fabric_graph: None,
             known: Known::default(),
@@ -1090,6 +1223,7 @@ impl<'a> World<'a> {
             let from_type = from_type(&self.registry, from).await?;
             if from_type != self.from_type {
                 self.from_source = None;
+                self.from_refused = None;
             }
             self.from_type = from_type;
             if self.from_type.is_none() && unknown.is_none() {
@@ -1114,13 +1248,18 @@ impl<'a> World<'a> {
         self.from_type.as_ref().map(|from| from.media().clone())
     }
 
+    /// Why what `--from` names is no source, once it was found to be none.
+    pub fn from_refused(&self) -> Option<&FromRefused> {
+        self.from_refused.as_ref()
+    }
+
     /// Whether a plan begins on what `--from` names: a type, as the planner
-    /// admits it ([`begins_on`](Self::begins_on)); an extension, as
-    /// [`capdag::extension_type`] decided it.
+    /// admits it ([`begins_on`](Self::begins_on)); a file, as [`from_type`]
+    /// decided it.
     pub async fn from_begins_on(&mut self, from: &FromType) -> CliResult<bool> {
         match from {
             FromType::Type(media) => self.begins_on(media).await,
-            FromType::Extension(_) => Ok(true),
+            FromType::File(_) => Ok(true),
             FromType::NoSource { .. } => Ok(false),
         }
     }
@@ -1380,7 +1519,14 @@ impl<'a> World<'a> {
                     .from_type
                     .clone()
                     .expect("whether a plan begins on what --from names is asked only of a --from that names a type");
-                self.from_source = Some(self.from_begins_on(&from).await?);
+                let begins = self.from_begins_on(&from).await?;
+                self.from_refused = if begins {
+                    None
+                } else {
+                    let token = self.extras.from.clone().expect("a --from that names a type was given");
+                    Some(from_no_source(&self.registry, &token, &from).await?)
+                };
+                self.from_source = Some(begins);
                 Ok(())
             }
             Want::Plan => {
@@ -2346,7 +2492,8 @@ fn allowed_values(validations: &[p::ShapeValidation]) -> Option<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{f, from_no_source, from_type, media_type, output_dir, output_place, FromType};
+    use super::{f, file_kind, from_no_source, from_type, media_type, output_dir, output_place, FromType};
+    use crate::scenario::world::Scenarios;
     use std::path::{Path, PathBuf};
     use capdag::{FabricRegistry, MediaUrn, StoredMediaDef};
 
@@ -2427,7 +2574,7 @@ mod tests {
         file_type(&registry, "media:ext=ts;video", &["ts"]);
 
         let yml = from_type(&registry, "yml").await.unwrap().expect("yml is an extension of the fabric");
-        let FromType::Extension(join) = &yml else { panic!("a YAML file by its name is a source: {yml:?}") };
+        let FromType::File(join) = &yml else { panic!("a YAML file by its name is a source: {yml:?}") };
         assert!(join.is_equivalent(&urn("media:enc=utf8;ext=yaml;fmt=yaml;?list;?record")), "{join}");
         let bookends: Vec<MediaUrn> = yaml.iter().map(|kind| urn(kind)).collect();
         assert!(join.ends_on(&bookends).is_some(), "every shape of a YAML file is a file type");
@@ -2436,14 +2583,84 @@ mod tests {
         let FromType::NoSource { join, kinds } = &ts else { panic!("a .ts file by its name is no source: {ts:?}") };
         assert_eq!(kinds, &vec![urn("media:code;enc=utf8;ext=typescript;typescript"), urn("media:ext=ts;video")]);
         assert!(join.ends_on(kinds).is_none(), "not knowing which a .ts file is, is no file type");
-        assert_eq!(
-            from_no_source("ts", &ts),
-            "--from ts names no source: a .ts file is one of media:code;enc=utf8;ext=typescript;typescript, \
-             media:ext=ts;video, and not knowing which is no file type"
-        );
-
         let to = media_type(&registry, "yml").await.unwrap().expect("yml names a type");
         assert!(to.is_equivalent(&urn("media:ext=yml")), "--to searches by the extension, read open: {to}");
         assert!(from_type(&registry, "nosuch").await.unwrap().is_none());
+    }
+
+    /// The fabric the scenarios are played on, as it was published.
+    fn published() -> std::sync::Arc<FabricRegistry> {
+        Scenarios::bundled().fabric("capdag.json").expect("the snapshot is read").registry().expect("a registry holds it")
+    }
+
+    // TEST20305: `--from` says what `-` holds, so a word is read there as a
+    // file wherever it names one, over the published fabric: an extension
+    // that is also an alias of content is the join of the file types that list
+    // it; an alias of a file type is that type, whatever else its extension
+    // may be; and an alias of content is the file type that holds it, where one
+    // does. `--to` reads the alias first, and a URN is the type it is.
+    #[tokio::test]
+    async fn test20305_from_a_word_is_a_file_where_the_word_names_one() {
+        let registry = published();
+        for (word, file, to) in [
+            ("json", "media:enc=utf8;ext=json;fmt=json;?list;?record", "media:enc=utf8;fmt=json"),
+            ("yaml", "media:enc=utf8;ext=yaml;fmt=yaml;?list;?record", "media:enc=utf8;fmt=yaml"),
+            ("csv", "media:enc=utf8;ext=csv;fmt=csv;list;record", "media:enc=utf8;fmt=csv;list;record"),
+            ("json-records", "media:enc=utf8;ext=json;fmt=json;list;record", "media:enc=utf8;fmt=json;list;record"),
+            ("json-list", "media:enc=utf8;ext=json;fmt=json;list", "media:enc=utf8;fmt=json;list"),
+            ("json-obj", "media:enc=utf8;ext=json;fmt=json;record", "media:enc=utf8;fmt=json;record"),
+            ("txt", "media:enc=utf8;ext=txt;text=prose", "media:enc=utf8;ext=txt;text=prose"),
+        ] {
+            let read = from_type(&registry, word).await.unwrap().unwrap_or_else(|| panic!("{word} names a type"));
+            assert!(matches!(&read, FromType::File(is) if is.is_equivalent(&urn(file))), "--from {word}: {read:?}");
+            let read = media_type(&registry, word).await.unwrap().expect("--to names it too");
+            assert!(read.is_equivalent(&urn(to)), "--to {word}: {read}");
+        }
+        for (word, content) in [
+            ("prose", "media:enc=utf8;text=prose"),
+            ("text", "media:enc=utf8"),
+            ("record", "media:record"),
+            ("media:enc=utf8;fmt=json", "media:enc=utf8;fmt=json"),
+        ] {
+            let read = from_type(&registry, word).await.unwrap().expect("it names a type");
+            assert!(matches!(&read, FromType::Type(is) if is.is_equivalent(&urn(content))), "--from {word}: {read:?}");
+        }
+    }
+
+    // TEST20306: what `--from` refuses is said by titles and words, never by a
+    // URN: the kinds of file an extension does not tell apart, and the files
+    // that hold content; and each word told of is one `--from` reads as a file
+    // of that kind.
+    #[tokio::test]
+    async fn test20306_a_refused_from_names_the_files_and_their_words() {
+        let registry = published();
+        let refused = |word: &'static str| {
+            let registry = registry.clone();
+            async move {
+                let from = from_type(&registry, word).await.unwrap().expect("it names a type");
+                from_no_source(&registry, word, &from).await.unwrap()
+            }
+        };
+        let ts = refused("ts").await;
+        assert_eq!(ts.problem, "--from ts names more than one kind of file: TypeScript Source (mts) or MPEG Transport Stream");
+        assert_eq!((ts.word.as_deref(), ts.several), (Some("mts"), true));
+
+        let prose = refused("prose").await;
+        assert_eq!(prose.problem, "--from prose is Prose, which is neither a file type nor a live source's content");
+        let holding = prose.holding.expect("files hold prose");
+        assert!(holding.contains("Prose Text File (txt)") && holding.contains("Markdown File (md)"), "{holding}");
+        assert!(!holding.contains("media:"), "{holding}");
+
+        let models = refused("model-list").await;
+        assert_eq!((models.holding, models.word), (None, None), "no file holds a model list");
+
+        for (kind, word) in [
+            ("media:enc=utf8;ext=json;fmt=json", Some("json")),
+            ("media:enc=utf8;ext=json;fmt=json;list", Some("json-list")),
+            ("media:enc=utf8;ext=json;fmt=json;list;record", Some("json-records")),
+            ("media:ext=ts;video", None),
+        ] {
+            assert_eq!(file_kind(&registry, &urn(kind)).await.unwrap().word.as_deref(), word, "{kind}");
+        }
     }
 }

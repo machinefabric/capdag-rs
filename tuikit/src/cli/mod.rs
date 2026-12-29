@@ -452,6 +452,22 @@ impl Retyped {
         self
     }
 
+    /// With the value of `flag` written `to`, the first time it is given
+    /// (`--from x`, `--from=x`).
+    pub fn valuing(mut self, flag: &str, to: &str) -> Self {
+        let attached = format!("{flag}=");
+        for at in 0..self.words.len() {
+            if self.words[at] == flag && at + 1 < self.words.len() {
+                self.words[at + 1] = to.to_string();
+                break;
+            } else if self.words[at].starts_with(&attached) {
+                self.words[at] = format!("{attached}{to}");
+                break;
+            }
+        }
+        self
+    }
+
     /// Without the flag `flag`, which takes no value.
     pub fn without_switch(mut self, flag: &str) -> Self {
         self.words.retain(|word| word != flag);
