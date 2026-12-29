@@ -5,5 +5,5 @@ exit: 2
 error: there are several ways to make media:dag-shout;enc=utf8 of in.txt, and nobody can be asked which
   1. Test DAG (test-dag-shout)
      1 step · recommended
-  and 31 longer or less direct ways: -v lists them, and writes each way's machine
+  and more than 31 longer or less direct ways: -v lists the first 32, and writes each way's machine
 hint: run the recommended one: capdag run '[(input=value) -> shout -> (output=value_2)]' in.txt

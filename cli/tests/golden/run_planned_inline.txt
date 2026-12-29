@@ -11,7 +11,7 @@ type to filter · ↓ move · Enter choose · Esc cancel
 --- screen: the machine ---
 How should in.txt become media:dag-shout;enc=utf8?
 › Test DAG (test-dag-shout)                                                     1 step · recommended
-  more ways…   longer or less direct: 31 found
+  more ways…   longer or less direct: more than 31 found
 type to filter, more ways included · ↓ move · Enter choose · Esc cancel
 --- screen: at the end ---
 Run it again with: capdag run '[(input=value) -> shout -> (output=value_2)]' --input value=@in.txt -o out --dev-bin <cartridge>
