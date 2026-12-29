@@ -177,9 +177,19 @@ impl Described {
         }
     }
 
-    /// Where every word stands, wherever it does.
+    /// Where every word stands, wherever it does. In what does the reverse of
+    /// a search from x to y they stand nowhere.
     fn plain(&self, query: &Query) -> lungo::List<f::Where> {
-        f::list(query.words.iter().map(|word| self.place(word)))
+        let reversed = query.direction.as_ref().is_some_and(|(_, to)| self.reverses(to));
+        f::list(query.words.iter().map(|word| if reversed { f::Where::Nowhere } else { self.place(word) }))
+    }
+
+    /// Whether it goes the other way than to `to`: it takes what is asked for,
+    /// and does not give it. That it gives what there is already says nothing:
+    /// what sums a text up gives a text.
+    fn reverses(&self, to: &[String]) -> bool {
+        let all_of = |of: &[String]| to.iter().all(|word| among(word, of));
+        all_of(&self.takes) && !all_of(&self.gives)
     }
 
     /// Where the words stand of a search from x to y: the last before "to" is
@@ -302,19 +312,31 @@ struct CommandLine {
     wants: Vec<String>,
 }
 
+/// The commands a word that is none was most likely meant to be.
+#[derive(Debug, Default)]
+pub struct CommandsMeant {
+    /// The words of each, and what it must be given where the line gives
+    /// nothing.
+    pub lines: Vec<(Vec<String>, Vec<String>)>,
+    /// Whether the word is of their names or of what they are for, and not
+    /// only somewhere in their help.
+    pub named: bool,
+}
+
 /// The commands `word`, which is none, was most likely meant to be, by their
-/// names and what their help says: the words of each, and what it must be
-/// given where the line gives nothing.
-pub fn commands_meant(root: &clap::Command, word: &str) -> Vec<(Vec<String>, Vec<String>)> {
+/// names and what their help says.
+pub fn commands_meant(root: &clap::Command, word: &str) -> CommandsMeant {
     let query = Query::read(word);
     if query.is_empty() {
-        return Vec::new();
+        return CommandsMeant::default();
     }
     let (mut lines, mut things) = (Vec::new(), Vec::new());
     commands_under(root, &mut Vec::new(), &mut lines, &mut things);
     let mut found = best(&query, &things);
     found.truncate(OFFERED);
-    found.into_iter().map(|at| (lines[at].path.clone(), lines[at].wants.clone())).collect()
+    let named = !found.is_empty()
+        && found.iter().all(|&at| query.words.iter().all(|word| matches!(things[at].place(word), f::Where::Name | f::Where::Title)));
+    CommandsMeant { lines: found.into_iter().map(|at| (lines[at].path.clone(), lines[at].wants.clone())).collect(), named }
 }
 
 fn commands_under(command: &clap::Command, path: &mut Vec<String>, lines: &mut Vec<CommandLine>, things: &mut Vec<Described>) {
@@ -419,6 +441,12 @@ mod tests {
         // Nothing takes a filing: the words are looked for wherever they are.
         assert_eq!(found("filing to book"), vec![2]);
         assert_eq!(best(&Query::read("book"), &things), vec![3]);
+        // What does the reverse is not found, by any reading of the words.
+        assert_eq!(found("json to pdf"), Vec::<usize>::new());
+        assert_eq!(best(&Query::read("json2pdf"), &things), Vec::<usize>::new());
+        // One side is enough: it takes a pdf and gives none, whatever its
+        // other side is called.
+        assert_eq!(found("filing to pdf"), Vec::<usize>::new());
     }
 
     // TEST20278: a word that is no command finds the commands that do it.
@@ -427,7 +455,7 @@ mod tests {
         use clap::CommandFactory;
         let root = super::super::Cli::command();
         let lines = |word: &str| -> Vec<String> {
-            commands_meant(&root, word).into_iter().map(|(path, wants)| [path, wants].concat().join(" ")).collect()
+            commands_meant(&root, word).lines.into_iter().map(|(path, wants)| [path, wants].concat().join(" ")).collect()
         };
         assert!(lines("list").contains(&"cartridge list".to_string()), "{:?}", lines("list"));
         assert!(lines("install").iter().any(|line| line.starts_with("cartridge install <")), "{:?}", lines("install"));

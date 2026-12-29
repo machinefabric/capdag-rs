@@ -811,15 +811,21 @@ async fn unknown(ctx: &Ctx, words: Vec<String>) -> CliResult<Exit> {
             error.hint(fixes.join("; or "))
         }
         f::WordKind::Unknown => {
-            let mut fixes = commands_doing(ctx, &words);
-            if fixes.is_empty() {
+            let (mut fixes, named) = commands_doing(ctx, &words);
+            // A command with the word in its name or in what it is for is
+            // what was meant; one that only says it in its help may not be.
+            if !named {
                 let registry = ctx.registry().await?;
                 let (caps, more) = search::capabilities_meant(ctx, &registry, &word).await?;
-                for cap in &caps {
-                    fixes.push(format!("{} does it: {}", names::cap(&registry, cap)?, one_step_line(ctx, &registry, cap, alone)?));
-                }
-                if more > 0 {
-                    fixes.push(format!("{more} more: {}", offer(ctx, &["caps", &word])));
+                if more > 0 && !fixes.is_empty() {
+                    fixes.push(format!("the {} capabilities that do it: {}", caps.len() + more, offer(ctx, &["caps", &word])));
+                } else {
+                    for cap in &caps {
+                        fixes.push(format!("{} does it: {}", names::cap(&registry, cap)?, one_step_line(ctx, &registry, cap, alone)?));
+                    }
+                    if more > 0 {
+                        fixes.push(format!("{more} more: {}", offer(ctx, &["caps", &word])));
+                    }
                 }
             }
             if fixes.is_empty() {
@@ -834,10 +840,13 @@ async fn unknown(ctx: &Ctx, words: Vec<String>) -> CliResult<Exit> {
 
 /// The lines of the commands that do what the first of `words`, which is no
 /// command, says: with what followed it on the line, or what each must be
-/// given where nothing did.
-fn commands_doing(ctx: &Ctx, words: &[String]) -> Vec<String> {
+/// given where nothing did; and whether they are named or described by it, and
+/// do not only say it in their help.
+fn commands_doing(ctx: &Ctx, words: &[String]) -> (Vec<String>, bool) {
     let (word, rest) = words.split_first().expect("a line that is no command has a first word");
-    search::commands_meant(&Cli::command(), word)
+    let meant = search::commands_meant(&Cli::command(), word);
+    let lines = meant
+        .lines
         .into_iter()
         .map(|(path, wants)| {
             let mut line: Vec<&str> = path.iter().map(String::as_str).collect();
@@ -850,7 +859,8 @@ fn commands_doing(ctx: &Ctx, words: &[String]) -> Vec<String> {
             }
             said
         })
-        .collect()
+        .collect();
+    (lines, meant.named)
 }
 
 /// The line typed, whose first word names capability `cap` or was meant to,
