@@ -21,6 +21,9 @@
       "expect": {
         "exit": 0,
         "stdout": [
+          "\"alias\":\"disbind-pdf\""
+        ],
+        "shown": [
           "{\"type\":\"fetching\",\"what\":\"the list of capabilities\"}"
         ]
       }
