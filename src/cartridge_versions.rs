@@ -9,7 +9,7 @@
 //! shared lock on the version it runs ([`hold`]), and a version some program
 //! was started from is in use whoever started it.
 
-use std::fs::{File, TryLockError};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use crate::bifaci::cartridge_json::{CartridgeInstallSource, CartridgeJson};

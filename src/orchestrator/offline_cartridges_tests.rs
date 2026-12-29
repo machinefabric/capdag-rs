@@ -849,13 +849,21 @@ fn test20291_a_version_whose_program_runs_is_in_use() {
     std::fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
     assert!(!in_use(&version), "nothing runs from it yet");
 
-    let mut running = std::process::Command::new(&program)
+    // As a host starts a cartridge.
+    let mut start = crate::bifaci::launch::command(&program, None);
+    start
         .args(["--exact", "orchestrator::executor::offline_cartridges_tests::test20291_a_version_whose_program_runs_is_in_use"])
         .env(WAITS, "1")
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .expect("this test's program starts from there");
+        .stderr(std::process::Stdio::null());
+    // A process another test starts can hold the copy open for writing for a
+    // moment, as long as it has not begun its own program.
+    let mut running = loop {
+        match start.spawn() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => std::thread::sleep(std::time::Duration::from_millis(20)),
+            started => break started.expect("this test's program starts from there"),
+        }
+    };
     std::thread::sleep(std::time::Duration::from_millis(500));
     let ended = running.try_wait().unwrap();
     let used = in_use(&version);
