@@ -36,16 +36,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "f0e14298143aad16c89d5a748a6caa3129a8e251123ffc80a2faa3f422b52e99",
+      "fingerprint": "d73a58b0884c8a299da4e5708c551a9e3e92b78f423493420ca48efe2a45e36d",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 1393,
+          "line": 1489,
           "column": 1
         },
         "end": {
-          "line": 1484,
+          "line": 1580,
           "column": 57
         }
       }
@@ -228,7 +228,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "88ffafde521e245ce5aa9ed0abf7b142fdb55ef1fa0e86ab275f122ee4200f30",
+      "fingerprint": "18ff5c79d93734ad74401d7062d76064ed2a7b1c66aa344a4bdf74662f1f5e67",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
@@ -259,7 +259,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "4b15e3de4d67ac980cf4d35edb14a1ed7ace2cc49193f7d40c4f5f944323cf1b",
+      "fingerprint": "e29d4f65ec1b2ebeb6e473f8764766d4d582d65763d91905b94e39831ee9e58a",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
@@ -322,7 +322,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "df58bc13571f3c0e906f64f8b89d10c7a37652822546d1c398c014085670807e",
+      "fingerprint": "31274d4b638add5d942507b92bd3e3a658f1f894a054fdf08df106d71cfe407a",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -354,7 +354,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "025e4d30c4afa194878eb7da2d6710951dc341fb8c6dbfab492a78d497e1ac95",
+      "fingerprint": "7a032f7f27e9ece9eed8ec20495b9c5490e8a3910e46919251f8a6a27c445e87",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -387,7 +387,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "6749a40bafb9df126fbb8f01dc937f2e8eae31dd1a3e48a6b19b60ab6b851827",
+      "fingerprint": "1044748f1f10edb08ffd29a66f47b231298b622e4d61090355e03aa519797ee5",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -452,7 +452,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "49d0c8c3341d4bef762a38be2660180ca1d7742a637f81f36e4c20d15f93af3b",
+      "fingerprint": "dbb759bd8d144db0ad860ae8d4de4c9fdc7572e88bad22935d9fc78021c0b4aa",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -483,7 +483,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "234a46a24c177e26a250e42a3e26e2b91d521b829ce2e654477eb8fba16c8cd8",
+      "fingerprint": "f8e593b3eee0b1717ff7144d060a1de811fa672ebbff3210746e61e854e599b2",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -515,16 +515,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "2fd9f658b0278a7bf322523b75b1466d53b3148b14b54165fb52f6f755ad9795",
+      "fingerprint": "55ea50c04382241fc68970694034c8f05f614913c4f9b4d89233074f2e4c16ea",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 558,
+          "line": 569,
           "column": 1
         },
         "end": {
-          "line": 565,
+          "line": 576,
           "column": 110
         }
       }
@@ -546,16 +546,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "0b5903c2ff2a69955abea5e7ffd5e0f61545103f02a155e0bd849d8a52c26689",
+      "fingerprint": "26dc72ef4159023e1de7f65db073d3045249e3bc9b332a8706c974fad6bab8ab",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 511,
+          "line": 522,
           "column": 1
         },
         "end": {
-          "line": 519,
+          "line": 530,
           "column": 34
         }
       }
@@ -577,16 +577,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "f2dcd72f0aabbb067a05ba59235e3ad9fa61453dc67f7ff92f2ff21de1feb68f",
+      "fingerprint": "0f73d289b878144f3ee17655413f65ca92c119c29faf4e30faac6328ba545f12",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 521,
+          "line": 532,
           "column": 1
         },
         "end": {
-          "line": 536,
+          "line": 547,
           "column": 14
         }
       }
@@ -609,16 +609,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "0c404211610942f85c5b8eac105d28553dffe306412dcf66b26672aecfde4645",
+      "fingerprint": "f1a23311cdd14076206619b0f176c11600db02144a81899e9145c02faa4fb74a",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 591,
+          "line": 602,
           "column": 1
         },
         "end": {
-          "line": 617,
+          "line": 628,
           "column": 76
         }
       }
@@ -641,16 +641,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "25558086bd42c436ba83de8cad0ac826dfadde782f75f5a283e72eac2b7302e5",
+      "fingerprint": "a8153dc55ecd128760c9ca62bf782df3c52129fe5083e49b5af7cb34f10c646c",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 550,
+          "line": 561,
           "column": 1
         },
         "end": {
-          "line": 556,
+          "line": 567,
           "column": 100
         }
       }
@@ -673,16 +673,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "174817114bb0b653dc9e03ecbba2d274af76ed4a739083db239858fcb770dae8",
+      "fingerprint": "e054e5f119554634e934783e1d92985e136ca8d273b3502c53ed66ff8f75db02",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 567,
+          "line": 578,
           "column": 1
         },
         "end": {
-          "line": 589,
+          "line": 600,
           "column": 76
         }
       }
@@ -705,7 +705,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "35554a96a9ff05b2d962d9844a33b3dbdedade6d6ef02923b5278d18c9d16ad1",
+      "fingerprint": "1c1ef8efa7c3ef49b8848f66ce43b095ade4df14c741332963bc665f6602f0c7",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -737,16 +737,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "464d40b39c1582ba1ef48dc6187bd95e5a2c9427b7233d52af95f1c81bbcdb66",
+      "fingerprint": "9822929ed72ebf232ac0fb02f708da304cabc3afdb08b12e9d6f2c421db0c3f0",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 782,
+          "line": 793,
           "column": 1
         },
         "end": {
-          "line": 790,
+          "line": 801,
           "column": 73
         }
       }
@@ -769,16 +769,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "369b9e439cedefbcde72b3a686030eeeb76928cb6264f0ca0c0901b93f58561d",
+      "fingerprint": "090637726d14ab8e767f987f683eb97cf19d0bd2bb0add521cdb4fb63ceea568",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 792,
+          "line": 803,
           "column": 1
         },
         "end": {
-          "line": 805,
+          "line": 816,
           "column": 19
         }
       }
@@ -801,16 +801,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "983028aa011f168a04717793c0f788a48c812f028c12fa32dd6f7f0db8cefb6c",
+      "fingerprint": "3502b97a4f061dd2c18784c31c9570d5e7a015efd9e38dfedc28d19098fa75bb",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 770,
+          "line": 781,
           "column": 1
         },
         "end": {
-          "line": 780,
+          "line": 791,
           "column": 36
         }
       }
@@ -832,16 +832,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "f40bc2f3a9fce73dc8d5850f513901147090826cde0916052cdeb30ad3609ed2",
+      "fingerprint": "853a47872f1a0a251d873fdd717a23eb08f1ac09fbf21370ae4f62eef870a42d",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 764,
+          "line": 775,
           "column": 1
         },
         "end": {
-          "line": 768,
+          "line": 779,
           "column": 21
         }
       }
@@ -864,7 +864,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "abc703a4b17d46f6d61a2a126413e246db58f752b5ad2927b071d80b08113406",
+      "fingerprint": "907048492ae83bb9996058da41e6637e050ae89d999bc85f630aa3de863046e3",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -893,16 +893,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "a9816bd989fc3bc0ba12e060d5a79a24b27813b41cc03073ed22edf0622b59d8",
+      "fingerprint": "395bd103ee5236f890b7edd1c3bdb04c26e7cd110a6feaf12f1c2266abf2d2fc",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 835,
+          "line": 846,
           "column": 1
         },
         "end": {
-          "line": 837,
+          "line": 848,
           "column": 64
         }
       }
@@ -925,16 +925,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "720b6ece629489376510d85ccaa387bd455c08b3c1eab83540bdc7c1e219af88",
+      "fingerprint": "830bddb33d20a6232659efba218f0eb20d7a552a163974b71a18ed928be3cf59",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 826,
+          "line": 837,
           "column": 1
         },
         "end": {
-          "line": 833,
+          "line": 844,
           "column": 34
         }
       }
@@ -958,7 +958,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "b96a42b2e51a8ed04786d0f5d1291314701386ec19d69cb80d5abe5de3bfb04b",
+      "fingerprint": "c29012a1c44a5c6b1d1f9bead401ff5892152aaa76e531687457749d5e9acdb4",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -991,7 +991,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "506d78adc8c2892f50854aa6349fe5c3063523a88c3464c01383c9b19aea4d32",
+      "fingerprint": "cb61a82847dacdffc9a7aff3bea58046fa5424c89e514bd59c018d280d1046bb",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -1022,16 +1022,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "1dc9c3908c1bd5266919a4afe1267d3a1569108fdae51854f622cdf6a03fb069",
+      "fingerprint": "ab2567452e3e76edd1be4628958f6a3e1df75f9f7c70106c5b7b675e635313d8",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 667,
+          "line": 678,
           "column": 1
         },
         "end": {
-          "line": 679,
+          "line": 690,
           "column": 31
         }
       }
@@ -1054,16 +1054,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "53f6eb0e6c8f7c96bcdef8c2dc25c0c5ac4d022e98d082e4a28b774aeaa60159",
+      "fingerprint": "097c509eb6f110090a30746032485ade121f9b85ee98087793b6e82eadeaff3e",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 619,
+          "line": 630,
           "column": 1
         },
         "end": {
-          "line": 631,
+          "line": 642,
           "column": 102
         }
       }
@@ -1085,7 +1085,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "cdd88b2b19f7cdbfdc74f67e4a65e84f845313128c588bbca21b08ebd4e19b7d",
+      "fingerprint": "bfe0c68592768bd614f27dffd048cb2c142b4c748a09bab03c95dd7234dd8a40",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
@@ -1117,7 +1117,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "93f4f9ee352d84f986d40f92ce81047e01272d74764c3959b9ab0fd55e42619c",
+      "fingerprint": "262da667d80f273e6e89fe45561dfbd69a1e46c43d4f22ab1509eec21cd7dfe3",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
@@ -1148,7 +1148,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "731c1673abe29390f6cc346123ab6ab8d0f4ee5596a97335d465de84c9a20b93",
+      "fingerprint": "637e65ed99e0c423dc49906de735d94d1ffbaaefde381223ad0c133f6960ae96",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
@@ -1179,7 +1179,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "a0144b4c24783c03cf999adbee3f6bcbb5aa82c39ee80b46150f32259a423731",
+      "fingerprint": "58feb2af518aba840f7ba5585a240a1079fcaf8fdf67fd13b31edb563b4fbfb8",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
@@ -1211,7 +1211,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "2c10e453b1d3442481f5c0031e559d60560c4da1f22808aaaec00bc644941bef",
+      "fingerprint": "6303d77b5744456ffa45bb1d129a62573ad6100af6403f8c3d7bbd9d019917db",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
@@ -1242,7 +1242,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "058b012c30fe96df7ee96f2a0e23656b294525645b55f7cf79b0adffbde06c81",
+      "fingerprint": "f21a2725df322b57a89fc8e42dd5209a2a22758f659570f2510e35953ebeb18d",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
@@ -1340,16 +1340,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "f616c13c0f430e8bfba39892c5f2a82d4dbc281d93945f673c257fb363059aa9",
+      "fingerprint": "b3b269da615d01ee69d8d75d0e02de585bb0ebc9c737d2da5f6fae06f6c3b8de",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 1107,
+          "line": 1203,
           "column": 1
         },
         "end": {
-          "line": 1118,
+          "line": 1214,
           "column": 50
         }
       }
@@ -1372,16 +1372,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "c69aacb5c13b475c858f9c73bac293614b15382e703bbcd67e55b7100c3aee47",
+      "fingerprint": "ff47794b4937a82ef51ccf983e3a73daa543f81ebfbb43f8732b667c8e131715",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 1227,
+          "line": 1323,
           "column": 1
         },
         "end": {
-          "line": 1261,
+          "line": 1357,
           "column": 8
         }
       }
@@ -1404,16 +1404,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "789e8c0a29e2f01145dd4bbab1e33b19553642a2549fa6990eab66708d0edc0e",
+      "fingerprint": "b0587c16c037fa77681b38a8f16d574427a549c271b2f6c6ed6a2c0d45d35760",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 1487,
+          "line": 1583,
           "column": 1
         },
         "end": {
-          "line": 1493,
+          "line": 1589,
           "column": 42
         }
       }
@@ -1436,16 +1436,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "1c4cd50532f4b3b5a498694911c114b401e28c294aaf625ec10f8d091592e47f",
+      "fingerprint": "4226574ec79e242c5211854f944bba5c8168b6cf1963e94c36adff6820f80941",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 1505,
+          "line": 1601,
           "column": 1
         },
         "end": {
-          "line": 1513,
+          "line": 1609,
           "column": 54
         }
       }
@@ -1468,16 +1468,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "790a677f013c1df1f2f382c7e1edb727be9e3b1bf2a08e3fb7c3edd216864b4f",
+      "fingerprint": "11c31bb462634ee6d91add9d575f2bea718f2dc3402d6e59508ce509f4113e79",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 1263,
+          "line": 1359,
           "column": 1
         },
         "end": {
-          "line": 1287,
+          "line": 1383,
           "column": 8
         }
       }
@@ -1500,16 +1500,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "89871a44bb8fce64842bd45c8c31d4c9043a0fb90b2d0daf3642ba31443ef436",
+      "fingerprint": "c7a1e5c33856be5ab1e9b17ad341e6afdb4b530277df84d5dba2174fa38a5238",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 1495,
+          "line": 1591,
           "column": 1
         },
         "end": {
-          "line": 1503,
+          "line": 1599,
           "column": 21
         }
       }
@@ -1532,16 +1532,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "54549c81054adec5c51072fbc1a1d44e44f2a842b5f573fd07747b1e4c1d3106",
+      "fingerprint": "3cc6c6bd94a74c960e357e72666264d2a2dbf7090ff55f7a057a33e4790266fd",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 1195,
+          "line": 1291,
           "column": 1
         },
         "end": {
-          "line": 1209,
+          "line": 1305,
           "column": 8
         }
       }
@@ -1564,16 +1564,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "a393765771229b3a7b7649dbe141d75648cde923671070d6bf375e72b7946d34",
+      "fingerprint": "fd94b4f125ec5f1eaf20e62ee31fb0562dd64b73a166103acf79e1940b9ea3eb",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 1211,
+          "line": 1307,
           "column": 1
         },
         "end": {
-          "line": 1225,
+          "line": 1321,
           "column": 8
         }
       }
@@ -1596,7 +1596,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "bf7713c1e28e258cc655a72edabdc6d2eb6f70022abb562b4494b8e03c77e2bc",
+      "fingerprint": "9135e2eaee75037b6e955ab339815d3a89012207497ae666b82871d772618c08",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -1627,7 +1627,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "ebddd41ba953163add5069a4bea82581d5c0f54a97f1da79277f9072eb153f64",
+      "fingerprint": "91e613199ced0b107ff566a006fb89bf553bc24c7308db441842ea8c9eefe99c",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -1658,7 +1658,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "b09fbc9885fb71f3359f12b6224d1ea8713d9b858b936e71f363f0416e05db38",
+      "fingerprint": "55ebd21475b7a44717ccb5653937eb3f5944215348e28fc2697920805419bfd8",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -1691,16 +1691,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "f6bd0307ba91973269d4bdeb7198dbb80857a1df49f26970b1e62d6337e8c0dc",
+      "fingerprint": "7774e785b9aad5dcf66274f70faf3bff30dc1284060f47ef3b474dd1afd28bdd",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 703,
+          "line": 714,
           "column": 1
         },
         "end": {
-          "line": 720,
+          "line": 731,
           "column": 23
         }
       }
@@ -1724,16 +1724,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "baa9242fc4a5ecb6ba26add86f1e9fd6b4088e7359d79dfb273e7b64c0ed58dd",
+      "fingerprint": "982a4134eaecc9d35b2618c7b31b7be896467e3080c6f75deca70dc2de9d7c1e",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 722,
+          "line": 733,
           "column": 1
         },
         "end": {
-          "line": 734,
+          "line": 745,
           "column": 62
         }
       }
@@ -1756,16 +1756,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "b11b2ea6acdc15a3a18cca6af14014ab482a4027597d694f2489de450f2a5434",
+      "fingerprint": "202023020de5d9c46a2cc61fc392f8dd8441914df25f2dead44f26d1998691ea",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 736,
+          "line": 747,
           "column": 1
         },
         "end": {
-          "line": 751,
+          "line": 762,
           "column": 23
         }
       }
@@ -1794,12 +1794,44 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 753,
+          "line": 764,
           "column": 1
         },
         "end": {
-          "line": 760,
+          "line": 771,
           "column": 55
+        }
+      }
+    },
+    {
+      "name": "CapdagCli.named_output_runs_one",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapdagCli.missingThing"
+      ],
+      "specifications": [],
+      "statement": "∀ (c : Bool) (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine) (m : CapdagCli.Written),\n  l.machine = some m →\n    w.output = CapdagCli.OutputDir.named →\n      CapdagCli.missingThing w o l = none →\n        CapdagCli.writtenVerdictC c w m l = CapdagCli.Verdict.runs →\n          w.results m.base (l.named ++ CapdagCli.frozen w m l) = CapdagCli.Results.own",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagCliFormal",
+      "fingerprint": "62d042364531b87281236594bfbaa35888250ea40c0138037afd2092ed5b2478",
+      "source": {
+        "package": "capdagCliFormal",
+        "file": "CapdagCli/Laws/Line.lean",
+        "start": {
+          "line": 955,
+          "column": 1
+        },
+        "end": {
+          "line": 972,
+          "column": 69
         }
       }
     },
@@ -1821,7 +1853,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "d5905dabfe555ef7a8f53bb7c57db45b281ef04d6c45bf02a35f91a7d02d8121",
+      "fingerprint": "180603948b112ab08604f71fdc848f71b58a497ed58f0dffcf5bb1290d58b312",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -1852,16 +1884,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "125e58615827ce57bd19e003ab8eb5ea5c09659db297edbdc119962d9c19f477",
+      "fingerprint": "1783a9afd0d9d7eedba1b6b435d9d2d4ed68f08fb60e97e93fec48e23ec755b6",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 995,
+          "line": 1091,
           "column": 1
         },
         "end": {
-          "line": 1003,
+          "line": 1099,
           "column": 27
         }
       }
@@ -1884,7 +1916,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "7c5080301d315bef55db2c24e68e981464d2df2606f6efa6141800928633beaa",
+      "fingerprint": "f0db2fcb4ef74795484722ca1e5f5bb25fa9dd1bcd22a21a450cec1499821114",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -1979,7 +2011,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "f2ddde74250e38cef5573729e156ebeb7604b8190028a14dfd07c8911cfcdbb2",
+      "fingerprint": "63e263df2e6705cbd3e1b21be88737c6b067d2ad494901a1f98bd61770c1e5e8",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -2011,7 +2043,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "9338ebe0405dcdfcdea88abad342128d90e7e3b533586a7d628b5fcbda397772",
+      "fingerprint": "2bd2e6254670a90d0fae90921de092ea35a02ed881d156ae4c04d7b351e6dc73",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -2043,7 +2075,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "ccfc452e6eeccc19f2fee80f78fa8287f170efdbb8947334931adf844a23808a",
+      "fingerprint": "4d48b158cf6b88fa9780b71569adb8e812797d7ae4dd0bdf7d355be949708adb",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -2077,17 +2109,48 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "d54afba342ca31ae464e033131da5523f804793c5081f772719ab464ce29f441",
+      "fingerprint": "159a60663d5f04f329c705b46bd860ecd2e094756da4630d98c6c6602195cb71",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 849,
+          "line": 860,
           "column": 1
         },
         "end": {
-          "line": 865,
+          "line": 876,
           "column": 15
+        }
+      }
+    },
+    {
+      "name": "CapdagCli.output_name_refused_only",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapdagCli.missingThing"
+      ],
+      "specifications": [],
+      "statement": "∀ (w : CapdagCli.World) (o : Bool) (l : CapdagCli.RunLine) (r : CapdagCli.Refusal),\n  r = CapdagCli.Refusal.outputOther ∨ r = CapdagCli.Refusal.outputSeveral →\n    CapdagCli.missingThing w o l = some r →\n      w.output = CapdagCli.OutputDir.named ∧\n        ∃ m,\n          l.machine = some m ∧\n            CapdagCli.inputsSettled w m l = true ∧\n              w.results m.base (l.named ++ CapdagCli.frozen w m l) =\n                if r = CapdagCli.Refusal.outputOther then CapdagCli.Results.other else CapdagCli.Results.several",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagCliFormal",
+      "fingerprint": "4855080fb1ff95f21a6715f082659d33640ca83b54fa9863cbb2c46b4bca2c7c",
+      "source": {
+        "package": "capdagCliFormal",
+        "file": "CapdagCli/Laws/Line.lean",
+        "start": {
+          "line": 890,
+          "column": 1
+        },
+        "end": {
+          "line": 914,
+          "column": 21
         }
       }
     },
@@ -2109,16 +2172,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "ad491eb8a6a7f14856ad6d8a3dbfdaab030189b6e27974534d2b7b283271fe7c",
+      "fingerprint": "0960855469535c9f72ea5ed9007466d138672eb2be7de7af806727c289b30458",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 1124,
+          "line": 1220,
           "column": 1
         },
         "end": {
-          "line": 1130,
+          "line": 1226,
           "column": 34
         }
       }
@@ -2208,11 +2271,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 809,
+          "line": 820,
           "column": 1
         },
         "end": {
-          "line": 816,
+          "line": 827,
           "column": 62
         }
       }
@@ -2239,11 +2302,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 818,
+          "line": 829,
           "column": 1
         },
         "end": {
-          "line": 822,
+          "line": 833,
           "column": 33
         }
       }
@@ -2266,7 +2329,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "3a8235799cf857e7e33c5aa1afd04e92240f24e50a06d6c3f72080a4be1bd5dc",
+      "fingerprint": "58dc20fa9e3285b00cf890fafaedb4da5518b697baa28bfdbf76ccea2aef635c",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
@@ -2299,7 +2362,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "0b5887fa3066b3cdb5b61c596d7196a8956ba28b5873e60a201e8a93ec586822",
+      "fingerprint": "89924ca420dc15aacb3ea7785bccab0d3cfad66ff31abcf504b50f3e819f2065",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
@@ -2332,7 +2395,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "937365d93ecbc9104fd9c487ce9b78ea8188b6543910d79169d85918d945229c",
+      "fingerprint": "fd7bd79bde9fa8e2d7e15042f429f1b2fa4837931d0ccde71fc466d26d74f6b7",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
@@ -2364,7 +2427,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "47e5cf45d2b90684b9bfd19178047bfd6008bc0e7ad888241ba0857468db8146",
+      "fingerprint": "9b8d0a217d923bdb195ab8a55565df11463be096f38a377a35b2bf46543c5465",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -2398,16 +2461,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "f0988a24ffd4aad1c23f3b9a97ce6666e16e74f82dd1d91dd8fee365ef85e8b7",
+      "fingerprint": "17c711de26588bbac6aecb9d886a3fde0fb01e2b3d273ed47fff2558b6207112",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 953,
+          "line": 1049,
           "column": 1
         },
         "end": {
-          "line": 971,
+          "line": 1067,
           "column": 104
         }
       }
@@ -2431,16 +2494,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "ec4fe7c48caa515ad3d934cedc25547d35b67f5de81307bc7d02ad00757f1041",
+      "fingerprint": "30a21bcb4e16fc50bb4db5e4d1230688855f42fe2b73fd39e6b17cb420e589dd",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 979,
+          "line": 1075,
           "column": 1
         },
         "end": {
-          "line": 993,
+          "line": 1089,
           "column": 22
         }
       }
@@ -2462,16 +2525,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "c329572c3bb5a6f491ef980e23d3dfacbb9f217b0c159dacc0d2bc6cde576b37",
+      "fingerprint": "93cb062081c4134d145fca33ef4ead294db5f237a6a79a8e874bd6bf841a5c46",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 973,
+          "line": 1069,
           "column": 1
         },
         "end": {
-          "line": 977,
+          "line": 1073,
           "column": 53
         }
       }
@@ -2493,7 +2556,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "a391d5cd2adaa514db43397e10a01d6566835dc3e4c897b03cbd7b169cb32651",
+      "fingerprint": "2af2ef237e244a29c519e46c652c1b55ddedc51c10d5fafb94146510bb532f58",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
@@ -2524,7 +2587,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "f28c8b8184edaac54eebfccf37a776b2182b90143734d8c1a9a6c71c6d4f855b",
+      "fingerprint": "22534ea39dbf8dc55cbad1dc78b0c0b86cb63346ddaff36045e7e53c6cf23789",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
@@ -2556,16 +2619,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "c53592c9dca67ba6ba02e54be1558b09a63755bab7244377b37cfbfe2eed2ef8",
+      "fingerprint": "3e8d34127a8175aca4b7738f8985f981431f2095cbd7f76255148583b2f16a50",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 450,
+          "line": 461,
           "column": 1
         },
         "end": {
-          "line": 507,
+          "line": 518,
           "column": 62
         }
       }
@@ -2588,7 +2651,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "bc97531df0c7751aaeee43cf03314ba58007dbfc88ae6343de8088914fb55964",
+      "fingerprint": "d3dcee96cf8c9ee4bf7f0310f02209b9fe70c61a84c87e22e0b964d1b38c72ca",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
@@ -2620,7 +2683,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "ae93f52e4cc9a66d35dee328021aef1e3b30aed570f5235317974c797adc2e25",
+      "fingerprint": "8df01861fd1274828001e8afb618d442aa3be7c067fa84475fd0b5b1f757a089",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -2651,7 +2714,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "b6e3224494029afe25ec11a3d37d6949adc4b293b963f7421049d4d89f27d1ae",
+      "fingerprint": "86079e40981c78c8ac073e2ee6d876c636ee2217b0a5adb9af2de2c56514cc99",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
@@ -2682,7 +2745,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "904237ce236462e41761a284cd51f8b5452a7c96f9afb54fac78b9d696668f2e",
+      "fingerprint": "1b598637458d136775138808cab496513fdbf921b0fd15e8e77e63fa005c9332",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
@@ -2714,7 +2777,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "a2dc613ed61e582a4d2b2a70026a5e62204fff99395249a72a238a9b3b8fc0a7",
+      "fingerprint": "30b588c758cb43851d5f661c057a5ab70f9ce6a1dc79b8b6aa0a3d9d3bb1b98e",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
@@ -2745,7 +2808,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "2276b46227b6e13d0afffb087af26d3547947466b714fb30a6c3655d64dea033",
+      "fingerprint": "df19d66007baf97ff6f6ea7f8b7dedd9ed95a1bd83135244cf04b9066dbd87f5",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
@@ -2877,16 +2940,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "9044d95982dcdd749ea2140b041b552daa00b8b9a58bae3bfb4ad080be3ba26d",
+      "fingerprint": "b120f95bf2b7295f90955fbce4a8279282e123973630f59faa33b2af903cc672",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 1185,
+          "line": 1281,
           "column": 1
         },
         "end": {
-          "line": 1193,
+          "line": 1289,
           "column": 58
         }
       }
@@ -2910,7 +2973,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "bd250ac08596c3da0e94576694df90245908550299603a99a54457f5db8507a1",
+      "fingerprint": "f236d4bdb0846361a9145386e5c77882189737694502f4705b7b96126be74ab6",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -2972,7 +3035,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "88286bad25acb45c4259700e4d61396247d124a6cce5af420fa26dd7b18629b6",
+      "fingerprint": "4bfa45272270c057f31bc1bfdc4be878854bfae6b658bcd12c0226cd006fc5bb",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -3003,7 +3066,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "08c2f53ef3130638a68190c4876db816afde6a31bc2572fa6c6944b06d1628ef",
+      "fingerprint": "688960fbc253c3232136f683680b35a3b7beb93fb9edbb7c592cbf7004c7e2ad",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -3246,7 +3309,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "4b1e9e043f8fd0eb439c68225697afe23d2ffc991d7f0cd19f442cdfcc684300",
+      "fingerprint": "ba72b9ee4c8dd41157c15420d81c6cb0e9f3c0b3322d2860f80b83db1d3a783d",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -3470,16 +3533,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "b56782894a9d639855201c061b33f6b3e4ef767b176913174091b1f85e85f1d1",
+      "fingerprint": "6145c50209110893bd529993b0ec043fb707b18ce656f368d3862a3578bc9426",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 1132,
+          "line": 1228,
           "column": 1
         },
         "end": {
-          "line": 1140,
+          "line": 1236,
           "column": 67
         }
       }
@@ -3502,7 +3565,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "ee59db59255c6d0e21dbe1d55bb431ef2a00d83430fb03c37d2aff0c0b2c5aed",
+      "fingerprint": "6e470d9e0556cf1bb40b4f68e82e394bcc63313d1e31fc84b119a592fbe8768b",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
@@ -3564,7 +3627,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "13e08ddfc096495623987fa7886ca597e007d387d1dbe5400cedcaf6b1e69d40",
+      "fingerprint": "37729b324d47ed7a9bdaa6468fa18a9178ff60cc05f78b4770ff46948fabf13d",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -3595,7 +3658,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "71b1ec53f4224734a85009922d22745424089d220ec7b2dc124ee1cf504290ef",
+      "fingerprint": "2b216c184aeb259720fc3905e9dcc9b0be5e5e4a82f0880bd1fa43d1f80e8aa9",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -3658,7 +3721,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "8cd6b134d897ac0ec65fe3c0ef0ef38fe8ede9bd4afdbea9a6bc737824c2aa8e",
+      "fingerprint": "249504a58051efbc915ce87a4c353955c891c7eebb3db6c9902ffaca3643f8f6",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
@@ -3690,7 +3753,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "68c664e23c0b9c087837f226ee24b16956259c833c2d3bc18697698d1780cdec",
+      "fingerprint": "671e4f4416eb8bce3f1cbe3cde1a893dbd6c07a4dc4311fba4b4ad50b65b8066",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
@@ -3721,16 +3784,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "cafd076526275f7120a1b0fe8685bdc5b9897647a59993104371f208f70318ed",
+      "fingerprint": "549bc9c79099c3c6bcf0f9a796edad27dd00e75bc864150238b6a8b61f3eb723",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 633,
+          "line": 644,
           "column": 1
         },
         "end": {
-          "line": 655,
+          "line": 666,
           "column": 19
         }
       }
@@ -3753,16 +3816,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "d27a19148abcd08199380e26bf70b040f0273d20e9f6902aed9f0bd89a73ab5f",
+      "fingerprint": "d952221aa4c1f25d2055f96a869d4046db64b6f2a9cbd161e454ae8cda409321",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 1353,
+          "line": 1449,
           "column": 1
         },
         "end": {
-          "line": 1366,
+          "line": 1462,
           "column": 46
         }
       }
@@ -3785,16 +3848,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "09f8e7eb2f3026dcfe26dd3b3e4ddf6fcdee471643d8559c5d4d6125e607253f",
+      "fingerprint": "399762245f6177735152a1e054ff5cd84ab50654405b50d7c759e06a4d014dce",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 1321,
+          "line": 1417,
           "column": 1
         },
         "end": {
-          "line": 1351,
+          "line": 1447,
           "column": 14
         }
       }
@@ -3818,16 +3881,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "0f5bfaf9e0179fa50e8b049100afe868c5e02d39f67aeb3e03c22cd62353ef97",
+      "fingerprint": "eaaa457bd62a8d59a70fb950e601e261467ce9e4ca7fa1b5d405a75f960e0cfc",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 689,
+          "line": 700,
           "column": 1
         },
         "end": {
-          "line": 701,
+          "line": 712,
           "column": 8
         }
       }
@@ -3850,16 +3913,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "49f2b16c7ec3160343bc4015b923a2586c5d1a49844598ee860ba85711934af2",
+      "fingerprint": "154c4d48db1043c94cc90e80649cf0eba217751d8d3865ef3e4ff9a3e8c5ca2a",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
         "start": {
-          "line": 657,
+          "line": 668,
           "column": 1
         },
         "end": {
-          "line": 665,
+          "line": 676,
           "column": 71
         }
       }
@@ -4080,11 +4143,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Line.lean",
         "start": {
-          "line": 596,
+          "line": 616,
           "column": 1
         },
         "end": {
-          "line": 627,
+          "line": 649,
           "column": 97
         }
       }
@@ -4110,11 +4173,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Line.lean",
         "start": {
-          "line": 1090,
+          "line": 1134,
           "column": 1
         },
         "end": {
-          "line": 1096,
+          "line": 1140,
           "column": 28
         }
       }
@@ -4171,11 +4234,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Line.lean",
         "start": {
-          "line": 1020,
+          "line": 1070,
           "column": 1
         },
         "end": {
-          "line": 1042,
+          "line": 1092,
           "column": 19
         }
       }
@@ -4387,11 +4450,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Line.lean",
         "start": {
-          "line": 904,
+          "line": 954,
           "column": 1
         },
         "end": {
-          "line": 910,
+          "line": 960,
           "column": 38
         }
       }
@@ -4494,11 +4557,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Line.lean",
         "start": {
-          "line": 1082,
+          "line": 1126,
           "column": 1
         },
         "end": {
-          "line": 1088,
+          "line": 1132,
           "column": 98
         }
       }
@@ -4532,11 +4595,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Line.lean",
         "start": {
-          "line": 1112,
+          "line": 1156,
           "column": 1
         },
         "end": {
-          "line": 1135,
+          "line": 1179,
           "column": 59
         }
       }
@@ -4695,11 +4758,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Line.lean",
         "start": {
-          "line": 804,
+          "line": 794,
           "column": 1
         },
         "end": {
-          "line": 808,
+          "line": 798,
           "column": 59
         }
       }
@@ -4728,11 +4791,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Line.lean",
         "start": {
-          "line": 1153,
+          "line": 1197,
           "column": 1
         },
         "end": {
-          "line": 1156,
+          "line": 1200,
           "column": 85
         }
       }
@@ -4867,11 +4930,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Line.lean",
         "start": {
-          "line": 695,
+          "line": 717,
           "column": 1
         },
         "end": {
-          "line": 696,
+          "line": 718,
           "column": 65
         }
       }
@@ -4907,11 +4970,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Line.lean",
         "start": {
-          "line": 679,
+          "line": 701,
           "column": 1
         },
         "end": {
-          "line": 693,
+          "line": 715,
           "column": 75
         }
       }
@@ -4942,11 +5005,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Line.lean",
         "start": {
-          "line": 1142,
+          "line": 1186,
           "column": 1
         },
         "end": {
-          "line": 1151,
+          "line": 1195,
           "column": 69
         }
       }
@@ -4987,11 +5050,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Line.lean",
         "start": {
-          "line": 993,
+          "line": 1043,
           "column": 1
         },
         "end": {
-          "line": 994,
+          "line": 1044,
           "column": 98
         }
       }
@@ -5232,11 +5295,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Line.lean",
         "start": {
-          "line": 814,
+          "line": 804,
           "column": 1
         },
         "end": {
-          "line": 817,
+          "line": 807,
           "column": 85
         }
       }

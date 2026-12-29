@@ -6,7 +6,7 @@ use super::ask::{self, Choice, Question};
 use super::ctx::Ctx;
 use super::error::{CliError, Exit};
 use super::formal::{self as f, index};
-use super::line::{MachineFacts, RunState, World};
+use super::line::{MachineEntry, MachineFacts, RunState, World};
 use super::names;
 use super::ways;
 
@@ -185,7 +185,11 @@ fn line_next_step(argv: &[String], refusal: &f::Refusal) -> String {
         f::Refusal::SelectorUnread => super::run::SELECTOR_HINT.to_string(),
         f::Refusal::NoSuchType { .. } => format!("see the types capabilities take and give: {}", offer(&["caps"])),
         f::Refusal::FromNoSource => super::line::NO_SOURCE_HINT.to_string(),
-        f::Refusal::OutputIsFile => "give -o a folder: the results are written in it".to_string(),
+        f::Refusal::OutputIsFile => "give -o a name nothing has, or a folder: the results are written in it".to_string(),
+        f::Refusal::OutputOther => {
+            "give -o a name with the result's extension; or, for a folder of that name, end it with a slash: -o <name>/".to_string()
+        }
+        f::Refusal::OutputSeveral => "for a folder of that name, end it with a slash: -o <name>/".to_string(),
         f::Refusal::NoSuchInput { .. } | f::Refusal::NoSuchOption { .. } => inputs_named(),
         f::Refusal::OptionShared { .. } => "say which step's it is: --arg <step>.<option>=<value>".to_string(),
         f::Refusal::NoSuchFile { .. } => "check the path; inputs are files, directories or globs".to_string(),
@@ -313,6 +317,15 @@ pub fn near_machine(world: &World<'_>, m: usize) -> CliError {
     error.hint(fixes.join("; or "))
 }
 
+/// Whether the line's run reads the file `path`: one of its inputs, or the
+/// file its machine is in.
+fn reads(world: &World<'_>, path: &std::path::Path) -> bool {
+    let Ok(path) = path.canonicalize() else { return false };
+    let same = |read: &std::path::Path| read.canonicalize().is_ok_and(|read| read == path);
+    world.tables.files.iter().any(|file| same(&file.path))
+        || world.tables.machines.iter().any(|machine| matches!(machine, MachineEntry::File(file) if same(file)))
+}
+
 fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> CliError {
     let unnamed = names::Unnamed::default();
     let says = f::refusal::says(refusal.clone());
@@ -330,9 +343,36 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
         }
         f::Refusal::OutputIsFile => {
             let file = world.extras.output.as_ref().map(|d| d.display().to_string()).unwrap_or_default();
-            let line = super::Retyped::of(&world.ctx.argv).without("-o").without("--output").line();
-            CliError::usage(format!("{file}: {says}"))
-                .hint(format!("to keep the one result in {file}: {line} > {}", super::shell_word(&file)))
+            let error = CliError::usage(format!("{file}: {says}"));
+            // A shell empties the file > names before the run reads it.
+            if world.extras.output.as_deref().is_some_and(|output| reads(world, output)) {
+                return error
+                    .context("the run reads that file, and a result never replaces what it is made of")
+                    .hint("give -o another name, or a folder");
+            }
+            // Under --json stdout is records, and never the result.
+            let line = super::Retyped::of(&world.ctx.argv).without("-o").without("--output").without_switch("--json").line();
+            error.hint(format!("to keep the one result in {file}: {line} > {}", super::shell_word(&file)))
+        }
+        f::Refusal::OutputOther | f::Refusal::OutputSeveral => {
+            let given = world.extras.output.as_ref().map(|path| path.display().to_string()).unwrap_or_default();
+            let writing_to = |to: &str| super::Retyped::of(&world.ctx.argv).writing_to(&given, to).line();
+            let folder = format!("{given}/");
+            let folder = format!("for a folder of that name: {}", writing_to(&folder));
+            let error = CliError::usage(format!("{given}: {says}"));
+            match world.made().and_then(|made| made.extension.as_ref()) {
+                Some(extension) => {
+                    let file = std::path::Path::new(&given).with_extension(extension);
+                    // A name something has would be refused in its turn.
+                    if file.exists() {
+                        return error
+                            .context(format!("the result is written as .{extension}, and {} is already there", file.display()))
+                            .hint(folder);
+                    }
+                    error.context(format!("the result is written as .{extension}")).hint(format!("to write it: {}; or {folder}", writing_to(&file.display().to_string())))
+                }
+                None => error.hint(folder),
+            }
         }
         f::Refusal::NearMachine => match m {
             Some(m) => near_machine(world, m),
@@ -613,7 +653,7 @@ pub fn type_refusal(ctx: &Ctx, clues: &super::line::TypeClues, cues: &[f::TypeCu
                     }
                     "--to" => {
                         error = error.context(format!(
-                            "{token} is a file's name: --to says what to make, and the result goes to stdout or to -o <dir>"
+                            "{token} is a file's name: --to says what to make, and the result goes to stdout, or where -o says"
                         ));
                         fixes.push(format!("to write {extension} into {token}: {line} > {}", super::shell_word(token)));
                     }

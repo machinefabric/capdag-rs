@@ -13,12 +13,17 @@
 //!   - a value is `{title}.{output}.{ext}`: `{title}` what it descends from
 //!     ([`crate::orchestrator::lineage::file_title`]), the names of the inputs
 //!     it was made of, as given, joined with `+`; `{output}` the name the
-//!     machine's notation gives the output;
+//!     machine's notation gives the output. An output named as its extension
+//!     (`m4a`) does not repeat it: the value is `{title}.{ext}`, unless an
+//!     input of the run has that file name, which a result never takes;
 //!   - the items a step gives as a sequence for what they descend from (the
 //!     pages of one PDF, the answers for one CV) are a directory
 //!     `{title}.{output}/` of `{k}.{ext}`, `k` from 1 padded with zeros to the
 //!     width of their count, made with one item and with none;
 //!   - a map's one value for each file given is a file for each.
+//!
+//!   Where `--output` names the file itself ([`EmitOptions::file`]), the one
+//!   value is that file.
 //!
 //!   capdag adds only `+`, `.` and `/` to what it names. Each written file's
 //!   path is printed on stdout, one per line, as `--output` was given joined
@@ -58,6 +63,10 @@ pub struct EmitOptions {
     /// and what each printed path starts with. `None`: the working directory,
     /// each path printed as the name alone.
     pub output_dir: Option<PathBuf>,
+    /// The name of the file the one result is written as in `output_dir`,
+    /// when `--output` names a file: the scheme names none then, and a result
+    /// that is not one single value is refused and handed back.
+    pub file: Option<String>,
     /// Whether a result of one single value may go raw to stdout: no
     /// `--output` was given, and the run has one strand.
     pub to_stdout: bool,
@@ -139,6 +148,29 @@ pub fn extension_for_media(media_urn: &str) -> String {
     "bin".to_string()
 }
 
+/// The file name of one value of the output `node`, made of what `title`
+/// says: `{title}.{node}.{ext}`, and `{title}.{ext}` for an output named as
+/// its extension. That is what an input of the run may itself be called
+/// (`report.txt` to `txt`), and a result never takes an input's name: beside
+/// it, it could only be refused, or replace it under `--force`. The name then
+/// keeps the output's. A name is the same whatever its case, as file systems
+/// that ignore case have it.
+fn value_file_name(title: &str, node: &str, ext: &str, naming: &OutputNaming) -> String {
+    let short = format!("{title}.{ext}");
+    let an_input_has_it = || {
+        naming
+            .given
+            .iter()
+            .filter_map(|given| Path::new(given).file_name()?.to_str())
+            .any(|name| name.to_lowercase() == short.to_lowercase())
+    };
+    if node == ext && !an_input_has_it() {
+        short
+    } else {
+        format!("{title}.{node}.{ext}")
+    }
+}
+
 /// What a refused emission leaves: why it was refused, what it wrote before,
 /// and every item it did not write — the one refused and those after it —
 /// with what the item holds, so the caller can give it to the person another
@@ -202,7 +234,7 @@ pub fn emit_terminals(
 /// One item to emit: under which name, and where its bytes are.
 struct Planned<'a> {
     output_node_id: &'a str,
-    /// Its name in the output directory: `{title}.{output}.{ext}` for a value
+    /// Its name in the output directory: what [`value_file_name`] gives a value
     /// of its own, `{title}.{output}/{k}.{ext}` for an item of a sequence.
     file_name: String,
     media_urn: &'a str,
@@ -418,7 +450,7 @@ pub fn emit_terminals_by_output(
             let contents: Vec<PlannedContent<'_>> = group.into_iter().flat_map(|segment| segment.contents).collect();
             if one_value_each {
                 for content in contents {
-                    let name = format!("{title}.{node}.{ext}");
+                    let name = value_file_name(&title, node, &ext, naming);
                     entries.push(Entry {
                         name: name.clone(),
                         from: from.clone(),
@@ -489,6 +521,24 @@ pub fn emit_terminals_by_output(
             .filter(|item| options.output_names.contains_key(item.output_node_id))
             .collect();
         return Err(refused(format!("output '{node}' has no name to write it under"), Vec::new(), &named));
+    }
+
+    // `--output` names the file of the one result.
+    if let Some(file) = &options.file {
+        match entries.as_mut_slice() {
+            [] => {}
+            [Entry { name, kind: EntryKind::File(item), .. }] => {
+                name.clone_from(file);
+                item.file_name.clone_from(file);
+            }
+            _ => {
+                return Err(refused(
+                    format!("--output names one file, {file}, and the run did not make one single value"),
+                    Vec::new(),
+                    &every(&entries),
+                ))
+            }
+        }
     }
 
     // A path is `--output` as given joined with the name, and is printed so.
@@ -650,6 +700,7 @@ mod tests {
             &result,
             &EmitOptions {
                 output_dir: None,
+                file: None,
                 to_stdout: true,
                 force: false,
                 stdout_is_terminal: false,
@@ -678,6 +729,7 @@ mod tests {
             &result,
             &EmitOptions {
                 output_dir: Some(dir.path().to_path_buf()),
+                file: None,
                 to_stdout: false,
                 force: false,
                 stdout_is_terminal: false,
@@ -707,6 +759,7 @@ mod tests {
             &result,
             &EmitOptions {
                 output_dir: Some(dir.path().to_path_buf()),
+                file: None,
                 to_stdout: false,
                 force: false,
                 stdout_is_terminal: false,
@@ -728,6 +781,7 @@ mod tests {
             &result,
             &EmitOptions {
                 output_dir: Some(dir.path().to_path_buf()),
+                file: None,
                 to_stdout: false,
                 force: false,
                 stdout_is_terminal: false,
@@ -744,6 +798,7 @@ mod tests {
             &result,
             &EmitOptions {
                 output_dir: Some(dir.path().to_path_buf()),
+                file: None,
                 to_stdout: false,
                 force: true,
                 stdout_is_terminal: false,
@@ -858,6 +913,7 @@ mod tests {
             &result,
             &EmitOptions {
                 output_dir: Some(dir.path().to_path_buf()),
+                file: None,
                 to_stdout: false,
                 force: false,
                 stdout_is_terminal: false,
@@ -889,6 +945,7 @@ mod tests {
         ]);
         let options = |output_names: &[(&str, &str)]| EmitOptions {
             output_dir: Some(dir.path().to_path_buf()),
+            file: None,
             to_stdout: false,
             force: false,
             stdout_is_terminal: false,
@@ -935,6 +992,7 @@ mod tests {
             &result,
             &EmitOptions {
                 output_dir: None,
+                file: None,
                 to_stdout: true,
                 force: false,
                 stdout_is_terminal: true,
@@ -960,6 +1018,7 @@ mod tests {
             &result,
             &EmitOptions {
                 output_dir: None,
+                file: None,
                 to_stdout: true,
                 force: false,
                 stdout_is_terminal: false,
@@ -985,6 +1044,7 @@ mod tests {
         };
         let options = |dir: Option<&Path>| EmitOptions {
             output_dir: dir.map(Path::to_path_buf),
+            file: None,
             to_stdout: dir.is_none(),
             force: false,
             stdout_is_terminal: false,
@@ -1047,6 +1107,7 @@ mod tests {
             &result,
             &EmitOptions {
                 output_dir: Some(dir.path().to_path_buf()),
+                file: None,
                 to_stdout: false,
                 force: false,
                 stdout_is_terminal: false,
@@ -1083,6 +1144,7 @@ mod tests {
             &result,
             &EmitOptions {
                 output_dir: None,
+                file: None,
                 to_stdout: true,
                 force: false,
                 stdout_is_terminal: false,
@@ -1111,6 +1173,7 @@ mod tests {
             &result,
             &EmitOptions {
                 output_dir: Some(dir.path().to_path_buf()),
+                file: None,
                 to_stdout: false,
                 force: false,
                 stdout_is_terminal: false,
@@ -1145,6 +1208,7 @@ mod tests {
             &result,
             &EmitOptions {
                 output_dir: Some(dir.path().to_path_buf()),
+                file: None,
                 to_stdout: false,
                 force: false,
                 stdout_is_terminal: false,
@@ -1203,6 +1267,7 @@ mod tests {
             &result,
             &EmitOptions {
                 output_dir: Some(dir.path().to_path_buf()),
+                file: None,
                 to_stdout: false,
                 force: false,
                 stdout_is_terminal: false,
@@ -1242,6 +1307,7 @@ mod tests {
     fn emit_options(output_dir: Option<&Path>, force: bool, naming: OutputNaming, output_names: &[(&str, &str)]) -> EmitOptions {
         EmitOptions {
             output_dir: output_dir.map(Path::to_path_buf),
+            file: None,
             to_stdout: false,
             force,
             stdout_is_terminal: false,
@@ -1488,6 +1554,79 @@ mod tests {
         let written = emit_terminals(&both(), &emit_options(Some(absolute.path()), false, named("doc", "doc.pdf"), &[("thumb", "thumb"), ("text", "text")]), &mut stdout)
             .unwrap();
         assert_eq!(written, vec![absolute.path().join("doc.thumb.png"), absolute.path().join("doc.text.txt")]);
+    }
+
+    // TEST24860: an output named as its extension does not repeat it: clip.mp4 made
+    // m4a is clip.m4a. An output of another name keeps it.
+    #[test]
+    fn test24860_a_result_does_not_repeat_its_extension() {
+        let dir = tempfile::tempdir().unwrap();
+        let result = result_of(vec![
+            terminal("thumb", "media:ext=m4a;audio", false, vec![b"sound"]),
+            terminal("text", "media:enc=utf8", false, vec![b"words"]),
+        ]);
+        let options = emit_options(Some(dir.path()), false, named("clip", "films/clip.mp4"), &[("thumb", "m4a"), ("text", "words")]);
+        let written = emit_terminals(&result, &options, &mut Vec::new()).unwrap();
+        assert_eq!(written, vec![dir.path().join("clip.m4a"), dir.path().join("clip.words.txt")]);
+        assert_eq!(std::fs::read(dir.path().join("clip.m4a")).unwrap(), b"sound");
+    }
+
+    // TEST24861: a result never takes the name of an input of its run, whatever
+    // the case: report.txt made txt keeps the output's name, so --force
+    // beside the input does not replace it.
+    #[test]
+    fn test24861_a_result_never_takes_an_inputs_name() {
+        for input in ["report.txt", "report.TXT"] {
+            let dir = tempfile::tempdir().unwrap();
+            let given = dir.path().join(input);
+            std::fs::write(&given, b"the input").unwrap();
+            let result = result_of(vec![terminal("text", "media:enc=utf8", false, vec![b"the result"])]);
+            let options = emit_options(Some(dir.path()), true, named("report", given.to_str().unwrap()), &[("text", "txt")]);
+            let written = emit_terminals(&result, &options, &mut Vec::new()).unwrap();
+            assert_eq!(written, vec![dir.path().join("report.txt.txt")], "{input}");
+            assert_eq!(std::fs::read(&given).unwrap(), b"the input", "{input} is as it was");
+        }
+    }
+
+    // TEST24862: where --output names a file, the one value is that file, its path
+    // printed as given; one that came to be there is not overwritten without
+    // --force; and what is not one single value is refused, handed back, and
+    // makes nothing of that name.
+    #[test]
+    fn test24862_the_one_result_is_the_file_output_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("new");
+        let options = |force: bool| EmitOptions {
+            file: Some("sound.m4a".to_string()),
+            ..emit_options(Some(&out), force, named("clip", "clip.mp4"), &[("thumb", "m4a"), ("text", "words")])
+        };
+        let one = |bytes: &'static [u8]| result_of(vec![terminal("thumb", "media:ext=m4a;audio", false, vec![bytes])]);
+        let mut stdout: Vec<u8> = Vec::new();
+        let written = emit_terminals(&one(b"first"), &options(false), &mut stdout).unwrap();
+        assert_eq!(written, vec![out.join("sound.m4a")]);
+        assert_eq!(String::from_utf8(stdout).unwrap(), format!("{}\n", out.join("sound.m4a").display()));
+        assert_eq!(std::fs::read(out.join("sound.m4a")).unwrap(), b"first");
+
+        let refusal = emit_terminals(&one(b"second"), &options(false), &mut Vec::new()).unwrap_err();
+        assert!(refusal.reason.contains("refusing to overwrite"), "{}", refusal.reason);
+        assert_eq!(refusal.unsaved.len(), 1);
+        assert_eq!(std::fs::read(out.join("sound.m4a")).unwrap(), b"first");
+        emit_terminals(&one(b"second"), &options(true), &mut Vec::new()).unwrap();
+        assert_eq!(std::fs::read(out.join("sound.m4a")).unwrap(), b"second");
+        std::fs::remove_file(out.join("sound.m4a")).unwrap();
+
+        for several in [
+            result_of(vec![terminal("thumb", "media:ext=m4a;audio", true, vec![b"a", b"b"])]),
+            result_of(vec![
+                terminal("thumb", "media:ext=m4a;audio", false, vec![b"a"]),
+                terminal("text", "media:enc=utf8", false, vec![b"b"]),
+            ]),
+        ] {
+            let refusal = emit_terminals(&several, &options(false), &mut Vec::new()).unwrap_err();
+            assert!(refusal.reason.contains("sound.m4a"), "{}", refusal.reason);
+            assert_eq!(refusal.unsaved.len(), 2, "both are handed back");
+            assert!(!out.join("sound.m4a").exists());
+        }
     }
 
     // TEST8566: two strands of one invocation whose results would share a

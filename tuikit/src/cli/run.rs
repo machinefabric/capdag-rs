@@ -81,8 +81,8 @@ pub struct Args {
     /// What a live source captures, as JSON ('{"stop":{"duration_ms":5000}}')
     #[arg(long, value_name = "JSON")]
     pub selector: Option<String>,
-    /// Write every result as a file in this directory. Without it, a single result goes to stdout (on a terminal, only text) and the rest are written in the working directory
-    #[arg(short, long, value_name = "DIR")]
+    /// Write every result as a file in this folder, made if it is not there. A name with an extension, where nothing is, is the file to write the one result as (`-o sound.m4a`); a slash at its end makes it a folder (`-o v1.2/`). Without it, a single result goes to stdout (on a terminal, only text) and the rest are written in the working directory
+    #[arg(short, long, value_name = "PATH")]
     pub output: Option<PathBuf>,
     /// Overwrite result files that exist
     #[arg(long)]
@@ -138,7 +138,10 @@ impl Args {
 
 /// What a run does with what it makes, beyond the machine.
 pub struct RunSettings {
+    /// The directory `-o` gives.
     pub output: Option<PathBuf>,
+    /// The file in it the one result is written as, when `-o` names one.
+    pub file: Option<String>,
     pub force: bool,
 }
 
@@ -355,9 +358,11 @@ pub async fn run(ctx: &Ctx, args: Args) -> CliResult<Exit> {
     if prints {
         say_rerun(ctx, &world, &rerun_state, &args, "Run it again with")?;
     }
-    let runtime = runtime(ctx, &registry, &args, world.dev_binaries().await?).await?;
+    let (output, file) = line::output_place(args.output.as_deref(), &world.output);
+    let persist_dir = output.clone().unwrap_or_else(|| PathBuf::from("."));
+    let runtime = runtime(ctx, &registry, &args, world.dev_binaries().await?, persist_dir).await?;
     let (run, single_scalar) = planned_run(&world, &running, args.selector.as_deref()).await?;
-    let settings = RunSettings { output: args.output.clone(), force: args.force };
+    let settings = RunSettings { output, file, force: args.force };
     if ctx.term.json {
         // Under --json stdout is records only: every result is written as a
         // file, a single value too, and the files are named in each run's
@@ -777,8 +782,10 @@ async fn planned_run(world: &World<'_>, running: &RunState, selector: Option<&st
     let mut sources: Vec<String> = Vec::new();
     let mut given: Vec<String> = Vec::new();
     let mut positions: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut given_to: Vec<line::GivenTo> = Vec::new();
     for ((j, value), text) in running.line.named.iter().zip(&running.texts) {
         let name = resolved.inputs[index(j)].name.clone();
+        let mut file_media = None;
         positions.entry(name.clone()).or_default().push(sources.len());
         match value {
             f::Value::File { p } => {
@@ -787,6 +794,7 @@ async fn planned_run(world: &World<'_>, running: &RunState, selector: Option<&st
                     Some(media) => media.clone(),
                     None => inputs::detect(path, &world.inspection).await?,
                 };
+                file_media = Some(media.clone());
                 labels.entry(name.clone()).or_default().push(Some(media));
                 let (named, as_given) = source_naming(Given::File(path), &name)?;
                 values.entry(name).or_default().push(inputs::read(path)?);
@@ -819,32 +827,14 @@ async fn planned_run(world: &World<'_>, running: &RunState, selector: Option<&st
                 live.insert(name, reference);
             }
         }
+        given_to.push(line::GivenTo { input: index(j), media: file_media, live: matches!(value, f::Value::Live { .. }) });
     }
     let mut strands = Vec::with_capacity(resolved.resolution.strand_count());
     let mut slots = Vec::with_capacity(resolved.resolution.strand_count());
     for strand_index in 0..resolved.resolution.strand_count() {
-        let sequences = resolved
-            .inputs
-            .iter()
-            .filter(|input| input.strand == strand_index)
-            .filter(|input| live.contains_key(&input.name) || values.get(&input.name).is_some_and(|v| v.len() > 1))
-            .map(|input| input.name.clone())
-            .collect();
-        // An input given only files holds what they are: one file's detected
-        // type, or the join of several files' (each keeping its own).
-        let media: HashMap<String, capdag::MediaUrn> = resolved
-            .inputs
-            .iter()
-            .filter(|input| input.strand == strand_index)
-            .filter_map(|input| {
-                let given = labels.get(&input.name)?;
-                let files: Vec<capdag::MediaUrn> = given.iter().cloned().collect::<Option<Vec<_>>>()?;
-                Some((input.name.clone(), capdag::MediaUrn::least_upper_bound(&files)))
-            })
-            .collect();
         let strand = resolved
             .resolution
-            .plan(strand_index, &RunInputs { sequences, media })
+            .plan(strand_index, &line::run_inputs(&resolved.inputs, strand_index, &given_to))
             .await
             .map_err(|e| CliError::failed("the machine could not be planned")
                     .context(e.to_string())
@@ -994,7 +984,13 @@ fn selector_bytes(given: Option<&str>) -> CliResult<Vec<u8>> {
 
 /// The cartridge-hosting runtime of one command: its dev binaries, its trace,
 /// and where it writes what it makes.
-async fn runtime(ctx: &Ctx, registry: &Arc<FabricRegistry>, args: &Args, dev_binaries: Vec<PathBuf>) -> CliResult<Arc<dyn RunHost>> {
+async fn runtime(
+    ctx: &Ctx,
+    registry: &Arc<FabricRegistry>,
+    args: &Args,
+    dev_binaries: Vec<PathBuf>,
+    persist_dir: PathBuf,
+) -> CliResult<Arc<dyn RunHost>> {
     let trace = match &args.trace {
         Some(path) => Some(capdag::ProtocolTraceSink::open(&path.display().to_string()).await.map_err(|e| {
             CliError::failed(format!("the trace file {} could not be opened", path.display()))
@@ -1008,7 +1004,7 @@ async fn runtime(ctx: &Ctx, registry: &Arc<FabricRegistry>, args: &Args, dev_bin
         registry,
         dev_binaries,
         trace,
-        args.output.clone().unwrap_or_else(|| PathBuf::from(".")),
+        persist_dir,
         args.map_policy.policy(),
     )
 }
@@ -1092,7 +1088,7 @@ pub async fn cap_value(
         machine_name: alias.to_string(),
     };
     let runtime = new_runtime(ctx, &registry, Vec::new(), None, PathBuf::from("."), capdag::MapFailurePolicy::Fail)?;
-    let settings = RunSettings { output: None, force: false };
+    let settings = RunSettings { output: None, file: None, force: false };
     let mut value: Vec<u8> = Vec::new();
     match execute(ctx, &registry, &settings, progress, runtime, vec![run], true, Results::Into(&mut value)).await? {
         Exit::Run(RunOutcome::Completed) => Ok(value),
@@ -1160,7 +1156,7 @@ async fn execute(
     // stdout is the terminal, they are printed there already.
     let names_outputs = ctx.term.json || !ctx.term.stdout_is_terminal;
     // Several runs, or several strands, never interleave raw results on stdout.
-    let to_stdout = single_scalar && output_dir.is_none();
+    let to_stdout = single_scalar && output_dir.is_none() && settings.file.is_none();
     // Two results of this invocation never share a path, whichever of its
     // strands and runs wrote them: each strand is written as it ends, and what
     // the earlier ones wrote is carried to the later ones.
@@ -1262,6 +1258,7 @@ async fn execute(
                             let failed_at = result.as_ref().err().and_then(|e| e.step_token_id().map(|t| t.as_str().to_string()));
                             let target = EmitTarget {
                                 output_dir: output_dir.clone(),
+                                file: settings.file.clone(),
                                 to_stdout,
                                 force: settings.force,
                                 stdout_is_terminal: results_on_terminal,
@@ -2065,7 +2062,7 @@ mod tests {
                 slots: vec![Vec::new(); strands],
                 machine_name: "feed".to_string(),
             };
-            let settings = RunSettings { output: None, force: false };
+            let settings = RunSettings { output: None, file: None, force: false };
             let mut value = Vec::new();
             execute(&ctx, &registry, &settings, None, host, vec![run], false, Results::Into(&mut value))
                 .await

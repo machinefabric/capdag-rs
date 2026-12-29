@@ -1,0 +1,7 @@
+$ capdag --json run loud.machine in.txt --progress none --output=loud.txt --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+{"context":[],"exit":2,"hint":"for a folder of that name: capdag --json run loud.machine in.txt --progress none --output=loud.txt/ --dev-bin <cartridge>","problem":"loud.txt: -o names one file, and the run makes several results: give a folder","type":"error"}
+--- stderr ---
+error: loud.txt: -o names one file, and the run makes several results: give a folder
+hint: for a folder of that name: capdag --json run loud.machine in.txt --progress none --output=loud.txt/ --dev-bin <cartridge>

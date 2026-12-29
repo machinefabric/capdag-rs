@@ -1,0 +1,6 @@
+$ capdag run loud.machine in.txt --progress none --output=loud.txt --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+--- stderr ---
+error: loud.txt: -o names one file, and the run makes several results: give a folder
+hint: for a folder of that name: capdag run loud.machine in.txt --progress none --output=loud.txt/ --dev-bin <cartridge>

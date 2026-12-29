@@ -135,11 +135,11 @@
     "lean_name": "CapdagCli.Answer.ctorElim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      1046,
+      1096,
       1
     ],
     "end": [
-      1050,
+      1100,
       29
     ]
   },
@@ -153,11 +153,11 @@
     "lean_name": "CapdagCli.Answer.index",
     "file": "CapdagCli/Line.lean",
     "start": [
-      1063,
+      1113,
       1
     ],
     "end": [
-      1066,
+      1116,
       18
     ]
   },
@@ -165,11 +165,11 @@
     "lean_name": "CapdagCli.Answer.pick.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      1048,
+      1098,
       3
     ],
     "end": [
-      1048,
+      1098,
       19
     ]
   },
@@ -177,11 +177,11 @@
     "lean_name": "CapdagCli.Answer.value.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      1049,
+      1099,
       3
     ],
     "end": [
-      1049,
+      1099,
       22
     ]
   },
@@ -189,11 +189,11 @@
     "lean_name": "CapdagCli.Answer.valueFor",
     "file": "CapdagCli/Line.lean",
     "start": [
-      1057,
+      1107,
       1
     ],
     "end": [
-      1061,
+      1111,
       18
     ]
   },
@@ -1203,11 +1203,11 @@
     "lean_name": "CapdagCli.FileCue.capability.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      392,
+      405,
       3
     ],
     "end": [
-      393,
+      406,
       15
     ]
   },
@@ -1215,11 +1215,11 @@
     "lean_name": "CapdagCli.FileCue.ctorElim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      390,
+      403,
       1
     ],
     "end": [
-      402,
+      415,
       29
     ]
   },
@@ -1233,11 +1233,11 @@
     "lean_name": "CapdagCli.FileCue.home.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      398,
+      411,
       3
     ],
     "end": [
-      399,
+      412,
       9
     ]
   },
@@ -1245,11 +1245,11 @@
     "lean_name": "CapdagCli.FileCue.mediaType.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      396,
+      409,
       3
     ],
     "end": [
-      397,
+      410,
       14
     ]
   },
@@ -1257,11 +1257,11 @@
     "lean_name": "CapdagCli.FileCue.nearFile.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      394,
+      407,
       3
     ],
     "end": [
-      395,
+      408,
       13
     ]
   },
@@ -1275,11 +1275,11 @@
     "lean_name": "CapdagCli.FileCue.url.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      400,
+      413,
       3
     ],
     "end": [
-      401,
+      414,
       8
     ]
   },
@@ -1653,11 +1653,11 @@
     "lean_name": "CapdagCli.NameCue.ctorElim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      414,
+      427,
       1
     ],
     "end": [
-      421,
+      434,
       29
     ]
   },
@@ -1671,11 +1671,11 @@
     "lean_name": "CapdagCli.NameCue.near.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      417,
+      430,
       3
     ],
     "end": [
-      418,
+      431,
       9
     ]
   },
@@ -1689,11 +1689,11 @@
     "lean_name": "CapdagCli.NameCue.onlyOne.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      419,
+      432,
       3
     ],
     "end": [
-      420,
+      433,
       12
     ]
   },
@@ -1705,7 +1705,7 @@
       1
     ],
     "end": [
-      388,
+      391,
       29
     ]
   },
@@ -1725,6 +1725,18 @@
     "end": [
       385,
       11
+    ]
+  },
+  {
+    "lean_name": "CapdagCli.OutputDir.named.elim",
+    "file": "CapdagCli/Line.lean",
+    "start": [
+      386,
+      3
+    ],
+    "end": [
+      388,
+      10
     ]
   },
   {
@@ -1749,11 +1761,11 @@
     "lean_name": "CapdagCli.OutputDir.unwritable.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      386,
+      389,
       3
     ],
     "end": [
-      387,
+      390,
       15
     ]
   },
@@ -1815,11 +1827,11 @@
     "lean_name": "CapdagCli.Positional.value",
     "file": "CapdagCli/Line.lean",
     "start": [
-      939,
+      989,
       1
     ],
     "end": [
-      944,
+      994,
       21
     ]
   },
@@ -1899,11 +1911,11 @@
     "lean_name": "CapdagCli.Refusal.argWithoutMachine.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      530,
+      546,
       3
     ],
     "end": [
-      531,
+      547,
       22
     ]
   },
@@ -1911,11 +1923,11 @@
     "lean_name": "CapdagCli.Refusal.bracketless.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      581,
+      601,
       3
     ],
     "end": [
-      583,
+      603,
       26
     ]
   },
@@ -1923,11 +1935,11 @@
     "lean_name": "CapdagCli.Refusal.bracketlessMachine.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      584,
+      604,
       3
     ],
     "end": [
-      586,
+      606,
       23
     ]
   },
@@ -1935,11 +1947,11 @@
     "lean_name": "CapdagCli.Refusal.ctorElim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      516,
+      532,
       1
     ],
     "end": [
-      589,
+      609,
       29
     ]
   },
@@ -1953,11 +1965,11 @@
     "lean_name": "CapdagCli.Refusal.fromForFile.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      569,
+      589,
       3
     ],
     "end": [
-      572,
+      592,
       16
     ]
   },
@@ -1965,11 +1977,11 @@
     "lean_name": "CapdagCli.Refusal.fromNoSource.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      547,
+      563,
       3
     ],
     "end": [
-      549,
+      565,
       17
     ]
   },
@@ -1977,11 +1989,11 @@
     "lean_name": "CapdagCli.Refusal.fromWithMachine.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      522,
+      538,
       3
     ],
     "end": [
-      523,
+      539,
       20
     ]
   },
@@ -1989,11 +2001,11 @@
     "lean_name": "CapdagCli.Refusal.fromWithoutStdin.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      524,
+      540,
       3
     ],
     "end": [
-      525,
+      541,
       21
     ]
   },
@@ -2001,11 +2013,11 @@
     "lean_name": "CapdagCli.Refusal.liveByPosition.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      532,
+      548,
       3
     ],
     "end": [
-      533,
+      549,
       19
     ]
   },
@@ -2013,11 +2025,11 @@
     "lean_name": "CapdagCli.Refusal.liveFor.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      534,
+      550,
       3
     ],
     "end": [
-      536,
+      552,
       42
     ]
   },
@@ -2025,11 +2037,11 @@
     "lean_name": "CapdagCli.Refusal.liveShared.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      537,
+      553,
       3
     ],
     "end": [
-      538,
+      554,
       15
     ]
   },
@@ -2037,11 +2049,11 @@
     "lean_name": "CapdagCli.Refusal.machineInFile.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      577,
+      597,
       3
     ],
     "end": [
-      580,
+      600,
       28
     ]
   },
@@ -2049,11 +2061,11 @@
     "lean_name": "CapdagCli.Refusal.namedWithoutMachine.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      528,
+      544,
       3
     ],
     "end": [
-      529,
+      545,
       24
     ]
   },
@@ -2061,11 +2073,11 @@
     "lean_name": "CapdagCli.Refusal.namesOfMachine",
     "file": "CapdagCli/Line.lean",
     "start": [
-      591,
+      611,
       1
     ],
     "end": [
-      594,
+      614,
       15
     ]
   },
@@ -2073,11 +2085,11 @@
     "lean_name": "CapdagCli.Refusal.nearMachine.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      564,
+      584,
       3
     ],
     "end": [
-      565,
+      585,
       16
     ]
   },
@@ -2085,11 +2097,11 @@
     "lean_name": "CapdagCli.Refusal.noSuchFile.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      558,
+      578,
       3
     ],
     "end": [
-      559,
+      579,
       47
     ]
   },
@@ -2097,11 +2109,11 @@
     "lean_name": "CapdagCli.Refusal.noSuchInput.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      552,
+      572,
       3
     ],
     "end": [
-      553,
+      573,
       48
     ]
   },
@@ -2109,11 +2121,11 @@
     "lean_name": "CapdagCli.Refusal.noSuchLive.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      560,
+      580,
       3
     ],
     "end": [
-      561,
+      581,
       39
     ]
   },
@@ -2121,11 +2133,11 @@
     "lean_name": "CapdagCli.Refusal.noSuchMachine.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      562,
+      582,
       3
     ],
     "end": [
-      563,
+      583,
       18
     ]
   },
@@ -2133,11 +2145,11 @@
     "lean_name": "CapdagCli.Refusal.noSuchOption.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      554,
+      574,
       3
     ],
     "end": [
-      555,
+      575,
       49
     ]
   },
@@ -2145,11 +2157,11 @@
     "lean_name": "CapdagCli.Refusal.noSuchType.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      545,
+      561,
       3
     ],
     "end": [
-      546,
+      562,
       37
     ]
   },
@@ -2157,11 +2169,11 @@
     "lean_name": "CapdagCli.Refusal.nothingToRun.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      518,
+      534,
       3
     ],
     "end": [
-      519,
+      535,
       17
     ]
   },
@@ -2169,11 +2181,11 @@
     "lean_name": "CapdagCli.Refusal.offline.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      587,
+      607,
       3
     ],
     "end": [
-      588,
+      608,
       12
     ]
   },
@@ -2181,11 +2193,11 @@
     "lean_name": "CapdagCli.Refusal.optionShared.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      556,
+      576,
       3
     ],
     "end": [
-      557,
+      577,
       27
     ]
   },
@@ -2193,23 +2205,47 @@
     "lean_name": "CapdagCli.Refusal.outputIsFile.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      550,
+      566,
       3
     ],
     "end": [
-      551,
+      567,
       17
+    ]
+  },
+  {
+    "lean_name": "CapdagCli.Refusal.outputOther.elim",
+    "file": "CapdagCli/Line.lean",
+    "start": [
+      568,
+      3
+    ],
+    "end": [
+      569,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapdagCli.Refusal.outputSeveral.elim",
+    "file": "CapdagCli/Line.lean",
+    "start": [
+      570,
+      3
+    ],
+    "end": [
+      571,
+      18
     ]
   },
   {
     "lean_name": "CapdagCli.Refusal.says",
     "file": "CapdagCli/Line.lean",
     "start": [
-      596,
+      616,
       1
     ],
     "end": [
-      627,
+      649,
       97
     ]
   },
@@ -2217,11 +2253,11 @@
     "lean_name": "CapdagCli.Refusal.selectorAmbiguous.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      541,
+      557,
       3
     ],
     "end": [
-      542,
+      558,
       22
     ]
   },
@@ -2229,11 +2265,11 @@
     "lean_name": "CapdagCli.Refusal.selectorUnread.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      543,
+      559,
       3
     ],
     "end": [
-      544,
+      560,
       19
     ]
   },
@@ -2241,11 +2277,11 @@
     "lean_name": "CapdagCli.Refusal.selectorWithoutLive.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      539,
+      555,
       3
     ],
     "end": [
-      540,
+      556,
       24
     ]
   },
@@ -2253,11 +2289,11 @@
     "lean_name": "CapdagCli.Refusal.stdinTwice.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      526,
+      542,
       3
     ],
     "end": [
-      527,
+      543,
       15
     ]
   },
@@ -2265,11 +2301,11 @@
     "lean_name": "CapdagCli.Refusal.stdinUnread.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      566,
+      586,
       3
     ],
     "end": [
-      568,
+      588,
       16
     ]
   },
@@ -2277,11 +2313,11 @@
     "lean_name": "CapdagCli.Refusal.toWithMachine.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      520,
+      536,
       3
     ],
     "end": [
-      521,
+      537,
       18
     ]
   },
@@ -2289,12 +2325,72 @@
     "lean_name": "CapdagCli.Refusal.unquotedMachine.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      573,
+      593,
       3
     ],
     "end": [
-      576,
+      596,
       30
+    ]
+  },
+  {
+    "lean_name": "CapdagCli.Results.ctorElim",
+    "file": "CapdagCli/Line.lean",
+    "start": [
+      393,
+      1
+    ],
+    "end": [
+      401,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapdagCli.Results.ctorIdx",
+    "file": "CapdagCli/Line.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapdagCli.Results.ofNat",
+    "file": "CapdagCli/Line.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapdagCli.Results.other.elim",
+    "file": "CapdagCli/Line.lean",
+    "start": [
+      397,
+      3
+    ],
+    "end": [
+      398,
+      10
+    ]
+  },
+  {
+    "lean_name": "CapdagCli.Results.own.elim",
+    "file": "CapdagCli/Line.lean",
+    "start": [
+      395,
+      3
+    ],
+    "end": [
+      396,
+      8
+    ]
+  },
+  {
+    "lean_name": "CapdagCli.Results.several.elim",
+    "file": "CapdagCli/Line.lean",
+    "start": [
+      399,
+      3
+    ],
+    "end": [
+      400,
+      12
     ]
   },
   {
@@ -2361,11 +2457,11 @@
     "lean_name": "CapdagCli.RunLine.files",
     "file": "CapdagCli/Line.lean",
     "start": [
-      666,
+      688,
       1
     ],
     "end": [
-      670,
+      692,
       16
     ]
   },
@@ -2373,11 +2469,11 @@
     "lean_name": "CapdagCli.RunLine.hasStdin",
     "file": "CapdagCli/Line.lean",
     "start": [
-      633,
+      655,
       1
     ],
     "end": [
-      634,
+      656,
       70
     ]
   },
@@ -2385,11 +2481,11 @@
     "lean_name": "CapdagCli.RunLine.liveNamed",
     "file": "CapdagCli/Line.lean",
     "start": [
-      648,
+      670,
       1
     ],
     "end": [
-      652,
+      674,
       16
     ]
   },
@@ -2397,11 +2493,11 @@
     "lean_name": "CapdagCli.RunLine.liveSharesInput",
     "file": "CapdagCli/Line.lean",
     "start": [
-      675,
+      697,
       1
     ],
     "end": [
-      677,
+      699,
       70
     ]
   },
@@ -2409,11 +2505,11 @@
     "lean_name": "CapdagCli.RunLine.lives",
     "file": "CapdagCli/Line.lean",
     "start": [
-      660,
+      682,
       1
     ],
     "end": [
-      664,
+      686,
       16
     ]
   },
@@ -2421,11 +2517,11 @@
     "lean_name": "CapdagCli.RunLine.livesNamed",
     "file": "CapdagCli/Line.lean",
     "start": [
-      654,
+      676,
       1
     ],
     "end": [
-      658,
+      680,
       16
     ]
   },
@@ -2445,11 +2541,11 @@
     "lean_name": "CapdagCli.RunLine.namedInputs",
     "file": "CapdagCli/Line.lean",
     "start": [
-      672,
+      694,
       1
     ],
     "end": [
-      673,
+      695,
       70
     ]
   },
@@ -2457,11 +2553,11 @@
     "lean_name": "CapdagCli.RunLine.paths",
     "file": "CapdagCli/Line.lean",
     "start": [
-      636,
+      658,
       1
     ],
     "end": [
-      640,
+      662,
       16
     ]
   },
@@ -2469,11 +2565,11 @@
     "lean_name": "CapdagCli.RunLine.positionalLives",
     "file": "CapdagCli/Line.lean",
     "start": [
-      642,
+      664,
       1
     ],
     "end": [
-      646,
+      668,
       16
     ]
   },
@@ -2481,11 +2577,11 @@
     "lean_name": "CapdagCli.RunLine.stdinCount",
     "file": "CapdagCli/Line.lean",
     "start": [
-      629,
+      651,
       1
     ],
     "end": [
-      631,
+      653,
       83
     ]
   },
@@ -2493,11 +2589,11 @@
     "lean_name": "CapdagCli.RunLine.written",
     "file": "CapdagCli/Line.lean",
     "start": [
-      1090,
+      1134,
       1
     ],
     "end": [
-      1096,
+      1140,
       28
     ]
   },
@@ -3135,11 +3231,11 @@
     "lean_name": "CapdagCli.TypeCue.ctorElim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      404,
+      417,
       1
     ],
     "end": [
-      412,
+      425,
       29
     ]
   },
@@ -3153,11 +3249,11 @@
     "lean_name": "CapdagCli.TypeCue.dotted.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      408,
+      421,
       3
     ],
     "end": [
-      409,
+      422,
       11
     ]
   },
@@ -3165,11 +3261,11 @@
     "lean_name": "CapdagCli.TypeCue.fileName.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      410,
+      423,
       3
     ],
     "end": [
-      411,
+      424,
       13
     ]
   },
@@ -3177,11 +3273,11 @@
     "lean_name": "CapdagCli.TypeCue.near.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      406,
+      419,
       3
     ],
     "end": [
-      407,
+      420,
       9
     ]
   },
@@ -3261,11 +3357,11 @@
     "lean_name": "CapdagCli.Verdict.answers.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      880,
+      930,
       3
     ],
     "end": [
-      883,
+      933,
       12
     ]
   },
@@ -3273,11 +3369,11 @@
     "lean_name": "CapdagCli.Verdict.asks.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      870,
+      920,
       3
     ],
     "end": [
-      871,
+      921,
       21
     ]
   },
@@ -3285,11 +3381,11 @@
     "lean_name": "CapdagCli.Verdict.ctorElim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      860,
+      910,
       1
     ],
     "end": [
-      893,
+      943,
       29
     ]
   },
@@ -3303,11 +3399,11 @@
     "lean_name": "CapdagCli.Verdict.declined.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      878,
+      928,
       3
     ],
     "end": [
-      879,
+      929,
       13
     ]
   },
@@ -3315,11 +3411,11 @@
     "lean_name": "CapdagCli.Verdict.exit",
     "file": "CapdagCli/Line.lean",
     "start": [
-      1020,
+      1070,
       1
     ],
     "end": [
-      1042,
+      1092,
       19
     ]
   },
@@ -3327,11 +3423,11 @@
     "lean_name": "CapdagCli.Verdict.extra.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      874,
+      924,
       3
     ],
     "end": [
-      875,
+      925,
       22
     ]
   },
@@ -3339,11 +3435,11 @@
     "lean_name": "CapdagCli.Verdict.help.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      884,
+      934,
       3
     ],
     "end": [
-      885,
+      935,
       9
     ]
   },
@@ -3351,11 +3447,11 @@
     "lean_name": "CapdagCli.Verdict.helpUsage.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      886,
+      936,
       3
     ],
     "end": [
-      888,
+      938,
       14
     ]
   },
@@ -3363,11 +3459,11 @@
     "lean_name": "CapdagCli.Verdict.names.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      872,
+      922,
       3
     ],
     "end": [
-      873,
+      923,
       22
     ]
   },
@@ -3375,11 +3471,11 @@
     "lean_name": "CapdagCli.Verdict.nothing.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      876,
+      926,
       3
     ],
     "end": [
-      877,
+      927,
       24
     ]
   },
@@ -3387,11 +3483,11 @@
     "lean_name": "CapdagCli.Verdict.opens.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      891,
+      941,
       3
     ],
     "end": [
-      892,
+      942,
       10
     ]
   },
@@ -3399,11 +3495,11 @@
     "lean_name": "CapdagCli.Verdict.outputUnwritable.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      866,
+      916,
       3
     ],
     "end": [
-      867,
+      917,
       21
     ]
   },
@@ -3411,11 +3507,11 @@
     "lean_name": "CapdagCli.Verdict.refused.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      862,
+      912,
       3
     ],
     "end": [
-      863,
+      913,
       26
     ]
   },
@@ -3423,11 +3519,11 @@
     "lean_name": "CapdagCli.Verdict.runs.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      868,
+      918,
       3
     ],
     "end": [
-      869,
+      919,
       9
     ]
   },
@@ -3435,11 +3531,11 @@
     "lean_name": "CapdagCli.Verdict.unresolved.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      864,
+      914,
       3
     ],
     "end": [
-      865,
+      915,
       15
     ]
   },
@@ -3447,11 +3543,11 @@
     "lean_name": "CapdagCli.Verdict.version.elim",
     "file": "CapdagCli/Line.lean",
     "start": [
-      889,
+      939,
       3
     ],
     "end": [
-      890,
+      940,
       12
     ]
   },
@@ -3699,11 +3795,11 @@
     "lean_name": "CapdagCli.World.at",
     "file": "CapdagCli/Line.lean",
     "start": [
-      511,
+      527,
       1
     ],
     "end": [
-      512,
+      528,
       76
     ]
   },
@@ -3711,11 +3807,11 @@
     "lean_name": "CapdagCli.World.canAsk",
     "file": "CapdagCli/Line.lean",
     "start": [
-      508,
+      524,
       1
     ],
     "end": [
-      509,
+      525,
       57
     ]
   },
@@ -3723,11 +3819,11 @@
     "lean_name": "CapdagCli.argsFor",
     "file": "CapdagCli/Line.lean",
     "start": [
-      1137,
+      1181,
       1
     ],
     "end": [
-      1140,
+      1184,
       64
     ]
   },
@@ -3759,11 +3855,11 @@
     "lean_name": "CapdagCli.bound",
     "file": "CapdagCli/Line.lean",
     "start": [
-      823,
+      813,
       1
     ],
     "end": [
-      825,
+      815,
       55
     ]
   },
@@ -3771,11 +3867,11 @@
     "lean_name": "CapdagCli.bracketless",
     "file": "CapdagCli/Line.lean",
     "start": [
-      759,
+      781,
       1
     ],
     "end": [
-      763,
+      785,
       99
     ]
   },
@@ -3843,11 +3939,11 @@
     "lean_name": "CapdagCli.diagnose",
     "file": "CapdagCli/Line.lean",
     "start": [
-      704,
+      726,
       1
     ],
     "end": [
-      730,
+      752,
       11
     ]
   },
@@ -3867,11 +3963,11 @@
     "lean_name": "CapdagCli.dropFirst",
     "file": "CapdagCli/Line.lean",
     "start": [
-      1052,
+      1102,
       1
     ],
     "end": [
-      1055,
+      1105,
       58
     ]
   },
@@ -3879,11 +3975,11 @@
     "lean_name": "CapdagCli.dryRun",
     "file": "CapdagCli/Line.lean",
     "start": [
-      1017,
+      1067,
       1
     ],
     "end": [
-      1018,
+      1068,
       96
     ]
   },
@@ -3891,11 +3987,11 @@
     "lean_name": "CapdagCli.dryRunC",
     "file": "CapdagCli/Line.lean",
     "start": [
-      998,
+      1048,
       1
     ],
     "end": [
-      1015,
+      1065,
       11
     ]
   },
@@ -3903,11 +3999,11 @@
     "lean_name": "CapdagCli.fileCues",
     "file": "CapdagCli/Line.lean",
     "start": [
-      749,
+      771,
       1
     ],
     "end": [
-      757,
+      779,
       44
     ]
   },
@@ -3915,11 +4011,11 @@
     "lean_name": "CapdagCli.firstFailure",
     "file": "CapdagCli/Line.lean",
     "start": [
-      912,
+      962,
       1
     ],
     "end": [
-      917,
+      967,
       36
     ]
   },
@@ -3951,11 +4047,11 @@
     "lean_name": "CapdagCli.firstStop",
     "file": "CapdagCli/Line.lean",
     "start": [
-      904,
+      954,
       1
     ],
     "end": [
-      910,
+      960,
       38
     ]
   },
@@ -3963,11 +4059,11 @@
     "lean_name": "CapdagCli.fixedStages",
     "file": "CapdagCli/Line.lean",
     "start": [
-      838,
+      888,
       1
     ],
     "end": [
-      846,
+      896,
       93
     ]
   },
@@ -3999,11 +4095,11 @@
     "lean_name": "CapdagCli.freeze",
     "file": "CapdagCli/Line.lean",
     "start": [
-      1082,
+      1126,
       1
     ],
     "end": [
-      1088,
+      1132,
       98
     ]
   },
@@ -4011,11 +4107,11 @@
     "lean_name": "CapdagCli.frozen",
     "file": "CapdagCli/Line.lean",
     "start": [
-      1076,
+      821,
       1
     ],
     "end": [
-      1080,
+      825,
       54
     ]
   },
@@ -4023,11 +4119,11 @@
     "lean_name": "CapdagCli.give",
     "file": "CapdagCli/Line.lean",
     "start": [
-      1112,
+      1156,
       1
     ],
     "end": [
-      1135,
+      1179,
       59
     ]
   },
@@ -4035,11 +4131,11 @@
     "lean_name": "CapdagCli.giveWritten",
     "file": "CapdagCli/Line.lean",
     "start": [
-      1098,
+      1142,
       1
     ],
     "end": [
-      1110,
+      1154,
       11
     ]
   },
@@ -4080,14 +4176,26 @@
     ]
   },
   {
+    "lean_name": "CapdagCli.inputsSettled",
+    "file": "CapdagCli/Line.lean",
+    "start": [
+      827,
+      1
+    ],
+    "end": [
+      831,
+      52
+    ]
+  },
+  {
     "lean_name": "CapdagCli.instDecidableEqAnswer",
     "file": "CapdagCli/Line.lean",
     "start": [
-      1050,
+      1100,
       18
     ],
     "end": [
-      1050,
+      1100,
       29
     ]
   },
@@ -4095,11 +4203,11 @@
     "lean_name": "CapdagCli.instDecidableEqAnswer.decEq",
     "file": "CapdagCli/Line.lean",
     "start": [
-      1050,
+      1100,
       18
     ],
     "end": [
-      1050,
+      1100,
       29
     ]
   },
@@ -4239,11 +4347,11 @@
     "lean_name": "CapdagCli.instDecidableEqFileCue",
     "file": "CapdagCli/Line.lean",
     "start": [
-      402,
+      415,
       18
     ],
     "end": [
-      402,
+      415,
       29
     ]
   },
@@ -4323,11 +4431,11 @@
     "lean_name": "CapdagCli.instDecidableEqNameCue",
     "file": "CapdagCli/Line.lean",
     "start": [
-      421,
+      434,
       18
     ],
     "end": [
-      421,
+      434,
       29
     ]
   },
@@ -4335,11 +4443,11 @@
     "lean_name": "CapdagCli.instDecidableEqOutputDir",
     "file": "CapdagCli/Line.lean",
     "start": [
-      388,
+      391,
       18
     ],
     "end": [
-      388,
+      391,
       29
     ]
   },
@@ -4383,11 +4491,11 @@
     "lean_name": "CapdagCli.instDecidableEqRefusal",
     "file": "CapdagCli/Line.lean",
     "start": [
-      589,
+      609,
       18
     ],
     "end": [
-      589,
+      609,
       29
     ]
   },
@@ -4395,11 +4503,23 @@
     "lean_name": "CapdagCli.instDecidableEqRefusal.decEq",
     "file": "CapdagCli/Line.lean",
     "start": [
-      589,
+      609,
       18
     ],
     "end": [
-      589,
+      609,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapdagCli.instDecidableEqResults",
+    "file": "CapdagCli/Line.lean",
+    "start": [
+      401,
+      18
+    ],
+    "end": [
+      401,
       29
     ]
   },
@@ -4575,11 +4695,11 @@
     "lean_name": "CapdagCli.instDecidableEqTypeCue",
     "file": "CapdagCli/Line.lean",
     "start": [
-      412,
+      425,
       18
     ],
     "end": [
-      412,
+      425,
       29
     ]
   },
@@ -4611,11 +4731,11 @@
     "lean_name": "CapdagCli.instDecidableEqVerdict",
     "file": "CapdagCli/Line.lean",
     "start": [
-      893,
+      943,
       18
     ],
     "end": [
-      893,
+      943,
       29
     ]
   },
@@ -4623,11 +4743,11 @@
     "lean_name": "CapdagCli.instDecidableEqVerdict.decEq",
     "file": "CapdagCli/Line.lean",
     "start": [
-      893,
+      943,
       18
     ],
     "end": [
-      893,
+      943,
       29
     ]
   },
@@ -4731,11 +4851,11 @@
     "lean_name": "CapdagCli.instReprAnswer",
     "file": "CapdagCli/Line.lean",
     "start": [
-      1050,
+      1100,
       12
     ],
     "end": [
-      1050,
+      1100,
       16
     ]
   },
@@ -4743,11 +4863,11 @@
     "lean_name": "CapdagCli.instReprAnswer.repr",
     "file": "CapdagCli/Line.lean",
     "start": [
-      1050,
+      1100,
       12
     ],
     "end": [
-      1050,
+      1100,
       16
     ]
   },
@@ -4899,11 +5019,11 @@
     "lean_name": "CapdagCli.instReprFileCue",
     "file": "CapdagCli/Line.lean",
     "start": [
-      402,
+      415,
       12
     ],
     "end": [
-      402,
+      415,
       16
     ]
   },
@@ -4911,11 +5031,11 @@
     "lean_name": "CapdagCli.instReprFileCue.repr",
     "file": "CapdagCli/Line.lean",
     "start": [
-      402,
+      415,
       12
     ],
     "end": [
-      402,
+      415,
       16
     ]
   },
@@ -5019,11 +5139,11 @@
     "lean_name": "CapdagCli.instReprNameCue",
     "file": "CapdagCli/Line.lean",
     "start": [
-      421,
+      434,
       12
     ],
     "end": [
-      421,
+      434,
       16
     ]
   },
@@ -5031,11 +5151,11 @@
     "lean_name": "CapdagCli.instReprNameCue.repr",
     "file": "CapdagCli/Line.lean",
     "start": [
-      421,
+      434,
       12
     ],
     "end": [
-      421,
+      434,
       16
     ]
   },
@@ -5043,11 +5163,11 @@
     "lean_name": "CapdagCli.instReprOutputDir",
     "file": "CapdagCli/Line.lean",
     "start": [
-      388,
+      391,
       12
     ],
     "end": [
-      388,
+      391,
       16
     ]
   },
@@ -5055,11 +5175,11 @@
     "lean_name": "CapdagCli.instReprOutputDir.repr",
     "file": "CapdagCli/Line.lean",
     "start": [
-      388,
+      391,
       12
     ],
     "end": [
-      388,
+      391,
       16
     ]
   },
@@ -5115,11 +5235,11 @@
     "lean_name": "CapdagCli.instReprRefusal",
     "file": "CapdagCli/Line.lean",
     "start": [
-      589,
+      609,
       12
     ],
     "end": [
-      589,
+      609,
       16
     ]
   },
@@ -5127,11 +5247,35 @@
     "lean_name": "CapdagCli.instReprRefusal.repr",
     "file": "CapdagCli/Line.lean",
     "start": [
-      589,
+      609,
       12
     ],
     "end": [
-      589,
+      609,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapdagCli.instReprResults",
+    "file": "CapdagCli/Line.lean",
+    "start": [
+      401,
+      12
+    ],
+    "end": [
+      401,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapdagCli.instReprResults.repr",
+    "file": "CapdagCli/Line.lean",
+    "start": [
+      401,
+      12
+    ],
+    "end": [
+      401,
       16
     ]
   },
@@ -5379,11 +5523,11 @@
     "lean_name": "CapdagCli.instReprTypeCue",
     "file": "CapdagCli/Line.lean",
     "start": [
-      412,
+      425,
       12
     ],
     "end": [
-      412,
+      425,
       16
     ]
   },
@@ -5391,11 +5535,11 @@
     "lean_name": "CapdagCli.instReprTypeCue.repr",
     "file": "CapdagCli/Line.lean",
     "start": [
-      412,
+      425,
       12
     ],
     "end": [
-      412,
+      425,
       16
     ]
   },
@@ -5427,11 +5571,11 @@
     "lean_name": "CapdagCli.instReprVerdict",
     "file": "CapdagCli/Line.lean",
     "start": [
-      893,
+      943,
       12
     ],
     "end": [
-      893,
+      943,
       16
     ]
   },
@@ -5439,11 +5583,11 @@
     "lean_name": "CapdagCli.instReprVerdict.repr",
     "file": "CapdagCli/Line.lean",
     "start": [
-      893,
+      943,
       12
     ],
     "end": [
-      893,
+      943,
       16
     ]
   },
@@ -5571,11 +5715,11 @@
     "lean_name": "CapdagCli.keep",
     "file": "CapdagCli/Line.lean",
     "start": [
-      1068,
+      1118,
       1
     ],
     "end": [
-      1074,
+      1124,
       20
     ]
   },
@@ -5595,11 +5739,11 @@
     "lean_name": "CapdagCli.machineInFileOf",
     "file": "CapdagCli/Line.lean",
     "start": [
-      698,
+      720,
       1
     ],
     "end": [
-      702,
+      724,
       14
     ]
   },
@@ -5607,11 +5751,11 @@
     "lean_name": "CapdagCli.machineMissing",
     "file": "CapdagCli/Line.lean",
     "start": [
-      732,
+      754,
       1
     ],
     "end": [
-      735,
+      757,
       18
     ]
   },
@@ -5619,11 +5763,11 @@
     "lean_name": "CapdagCli.machineStages",
     "file": "CapdagCli/Line.lean",
     "start": [
-      848,
+      898,
       1
     ],
     "end": [
-      856,
+      906,
       93
     ]
   },
@@ -5631,11 +5775,11 @@
     "lean_name": "CapdagCli.missing",
     "file": "CapdagCli/Line.lean",
     "start": [
-      827,
+      817,
       1
     ],
     "end": [
-      829,
+      819,
       75
     ]
   },
@@ -5643,11 +5787,11 @@
     "lean_name": "CapdagCli.missingMachine",
     "file": "CapdagCli/Line.lean",
     "start": [
-      737,
+      759,
       1
     ],
     "end": [
-      742,
+      764,
       22
     ]
   },
@@ -5655,11 +5799,11 @@
     "lean_name": "CapdagCli.missingThing",
     "file": "CapdagCli/Line.lean",
     "start": [
-      765,
+      844,
       1
     ],
     "end": [
-      795,
+      877,
       27
     ]
   },
@@ -5667,11 +5811,11 @@
     "lean_name": "CapdagCli.nameCues",
     "file": "CapdagCli/Line.lean",
     "start": [
-      744,
+      766,
       1
     ],
     "end": [
-      747,
+      769,
       76
     ]
   },
@@ -5703,11 +5847,11 @@
     "lean_name": "CapdagCli.only",
     "file": "CapdagCli/Line.lean",
     "start": [
-      799,
+      789,
       1
     ],
     "end": [
-      802,
+      792,
       14
     ]
   },
@@ -5715,23 +5859,35 @@
     "lean_name": "CapdagCli.openOptions",
     "file": "CapdagCli/Line.lean",
     "start": [
-      831,
+      881,
       1
     ],
     "end": [
-      833,
+      883,
       86
+    ]
+  },
+  {
+    "lean_name": "CapdagCli.outputRefusal",
+    "file": "CapdagCli/Line.lean",
+    "start": [
+      833,
+      1
+    ],
+    "end": [
+      842,
+      12
     ]
   },
   {
     "lean_name": "CapdagCli.pathBound",
     "file": "CapdagCli/Line.lean",
     "start": [
-      810,
+      800,
       1
     ],
     "end": [
-      812,
+      802,
       59
     ]
   },
@@ -5739,11 +5895,11 @@
     "lean_name": "CapdagCli.pathCandidates",
     "file": "CapdagCli/Line.lean",
     "start": [
-      804,
+      794,
       1
     ],
     "end": [
-      808,
+      798,
       59
     ]
   },
@@ -5763,11 +5919,11 @@
     "lean_name": "CapdagCli.planStages",
     "file": "CapdagCli/Line.lean",
     "start": [
-      958,
+      1008,
       1
     ],
     "end": [
-      964,
+      1014,
       42
     ]
   },
@@ -5799,11 +5955,11 @@
     "lean_name": "CapdagCli.printsRerun",
     "file": "CapdagCli/Line.lean",
     "start": [
-      1153,
+      1197,
       1
     ],
     "end": [
-      1156,
+      1200,
       85
     ]
   },
@@ -5847,11 +6003,11 @@
     "lean_name": "CapdagCli.refusal",
     "file": "CapdagCli/Line.lean",
     "start": [
-      695,
+      717,
       1
     ],
     "end": [
-      696,
+      718,
       65
     ]
   },
@@ -5859,11 +6015,11 @@
     "lean_name": "CapdagCli.refusals",
     "file": "CapdagCli/Line.lean",
     "start": [
-      679,
+      701,
       1
     ],
     "end": [
-      693,
+      715,
       75
     ]
   },
@@ -5871,11 +6027,11 @@
     "lean_name": "CapdagCli.rerun",
     "file": "CapdagCli/Line.lean",
     "start": [
-      1142,
+      1186,
       1
     ],
     "end": [
-      1151,
+      1195,
       69
     ]
   },
@@ -5883,11 +6039,11 @@
     "lean_name": "CapdagCli.resolve",
     "file": "CapdagCli/Line.lean",
     "start": [
-      993,
+      1043,
       1
     ],
     "end": [
-      994,
+      1044,
       98
     ]
   },
@@ -5895,11 +6051,11 @@
     "lean_name": "CapdagCli.resolveC",
     "file": "CapdagCli/Line.lean",
     "start": [
-      966,
+      1016,
       1
     ],
     "end": [
-      991,
+      1041,
       95
     ]
   },
@@ -6003,11 +6159,11 @@
     "lean_name": "CapdagCli.stdinBound",
     "file": "CapdagCli/Line.lean",
     "start": [
-      819,
+      809,
       1
     ],
     "end": [
-      821,
+      811,
       67
     ]
   },
@@ -6015,11 +6171,11 @@
     "lean_name": "CapdagCli.stdinCandidates",
     "file": "CapdagCli/Line.lean",
     "start": [
-      814,
+      804,
       1
     ],
     "end": [
-      817,
+      807,
       85
     ]
   },
@@ -6027,11 +6183,11 @@
     "lean_name": "CapdagCli.stopOf",
     "file": "CapdagCli/Line.lean",
     "start": [
-      895,
+      945,
       1
     ],
     "end": [
-      902,
+      952,
       34
     ]
   },
@@ -6051,11 +6207,11 @@
     "lean_name": "CapdagCli.toMachine",
     "file": "CapdagCli/Line.lean",
     "start": [
-      946,
+      996,
       1
     ],
     "end": [
-      956,
+      1006,
       35
     ]
   },
@@ -6111,11 +6267,11 @@
     "lean_name": "CapdagCli.writtenVerdict",
     "file": "CapdagCli/Line.lean",
     "start": [
-      934,
+      984,
       1
     ],
     "end": [
-      935,
+      985,
       103
     ]
   },
@@ -6123,11 +6279,11 @@
     "lean_name": "CapdagCli.writtenVerdictC",
     "file": "CapdagCli/Line.lean",
     "start": [
-      919,
+      969,
       1
     ],
     "end": [
-      932,
+      982,
       24
     ]
   },

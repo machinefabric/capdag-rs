@@ -489,6 +489,52 @@ impl Needs {
     }
 }
 
+/// What a machine makes of the values its inputs are given, against the name
+/// with an extension `-o` gives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Made {
+    pub results: f::Results,
+    /// The extension of the one result, when there is one.
+    pub extension: Option<String>,
+}
+
+/// What an input is given, as far as a plan is made of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum GivenValue {
+    /// A file, by its place in the tables.
+    File(usize),
+    /// Text, or stdin: a value of the input's declared type.
+    Untyped,
+    Live,
+}
+
+/// A value given to an input, as a plan of the run reads it.
+pub struct GivenTo {
+    /// The input, by its place among the machine's.
+    pub input: usize,
+    /// What a file was detected to be; none for a value that is no file.
+    pub media: Option<MediaUrn>,
+    pub live: bool,
+}
+
+/// What a run binds to the inputs of strand `strand`: a sequence where an
+/// input is given several values or a live source, and, for an input given
+/// only files, what they are: one file's type, or the join of several files'.
+pub fn run_inputs(inputs: &[MachineAnchor], strand: usize, given: &[GivenTo]) -> RunInputs {
+    let mut bound = RunInputs::default();
+    for (j, input) in inputs.iter().enumerate().filter(|(_, input)| input.strand == strand) {
+        let values: Vec<&GivenTo> = given.iter().filter(|value| value.input == j).collect();
+        if values.len() > 1 || values.iter().any(|value| value.live) {
+            bound.sequences.insert(input.name.clone());
+        }
+        let files: Option<Vec<MediaUrn>> = values.iter().map(|value| value.media.clone()).collect();
+        if let Some(files) = files.filter(|files| !files.is_empty()) {
+            bound.media.insert(input.name.clone(), MediaUrn::least_upper_bound(&files));
+        }
+    }
+    bound
+}
+
 /// What planning found for the line's inputs.
 pub struct PlanFacts {
     /// What the inputs can become, when no `--to` says.
@@ -778,6 +824,8 @@ enum Want {
     Live(usize),
     /// What running machine `m` needs.
     Needs(usize),
+    /// What machine `m` makes of the values its inputs are given.
+    Results(usize, Vec<(usize, GivenValue)>),
     /// Whether a plan begins on what `--from` names.
     FromSource,
     /// Plan the line's inputs.
@@ -799,6 +847,9 @@ struct Known {
     media: HashMap<usize, MediaUrn>,
     lives: HashMap<usize, Option<MediaUrn>>,
     needs: HashMap<usize, Needs>,
+    results: HashMap<(usize, Vec<(usize, GivenValue)>), Made>,
+    /// What was found last of what a machine makes: what `-o` is refused for.
+    made: Option<Made>,
     plans: HashMap<PlanKey, Arc<PlanFacts>>,
 }
 
@@ -1190,6 +1241,11 @@ impl<'a> World<'a> {
         self.known.lives.get(&r).and_then(Option::as_ref)
     }
 
+    /// What the machine the line runs makes, once it was asked.
+    pub fn made(&self) -> Option<&Made> {
+        self.known.made.as_ref()
+    }
+
     /// What running machine `m` needs, once known.
     pub fn needs(&self, m: usize) -> Option<&Needs> {
         self.known.needs.get(&m)
@@ -1302,6 +1358,12 @@ impl<'a> World<'a> {
                 self.known.needs.insert(m, needs);
                 Ok(())
             }
+            Want::Results(m, given) => {
+                let made = self.find_results(m, &given).await?;
+                self.known.made = Some(made.clone());
+                self.known.results.insert((m, given), made);
+                Ok(())
+            }
             Want::FromSource => {
                 let from = self
                     .from_type
@@ -1317,6 +1379,61 @@ impl<'a> World<'a> {
                 Ok(())
             }
         }
+    }
+
+    /// What machine `m` makes of the values its inputs are given, against the
+    /// name `-o` gives: known from its plans, before anything runs.
+    async fn find_results(&mut self, m: usize, given: &[(usize, GivenValue)]) -> CliResult<Made> {
+        let mut values = Vec::with_capacity(given.len());
+        for (input, value) in given {
+            let media = match value {
+                GivenValue::File(p) => {
+                    if !self.known.media.contains_key(p) {
+                        let media = inputs::detect(&self.tables.files[*p].path, &self.inspection).await?;
+                        self.known.media.insert(*p, media);
+                    }
+                    self.known.media.get(p).cloned()
+                }
+                GivenValue::Untyped | GivenValue::Live => None,
+            };
+            values.push(GivenTo { input: *input, media, live: *value == GivenValue::Live });
+        }
+        let resolved = self
+            .machine(m)
+            .and_then(MachineFacts::resolved)
+            .ok_or_else(|| CliError::failed("what a machine makes was asked of one that is not known").ours())?;
+        let mut results = Vec::new();
+        for strand in 0..resolved.resolution.strand_count() {
+            results.extend(
+                resolved
+                    .resolution
+                    .results(strand, &run_inputs(&resolved.inputs, strand, &values))
+                    .await
+                    .map_err(|e| CliError::failed("the machine could not be planned").context(e.to_string()).ours())?,
+            );
+        }
+        let one = match results.as_slice() {
+            // Nothing is written, whatever -o says.
+            [] => return Ok(Made { results: f::Results::Own, extension: None }),
+            [one] if !one.is_sequence => one,
+            _ => return Ok(Made { results: f::Results::Several, extension: None }),
+        };
+        let urn = one.media_urn.to_string();
+        let extension = capdag::orchestrator::extension_for_media(&urn);
+        let asked = self.extras.output.as_deref().and_then(named_file).and_then(|name| name_extension(&name).map(str::to_string));
+        let Some(asked) = asked else {
+            return Err(CliError::failed("what a machine makes was asked for an -o that names no file").ours());
+        };
+        // A type of several extensions (jpg, jpeg) has each its definition lists.
+        let listed = match self.registry.get_media_def(&urn).await {
+            Ok(definition) => definition.extensions,
+            Err(e) => {
+                ctx::nothing_by_that_name(e)?;
+                Vec::new()
+            }
+        };
+        let own = listed.iter().chain([&extension]).any(|known| known.eq_ignore_ascii_case(&asked));
+        Ok(Made { results: if own { f::Results::Own } else { f::Results::Other }, extension: Some(extension) })
     }
 
     /// The caps a cartridge on this machine provides a run: the bundled
@@ -1541,6 +1658,7 @@ impl<'a> World<'a> {
             media: self.known.media.clone(),
             lives: self.known.lives.clone(),
             needs: self.known.needs.clone(),
+            results: self.known.results.clone(),
             plan,
             from_media: self.from_media(),
             round: round.clone(),
@@ -1646,6 +1764,10 @@ impl<'a> World<'a> {
             c.needs(index(&m)).map(Needs::providers).unwrap_or(f::Choices::One)
         });
         let c = s.clone();
+        let results = lungo::LeanClosure::from_fn(move |m: lungo::Nat, given: lungo::List<(lungo::Nat, f::Value)>| {
+            c.results(index(&m), &given.0)
+        });
+        let c = s.clone();
         let planned = lungo::LeanClosure::from_fn(move |k: lungo::Nat| nat(c.planned(index(&k))));
         let c = s.clone();
         let planned_input =
@@ -1672,6 +1794,7 @@ impl<'a> World<'a> {
             types_known: self.types_known,
             from_source,
             output: self.output.clone(),
+            results,
             resolves,
             targets,
             machines,
@@ -1720,6 +1843,7 @@ struct Snapshot {
     media: HashMap<usize, MediaUrn>,
     lives: HashMap<usize, Option<MediaUrn>>,
     needs: HashMap<usize, Needs>,
+    results: HashMap<(usize, Vec<(usize, GivenValue)>), Made>,
     plan: Option<Arc<PlanFacts>>,
     from_media: Option<MediaUrn>,
     round: Arc<Mutex<Round>>,
@@ -1764,6 +1888,32 @@ impl Snapshot {
             None => {
                 self.want(Want::Needs(m));
                 None
+            }
+        }
+    }
+
+    /// What machine `m` makes of the values its inputs are given.
+    fn results(&self, m: usize, given: &[(lungo::Nat, f::Value)]) -> f::Results {
+        if self.resolved(m).is_none() {
+            return f::Results::Own;
+        }
+        let given: Vec<(usize, GivenValue)> = given
+            .iter()
+            .map(|(j, value)| {
+                let value = match value {
+                    f::Value::File { p } => GivenValue::File(index(p)),
+                    f::Value::Text | f::Value::Stdin => GivenValue::Untyped,
+                    f::Value::Live { .. } => GivenValue::Live,
+                };
+                (index(j), value)
+            })
+            .collect();
+        let key = (m, given);
+        match self.results.get(&key) {
+            Some(made) => made.results.clone(),
+            None => {
+                self.want(Want::Results(key.0, key.1));
+                f::Results::Own
             }
         }
     }
@@ -1878,9 +2028,36 @@ impl Snapshot {
 // Finding what the world answers
 // =============================================================================
 
+/// The file name a path given to `-o` ends in, when it reads as a file's: it
+/// has an extension, and no separator follows it. `sound.m4a` and
+/// `out/sound.m4a` do; `out`, `v1.2/`, `..` and `.cache` do not.
+pub fn named_file(path: &Path) -> Option<String> {
+    let last = path.to_str()?.rsplit(std::path::is_separator).next()?;
+    name_extension(last).map(|_| last.to_string())
+}
+
+/// The extension of a file name, when it has one.
+fn name_extension(name: &str) -> Option<&str> {
+    Path::new(name).extension()?.to_str().filter(|extension| !extension.is_empty())
+}
+
+/// The directory `-o` gives and, where it is the name of the file the one
+/// result is written as, that name. The directory is as given: none for a
+/// name alone.
+pub fn output_place(output: Option<&Path>, points: &f::OutputDir) -> (Option<PathBuf>, Option<String>) {
+    match (output, points) {
+        (Some(path), f::OutputDir::Named) => {
+            let file = named_file(path).expect("-o points at a name only when it has one");
+            let dir = path.parent().filter(|parent| !parent.as_os_str().is_empty()).map(Path::to_path_buf);
+            (dir, Some(file))
+        }
+        (output, _) => (output.map(Path::to_path_buf), None),
+    }
+}
+
 /// Where `-o` points: a directory a file can be written in, or a path where
-/// one can be made (nothing is made until results are written); a file; or
-/// neither.
+/// one can be made (nothing is made until results are written); a file; the
+/// name of a file to write, where nothing is; or none of them.
 pub fn output_dir(dir: &Path) -> f::OutputDir {
     if dir.exists() {
         if !dir.is_dir() {
@@ -1894,7 +2071,13 @@ pub fn output_dir(dir: &Path) -> f::OutputDir {
     while let Some(parent) = at {
         let parent = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
         if parent.exists() {
-            return if parent.is_dir() && writable(parent) { f::OutputDir::Ok } else { f::OutputDir::Unwritable };
+            return if !parent.is_dir() || !writable(parent) {
+                f::OutputDir::Unwritable
+            } else if named_file(dir).is_some() {
+                f::OutputDir::Named
+            } else {
+                f::OutputDir::Ok
+            };
         }
         at = parent.parent();
     }
@@ -2150,7 +2333,8 @@ fn allowed_values(validations: &[p::ShapeValidation]) -> Option<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{from_no_source, from_type, media_type, FromType};
+    use super::{f, from_no_source, from_type, media_type, output_dir, output_place, FromType};
+    use std::path::{Path, PathBuf};
     use capdag::{FabricRegistry, MediaUrn, StoredMediaDef};
 
     fn file_type(registry: &FabricRegistry, urn: &str, extensions: &[&str]) {
@@ -2174,6 +2358,38 @@ mod tests {
 
     fn urn(text: &str) -> MediaUrn {
         MediaUrn::from_string(text).unwrap()
+    }
+
+    // TEST24863: where -o points. A name with an extension, where nothing is, is
+    // a file to write, in its folder; a slash at its end, a folder that is
+    // there, or a name with no extension is a folder.
+    #[test]
+    fn test24863_a_name_with_an_extension_is_a_file_to_write() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("kept.d")).unwrap();
+        std::fs::write(dir.path().join("there.json"), b"{}").unwrap();
+        let points = |name: &str| {
+            let path = PathBuf::from(format!("{}/{name}", dir.path().display()));
+            let points = output_dir(&path);
+            let place = output_place(Some(&path), &points);
+            (points, place, path)
+        };
+        for (name, folder, file) in [("sound.m4a", "", "sound.m4a"), ("new/deep/sound.m4a", "new/deep", "sound.m4a")] {
+            let (is, place, _) = points(name);
+            assert_eq!(is, f::OutputDir::Named, "{name}");
+            assert_eq!(place, (Some(dir.path().join(folder)), Some(file.to_string())), "{name}");
+        }
+        for name in ["out", "v1.2/", "sound.m4a/", "kept.d", "kept.d/", ".cache"] {
+            let (is, place, path) = points(name);
+            assert_eq!(is, f::OutputDir::Ok, "{name}");
+            assert_eq!(place, (Some(path), None), "{name}");
+        }
+        assert_eq!(points("there.json").0, f::OutputDir::IsFile);
+        assert_eq!(
+            output_place(Some(Path::new("sound.m4a")), &f::OutputDir::Named),
+            (None, Some("sound.m4a".to_string())),
+            "a name alone gives no folder, so its path is printed as given"
+        );
     }
 
     // TEST23438: `--from <extension>` is what a file known only by that

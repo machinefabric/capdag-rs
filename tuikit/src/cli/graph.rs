@@ -60,8 +60,8 @@ pub struct ViewArgs {
     /// Inputs to run the machine on from the view, as `capdag run` takes them
     #[arg(value_name = "INPUTS")]
     pub inputs: Vec<String>,
-    /// Where a run from the view writes its results
-    #[arg(short, long, value_name = "DIR")]
+    /// Where a run from the view writes its results, as `capdag run` takes it
+    #[arg(short, long, value_name = "PATH")]
     pub output: Option<PathBuf>,
 }
 
@@ -73,8 +73,8 @@ pub struct EditArgs {
     /// Inputs to run the machine on from the editor, as `capdag run` takes them
     #[arg(value_name = "INPUTS")]
     pub inputs: Vec<String>,
-    /// Where a run from the editor writes its results
-    #[arg(short, long, value_name = "DIR")]
+    /// Where a run from the editor writes its results, as `capdag run` takes it
+    #[arg(short, long, value_name = "PATH")]
     pub output: Option<PathBuf>,
 }
 

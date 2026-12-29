@@ -1,0 +1,7 @@
+$ capdag run upper.machine in.txt -o in.txt --dev-bin <cartridge>
+exit: 2
+--- stdout ---
+--- stderr ---
+error: in.txt: -o names a file that is already there: give a name nothing has, or a folder
+  the run reads that file, and a result never replaces what it is made of
+hint: give -o another name, or a folder

@@ -664,7 +664,7 @@
     "CapdagCli.Rows",
     "CapdagCli.Search"
   ],
-  "declarations": 2495,
+  "declarations": 2551,
   "exports": [
     {
       "lean_name": "CapdagCli.Choices.ofCandidates",
@@ -713,14 +713,14 @@
       "module": "CapdagCli.Line",
       "rust_path": "refusal::says",
       "lean_type": "CapdagCli.Refusal → String",
-      "source": "CapdagCli/Line.lean:596:1"
+      "source": "CapdagCli/Line.lean:616:1"
     },
     {
       "lean_name": "CapdagCli.RunLine.written",
       "module": "CapdagCli.Line",
       "rust_path": "run_line::written",
       "lean_type": "CapdagCli.World → CapdagCli.RunLine → CapdagCli.RunLine",
-      "source": "CapdagCli/Line.lean:1090:1"
+      "source": "CapdagCli/Line.lean:1134:1"
     },
     {
       "lean_name": "CapdagCli.Terminal.canAsk",
@@ -734,7 +734,7 @@
       "module": "CapdagCli.Line",
       "rust_path": "verdict::exit",
       "lean_type": "CapdagCli.Verdict → Option Nat",
-      "source": "CapdagCli/Line.lean:1020:1"
+      "source": "CapdagCli/Line.lean:1070:1"
     },
     {
       "lean_name": "CapdagCli.arrange",
@@ -776,7 +776,7 @@
       "module": "CapdagCli.Line",
       "rust_path": "first_stop",
       "lean_type": "Bool → List CapdagCli.Entry → Option CapdagCli.Verdict",
-      "source": "CapdagCli/Line.lean:904:1"
+      "source": "CapdagCli/Line.lean:954:1"
     },
     {
       "lean_name": "CapdagCli.focus",
@@ -797,14 +797,14 @@
       "module": "CapdagCli.Line",
       "rust_path": "freeze",
       "lean_type": "CapdagCli.World → CapdagCli.RunLine → CapdagCli.RunLine",
-      "source": "CapdagCli/Line.lean:1082:1"
+      "source": "CapdagCli/Line.lean:1126:1"
     },
     {
       "lean_name": "CapdagCli.give",
       "module": "CapdagCli.Line",
       "rust_path": "give",
       "lean_type": "CapdagCli.World → CapdagCli.RunLine → CapdagCli.Stage → CapdagCli.Answer → CapdagCli.RunLine",
-      "source": "CapdagCli/Line.lean:1112:1"
+      "source": "CapdagCli/Line.lean:1156:1"
     },
     {
       "lean_name": "CapdagCli.globalFlags",
@@ -839,14 +839,14 @@
       "module": "CapdagCli.Line",
       "rust_path": "path_candidates",
       "lean_type": "CapdagCli.World → CapdagCli.Written → CapdagCli.RunLine → Nat → List Nat",
-      "source": "CapdagCli/Line.lean:804:1"
+      "source": "CapdagCli/Line.lean:794:1"
     },
     {
       "lean_name": "CapdagCli.printsRerun",
       "module": "CapdagCli.Line",
       "rust_path": "prints_rerun",
       "lean_type": "CapdagCli.World → CapdagCli.RunLine → CapdagCli.RunLine → Bool",
-      "source": "CapdagCli/Line.lean:1153:1"
+      "source": "CapdagCli/Line.lean:1197:1"
     },
     {
       "lean_name": "CapdagCli.ranked",
@@ -874,28 +874,28 @@
       "module": "CapdagCli.Line",
       "rust_path": "refusal",
       "lean_type": "CapdagCli.RunLine → Option CapdagCli.Refusal",
-      "source": "CapdagCli/Line.lean:695:1"
+      "source": "CapdagCli/Line.lean:717:1"
     },
     {
       "lean_name": "CapdagCli.refusals",
       "module": "CapdagCli.Line",
       "rust_path": "refusals",
       "lean_type": "CapdagCli.RunLine → List CapdagCli.Refusal",
-      "source": "CapdagCli/Line.lean:679:1"
+      "source": "CapdagCli/Line.lean:701:1"
     },
     {
       "lean_name": "CapdagCli.rerun",
       "module": "CapdagCli.Line",
       "rust_path": "rerun",
       "lean_type": "CapdagCli.World → CapdagCli.RunLine → CapdagCli.RunLine",
-      "source": "CapdagCli/Line.lean:1142:1"
+      "source": "CapdagCli/Line.lean:1186:1"
     },
     {
       "lean_name": "CapdagCli.resolve",
       "module": "CapdagCli.Line",
       "rust_path": "resolve",
       "lean_type": "CapdagCli.World → Bool → CapdagCli.RunLine → CapdagCli.Verdict",
-      "source": "CapdagCli/Line.lean:993:1"
+      "source": "CapdagCli/Line.lean:1043:1"
     },
     {
       "lean_name": "CapdagCli.runView",
@@ -944,7 +944,7 @@
       "module": "CapdagCli.Line",
       "rust_path": "stdin_candidates",
       "lean_type": "CapdagCli.World → CapdagCli.Written → CapdagCli.RunLine → List Nat",
-      "source": "CapdagCli/Line.lean:814:1"
+      "source": "CapdagCli/Line.lean:804:1"
     },
     {
       "lean_name": "CapdagCli.strongest",
