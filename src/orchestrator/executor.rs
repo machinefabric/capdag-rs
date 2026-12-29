@@ -2136,7 +2136,8 @@ impl CartridgeManager {
         name_dir: &Path,
         folder: &crate::bifaci::charter::RegistryFolder,
     ) -> Vec<crate::cartridge_versions::RemovedVersion> {
-        use crate::cartridge_versions::{remove_version, replaced_versions};
+        use crate::cartridge_versions::{finish_removals, remove_version, replaced_versions};
+        finish_removals(&self.cartridge_dir);
         let there = match version_dirs_in(name_dir) {
             Ok(there) => there,
             Err(error) => {

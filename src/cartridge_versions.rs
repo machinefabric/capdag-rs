@@ -121,20 +121,49 @@ pub fn in_use(version_dir: &Path) -> bool {
     held || started_from(version_dir)
 }
 
-/// Remove `version_dir` whole, unless some host uses it; `None` when it stays.
-/// It is renamed out of its place first, under `root` where no host looks, so
-/// no host ever sees part of a version.
+/// How a version's folder begins its name while it is being removed.
+const REMOVING: &str = ".replaced-";
+
+/// Remove `version_dir`, unless some host uses it; `None` when it stays.
+///
+/// It is renamed out of its place first, to a folder under `root` where no host
+/// looks, and deleted there: no host ever sees part of a version. When the rename
+/// fails — on Windows it does while a file of the version is open — it is an
+/// error, and the version is whole where it was. When the deletion fails part
+/// way, or this process ends in the middle of it, what is left stays in that
+/// folder, and the next removal deletes it ([`finish_removals`]); `bytes` is then
+/// what was freed so far.
 pub fn remove_version(root: &Path, version_dir: &Path) -> std::io::Result<Option<RemovedVersion>> {
+    finish_removals(root);
     if in_use(version_dir) {
         return Ok(None);
     }
     let version = version_of(version_dir);
     let cartridge = version_dir.parent().map(version_of).unwrap_or_default();
     let bytes = size_of(version_dir)?;
-    let aside = root.join(format!(".replaced-{cartridge}-{version}-{}", std::process::id()));
+    let aside = root.join(format!("{REMOVING}{cartridge}-{version}-{}", std::process::id()));
     std::fs::rename(version_dir, &aside)?;
-    std::fs::remove_dir_all(&aside)?;
-    Ok(Some(RemovedVersion { version, bytes }))
+    let left = match std::fs::remove_dir_all(&aside) {
+        Ok(()) => 0,
+        Err(error) => {
+            tracing::warn!(left = %aside.display(), %error, "a replaced version was not deleted whole; the next removal goes on with it");
+            size_of(&aside).unwrap_or(bytes)
+        }
+    };
+    Ok(Some(RemovedVersion { version, bytes: bytes.saturating_sub(left) }))
+}
+
+/// Delete what earlier removals left under `root`. What still cannot be deleted
+/// stays for the next one.
+pub fn finish_removals(root: &Path) {
+    let Ok(entries) = std::fs::read_dir(root) else { return };
+    for entry in entries.filter_map(Result::ok) {
+        if entry.file_name().to_string_lossy().starts_with(REMOVING) {
+            if let Err(error) = std::fs::remove_dir_all(entry.path()) {
+                tracing::warn!(left = %entry.path().display(), %error, "a replaced version is still not deleted whole");
+            }
+        }
+    }
 }
 
 fn size_of(dir: &Path) -> std::io::Result<u64> {

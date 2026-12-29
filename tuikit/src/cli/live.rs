@@ -870,7 +870,7 @@ fn download_said(download: &CartridgeDownload, style: &Style) -> Option<String> 
         DownloadState::Installed => Some(match updates(download) {
             None => format!("Installed and verified {cartridge}"),
             Some(former) if download.removed.is_empty() => {
-                format!("Updated and verified {cartridge}; {former} is still in use by another capdag, and stays")
+                format!("Updated and verified {cartridge}; {former} is in use or could not be removed, and stays until the next update")
             }
             Some(_) => format!(
                 "Updated and verified {cartridge}; removed {}, for an earlier capdag: {} freed",
@@ -1187,7 +1187,7 @@ mod tests {
             updating(DownloadState::Installed, former(false), gone),
             "Updated and verified ggufcartridge; removed 1.440.0, for an earlier capdag: 950 MB freed"
         );
-        assert!(updating(DownloadState::Installed, former(false), Vec::new()).ends_with("1.440.0 is still in use by another capdag, and stays"));
+        assert!(updating(DownloadState::Installed, former(false), Vec::new()).ends_with("1.440.0 is in use or could not be removed, and stays until the next update"));
         assert!(updating(DownloadState::Dropped, former(false), Vec::new()).ends_with("1.440.0 is as it was"));
         assert!(updating(DownloadState::Started, former(true), Vec::new()).ends_with("1.440.0 is a newer capdag's, and stays"));
         assert_eq!(updating(DownloadState::Installed, former(true), Vec::new()), "Installed and verified ggufcartridge");

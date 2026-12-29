@@ -826,35 +826,116 @@ async fn test20290_a_build_in_use_stays_for_a_later_update() {
     assert_eq!(versions_there(&published, dir.path()), ["1.2.0"], "a later update takes both");
 }
 
+/// Set for the program TEST20291 starts from a version's folder, which waits to
+/// be ended.
+const WAITS: &str = "CAPDAG_TEST_WAITS_TO_BE_ENDED";
+
 // TEST20291: a version some program was started from is in use, with no lock
-// held on it: the capdags released before took none.
-#[cfg(unix)]
+// held on it, on every system: the capdags released before took none. It is not
+// removed, and stays whole; once the program has ended, it is removed. The
+// program is this test's own, copied there.
 #[test]
 fn test20291_a_version_whose_program_runs_is_in_use() {
     use crate::cartridge_versions::{in_use, remove_version};
+    if std::env::var_os(WAITS).is_some() {
+        std::thread::sleep(std::time::Duration::from_secs(120));
+        return;
+    }
     let root = tempfile::tempdir().unwrap();
     let version = root.path().join("cart").join("1.0.0");
     std::fs::create_dir_all(&version).unwrap();
     std::fs::write(version.join("cartridge.json"), "{}").unwrap();
-    let program = version.join("cart");
-    let sleep = ["/bin/sleep", "/usr/bin/sleep"].iter().find(|path| Path::new(path).exists()).expect("this system has sleep");
-    std::fs::copy(sleep, &program).unwrap();
-    assert!(!in_use(&version));
-    // A system whose sleep is one program of many answers to its name only.
-    let mut running = {
-        use std::os::unix::process::CommandExt;
-        std::process::Command::new(&program).arg0("sleep").arg("60").spawn().expect("it starts")
-    };
+    let program = version.join(platform_binary_name("cart"));
+    std::fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+    assert!(!in_use(&version), "nothing runs from it yet");
+
+    let mut running = std::process::Command::new(&program)
+        .args(["--exact", "orchestrator::executor::offline_cartridges_tests::test20291_a_version_whose_program_runs_is_in_use"])
+        .env(WAITS, "1")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("this test's program starts from there");
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let ended = running.try_wait().unwrap();
     let used = in_use(&version);
     let kept = remove_version(root.path(), &version);
     running.kill().unwrap();
     running.wait().unwrap();
+    assert_eq!(ended, None, "the program waited to be ended");
     assert!(used, "a program runs from it");
     assert_eq!(kept.unwrap(), None);
-    assert!(program.is_file());
-    let removed = remove_version(root.path(), &version).unwrap().expect("nobody uses it now");
+    assert!(program.is_file() && version.join("cartridge.json").is_file(), "it stays whole");
+
+    // Windows lets go of an ended program's file a moment after it has ended.
+    let since = std::time::Instant::now();
+    let removed = loop {
+        match remove_version(root.path(), &version).unwrap() {
+            Some(removed) => break removed,
+            None => assert!(since.elapsed() < std::time::Duration::from_secs(20), "nobody uses it now"),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
     assert_eq!(removed.version, "1.0.0");
     assert!(!version.exists());
+}
+
+// TEST20294: a removal that is cut short leaves nothing where a host looks, and
+// the next one deletes what it left. Where the folder cannot be moved out of its
+// place, the version stays there whole.
+#[test]
+fn test20294_a_removal_cut_short_is_finished_by_the_next() {
+    use crate::cartridge_versions::{finish_removals, remove_version};
+    let root = tempfile::tempdir().unwrap();
+    let version = |name: &str| {
+        let dir = root.path().join("cart").join(name);
+        std::fs::create_dir_all(dir.join("lib")).unwrap();
+        std::fs::write(dir.join("cartridge.json"), "{}").unwrap();
+        std::fs::write(dir.join("lib").join("library"), "a library").unwrap();
+        dir
+    };
+    let there = || {
+        let mut names: Vec<String> =
+            std::fs::read_dir(root.path()).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        names
+    };
+    // What a process that ended in the middle of a removal left.
+    let left = root.path().join(".replaced-cart-0.9.0-1").join("lib");
+    std::fs::create_dir_all(&left).unwrap();
+    std::fs::write(left.join("library"), "part of a version").unwrap();
+    let first = version("1.0.0");
+    assert_eq!(remove_version(root.path(), &first).unwrap().unwrap().bytes, 2 + 9);
+    assert_eq!(there(), ["cart"], "the earlier removal is finished with this one");
+
+    // A folder whose files its owner may not delete stops the deletion part way.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let locked = version("1.1.0");
+        std::fs::set_permissions(locked.join("lib"), std::fs::Permissions::from_mode(0o500)).unwrap();
+        let removed = remove_version(root.path(), &locked).unwrap().expect("it is out of every host's sight");
+        assert!(!locked.exists());
+        // An administrator may delete them all the same.
+        if let Some(left) = there().into_iter().find(|name| name.starts_with(".replaced-")) {
+            assert!(removed.bytes <= 2, "only what was freed is counted: {removed:?}");
+            std::fs::set_permissions(root.path().join(left).join("lib"), std::fs::Permissions::from_mode(0o700)).unwrap();
+            finish_removals(root.path());
+        }
+        assert_eq!(there(), ["cart"]);
+    }
+
+    // Windows moves no folder while a file in it is open.
+    #[cfg(windows)]
+    {
+        let open = version("1.1.0");
+        let held = std::fs::File::open(open.join("lib").join("library")).unwrap();
+        assert!(remove_version(root.path(), &open).is_err(), "a file of it is open");
+        assert!(open.join("cartridge.json").is_file() && open.join("lib").join("library").is_file(), "it stays whole");
+        drop(held);
+        assert!(remove_version(root.path(), &open).unwrap().is_some());
+        assert_eq!(there(), ["cart"]);
+    }
 }
 
 // TEST20292: offline, a cartridge installed for an earlier capdag is refused
