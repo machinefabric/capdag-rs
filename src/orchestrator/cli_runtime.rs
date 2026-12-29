@@ -626,13 +626,14 @@ impl CliHost {
     }
 
     /// Host `cartridges` on the shared switch, building the switch on first use. A
-    /// cartridge already hosted (dedup by binary path) is not hosted again.
+    /// cartridge already hosted (dedup by binary path) is not hosted again, and one
+    /// given twice is hosted once ([`keep_new`]).
     async fn host(
         &mut self,
         rt: &CliRuntime,
         mut cartridges: Vec<HostableCartridge>,
     ) -> Result<(), ExecutionError> {
-        cartridges.retain(|cartridge| !self.registered_paths.contains(&cartridge.entry_point));
+        keep_new(&mut cartridges, &self.registered_paths);
 
         // Build the bootstrap context on first use. `ExecutionContext::new` creates the
         // switch and starts its background frame pump, so RelayNotify capability updates
@@ -680,6 +681,15 @@ impl CliHost {
         }
         Ok(())
     }
+}
+
+/// Keep of `cartridges` those not `hosted` yet, each once, at its first place.
+/// A run gives a dev cartridge twice when its first segment takes a registry
+/// cartridge too: in its serving order, and beside what the registry resolves. A
+/// host given one cartridge twice cannot tell the two apart, and offers neither.
+fn keep_new(cartridges: &mut Vec<HostableCartridge>, hosted: &HashSet<PathBuf>) {
+    let mut seen: HashSet<PathBuf> = HashSet::new();
+    cartridges.retain(|cartridge| !hosted.contains(&cartridge.entry_point) && seen.insert(cartridge.entry_point.clone()));
 }
 
 /// A run's dev cartridges and bundled ones in the order they are attached: the
@@ -1176,6 +1186,24 @@ mod serving_tests {
             cap_groups: vec![build_cap_group("stamp", caps, vec![])],
             bundle_sha256: None,
         }
+    }
+
+    // TEST20310: a cartridge is hosted once, at its first place, however often a
+    // run gives it: a dev cartridge comes in the run's serving order and again
+    // beside a registry cartridge the same segment takes, and a host given one
+    // twice offers nothing of it. One that is hosted already is not given again.
+    #[test]
+    fn test20310_a_cartridge_given_twice_is_hosted_once() {
+        let mut given = vec![
+            copy("dev", "0.2.0", &[STAMP]),
+            copy("bundle", "0.1.0", &[PRESS]),
+            copy("dev", "0.2.0", &[STAMP]),
+            copy("registry", "1.0.0", &[PRESS]),
+        ];
+        let hosted: HashSet<PathBuf> = [PathBuf::from("bundle/stamper")].into();
+        keep_new(&mut given, &hosted);
+        let kept: Vec<&PathBuf> = given.iter().map(|cartridge| &cartridge.entry_point).collect();
+        assert_eq!(kept, [&PathBuf::from("dev/stamper"), &PathBuf::from("registry/stamper")]);
     }
 
     // TEST8983: a cap both a bundled cartridge and a dev install of it provide
