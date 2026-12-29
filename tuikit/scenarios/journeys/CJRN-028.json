@@ -1,5 +1,5 @@
 {
-  "title": "Stop a model's download with one Ctrl-C: it ends at once, and says that the next try begins again, and how",
+  "title": "Stop a model's download with one Ctrl-C: it ends at once, and says that the next try goes on from what came, and how",
   "world": "ordinary",
   "args": [
     "model",
@@ -10,7 +10,7 @@
     "inline": {
       "keys": [
         {
-          "wait": "Ctrl-C stops it; the next try begins again"
+          "wait": "Ctrl-C stops it; the next try goes on from what came"
         },
         {
           "press": "Ctrl-C"
@@ -19,7 +19,7 @@
       "expect": {
         "exit": 130,
         "shown": [
-          "stopped before hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf was downloaded; the next try begins again: capdag model pull"
+          "stopped before hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf was downloaded; the next try goes on from what came: capdag model pull"
         ],
         "absent": [
           "Stopping: nothing new starts",

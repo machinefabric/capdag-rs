@@ -962,7 +962,7 @@ fn model_said(download: &ModelDownload, style: &Style) -> String {
             format!("Downloading {}", parts.join(style.glyph(" · ", ", ")))
         }
         ModelDownloadState::Downloaded => format!("Downloaded {model}"),
-        ModelDownloadState::Dropped => format!("{model} was not downloaded; the next try begins again"),
+        ModelDownloadState::Dropped => format!("{model} was not downloaded; the next try goes on from what came"),
     }
 }
 
@@ -1244,7 +1244,7 @@ fn keys_line(phase: RunPhase, run: &RunWatch, viewing: Viewing, style: Style, si
     if run.downloads.is_some() {
         return match phase {
             RunPhase::Ended => "",
-            RunPhase::Running => "Ctrl-C stops it; the next try begins again",
+            RunPhase::Running => "Ctrl-C stops it; the next try goes on from what came",
             RunPhase::Stopping | RunPhase::Aborting => "stopping",
         }
         .to_string();
@@ -1392,7 +1392,7 @@ mod tests {
                 "Downloaded hf:acme/chat-GGUF?include=q4.gguf",
             ]
         );
-        assert!(model_said(&at(Dropped, 0.5, ""), &style).ends_with("was not downloaded; the next try begins again"));
+        assert!(model_said(&at(Dropped, 0.5, ""), &style).ends_with("was not downloaded; the next try goes on from what came"));
         assert_eq!(model_record(&at(Coming, 0.5, "x"))["state"], "coming");
         // Its cartridge first says that it downloads it, by the same name.
         let begun = at(Coming, 0.0, "Downloading: hf:acme/chat-GGUF?include=q4.gguf");

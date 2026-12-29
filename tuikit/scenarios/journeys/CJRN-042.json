@@ -23,7 +23,7 @@
           "Downloading hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf · 2.5 GB",
           "error: 'hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf' was not downloaded",
           "  HTTP error: error decoding response body",
-          "hint: check the model spec and the connection, and run it again: the download begins again"
+          "hint: check the model spec and the connection, and run it again: the download goes on from what came"
         ]
       }
     }

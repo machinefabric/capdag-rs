@@ -1103,7 +1103,7 @@ pub async fn cap_value(
         Exit::Run(RunOutcome::Stopped | RunOutcome::Aborted) => {
             Err(CliError::ended(Ended::Stopped, match downloads {
                 Some(spec) => format!(
-                    "stopped before {spec} was downloaded; the next try begins again: {}",
+                    "stopped before {spec} was downloaded; the next try goes on from what came: {}",
                     super::offer(ctx, &["model", "pull", spec])
                 ),
                 None => format!("stopped before {alias} completed"),
