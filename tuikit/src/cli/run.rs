@@ -534,24 +534,19 @@ async fn answer(ctx: &Ctx, world: &mut World<'_>, positionals: &[f::Positional],
             let (m, _) = running_machine(world, positionals, &line_now).await?;
             let resolved = world.machine(m).and_then(MachineFacts::resolved).expect("asked of a machine that resolves");
             let option = resolved.options[index(j)].clone();
-            let flag = format!("--arg {}=", resolved.flag_name(index(j)));
+            let flag = resolved.flag_name(index(j));
             let value = match &option.allowed {
                 Some(values) => {
                     let choices: Vec<Choice> = values
                         .iter()
                         .map(|value| Choice { label: value.clone(), detail: String::new(), urn: None, value: value.clone() })
                         .collect();
-                    let at = pick(
-                        ctx,
-                        &Question { heading: option.asks(), ..Question::choose(format!("{} of {}", option.name, option.cap), flag.clone()) },
-                        &choices,
-                    )
-                    .await?;
+                    let at = pick(ctx, &Question::option(&option, &flag), &choices).await?;
                     values[at].clone()
                 }
                 None => match ask::value(
                     ctx,
-                    &ask::ValueQuestion::option(&option, &resolved.flag_name(index(j)))?,
+                    &ask::ValueQuestion::option(&option, &flag)?,
                 )
                 .await?
                 {

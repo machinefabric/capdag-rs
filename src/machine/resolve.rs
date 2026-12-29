@@ -75,7 +75,7 @@ use crate::planner::{ArgSourceRef, StepToken, Strand, StrandStepType};
 use crate::urn::cap_urn::{CapEffect, CapUrn};
 use crate::urn::media_urn::MediaUrn;
 
-use super::error::{MachineAbstractionError, UndecidedMember};
+use super::error::{ConstantRefusal, MachineAbstractionError, UndecidedMember, WhyRefused};
 use super::graph::{
     BindingSource, EdgeAssignmentBinding, EdgeOutput, MachineEdge, MachineStrand, NodeId,
 };
@@ -893,12 +893,12 @@ fn check_constant(
     value: &serde_json::Value,
     strand_index: usize,
 ) -> Result<(), MachineAbstractionError> {
-    let refused = |reason: String| MachineAbstractionError::ConstantFailsValidation {
+    let refused = |refusals: Vec<ConstantRefusal>| MachineAbstractionError::ConstantFailsValidation {
         strand_index,
         cap_urn: cap_urn.to_string(),
         name: arg.name.clone(),
         constant: value.to_string(),
-        reason,
+        refusals,
     };
     // Without the definitions there is nothing to hold the constant to, and a
     // constant nobody checked is not bound. The constant is refused only when
@@ -908,10 +908,7 @@ fn check_constant(
     // of some one of them.
     let definitions = registry.get_cached_shape_defs(&arg.media_urn).map_err(|e| {
         MachineAbstractionError::from_lookup(&arg.media_urn, e, || {
-            refused(format!(
-                "the media definition of '{}' is not available, so the constant cannot be validated",
-                arg.media_urn
-            ))
+            refused(vec![ConstantRefusal { media_urn: arg.media_urn.clone(), why: WhyRefused::Undefined }])
         })
     })?;
     let refusal_of = |definition: &crate::StoredMediaDef| -> Option<String> {
@@ -937,16 +934,17 @@ fn check_constant(
         }
         None
     };
-    let refusals: Vec<String> = definitions
+    let refusals: Vec<ConstantRefusal> = definitions
         .iter()
         .filter_map(|definition| {
-            refusal_of(definition).map(|refusal| format!("media def '{}': {refusal}", definition.urn))
+            refusal_of(definition)
+                .map(|why| ConstantRefusal { media_urn: definition.urn.to_string(), why: WhyRefused::Breaks(why) })
         })
         .collect();
     if refusals.len() < definitions.len() {
         return Ok(());
     }
-    Err(refused(refusals.join("; ")))
+    Err(refused(refusals))
 }
 
 // =============================================================================

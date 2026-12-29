@@ -181,6 +181,13 @@ fn not_a_machine(registry: &FabricRegistry, path: Option<&Path>, notation: &str,
         });
         return Unresolved::UndefinedAlias { alias: alias.clone(), error: placed(&said), misplaced };
     }
+    if let MachineParseError::Syntax(MachineSyntaxError::AliasNotACap { alias, .. }) = error {
+        let mut refused = in_lines(&said);
+        if let Some((at, _)) = mistake::step_named(notation, alias) {
+            refused = refused.context(mistake::place(notation, at));
+        }
+        return Unresolved::Other(unnamed.said_in(refused.hint(format!("find the step you mean: capdag caps {alias}"))));
+    }
     if let MachineParseError::Resolution(MachineAbstractionError::DefinitionUnavailable { error, .. }) = error {
         let why = super::ctx::registry_failure(error.clone());
         return Unresolved::Other(in_lines(&said).hint(why.hint().unwrap_or(NOTATION_HINT)));
@@ -294,7 +301,7 @@ pub fn show(ctx: &Ctx, registry: &Arc<FabricRegistry>, entry: &MachineEntry, res
             })).collect::<Vec<_>>(),
             "options": resolved.options.iter().zip(&option_names).zip(&option_media).map(|((o, flag), media)| serde_json::json!({
                 "arg": flag, "step": o.step, "name": o.name, "media": media,
-                "urn": o.media_urn, "values": o.allowed,
+                "urn": o.media_urn, "values": o.allowed, "description": o.description,
             })).collect::<Vec<_>>(),
         }));
         return Ok(());
@@ -319,12 +326,11 @@ pub fn show(ctx: &Ctx, registry: &Arc<FabricRegistry>, entry: &MachineEntry, res
     outln!("  outputs: {}", listed(&resolved.outputs, &output_media));
     if !resolved.options.is_empty() {
         outln!("  left to the run:");
-        for ((option, flag), media) in resolved.options.iter().zip(&option_names).zip(&option_media) {
-            let values = match &option.allowed {
-                Some(values) => format!("  one of {}", values.join(", ")),
-                None => String::new(),
-            };
-            outln!("    --arg {flag}=<{media}>{values}");
+        for (option, flag) in resolved.options.iter().zip(&option_names) {
+            let values = option.allowed.as_ref().map(|values| format!("one of {}", values.join(", ")));
+            let about: Vec<String> = option.purpose().into_iter().chain(values).collect();
+            let about = if about.is_empty() { String::new() } else { format!("  {}", about.join(": ")) };
+            outln!("    --arg {flag}={}{about}", super::ask::stands_for(option)?);
         }
     }
     outln!();

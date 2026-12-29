@@ -53,6 +53,15 @@ pub struct Question {
 }
 
 impl Question {
+    /// The choice of a step option's value among the few it takes, asked by
+    /// what the option is for.
+    pub fn option(option: &OpenOption, flag: &str) -> Self {
+        Question {
+            heading: option.asks(),
+            ..Question::choose(format!("`{}` of {}", option.name, option.cap), format!("--arg {flag}="))
+        }
+    }
+
     /// A choice of one of the options, all of them listed: "Choose a model".
     pub fn choose(what: String, flag: String) -> Self {
         Question { heading: format!("Choose {what}"), what, flag, first: None }
@@ -178,6 +187,12 @@ pub fn named(ctx: &Ctx, question: &Question, choices: &[Choice]) -> CliError {
 
 /// The same, where something else than the flag is what to do next.
 pub fn named_with(ctx: &Ctx, question: &Question, choices: &[Choice], next: &str) -> CliError {
+    choice_records(ctx, question, choices);
+    unasked(question, choices).hint(next)
+}
+
+/// Under `--json`, each choice as a `choice` record.
+fn choice_records(ctx: &Ctx, question: &Question, choices: &[Choice]) {
     if ctx.term.json {
         for (index, choice) in choices.iter().enumerate() {
             emit_record(&serde_json::json!({
@@ -192,13 +207,30 @@ pub fn named_with(ctx: &Ctx, question: &Question, choices: &[Choice], next: &str
             }));
         }
     }
-    unasked(question, choices).hint(next)
 }
 
-/// The choices nobody could be asked to make, as many as are shown.
+/// Where nobody can be asked for a step option that takes one of a few
+/// values: the command fails saying what the option is for, with the values.
+pub fn named_option(ctx: &Ctx, option: &OpenOption, flag: &str, choices: &[Choice]) -> CliError {
+    let question = Question::option(option, flag);
+    choice_records(ctx, &question, choices);
+    option_unasked(option, &question, choices)
+}
+
+/// That refusal: what the option is for, and the values it takes.
+fn option_unasked(option: &OpenOption, question: &Question, choices: &[Choice]) -> CliError {
+    listed(option.asks(), question, choices).hint(format!("give one with {}<value>", question.flag))
+}
+
+/// The choices nobody could be asked to make.
 fn unasked(question: &Question, choices: &[Choice]) -> Unhinted {
+    listed(format!("{} options for {}, and nobody to ask", choices.len(), question.what), question, choices)
+}
+
+/// `problem`, and under it the choices, as many as are shown.
+fn listed(problem: String, question: &Question, choices: &[Choice]) -> Unhinted {
     const SHOWN: usize = 12;
-    let mut error = CliError::usage(format!("{} options for {}, and nobody to ask", choices.len(), question.what));
+    let mut error = CliError::usage(problem);
     for choice in choices.iter().take(SHOWN) {
         let detail = if choice.detail.is_empty() { String::new() } else { format!("  {}", choice.detail) };
         error = error.context(format!("{}{}{detail}", question.flag, super::shell_word(&choice.value)));
@@ -255,8 +287,7 @@ impl ValueQuestion {
     /// A value for a step option a machine leaves to the run: which
     /// capability needs it, and what the capability says it is for.
     pub fn option(option: &OpenOption, flag: &str) -> CliResult<Self> {
-        let media = MediaUrn::from_string(&option.media_urn)
-            .map_err(|e| CliError::failed(format!("the type of the option {} could not be read", option.name)).context(e.to_string()).ours())?;
+        let media = option_media(option)?;
         let asks = option.asks();
         let read = "@<file> to read it from a file";
         Ok(ValueQuestion {
@@ -265,24 +296,40 @@ impl ValueQuestion {
             what: format!("the option {} of {}", option.name, option.cap),
             flag: format!("--arg {flag}="),
             forms: match kind_of_value(&media) {
-                Some(kind) => format!("{kind}, or {read}"),
+                Some((kind, _)) => format!("{kind}, or {read}"),
                 None => read.to_string(),
             },
         })
     }
 }
 
-/// What a person types for a value of the type `media`: `a number`, `text`.
-/// `None` for one that is not typed, and only a file holds.
-fn kind_of_value(media: &MediaUrn) -> Option<&'static str> {
+/// What stands for the value of a step option where `--arg` is shown giving
+/// it: `<text>`, `<number>`, and `<value>` for one of a few that are listed.
+pub fn stands_for(option: &OpenOption) -> CliResult<&'static str> {
+    if option.allowed.is_some() {
+        return Ok("<value>");
+    }
+    Ok(kind_of_value(&option_media(option)?).map_or("@<file>", |(_, stands)| stands))
+}
+
+/// The type of a step option.
+fn option_media(option: &OpenOption) -> CliResult<MediaUrn> {
+    MediaUrn::from_string(&option.media_urn)
+        .map_err(|e| CliError::failed(format!("the type of the option {} could not be read", option.name)).context(e.to_string()).ours())
+}
+
+/// What a person types for a value of the type `media`, in words and as it
+/// stands on a line: `a number`, `<number>`. `None` for one that is not typed,
+/// and only a file holds.
+fn kind_of_value(media: &MediaUrn) -> Option<(&'static str, &'static str)> {
     if media.is_bool() {
-        Some("true or false")
+        Some(("true or false", "<true|false>"))
     } else if media.is_numeric() {
-        Some("a number")
+        Some(("a number", "<number>"))
     } else if media.is_json() {
-        Some("JSON")
+        Some(("JSON", "<json>"))
     } else if media.exact_value("enc").is_some() {
-        Some("text")
+        Some(("text", "<text>"))
     } else {
         None
     }
@@ -641,6 +688,29 @@ mod tests {
         assert_eq!(asked("", "media:enc=utf8").heading, "summarize-en needs `for`");
         assert_eq!(asked("How many", "media:integer;numeric").forms, "a number, or @<file> to read it from a file");
         assert_eq!(asked("The picture", "media:image").forms, "@<file> to read it from a file");
+    }
+
+    // TEST20301: an option that takes one of a few values is asked for by what
+    // it is for, at a terminal and where nobody can be asked, with each value
+    // as --arg gives it.
+    #[test]
+    fn test20301_an_option_of_a_few_values_is_said_with_them() {
+        let option = OpenOption {
+            step: "figure".into(),
+            name: "summary".into(),
+            cap: "summarize-series".into(),
+            description: "Which summary to take".into(),
+            media_urn: "media:enc=utf8;summary-kind".into(),
+            allowed: Some(vec!["last".into(), "mean".into()]),
+            strand: 0,
+            token: "t".into(),
+        };
+        let asked = Question::option(&option, "summary");
+        assert_eq!(asked.heading, "summarize-series needs `summary`: which summary to take");
+        let refused = option_unasked(&option, &asked, &[choice("last", ""), choice("mean", "")]);
+        assert_eq!(refused.problem(), asked.heading);
+        assert_eq!(refused.context(), ["--arg summary=last", "--arg summary=mean"]);
+        assert_eq!(refused.hint(), Some("give one with --arg summary=<value>"));
     }
 
     fn question(first: Option<usize>) -> Question {

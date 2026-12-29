@@ -1557,9 +1557,13 @@ async fn fetch_named_caps(input: &str, registry: &FabricRegistry) -> Result<(), 
     let alias_names = extract_unresolved_cap_alias_names(input)?;
     for name in &alias_names {
         match registry
-            .resolve_alias_typed(name, Some(crate::AliasTargetKind::Cap))
+            .resolve_alias_typed(name, None)
             .await
         {
+            // The name of a type, where a step belongs.
+            Ok(target) if MediaUrn::from_string(&target).is_ok() => {
+                return Err(MachineSyntaxError::AliasNotACap { alias: name.clone(), target }.into());
+            }
             Ok(target_cap_urn) => {
                 registry.get_cap(&target_cap_urn).await.map_err(|e| {
                     unresolved(name, e, &|e| match e {
@@ -1573,8 +1577,8 @@ async fn fetch_named_caps(input: &str, registry: &FabricRegistry) -> Result<(), 
                 // UndefinedAlias. (A genuinely undefined local name.)
             }
             Err(FabricRegistryError::ValidationError(details)) => {
-                // Alias exists but points at a media URN (wrong kind for a
-                // cap position), or the name is malformed. Surface now.
+                // The alias names neither a cap nor a type, or the name is
+                // malformed. Surface now.
                 return Err(MachineSyntaxError::InvalidCapUrn {
                     alias: name.clone(),
                     details,

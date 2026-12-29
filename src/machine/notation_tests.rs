@@ -413,9 +413,13 @@ fn test12738_a_constant_is_bound_and_validated() {
     assert_eq!(m.strands()[0].nodes().len(), 2);
     assert_eq!(m.strands()[0].input_anchor_ids().len(), 1);
 
-    let refused = |wiring: &str| match resolution_error(wiring) {
-        MachineAbstractionError::ConstantFailsValidation { name, constant, reason, .. } => (name, constant, reason),
-        other => panic!("{wiring}: {other}"),
+    let refused = |wiring: &str| {
+        let error = resolution_error(wiring);
+        let said = error.to_string();
+        match error {
+            MachineAbstractionError::ConstantFailsValidation { name, constant, .. } => (name, constant, said),
+            other => panic!("{wiring}: {other}"),
+        }
     };
     // Outside the range the media definition gives.
     let (name, constant, reason) = refused("[(path, window=0) -> compare -> result]");
@@ -431,7 +435,7 @@ fn test12738_a_constant_is_bound_and_validated() {
     // nobody could check.
     let (name, _, reason) = refused(r#"[(path, benchmark=[1, 2]) -> compare -> result]"#);
     assert_eq!(name, "benchmark");
-    assert!(reason.contains("not available"), "{reason}");
+    assert!(reason.contains("the fabric has no definition of"), "{reason}");
 
     // The bounds themselves are allowed.
     machine("[(path, window=1) -> compare -> result]");
@@ -454,8 +458,8 @@ fn test12738_a_constant_is_bound_and_validated() {
     parse_machine(&format!(r#"{HEADERS}[(path, benchmark={{"points": [1, 2]}}) -> compare -> r]"#), &with_benchmark_schema)
         .unwrap_or_else(|e| panic!("a benchmark that says its points: {e}"));
     match parse_machine(&format!(r#"{HEADERS}[(path, benchmark={{"scale": 2}}) -> compare -> r]"#), &with_benchmark_schema) {
-        Err(MachineParseError::Resolution(MachineAbstractionError::ConstantFailsValidation { reason, .. })) => {
-            assert!(reason.contains("schema"), "{reason}")
+        Err(MachineParseError::Resolution(error @ MachineAbstractionError::ConstantFailsValidation { .. })) => {
+            assert!(error.to_string().contains("schema"), "{error}")
         }
         other => panic!("a benchmark that does not say its points must be refused, got {other:?}"),
     }
@@ -519,8 +523,9 @@ fn test7354_a_constant_of_a_set_of_values_is_held_to_a_shapes_definition() {
     parsed("ab").unwrap_or_else(|e| panic!("a size the small definition takes: {e}"));
     parsed("abcdefghijk").unwrap_or_else(|e| panic!("a size the large definition takes: {e}"));
     match parsed("abcdef") {
-        Err(MachineParseError::Resolution(MachineAbstractionError::ConstantFailsValidation { name, reason, .. })) => {
+        Err(MachineParseError::Resolution(MachineAbstractionError::ConstantFailsValidation { name, refusals, .. })) => {
             assert_eq!(name, "size");
+            let reason = format!("{refusals:?}");
             assert!(reason.contains(SMALL) && reason.contains(LARGE), "each definition is named: {reason}");
             assert!(reason.contains("maximum length 3") && reason.contains("minimum length 10"), "{reason}");
         }
@@ -1353,4 +1358,58 @@ fn test20273_a_machine_keeps_the_names_it_was_written_with() {
         Err(MachineAbstractionError::NodeNamesMismatch { .. }) => {}
         other => panic!("a value without a name must be refused: {other:?}"),
     }
+}
+
+// TEST20295: a value an option refuses is said with why, and without the URN
+// of any cap or type: by the rule it breaks where the option is of one type,
+// and by each type's name where it is of several.
+#[test]
+fn test20295_a_refused_value_is_said_by_the_rule_it_breaks() {
+    let name = |urn: &str| if urn.starts_with("cap:") { "compare".to_string() } else { format!("type-{}", urn.len()) };
+    assert_eq!(
+        resolution_error("[(path, window=0) -> compare -> r]").said(&name),
+        "the option window of the step compare cannot be 0: it breaks the rule: minimum value 1"
+    );
+    let unknown = resolution_error("[(path, benchmark=[1, 2]) -> compare -> r]").said(&name);
+    assert_eq!(
+        unknown,
+        format!("the option benchmark of the step compare cannot be [1,2]: the fabric has no definition of {}, so it cannot be checked", name(BENCHMARK))
+    );
+    let several = MachineAbstractionError::ConstantFailsValidation {
+        strand_index: 0,
+        cap_urn: "cap:compare".to_string(),
+        name: "size".to_string(),
+        constant: "5".to_string(),
+        refusals: ["media:a", "media:bcd"]
+            .map(|urn| super::error::ConstantRefusal { media_urn: urn.to_string(), why: super::error::WhyRefused::Breaks("it breaks a rule".to_string()) })
+            .to_vec(),
+    };
+    assert_eq!(
+        several.said(&name),
+        "the option size of the step compare cannot be 5: as type-7, it breaks a rule; as type-9, it breaks a rule"
+    );
+}
+
+// TEST20296: the name of a type written where a step belongs is refused as
+// that, whether the registry holds its alias already or has it to fetch, and
+// not as a cap: URN, which nobody wrote.
+#[tokio::test]
+async fn test20296_a_type_written_as_a_step_is_said_to_be_a_type() {
+    let registry = registry();
+    registry
+        .insert_cached_alias_for_test(crate::StoredAlias {
+            name: "note".to_string(),
+            target: NOTE.to_string(),
+            version: 1,
+        })
+        .expect("the registry cache holds the test alias");
+    let error = super::parse_machine_async("[a -> note -> b]", &registry).await.expect_err("a type is no step");
+    let MachineParseError::Syntax(MachineSyntaxError::AliasNotACap { alias, target }) = &error else {
+        panic!("a type written as a step must be refused as one, got {error:?}");
+    };
+    assert_eq!((alias.as_str(), target.as_str()), ("note", NOTE));
+    assert_eq!(
+        error.said(&|_| "note".to_string()),
+        "note is a type, not a capability, and stands where a step belongs: [input -> step -> output]"
+    );
 }

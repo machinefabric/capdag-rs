@@ -401,17 +401,25 @@ impl OpenOption {
     /// What the option is for, as a question: the capability that needs it,
     /// and what the capability says it is.
     pub fn asks(&self) -> String {
+        match self.purpose() {
+            Some(purpose) => format!("{} needs `{}`: {purpose}", self.cap, self.name),
+            None => format!("{} needs `{}`", self.cap, self.name),
+        }
+    }
+
+    /// What the capability says the option is, as it stands after its name;
+    /// `None` where it says nothing.
+    pub fn purpose(&self) -> Option<String> {
         let description = self.description.trim().trim_end_matches('.');
         if description.is_empty() {
-            return format!("{} needs `{}`", self.cap, self.name);
+            return None;
         }
         // A sentence in the definition, the end of one here: its first letter
         // is small, unless the word is an acronym's.
         let mut letters = description.chars();
         let first = letters.next().expect("it is not empty");
         let small = !letters.clone().next().is_some_and(char::is_uppercase);
-        let said = if small { format!("{}{}", first.to_lowercase(), letters.as_str()) } else { description.to_string() };
-        format!("{} needs `{}`: {said}", self.cap, self.name)
+        Some(if small { format!("{}{}", first.to_lowercase(), letters.as_str()) } else { description.to_string() })
     }
 
     /// How `--arg` names it: by its name alone when no other step has an

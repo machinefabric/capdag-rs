@@ -246,9 +246,14 @@ fn inputs_said(world: &World<'_>, m: usize, unnamed: &names::Unnamed) -> String 
 fn options_said(world: &World<'_>, m: usize, unnamed: &names::Unnamed) -> String {
     match world.machine(m).and_then(MachineFacts::resolved) {
         Some(resolved) if !resolved.options.is_empty() => (0..resolved.options.len())
-            .map(|j| format!("--arg {}=<{}>", resolved.flag_name(j), unnamed.name(names::media_urn(&world.registry, &resolved.options[j].media_urn), &resolved.options[j].media_urn)))
+            .map(|j| {
+                let option = &resolved.options[j];
+                let value = unnamed.name(ask::stands_for(option).map(str::to_string), "<value>");
+                let purpose = option.purpose().map(|purpose| format!(", {purpose}")).unwrap_or_default();
+                format!("--arg {}={value}{purpose}", resolved.flag_name(j))
+            })
             .collect::<Vec<_>>()
-            .join(", "),
+            .join("; "),
         _ => "it leaves none".to_string(),
     }
 }
@@ -781,17 +786,16 @@ async fn named(ctx: &Ctx, world: &mut World<'_>, state: &RunState, positionals: 
             Ok(m) => {
                 let resolved = world.machine(m).and_then(MachineFacts::resolved).expect("asked of a machine that resolves");
                 let option = &resolved.options[index(j)];
-                let question =
-                    Question::choose(format!("{} of {}", option.name, option.cap), format!("--arg {}=", resolved.flag_name(index(j))));
+                let flag = resolved.flag_name(index(j));
                 match &option.allowed {
                     Some(values) => {
                         let choices: Vec<Choice> = values
                             .iter()
                             .map(|value| Choice { label: value.clone(), detail: String::new(), urn: None, value: value.clone() })
                             .collect();
-                        ask::named(ctx, &question, &choices)
+                        ask::named_option(ctx, option, &flag, &choices)
                     }
-                    None => match ask::ValueQuestion::option(option, &resolved.flag_name(index(j))) {
+                    None => match ask::ValueQuestion::option(option, &flag) {
                         Ok(question) => ask::named_value(ctx, &question),
                         Err(error) => error,
                     },

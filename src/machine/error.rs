@@ -46,6 +46,35 @@ fn listed(what: &str, names: &[String]) -> String {
     }
 }
 
+/// Why one type an arg may be of does not take a constant.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConstantRefusal {
+    pub media_urn: String,
+    pub why: WhyRefused,
+}
+
+/// Why a type does not take a value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WhyRefused {
+    /// The registry holds no definition to check the value by.
+    Undefined,
+    /// What the definition asks for and the value does not have, in words.
+    Breaks(String),
+}
+
+/// Why a constant is refused, in words: by the rule alone where the arg is of
+/// one type, and by each type where it may be of several.
+fn why_refused(refusals: &[ConstantRefusal], name: Names<'_>) -> String {
+    let said = |refusal: &ConstantRefusal| match &refusal.why {
+        WhyRefused::Undefined => {
+            format!("the fabric has no definition of {}, so it cannot be checked", name(&refusal.media_urn))
+        }
+        WhyRefused::Breaks(why) if refusals.len() == 1 => why.clone(),
+        WhyRefused::Breaks(why) => format!("as {}, {why}", name(&refusal.media_urn)),
+    };
+    refusals.iter().map(said).collect::<Vec<_>>().join("; ")
+}
+
 /// Errors raised when building or resolving a `Machine`.
 ///
 /// These cover anchor-realization (computing each `MachineStrand`'s
@@ -173,7 +202,9 @@ pub enum MachineAbstractionError {
         cap_urn: String,
         name: String,
         constant: String,
-        reason: String,
+        /// Why, by each type the arg may be of: a constant is bound when any
+        /// of them takes it.
+        refusals: Vec<ConstantRefusal>,
     },
 
     /// An arg that takes a single value is named by two members. Only an arg
@@ -515,8 +546,8 @@ impl MachineAbstractionError {
                 name(accepts),
                 name(source_urn)
             ),
-            Self::ConstantFailsValidation { cap_urn, name: option, constant, reason, .. } => {
-                format!("the option {option} of the step {} cannot be {constant}: {reason}", name(cap_urn))
+            Self::ConstantFailsValidation { cap_urn, name: option, constant, refusals, .. } => {
+                format!("the option {option} of the step {} cannot be {constant}: {}", name(cap_urn), why_refused(refusals, name))
             }
             Self::ArgBoundTwice { cap_urn, name: option, count, .. } => {
                 format!("the option {option} of the step {} takes one value, and is given {count}", name(cap_urn))
@@ -650,7 +681,9 @@ impl MachineSyntaxError {
             Self::InvalidCapUrn { alias, details } => format!("the cap: URN given the name {alias} is not a capability's: {details}"),
             Self::UndefinedAlias { alias } => format!("there is no capability named {alias}"),
             Self::AliasNotACap { alias, target } => {
-                format!("{alias} is the name of a type ({}), not of a capability", name(target))
+                let named = name(target);
+                let type_named = if &named == alias { String::new() } else { format!(" ({named})") };
+                format!("{alias} is a type{type_named}, not a capability, and stands where a step belongs: [input -> step -> output]")
             }
             Self::DuplicateAlias { alias, first_position } => {
                 format!("the name {alias} is given twice, first in statement {}", first_position + 1)
