@@ -29,7 +29,7 @@ use crate::cartridge_versions::{held_version, HeldVersion};
 use crate::bifaci::relay_switch::{CartridgeAttachmentError, CartridgeAttachmentErrorKind};
 use crate::CapGroup;
 use std::path::{Path, PathBuf};
-use tracing::{error, warn};
+use tracing::{error, info, warn};
 
 /// The identity a host accepts cartridges for. A cartridge whose `cartridge.json`
 /// diverges from this on channel, registry URL, registry scheme, or fabric
@@ -637,15 +637,22 @@ async fn scan_channel_root(
 
         match admission(&cj, &identity.attach_terms()) {
             Err(refused) => {
-                error!(cartridge = %version_dir.display(), name = %cj.name, version = %cj.version, reason = %refused.message, "cartridge refused — surfacing as incompatible");
-                discovered.push(DiscoveredCartridge::Incompatible {
+                let found = DiscoveredCartridge::Incompatible {
                     version_dir: version_dir.clone(),
                     id: cj.name.clone(),
                     channel: cj.channel,
                     registry_url: cj.registry_url.clone(),
                     version: cj.version.clone(),
-                    error: refused.at(detected_at),
-                });
+                    error: refused.clone().at(detected_at),
+                };
+                // Nothing is wrong with one that only needs an update: whoever
+                // shows the roster says so.
+                if found.needs_update() {
+                    info!(cartridge = %version_dir.display(), name = %cj.name, version = %cj.version, reason = %refused.message, "cartridge needs an update for this host");
+                } else {
+                    error!(cartridge = %version_dir.display(), name = %cj.name, version = %cj.version, reason = %refused.message, "cartridge refused — surfacing as incompatible");
+                }
+                discovered.push(found);
                 continue;
             }
             // A bundled cartridge is neither started nor hashed here: its
@@ -1007,6 +1014,26 @@ mod tests {
             };
             assert!(error.message.ends_with(own), "{}", error.message);
         }
+    }
+
+    // TEST20309: a cartridge that only needs an update is no error, and is not
+    // logged as one: the command shows warnings and errors to the person, and says
+    // the update in its own words. One that is refused still is.
+    #[tokio::test]
+    async fn test20309_a_cartridge_that_needs_an_update_is_not_logged_as_an_error() {
+        async fn worst(slug: &str, json: String) -> Vec<(tracing::Level, String)> {
+            let root = tempdir().unwrap();
+            store_charter(root.path(), SLUG);
+            install_fixture(root.path(), slug, "nightly", "cart", "1.0.0", Some(&json), "cart");
+            let (_collecting, logged) = crate::bifaci::logged::collect();
+            discover_cartridges(root.path(), &nightly_dev_identity()).await.unwrap();
+            let logged = logged.lock().unwrap();
+            logged.iter().filter(|(level, _)| *level <= tracing::Level::WARN).cloned().collect()
+        }
+        assert_eq!(worst(SLUG, registry_cartridge_json(ANCHOR, "nightly", 2)).await, []);
+        let dev = registry_cartridge_json(ANCHOR, "nightly", 2).replace(&format!("\"{ANCHOR}\""), "null");
+        let refused = worst("dev", dev).await;
+        assert!(matches!(refused.as_slice(), [(tracing::Level::ERROR, _)]), "{refused:?}");
     }
 
     // TEST1908: a cartridge stamped for another fabric manifest is refused
