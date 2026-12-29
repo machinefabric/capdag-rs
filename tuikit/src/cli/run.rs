@@ -44,7 +44,7 @@ use capdag::orchestrator::cli_session::{
 };
 use capdag::orchestrator::machine_plan::{ResolvedNotation, RunInputs, StrandPlan};
 use capdag::orchestrator::observe::{RunKey, RunObserver};
-use capdag::orchestrator::run_control::{join_outcomes, RunAct, RunAsk, RunControl, RunOutcome, ABORT_GRACE};
+use capdag::orchestrator::run_control::{join_outcomes, RunAct, RunAsk, RunControl, RunOutcome, RunPhase, ABORT_GRACE};
 use capdag::orchestrator::PlanInput;
 use capdag::planner::ExecutionNodeType;
 use capdag::ExecutionError;
@@ -150,6 +150,8 @@ pub struct RunSettings {
 /// given, what each strand's input slots were given, and the machine's name
 /// for an output that reads no input.
 struct PlannedRun {
+    /// The model it downloads, by its spec, when that is all it does.
+    downloads: Option<String>,
     label: String,
     strands: Vec<PlannedStrand>,
     sources: Vec<String>,
@@ -917,7 +919,7 @@ async fn planned_run(world: &World<'_>, running: &RunState, selector: Option<&st
         _ => entry.shown(),
     };
     let single_scalar = strands.len() == 1;
-    Ok((PlannedRun { label, strands, sources, given, slots, machine_name }, single_scalar))
+    Ok((PlannedRun { downloads: None, label, strands, sources, given, slots, machine_name }, single_scalar))
 }
 
 /// A value given to an input of a machine, as the line gave it.
@@ -1041,6 +1043,7 @@ pub async fn cap_value(
     input: Option<Vec<u8>>,
     args: Vec<(String, Vec<u8>)>,
     progress: Option<ProgressChoice>,
+    downloads: Option<&str>,
 ) -> CliResult<Vec<u8>> {
     let registry = ctx.registry().await?;
     let cap = registry.get_cap(alias).await.map_err(|e| match e {
@@ -1084,7 +1087,8 @@ pub async fn cap_value(
         slots.push((slot, vec![0]));
     }
     let run = PlannedRun {
-        label: alias.to_string(),
+        downloads: downloads.map(str::to_string),
+        label: downloads.unwrap_or(alias).to_string(),
         strands: vec![PlannedStrand { strand, inputs: plan_inputs, is_sequence, cap_arguments }],
         sources: if slots.is_empty() { Vec::new() } else { vec![alias.to_string()] },
         given: if slots.is_empty() { Vec::new() } else { vec![format!("the value given to {alias}")] },
@@ -1097,7 +1101,13 @@ pub async fn cap_value(
     match execute(ctx, &registry, &settings, progress, runtime, vec![run], true, Results::Into(&mut value)).await? {
         Exit::Run(RunOutcome::Completed) => Ok(value),
         Exit::Run(RunOutcome::Stopped | RunOutcome::Aborted) => {
-            Err(CliError::ended(Ended::Stopped, format!("stopped before {alias} completed")))
+            Err(CliError::ended(Ended::Stopped, match downloads {
+                Some(spec) => format!(
+                    "stopped before {spec} was downloaded: what came of it is kept, and the same line goes on from there: {}",
+                    super::offer(ctx, &["model", "pull", spec])
+                ),
+                None => format!("stopped before {alias} completed"),
+            }))
         }
         other => {
             let mut error = CliError::failed(format!("{alias} did not complete")).ours();
@@ -1194,6 +1204,7 @@ async fn execute(
             // it: each is called what the line gave. One value may itself
             // hold several items, which it does not name.
             if let Some(watched) = watch.runs.get_mut(&key) {
+                watched.downloads = run.downloads.clone();
                 for (slot, positions) in run.slots.get(strand_index).into_iter().flatten().filter(|(_, at)| at.len() > 1) {
                     let names: Vec<String> = positions.iter().filter_map(|at| run.given.get(*at).cloned()).collect();
                     watched.name_items(slot, &names);
@@ -1425,6 +1436,10 @@ impl Interrupts {
     }
 }
 
+/// How long the cartridge that downloads a model has to end once a person
+/// stopped it. What came is on disk, so there is nothing to finish.
+const DOWNLOAD_GRACE: Duration = Duration::from_secs(1);
+
 /// What a person, or the grace running out, asks of the runs: the model
 /// decides, and this does what it decided.
 #[allow(clippy::too_many_arguments)]
@@ -1439,6 +1454,17 @@ fn act(
     killed: &mut bool,
     aborts: &[tokio::task::AbortHandle],
 ) {
+    // A model's download has nothing that started and could finish soon: the
+    // first Ctrl-C asks for the abort too, and the command says at its end
+    // what is kept.
+    if ask == RunAsk::Interrupt && control.phase() == RunPhase::Running && watch.runs.values().any(|run| run.downloads.is_some()) {
+        control.ask(RunAsk::Interrupt);
+        if control.ask(RunAsk::Interrupt) == RunAct::Cancel {
+            watch.close_live_inputs();
+            *grace_deadline = Some(tokio::time::Instant::now() + DOWNLOAD_GRACE);
+        }
+        return;
+    }
     match control.ask(ask) {
         RunAct::None | RunAct::Finish => {}
         RunAct::Stop => {
@@ -2059,6 +2085,7 @@ mod tests {
                 cap_arguments: HashMap::new(),
             };
             let run = PlannedRun {
+                downloads: None,
                 label: "feed".to_string(),
                 strands: (0..strands).map(planned).collect(),
                 sources: Vec::new(),

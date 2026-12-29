@@ -1,0 +1,48 @@
+{
+  "description": "A fresh home: nothing of the fabric is cached, which takes half a minute to fetch, and the cartridge a run needs has to be downloaded",
+  "fabric": "capdag.json",
+  "fabric_ms": 30000,
+  "cartridge_registry": "https://cartridges.capdag.com",
+  "store": [
+    {
+      "id": "imagecartridge",
+      "version": "1.9.0",
+      "caps": [
+        "png2jpeg"
+      ],
+      "install_ms": 10000,
+      "bytes": 24245608
+    }
+  ],
+  "files": {
+    "card.png": "PNG\r\n\u001a\n a card\n"
+  },
+  "runs": {
+    "png2jpeg": {
+      "signals": [
+        {
+          "step": {
+            "step": "png2jpeg",
+            "progress": 0.0
+          }
+        },
+        {
+          "wait": 300
+        },
+        {
+          "step": {
+            "step": "png2jpeg",
+            "progress": 1.0
+          }
+        }
+      ],
+      "end": {
+        "completed": {
+          "outputs": {
+            "jpeg": "the card, as a JPEG\n"
+          }
+        }
+      }
+    }
+  }
+}

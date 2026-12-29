@@ -1,15 +1,52 @@
 {
-  "title": "Download a model, with its progress",
+  "title": "Download a model: its name, its size and how much of it came",
   "world": "ordinary",
-  "args": ["model", "pull", "hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf"],
+  "args": [
+    "model",
+    "pull",
+    "hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+  ],
   "modes": {
-    "inline": { "expect": { "exit": 0, "shown": ["Downloaded hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf"] } },
+    "inline": {
+      "keys": [
+        {
+          "wait": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf: 1.2 GB of 2.5 GB"
+        }
+      ],
+      "expect": {
+        "exit": 0,
+        "shown": [
+          "Downloaded hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+        ],
+        "absent": [
+          "model-download"
+        ]
+      }
+    },
     "plain": {
       "expect": {
         "exit": 0,
-        "shown": ["[1/1] model-download    0%", "[1/1] model-download  done", "Downloaded hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf"]
+        "shown": [
+          "Downloading hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf · 2.5 GB",
+          "Downloaded hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+        ],
+        "absent": [
+          "model-download"
+        ]
       }
     },
-    "json": { "expect": { "exit": 0, "stdout": ["\"step\":\"model-download\"", "\"type\":\"model_downloaded\""] } }
+    "json": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "\"type\":\"download\"",
+          "\"model\":\"hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf\"",
+          "2.5 GB",
+          "Qwen3-4B-Instruct-2507-Q4_K_M.gguf: 1.9 GB of 2.5 GB, 48 MB/s",
+          "\"progress\":0.5",
+          "\"type\":\"model_downloaded\""
+        ]
+      }
+    }
   }
 }

@@ -1,0 +1,29 @@
+{
+  "title": "The first command in a fresh home says what it waits for",
+  "world": "fresh",
+  "args": [
+    "caps",
+    "pdf"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "disbind-pdf"
+        ],
+        "shown": [
+          "Fetching the list of capabilities"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "{\"type\":\"fetching\",\"what\":\"the list of capabilities\"}"
+        ]
+      }
+    }
+  }
+}

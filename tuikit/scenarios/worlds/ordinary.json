@@ -143,20 +143,21 @@
     },
     "model-download": {
       "signals": [
-        { "progress": { "value": 0.0, "message": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf: 0 of 2.5 GB" } },
+        { "progress": { "value": 0.0, "message": "Checking availability" } },
+        { "progress": { "value": 0.0, "message": "2.5 GB" } },
         { "step": { "step": "model-download", "progress": 0.0 } },
         { "wait": 700 },
         { "step": { "step": "model-download", "progress": 0.25 } },
-        { "progress": { "value": 0.25, "message": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf: 0.6 of 2.5 GB" } },
+        { "progress": { "value": 0.25, "message": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf: 624 MB of 2.5 GB, 48 MB/s" } },
         { "wait": 700 },
         { "step": { "step": "model-download", "progress": 0.5 } },
-        { "progress": { "value": 0.5, "message": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf: 1.2 of 2.5 GB" } },
+        { "progress": { "value": 0.5, "message": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf: 1.2 GB of 2.5 GB, 48 MB/s" } },
         { "wait": 700 },
         { "step": { "step": "model-download", "progress": 0.75 } },
-        { "progress": { "value": 0.75, "message": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf: 1.9 of 2.5 GB" } },
+        { "progress": { "value": 0.75, "message": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf: 1.9 GB of 2.5 GB, 48 MB/s" } },
         { "wait": 700 },
         { "step": { "step": "model-download", "progress": 1.0 } },
-        { "progress": { "value": 1.0, "message": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf: 2.5 of 2.5 GB" } },
+        { "progress": { "value": 1.0, "message": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf: 2.5 GB of 2.5 GB, 48 MB/s" } },
         { "log": { "step": "model-download", "level": "info", "message": "verified sha256 of Qwen3-4B-Instruct-2507-Q4_K_M.gguf" } }
       ],
       "end": {
@@ -170,7 +171,7 @@
         "signals": [
           { "wait": 700 },
           { "step": { "step": "model-download", "progress": 1.0 } },
-          { "progress": { "value": 1.0, "message": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf: 2.5 of 2.5 GB" } }
+          { "progress": { "value": 1.0, "message": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf: 2.5 GB of 2.5 GB, 48 MB/s" } }
         ],
         "end": {
           "completed": {

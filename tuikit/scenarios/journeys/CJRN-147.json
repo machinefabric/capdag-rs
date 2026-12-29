@@ -1,0 +1,48 @@
+{
+  "title": "A run that needs a cartridge says what it downloads, how large it is, and that it was installed and verified",
+  "world": "fresh",
+  "args": [
+    "run",
+    "[(picture) -> png2jpeg -> (copy)]",
+    "card.png",
+    "-o",
+    "out"
+  ],
+  "modes": {
+    "inline": {
+      "keys": [
+        {
+          "wait": "downloading imagecartridge"
+        }
+      ],
+      "expect": {
+        "exit": 0,
+        "shown": [
+          "Installed and verified imagecartridge"
+        ]
+      }
+    },
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "shown": [
+          "Downloading imagecartridge 1.9.0 · 24 MB",
+          "Installed and verified imagecartridge",
+          "[1/1] png2jpeg"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "\"type\":\"download\"",
+          "\"cartridge\":\"imagecartridge\"",
+          "\"state\":\"started\"",
+          "\"of\":24245608",
+          "\"state\":\"installed\""
+        ]
+      }
+    }
+  }
+}

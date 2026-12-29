@@ -1,9 +1,31 @@
 {
   "title": "A model download is cut off",
   "world": "failing",
-  "args": ["model", "pull", "hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf"],
+  "args": [
+    "model",
+    "pull",
+    "hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+  ],
   "modes": {
-    "inline": { "expect": { "exit": 1, "shown": ["was not downloaded", "error decoding response body"] } },
-    "plain": { "expect": { "exit": 1, "shown": ["✓ model-download  1 step", "error: 'hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf' was not downloaded", "  HTTP error: error decoding response body", "hint: check the model spec and the connection, and run it again: what was downloaded is kept"] } }
+    "inline": {
+      "expect": {
+        "exit": 1,
+        "shown": [
+          "was not downloaded",
+          "error decoding response body"
+        ]
+      }
+    },
+    "plain": {
+      "expect": {
+        "exit": 1,
+        "shown": [
+          "Downloading hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf · 2.5 GB",
+          "error: 'hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf' was not downloaded",
+          "  HTTP error: error decoding response body",
+          "hint: check the model spec and the connection, and run it again: what was downloaded is kept"
+        ]
+      }
+    }
   }
 }

@@ -49,11 +49,11 @@
     },
     "model-download": {
       "signals": [
-        { "progress": { "value": 0.0, "message": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf: 0 of 2.5 GB" } },
+        { "progress": { "value": 0.0, "message": "2.5 GB" } },
         { "step": { "step": "model-download", "progress": 0.0 } },
         { "wait": 600 },
         { "step": { "step": "model-download", "progress": 0.4 } },
-        { "progress": { "value": 0.4, "message": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf: 1.0 of 2.5 GB" } },
+        { "progress": { "value": 0.4, "message": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf: 1.0 GB of 2.5 GB, 48 MB/s" } },
         { "wait": 600 },
         { "log": { "step": "model-download", "level": "error", "message": "Download failed: HTTP error: error decoding response body" } }
       ],

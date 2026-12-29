@@ -246,6 +246,7 @@ impl Host for ScenarioHost {
     }
 
     async fn open_fabric(&self, _offline: bool, _afresh: bool) -> Result<Arc<FabricRegistry>, FabricRegistryError> {
+        tokio::time::sleep(Duration::from_secs_f64(self.world.fabric_ms as f64 / 1000.0 / self.speed)).await;
         match &self.world.unreachable {
             Some(reason) => Err(FabricRegistryError::Charter(format!(
                 "cannot reach {}/charter.json: {reason}",

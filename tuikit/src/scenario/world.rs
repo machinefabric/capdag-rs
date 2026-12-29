@@ -32,6 +32,10 @@ pub struct World {
     /// of it is cached.
     #[serde(default)]
     pub unreachable: Option<String>,
+    /// How long opening the fabric takes, in milliseconds (at speed 1): what
+    /// the first command in a fresh home waits for. Nothing when it is cached.
+    #[serde(default)]
+    pub fabric_ms: u64,
     /// The cartridge registry the command is bound to; none for a build bound
     /// to none.
     #[serde(default)]

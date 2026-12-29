@@ -156,6 +156,9 @@ pub struct RunWatch {
     pub key: RunKey,
     /// What the run is of: its input file, or the machine.
     pub label: String,
+    /// The model it downloads, by its spec, when that is all it does: what its
+    /// cartridge says of its progress is then what a person is shown.
+    pub downloads: Option<String>,
     /// The steps of its machine: every cap it runs, a map's body's among them.
     pub rows: Vec<Row>,
     pub maps: Vec<MapWatch>,
@@ -264,6 +267,7 @@ impl Watch {
             RunWatch {
                 key,
                 label,
+                downloads: None,
                 rows,
                 maps,
                 logs: Vec::new(),
@@ -289,7 +293,19 @@ impl Watch {
         })?;
         let now = Instant::now();
         match &event.signal {
-            RunSignal::Progress { .. } => Ok(Changed::NOTHING),
+            RunSignal::Progress { progress, message, .. } => {
+                let (Some(_), Some(row)) = (&run.downloads, run.rows.first_mut()) else { return Ok(Changed::NOTHING) };
+                if message.is_empty() || over(&row.state) {
+                    return Ok(Changed::NOTHING);
+                }
+                if row.state == StepState::Waiting {
+                    row.state = report(row, model::StepReport::Progress { complete: false })?;
+                }
+                row.progress = row.progress.max(progress.clamp(0.0, 1.0));
+                row.last = Some(message.clone());
+                row.changed = now;
+                Ok(Changed::row(0))
+            }
             RunSignal::StepProgress { token_id, progress, .. } => {
                 let complete = *progress >= 1.0;
                 // A map's own progress: how far it is, its steps' items say;
@@ -622,6 +638,11 @@ impl RunWatch {
 }
 
 /// Whether a step in this state is told no more of its progress.
+/// Whether a step in this state has ended.
+pub fn over(state: &StepState) -> bool {
+    !matches!(state, StepState::Waiting | StepState::Running)
+}
+
 fn ended_for_good(state: &StepState) -> bool {
     !matches!(state, StepState::Waiting | StepState::Running | StepState::Done)
 }

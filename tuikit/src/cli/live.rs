@@ -39,7 +39,7 @@ use super::inline::{Stream, Surface};
 use super::log::frame_line;
 use super::term::{emit_record, Style, Term};
 use super::ways::size_said;
-use super::watch::{Changed, MapWatch, NoteLine, Row, RowItems, RunWatch, StepState, Watch};
+use super::watch::{over, Changed, MapWatch, NoteLine, Row, RowItems, RunWatch, StepState, Watch};
 use capdag::formal::run::control as model;
 use capdag::orchestrator::executor::{CartridgeDownload, DownloadNews, DownloadState};
 use capdag::orchestrator::observe::RunKey;
@@ -168,6 +168,9 @@ impl Shower {
                     if let Some(record) = records.step(run, *index) {
                         emit_record(&record);
                     }
+                    if let Some(record) = records.model(run, *index) {
+                        emit_record(&record);
+                    }
                 }
                 if let Some(log) = changed.log.map(|index| &run.logs[index]) {
                     emit_record(&serde_json::json!({
@@ -270,6 +273,10 @@ impl Shower {
     /// it wrote and where. The `run_finished` record always names them.
     pub fn run_ended(&mut self, watch: &Watch, key: RunKey, outputs: &[String], names_outputs: bool) {
         let Some(run) = watch.runs.get(&key) else { return };
+        // The command that downloads a model says itself how that ended.
+        if run.downloads.is_some() && !matches!(self, Shower::Json(_)) {
+            return;
+        }
         match self {
             Shower::Silent => {}
             Shower::Json(_) => {
@@ -551,6 +558,8 @@ pub fn note_record(key: RunKey, note: &NoteLine) -> serde_json::Value {
 pub struct JsonRecords {
     /// The record last written of each row.
     written: HashMap<(RunKey, usize), serde_json::Value>,
+    /// What the record last written of a model's download said.
+    model: Option<String>,
 }
 
 impl JsonRecords {
@@ -565,6 +574,18 @@ impl JsonRecords {
         self.written.insert(key, record.clone());
         Some(record)
     }
+
+    /// The `download` record of a model, each time its cartridge says something
+    /// new of it: how far it is, and what was said, its size among it.
+    fn model(&mut self, run: &RunWatch, index: usize) -> Option<serde_json::Value> {
+        let (spec, row) = (run.downloads.as_ref()?, &run.rows[index]);
+        let said = row.last.as_ref()?;
+        if self.model.as_ref() == Some(said) {
+            return None;
+        }
+        self.model = Some(said.clone());
+        Some(serde_json::json!({ "type": "download", "model": spec, "progress": row.progress, "said": said }))
+    }
 }
 
 /// One line on stderr for a step each time what it shows changes: it
@@ -578,11 +599,6 @@ pub struct PlainLines {
     shown: HashMap<(RunKey, usize), (String, StepState, Instant)>,
     /// The rows whose end waits for that of an earlier one.
     held: HashSet<(RunKey, usize)>,
-}
-
-/// Whether a step in this state has ended.
-fn over(state: &StepState) -> bool {
-    !matches!(state, StepState::Waiting | StepState::Running)
 }
 
 impl PlainLines {
@@ -637,8 +653,9 @@ impl PlainLines {
 
     fn line(&mut self, run: &RunWatch, index: usize, now: Instant) -> Vec<String> {
         let r = &run.rows[index];
-        // A step that has not begun has nothing to say yet.
-        if r.state == StepState::Waiting {
+        // A step that has not begun has nothing to say yet, and how a model's
+        // download ended is the command's to say.
+        if r.state == StepState::Waiting || (run.downloads.is_some() && over(&r.state)) {
             return Vec::new();
         }
         let key = (run.key, index);
@@ -646,7 +663,9 @@ impl PlainLines {
         let say = match self.shown.get(&key) {
             None => true,
             Some((last, state, at)) => {
-                *last != line && (*state != r.state || now.duration_since(*at) >= Duration::from_secs(1))
+                // What a model takes is said at once, however soon it is known.
+                let taken = run.downloads.is_some() && r.progress == 0.0;
+                *last != line && (*state != r.state || taken || now.duration_since(*at) >= Duration::from_secs(1))
             }
         };
         if !say {
@@ -670,6 +689,12 @@ impl PlainLines {
 /// state once it is not running.
 pub fn plain_line(run: &RunWatch, index: usize, style: &Style) -> String {
     let r = &run.rows[index];
+    if let Some(spec) = &run.downloads {
+        // As a cartridge's download is said: its name, then its size.
+        let far = (r.progress > 0.0).then(|| format!("{:.0}%", r.progress * 100.0));
+        let said: Vec<String> = [Some(spec.clone()), far, r.last.clone()].into_iter().flatten().collect();
+        return format!("Downloading {}", said.join(style.glyph(" · ", ", ")));
+    }
     let shown = match (&r.items, &r.state, run.waits_on(r)) {
         (Some(items), StepState::Running, Some(waits)) => format!("{} {waits}", items_text(items, style)),
         (Some(items), StepState::Running, None) => items_text(items, style),
@@ -1034,6 +1059,10 @@ fn log_lines(run: &RunWatch, viewing: Viewing) -> Vec<String> {
 /// they do not all fit (`Rows.lean`), and the log's lines.
 fn run_lines(run: &RunWatch, viewing: Viewing, style: Style, size: Size) -> Vec<Line<'static>> {
     let width = size.width;
+    if let (Some(_), Some(row)) = (&run.downloads, run.rows.first()) {
+        let said = row.last.as_deref().unwrap_or("waiting for it to come");
+        return vec![Line::from(format!("{} {}  {said}", style.glyph("↓", "v"), bar(row.progress, 10, &style)))];
+    }
     let colour = style.is_colour();
     let paint = |color: Color| if colour { Paint::default().fg(color) } else { Paint::default() };
     let mut lines = Vec::new();
@@ -1089,6 +1118,14 @@ fn run_lines(run: &RunWatch, viewing: Viewing, style: Style, size: Size) -> Vec<
 /// again, is the run's model's; the view's keys are offered where
 /// [`Viewing::acts`].
 fn keys_line(phase: RunPhase, run: &RunWatch, viewing: Viewing, style: Style, size: Size) -> String {
+    if run.downloads.is_some() {
+        return match phase {
+            RunPhase::Ended => "",
+            RunPhase::Running => "Ctrl-C stops it: what came is kept",
+            RunPhase::Stopping | RunPhase::Aborting => "stopping",
+        }
+        .to_string();
+    }
     let mut said: Vec<String> = Vec::new();
     match phase {
         RunPhase::Ended => return String::new(),
@@ -1211,6 +1248,7 @@ mod tests {
     fn run_of(steps: usize) -> RunWatch {
         RunWatch {
             key: RunKey { run: 0, strand: 0 },
+            downloads: None,
             label: "report.pdf".into(),
             maps: Vec::new(),
             rows: (0..steps)

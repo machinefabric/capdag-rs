@@ -124,7 +124,7 @@ fn not_a_spec(ctx: &Ctx, spec: &str, verdict: &f::CliVerdict) -> CliError {
 /// lists them: HuggingFace's, the one kind of model repository.
 async fn downloaded(ctx: &Ctx) -> CliResult<Vec<serde_json::Value>> {
     let request = serde_json::json!({ "kind": "huggingface" });
-    let bytes = cap_value(ctx, "list-models", Some(request.to_string().into_bytes()), Vec::new(), None).await?;
+    let bytes = cap_value(ctx, "list-models", Some(request.to_string().into_bytes()), Vec::new(), None, None).await?;
     let response = json("list-models", &bytes)?;
     response["models"]
         .as_array()
@@ -193,7 +193,7 @@ async fn search(ctx: &Ctx, query: String, limit: u32, pick: bool) -> CliResult<E
     } else {
         serde_json::json!({ "query": query, "limit": limit })
     };
-    let bytes = cap_value(ctx, "search-models", Some(request.to_string().into_bytes()), Vec::new(), None).await?;
+    let bytes = cap_value(ctx, "search-models", Some(request.to_string().into_bytes()), Vec::new(), None, None).await?;
     let response = json("search-models", &bytes)?;
     let mut models = response["models"]
         .as_array()
@@ -286,7 +286,7 @@ async fn pull(ctx: &Ctx, spec: &str) -> CliResult<Exit> {
     // model spec.
     let pattern = (capdag::MEDIA_MEDIA_URN.to_string(), capdag::urn::media_urn::MEDIA_MODEL_SPEC.as_bytes().to_vec());
     let bytes =
-        cap_value(ctx, "model-download", Some(spec.as_bytes().to_vec()), vec![pattern], Some(ProgressChoice::Auto)).await?;
+        cap_value(ctx, "model-download", Some(spec.as_bytes().to_vec()), vec![pattern], Some(ProgressChoice::Auto), Some(spec)).await?;
     let response = json("model-download", &bytes)?;
     if response["success"].as_bool() != Some(true) {
         // download-model ends a download that failed with a record saying
@@ -352,7 +352,7 @@ async fn remove(ctx: &Ctx, spec: &str) -> CliResult<Exit> {
             }
         }
     }
-    let bytes = cap_value(ctx, "model-delete", Some(spec.as_bytes().to_vec()), Vec::new(), None).await?;
+    let bytes = cap_value(ctx, "model-delete", Some(spec.as_bytes().to_vec()), Vec::new(), None, None).await?;
     let response = json("model-delete", &bytes)?;
     if response["success"].as_bool() != Some(true) {
         return Err(CliError::failed(format!("'{spec}' was not removed"))
