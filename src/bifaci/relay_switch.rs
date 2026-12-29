@@ -5175,19 +5175,28 @@ impl RelaySwitch {
         // Sort by the install's identity tuple — see
         // `InstalledCartridgeRecord::identity_cmp` for the
         // rationale (cap URNs aren't totally ordered, so the
-        // manifest/runtime-stats fields are excluded from the key).
-        all_installed_cartridges.sort_by(InstalledCartridgeRecord::identity_cmp);
+        // manifest/runtime-stats fields are excluded from the key). Of
+        // one identity the attached record comes first: it is the one
+        // that serves, and what a lookup by id finds.
+        all_installed_cartridges.sort_by(|left, right| {
+            left.identity_cmp(right).then_with(|| {
+                left.attachment_error.is_some().cmp(&right.attachment_error.is_some())
+            })
+        });
         // Identity tuple is `(registry_url, channel, id, version, sha256)`.
         // Two installs of the same id+version from different registries
         // (or different channels) are distinct cartridges with their own
         // attached process and on-disk tree; collapsing them here would
-        // make the second one invisible to the engine.
+        // make the second one invisible to the engine. One host may
+        // refuse a copy of a cartridge another host serves: both records
+        // stay, or the refusal would be said nowhere.
         all_installed_cartridges.dedup_by(|left, right| {
             left.registry_url == right.registry_url
                 && left.channel == right.channel
                 && left.id == right.id
                 && left.version == right.version
                 && left.sha256 == right.sha256
+                && left.attachment_error.is_some() == right.attachment_error.is_some()
         });
         let prior_installed = self.aggregate_installed_cartridges.read().await.clone();
         *self.aggregate_installed_cartridges.write().await = all_installed_cartridges.clone();
@@ -8508,6 +8517,50 @@ mod tests {
             .await
             .expect("the next change rebuilds the graph");
         assert_eq!(paths.len(), 1);
+    }
+
+    // TEST7502: a cartridge one host serves and another host refuses, as a copy
+    // of it, stays in the inventory both ways: the attached record first, then the
+    // refused one with its reason.
+    #[tokio::test]
+    async fn test7502_a_refused_copy_of_a_served_cartridge_stays_in_the_inventory() {
+        let served = one_cartridge_notify_payload(&serde_json::json!([crate::standard::caps::CAP_IDENTITY]));
+        let mut refused = served.clone();
+        let copied = &mut refused["installed_cartridges"][0];
+        copied["cap_groups"] = serde_json::json!([]);
+        copied["attachment_error"] = serde_json::json!({
+            "kind": "duplicate", "message": "there are two of it", "detected_at_unix_seconds": 0
+        });
+
+        // The host that refuses it is there first.
+        let mut sockets = Vec::new();
+        for (payload, attached) in [(refused, false), (served, true)] {
+            let (engine_sock, slave_sock) = UnixStream::pair().unwrap();
+            sockets.push(engine_sock);
+            tokio::spawn(async move {
+                let (read_half, write_half) = slave_sock.into_split();
+                let mut reader = FrameReader::new(BufReader::new(read_half));
+                let mut writer = FrameWriter::new(BufWriter::new(write_half));
+                writer
+                    .write(&Frame::relay_notify(&serde_json::to_vec(&payload).unwrap(), &Limits::default()))
+                    .await
+                    .unwrap();
+                expect_policy(&mut reader).await;
+                if attached {
+                    answer_identity_probe(&mut reader, &mut writer, Echo::SplitBytes).await;
+                }
+                hold_until_hangup(&mut reader).await;
+            });
+        }
+        let switch = RelaySwitch::new(wrap_with_test_ids(sockets), test_fabric_registry(), test_policy())
+            .await
+            .unwrap();
+
+        let inventory = switch.installed_cartridges().await;
+        assert_eq!(inventory.len(), 2, "the refusal is not hidden behind the served one: {inventory:?}");
+        assert!(inventory[0].attachment_error.is_none());
+        assert_eq!(inventory[1].attachment_error.as_ref().expect("the refused copy").message, "there are two of it");
+        assert_eq!(inventory[0].identity_cmp(&inventory[1]), std::cmp::Ordering::Equal);
     }
 
     // TEST1897: the installed-cartridge INVENTORY is NOT health-filtered. A
