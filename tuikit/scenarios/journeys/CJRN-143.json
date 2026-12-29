@@ -1,0 +1,30 @@
+{
+  "title": "A search that stopped at its limit says so where none of the ways it found can run here",
+  "world": "ordinary",
+  "args": [
+    "run",
+    "people.csv",
+    "--to",
+    "yaml",
+    "--dry-run"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 1,
+        "shown": [
+          "more than 32 ways were found, and the first 32 cannot run on this machine:"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 1,
+        "stdout": [
+          "more than 32 ways were found, and the first 32 cannot run on this machine:",
+          "\"exit\":1"
+        ]
+      }
+    }
+  }
+}

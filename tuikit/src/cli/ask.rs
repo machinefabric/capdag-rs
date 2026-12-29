@@ -50,6 +50,9 @@ pub struct Question {
     /// How many of the options are listed at once, when the rest are listed
     /// only when asked for (`more ways…`) or typed for.
     pub first: Option<usize>,
+    /// What is said before the count of the options kept back when a search
+    /// that stopped at its limit gave them: "more than ". Empty when they are all.
+    pub counted: &'static str,
 }
 
 impl Question {
@@ -64,7 +67,7 @@ impl Question {
 
     /// A choice of one of the options, all of them listed: "Choose a model".
     pub fn choose(what: String, flag: String) -> Self {
-        Question { heading: format!("Choose {what}"), what, flag, first: None }
+        Question { heading: format!("Choose {what}"), what, flag, first: None, counted: "" }
     }
 }
 
@@ -339,7 +342,7 @@ fn kind_of_value(media: &MediaUrn) -> Option<(&'static str, &'static str)> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Row {
     Option(usize),
-    More(usize),
+    More { n: usize, counted: &'static str },
 }
 
 /// The rows a picker shows: every option that matches what was typed; with
@@ -349,7 +352,7 @@ fn rows_of(question: &Question, choices: &[Choice], filter: &str, all: bool) -> 
     let matching = choices.iter().enumerate().filter(|(_, c)| matches(filter, c)).map(|(i, _)| Row::Option(i));
     match question.first {
         Some(first) if first < choices.len() && filter.trim().is_empty() && !all => {
-            matching.take(first).chain([Row::More(choices.len() - first)]).collect()
+            matching.take(first).chain([Row::More { n: choices.len() - first, counted: question.counted }]).collect()
         }
         _ => matching.collect(),
     }
@@ -386,7 +389,7 @@ async fn picker(question: &Question, choices: &[Choice], show_urn: bool, style: 
                 Some(Row::Option(index)) => break Ok(Answered::Given(*index)),
                 // The rest are listed where the row was: the first of them is
                 // where the person is.
-                Some(Row::More(_)) => all = true,
+                Some(Row::More { .. }) => all = true,
                 None => continue,
             },
             (KeyCode::Esc, _) => break Ok(Answered::Declined),
@@ -428,7 +431,7 @@ fn down(selected: usize, rows: usize) -> usize {
 /// the one among them Enter takes: ↑ and ↓ where they move, Enter while a row
 /// is there to take, as the picker's keys do them.
 fn picker_keys(question: &Question, rows: &[Row], selected: usize, style: super::term::Style) -> String {
-    let some_kept_back = rows.iter().any(|row| matches!(row, Row::More(_)));
+    let some_kept_back = rows.iter().any(|row| matches!(row, Row::More { .. }));
     let mut keys = vec![if question.first.is_some() && some_kept_back { "type to filter, more ways included" } else { "type to filter" }];
     match (up(selected) != selected, down(selected, rows.len()) != selected) {
         (true, true) => keys.push(style.glyph("↑↓ move", "up/down move")),
@@ -438,7 +441,7 @@ fn picker_keys(question: &Question, rows: &[Row], selected: usize, style: super:
     }
     match rows.get(selected) {
         Some(Row::Option(_)) => keys.push("Enter choose"),
-        Some(Row::More(_)) => keys.push("Enter list them"),
+        Some(Row::More { .. }) => keys.push("Enter list them"),
         None => {}
     }
     keys.push("Esc cancel");
@@ -526,9 +529,9 @@ fn columns(choices: &[Choice], width: usize) -> Columns {
 /// under the other, each line in two parts, the name's and the rest.
 fn row_lines(row: Row, choices: &[Choice], columns: &Columns, show_urn: bool, style: super::term::Style) -> Vec<(String, String)> {
     let index = match row {
-        Row::More(n) => {
+        Row::More { n, counted } => {
             let more = style.glyph("more ways…", "more ways...");
-            return vec![(more.to_string(), format!("{}longer or less direct: {n} found", " ".repeat(GAP)))];
+            return vec![(more.to_string(), format!("{}longer or less direct: {counted}{n} found", " ".repeat(GAP)))];
         }
         Row::Option(index) => index,
     };
@@ -714,7 +717,7 @@ mod tests {
     }
 
     fn question(first: Option<usize>) -> Question {
-        Question { heading: "How should people.csv become yaml?".into(), what: "the way".into(), flag: String::new(), first }
+        Question { heading: "How should people.csv become yaml?".into(), what: "the way".into(), flag: String::new(), first, counted: "" }
     }
 
     /// The picker as it is drawn, a line a row, without colour.
@@ -758,11 +761,14 @@ mod tests {
     fn test20239_the_rest_are_listed_when_asked_for_or_typed_for() {
         let choices = [choice("Extract Text", "1 step"), choice("Extract Text, then Summarize", "2 steps")];
         let question = question(Some(1));
-        assert_eq!(rows_of(&question, &choices, "", false), [Row::Option(0), Row::More(1)]);
+        assert_eq!(rows_of(&question, &choices, "", false), [Row::Option(0), Row::More { n: 1, counted: "" }]);
         assert_eq!(rows_of(&question, &choices, "", true), [Row::Option(0), Row::Option(1)]);
         assert_eq!(rows_of(&question, &choices, "summar", false), [Row::Option(1)]);
         let lines = drawn(&question, &choices, &rows_of(&question, &choices, "", false), 1, 100, 10);
         assert!(lines.iter().any(|line| line.contains("more ways") && line.contains("1 found")), "{lines:#?}");
+        let cut = Question { counted: "more than ", ..question };
+        let lines = drawn(&cut, &choices, &rows_of(&cut, &choices, "", false), 1, 100, 10);
+        assert!(lines.iter().any(|line| line.contains("more than 1 found")), "a search that stopped at its limit is said: {lines:#?}");
         assert!(lines.last().is_some_and(|keys| keys.contains("Enter list them")), "{lines:#?}");
     }
 

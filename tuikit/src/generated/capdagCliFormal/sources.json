@@ -3555,11 +3555,11 @@
     "lean_name": "CapdagCli.Way.besideWhole",
     "file": "CapdagCli/Ways.lean",
     "start": [
-      85,
+      96,
       1
     ],
     "end": [
-      87,
+      98,
       79
     ]
   },
@@ -3567,11 +3567,11 @@
     "lean_name": "CapdagCli.Way.detourOf",
     "file": "CapdagCli/Ways.lean",
     "start": [
-      73,
+      84,
       1
     ],
     "end": [
-      78,
+      89,
       72
     ]
   },
@@ -3579,11 +3579,11 @@
     "lean_name": "CapdagCli.Way.work",
     "file": "CapdagCli/Ways.lean",
     "start": [
-      80,
+      91,
       1
     ],
     "end": [
-      83,
+      94,
       97
     ]
   },
@@ -3831,23 +3831,23 @@
     "lean_name": "CapdagCli.arrange",
     "file": "CapdagCli/Ways.lean",
     "start": [
-      128,
+      151,
       1
     ],
     "end": [
-      135,
-      66
+      159,
+      33
     ]
   },
   {
     "lean_name": "CapdagCli.besideWhole",
     "file": "CapdagCli/Ways.lean",
     "start": [
-      116,
+      129,
       1
     ],
     "end": [
-      118,
+      131,
       83
     ]
   },
@@ -3951,11 +3951,11 @@
     "lean_name": "CapdagCli.direct",
     "file": "CapdagCli/Ways.lean",
     "start": [
-      120,
+      133,
       1
     ],
     "end": [
-      126,
+      140,
       50
     ]
   },
@@ -4023,11 +4023,11 @@
     "lean_name": "CapdagCli.firstOfKinds",
     "file": "CapdagCli/Ways.lean",
     "start": [
-      98,
+      109,
       1
     ],
     "end": [
-      103,
+      114,
       54
     ]
   },
@@ -4035,11 +4035,11 @@
     "lean_name": "CapdagCli.firstOfNames",
     "file": "CapdagCli/Ways.lean",
     "start": [
-      152,
+      178,
       1
     ],
     "end": [
-      157,
+      183,
       54
     ]
   },
@@ -4083,11 +4083,11 @@
     "lean_name": "CapdagCli.formRows",
     "file": "CapdagCli/Ways.lean",
     "start": [
-      159,
+      185,
       1
     ],
     "end": [
-      160,
+      186,
       70
     ]
   },
@@ -4755,11 +4755,11 @@
     "lean_name": "CapdagCli.instDecidableEqWay",
     "file": "CapdagCli/Ways.lean",
     "start": [
-      65,
+      76,
       18
     ],
     "end": [
-      65,
+      76,
       29
     ]
   },
@@ -4767,11 +4767,11 @@
     "lean_name": "CapdagCli.instDecidableEqWay.decEq",
     "file": "CapdagCli/Ways.lean",
     "start": [
-      65,
+      76,
       18
     ],
     "end": [
-      65,
+      76,
       29
     ]
   },
@@ -4779,11 +4779,11 @@
     "lean_name": "CapdagCli.instDecidableEqWays",
     "file": "CapdagCli/Ways.lean",
     "start": [
-      110,
+      123,
       18
     ],
     "end": [
-      110,
+      123,
       29
     ]
   },
@@ -4791,11 +4791,11 @@
     "lean_name": "CapdagCli.instDecidableEqWays.decEq",
     "file": "CapdagCli/Ways.lean",
     "start": [
-      110,
+      123,
       18
     ],
     "end": [
-      110,
+      123,
       29
     ]
   },
@@ -5595,11 +5595,11 @@
     "lean_name": "CapdagCli.instReprWay",
     "file": "CapdagCli/Ways.lean",
     "start": [
-      65,
+      76,
       12
     ],
     "end": [
-      65,
+      76,
       16
     ]
   },
@@ -5607,11 +5607,11 @@
     "lean_name": "CapdagCli.instReprWay.repr",
     "file": "CapdagCli/Ways.lean",
     "start": [
-      65,
+      76,
       12
     ],
     "end": [
-      65,
+      76,
       16
     ]
   },
@@ -5619,11 +5619,11 @@
     "lean_name": "CapdagCli.instReprWays",
     "file": "CapdagCli/Ways.lean",
     "start": [
-      110,
+      123,
       12
     ],
     "end": [
-      110,
+      123,
       16
     ]
   },
@@ -5631,11 +5631,11 @@
     "lean_name": "CapdagCli.instReprWays.repr",
     "file": "CapdagCli/Ways.lean",
     "start": [
-      110,
+      123,
       12
     ],
     "end": [
-      110,
+      123,
       16
     ]
   },
@@ -5727,11 +5727,11 @@
     "lean_name": "CapdagCli.leastWork",
     "file": "CapdagCli/Ways.lean",
     "start": [
-      112,
+      125,
       1
     ],
     "end": [
-      114,
+      127,
       70
     ]
   },
@@ -5823,11 +5823,11 @@
     "lean_name": "CapdagCli.numbered",
     "file": "CapdagCli/Ways.lean",
     "start": [
-      89,
+      100,
       1
     ],
     "end": [
-      92,
+      103,
       45
     ]
   },
@@ -5856,6 +5856,18 @@
     ]
   },
   {
+    "lean_name": "CapdagCli.onlyMaking",
+    "file": "CapdagCli/Ways.lean",
+    "start": [
+      146,
+      1
+    ],
+    "end": [
+      149,
+      14
+    ]
+  },
+  {
     "lean_name": "CapdagCli.openOptions",
     "file": "CapdagCli/Line.lean",
     "start": [
@@ -5877,6 +5889,18 @@
     "end": [
       842,
       12
+    ]
+  },
+  {
+    "lean_name": "CapdagCli.passingLast",
+    "file": "CapdagCli/Ways.lean",
+    "start": [
+      142,
+      1
+    ],
+    "end": [
+      144,
+      70
     ]
   },
   {
@@ -5943,11 +5967,11 @@
     "lean_name": "CapdagCli.prefer",
     "file": "CapdagCli/Ways.lean",
     "start": [
-      94,
+      105,
       1
     ],
     "end": [
-      96,
+      107,
       39
     ]
   },
@@ -6111,12 +6135,12 @@
     "lean_name": "CapdagCli.sharedEnd",
     "file": "CapdagCli/Ways.lean",
     "start": [
-      137,
+      161,
       1
     ],
     "end": [
-      144,
-      108
+      170,
+      20
     ]
   },
   {
@@ -6243,11 +6267,11 @@
     "lean_name": "CapdagCli.within",
     "file": "CapdagCli/Ways.lean",
     "start": [
-      67,
+      78,
       1
     ],
     "end": [
-      71,
+      82,
       77
     ]
   },
@@ -6255,11 +6279,11 @@
     "lean_name": "CapdagCli.worded",
     "file": "CapdagCli/Ways.lean",
     "start": [
-      146,
+      172,
       1
     ],
     "end": [
-      150,
+      176,
       102
     ]
   },
@@ -6813,6 +6837,18 @@
     "end": [
       19,
       46
+    ]
+  },
+  {
+    "lean_name": "Lean.Option.hasQuote",
+    "file": "<lean>/Init/Meta/Defs.lean",
+    "start": [
+      1465,
+      1
+    ],
+    "end": [
+      1468,
+      50
     ]
   },
   {

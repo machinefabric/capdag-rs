@@ -14,7 +14,7 @@ use std::sync::Arc;
 use capdag::fabric::registry::{FabricRegistry, FabricRegistryError};
 use capdag::machine::{Machine, MachineStrand};
 use capdag::planner as p;
-use capdag::{Cap, MediaUrn};
+use capdag::{Cap, CapEffect, MediaUrn};
 
 use super::ask::{Choice, Question};
 use super::ctx::{self, registry_failure, Ctx};
@@ -48,6 +48,9 @@ pub struct Way {
     pub words: Vec<String>,
     /// Whether a step of it uses a model.
     pub model: bool,
+    /// The first of its steps that passes on what it is given, all of it or
+    /// some, and makes nothing of it, by its title.
+    pub passes: Option<String>,
     pub download: Download,
     /// What comes out of several inputs: "one yaml for each file". Empty for
     /// one input, where there is nothing to choose.
@@ -208,7 +211,7 @@ pub async fn forms(registry: &FabricRegistry, plan: &PlanFacts) -> CliResult<Vec
 
 /// The question a person is asked of what the inputs become.
 pub fn form_question(plan: &PlanFacts) -> Question {
-    Question { heading: format!("What should {} become?", plan.asked), what: "what to make".into(), flag: "--to ".into(), first: None }
+    Question { heading: format!("What should {} become?", plan.asked), what: "what to make".into(), flag: "--to ".into(), first: None, counted: "" }
 }
 
 /// The forms as a person chooses among them.
@@ -288,6 +291,8 @@ struct Found {
     whole: bool,
     /// Whether its last step gives back the type and count it was given.
     keeps: bool,
+    /// Whether one step ends it, and that step makes something.
+    one_end: bool,
     /// What it reads the inputs as, their file type left out.
     reads: Vec<MediaUrn>,
     /// Why it cannot run here, when it cannot.
@@ -302,6 +307,8 @@ pub struct Offered {
     /// How many of `ways` are listed at once.
     pub first: usize,
     pub left_out: Vec<LeftOut>,
+    /// Whether the line settles on the only way there is, asking nobody.
+    pub settled: bool,
 }
 
 /// The capabilities of the ways, each once: a way names its steps by their
@@ -383,12 +390,14 @@ pub async fn offer(
             joins: list(way.joins.iter().map(|n| nat(*n))),
             whole: way.whole,
             keeps: way.keeps,
+            passes: way.way.passes.is_some(),
+            one_end: way.one_end,
         })
         .collect();
-    let arranged = f::arrange(inputs == 1, list(facts));
+    let arranged = f::arrange(inputs == 1, list(facts.iter().cloned()));
     let places = |of: &lungo::List<lungo::Nat>| of.iter().map(index).collect::<Vec<usize>>();
     let (first, more, left_out) = (places(&arranged.first), places(&arranged.more), places(&arranged.left_out));
-    let shared = f::shared_end(list(first.iter().map(|&k| list(found[k].steps.iter().map(|n| nat(*n))))));
+    let shared = f::shared_end(list(first.iter().map(|&k| facts[k].clone())));
     for way in &mut found {
         way.way.words = f::worded(shared.clone(), list(way.steps.iter().map(|n| nat(*n))))
             .iter()
@@ -398,6 +407,7 @@ pub async fn offer(
     Ok(Offered {
         ways: first.iter().chain(&more).map(|&k| found[k].way.clone()).collect(),
         first: first.len(),
+        settled: arranged.taken.is_some(),
         left_out: left_out
             .iter()
             .map(|&k| LeftOut { way: found[k].way.clone(), reason: found[k].refused.clone().unwrap_or_default() })
@@ -436,8 +446,10 @@ async fn find(
     let (mut unknown, mut refused) = (false, None);
     let mut comes: Vec<String> = Vec::new();
     let (mut joins, mut whole, mut keeps) = (Vec::new(), true, false);
+    let (mut passes, mut one_end) = (None, machine.strands().len() == 1);
     for strand in machine.strands() {
         let mut caps = Vec::with_capacity(strand.edges().len());
+        let mut last_passes = false;
         for edge in strand.edges() {
             let cap = registry.get_cap(&edge.cap_urn.to_string()).await.map_err(ctx::registry_failure)?;
             // A cap that takes a model spec uses a model, default or not.
@@ -445,6 +457,12 @@ async fn find(
                 .model_spec_arg()
                 .map_err(|e| CliError::failed("a planned machine could not be described").context(e.to_string()).ours())?
                 .is_some();
+            // Its output is its input as it is: it makes nothing of it.
+            let passing = cap.urn.effect() == CapEffect::None;
+            if passing {
+                passes.get_or_insert_with(|| cap.title.clone());
+            }
+            last_passes = passing;
             let number = table.number(&cap);
             steps.push(number);
             kinds.push(match abstracts.iter().find(|kind| cap.urn.conforms_to(&kind.urn)) {
@@ -468,6 +486,7 @@ async fn find(
         merges |= flow.merges_one;
         let first = steps.len() - caps.len();
         joins.extend(flow.joins.iter().map(|at| steps[first + at]));
+        one_end &= !last_passes && flow.outputs.len() == 1;
         whole &= flow.outputs.iter().all(|output| output.is_whole());
         // A way of several strands has no one last step.
         keeps = machine.strands().len() == 1 && flow.keeps;
@@ -485,6 +504,7 @@ async fn find(
             steps: candidate.cost.cap_steps,
             words: Vec::new(),
             model,
+            passes,
             download: if unknown {
                 Download::Unknown
             } else if downloads.is_empty() {
@@ -500,6 +520,7 @@ async fn find(
         joins,
         whole,
         keeps,
+        one_end,
         reads: reads(&machine),
         refused,
     })
@@ -640,6 +661,7 @@ pub fn way_question(plan: &PlanFacts) -> Question {
         what: "the way to make it".into(),
         flag: "capdag run ".into(),
         first: Some(plan.first),
+        counted: plan.counted(),
     }
 }
 
@@ -651,7 +673,7 @@ pub fn way_choices(plan: &PlanFacts) -> Vec<Choice> {
         .enumerate()
         .map(|(k, way)| Choice {
             label: way.said(),
-            detail: way.detail(k == 0 && plan.described.len() > 1),
+            detail: way.detail(k == 0 && plan.described.len() > 1 && way.passes.is_none()),
             urn: Some(way.notation.replace('\n', " ")),
             value: way.on_one_line(),
         })
@@ -666,7 +688,7 @@ pub fn emit_ways(plan: &PlanFacts) {
             "type": "machine",
             "index": index,
             "offered": offered,
-            "recommended": index == Some(1),
+            "recommended": index == Some(1) && way.passes.is_none(),
             "reason": reason,
             "words": way.words,
             "gives": if way.gives.is_empty() { None } else { Some(&way.gives) },
@@ -698,27 +720,36 @@ pub fn ways_unsettled(ctx: &Ctx, plan: &PlanFacts, inputs: &str) -> CliError {
         emit_ways(plan);
     }
     let all = ctx.term.verbosity >= 1;
-    let mut error =
-        CliError::usage(format!("there are several ways to make {} of {}, and nobody can be asked which", plan.made, plan.asked));
+    let mut error = CliError::usage(match plan.described.as_slice() {
+        [Way { passes: Some(step), .. }] => format!(
+            "the one way to make {} of {} has a step that only passes items on, \"{step}\", and nobody can be asked whether to take it",
+            plan.made, plan.asked
+        ),
+        _ => format!("there are several ways to make {} of {}, and nobody can be asked which", plan.made, plan.asked),
+    });
     let shown = if all { plan.described.len() } else { plan.first };
     let wide = shown.to_string().len();
     for (k, way) in plan.described.iter().take(shown).enumerate() {
         error = error.context(format!("{:>wide$}. {}", k + 1, way.said()));
         let under = " ".repeat(wide + 2);
-        error = error.context(format!("{under}{}", way.detail(k == 0)));
+        error = error.context(format!("{under}{}", way.detail(k == 0 && way.passes.is_none())));
         if all {
             error = error.context(format!("{under}{}", way.on_one_line()));
         }
     }
     let more = plan.described.len() - shown;
     if more > 0 {
-        let ways = if more == 1 { "1 longer or less direct way" } else { "longer or less direct ways" };
-        let counted = if more == 1 { ways.to_string() } else { format!("{more} {ways}") };
-        error = error.context(format!("and {counted}: -v lists them, and writes each way's machine"));
+        let counted = plan.counted();
+        let ways = if more == 1 { "way" } else { "ways" };
+        let listed = if plan.cut { format!("the first {}", plan.described.len()) } else { "them".to_string() };
+        error = error.context(format!("and {counted}{more} longer or less direct {ways}: -v lists {listed}, and writes each way's machine"));
+    } else if plan.cut {
+        error = error.context(format!("the search stopped at {} ways: there may be more", plan.found()));
     }
     match plan.described.first() {
         Some(first) => {
-            error.hint(format!("run the recommended one: {}{inputs}", super::offer(ctx, &["run", &first.on_one_line()])))
+            let line = format!("{}{inputs}", super::offer(ctx, &["run", &first.on_one_line()]));
+            error.hint(if first.passes.is_some() { format!("to take it all the same: {line}") } else { format!("run the recommended one: {line}") })
         }
         None => error.ours(),
     }

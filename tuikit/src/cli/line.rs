@@ -558,6 +558,10 @@ pub struct PlanFacts {
     pub described: Vec<Way>,
     /// How many of `machines` are listed at once.
     pub first: usize,
+    /// Whether the line settles on the only machine there is, asking nobody.
+    pub settled: bool,
+    /// Whether there are more ways than these: the search stopped at its limit.
+    pub cut: bool,
     /// Machines that cannot run here, and why: not offered.
     pub left_out: Vec<LeftOut>,
     /// Ways the planner found and could not write as machines.
@@ -568,6 +572,24 @@ pub struct PlanFacts {
     pub asked: String,
     /// What `--to` names, as it was given.
     pub made: String,
+}
+
+impl PlanFacts {
+    /// What is said before a count of the ways that run here: a search that
+    /// stopped at its limit found more, and whether they run here is known only
+    /// when all it gave do.
+    pub fn counted(&self) -> &'static str {
+        match (self.cut, self.left_out.is_empty()) {
+            (false, _) => "",
+            (true, true) => "more than ",
+            (true, false) => "at least ",
+        }
+    }
+
+    /// How many ways the search gave, those that cannot run here with them.
+    pub fn found(&self) -> usize {
+        self.described.len() + self.left_out.len()
+    }
 }
 
 /// The planning flags, as `run` and `plan` take them.
@@ -1705,6 +1727,8 @@ impl<'a> World<'a> {
             machines: Vec::new(),
             described: Vec::new(),
             first: 0,
+            settled: false,
+            cut: false,
             left_out: Vec::new(),
             excluded: Vec::new(),
             what: what.clone(),
@@ -1724,16 +1748,27 @@ impl<'a> World<'a> {
         for token in &self.extras.to {
             targets.push(media_type(&self.registry, token).await?.expect("the model refuses a --to that is no type"));
         }
-        let request = self.planning.request(sources, targets)?;
+        let mut request = self.planning.request(sources, targets)?;
+        // One more than is offered is asked for, so that a search that stops
+        // at its limit is known from one that found everything. The paths of
+        // one source are its ways.
+        let mut limit = request.max_candidates;
+        request.max_candidates += 1;
+        if request.sources.len() == 1 && request.max_paths < limit {
+            limit = request.max_paths;
+            request.max_paths += 1;
+        }
         // No plan connecting the sources to what is asked is the answer that
         // no machine makes it, which the model says; any other failure of the
         // planner is a failure to plan at all.
-        let outcome = match fab.plan(&request, self.registry.as_ref()) {
+        let mut outcome = match fab.plan(&request, self.registry.as_ref()) {
             Ok(outcome) => outcome,
             Err(p::PlanError::NoPlan { .. }) => return Ok(nothing),
             Err(p::PlanError::SourceNotAFileType { sources }) => return Err(no_source(&sources)),
             Err(e) => return Err(CliError::failed("no machine could be planned").context(e.to_string()).hint(PLANNER_HINT)),
         };
+        let cut = outcome.candidates.len() > limit;
+        outcome.candidates.truncate(limit);
         let here = self.caps_here().await?;
         // What a way downloads, and whether it can run here, is the cartridge
         // registry's to say. With none to ask, or one that does not answer, a
@@ -1753,6 +1788,8 @@ impl<'a> World<'a> {
             machines,
             described,
             first: offered.first,
+            settled: offered.settled,
+            cut,
             left_out: offered.left_out,
             excluded: outcome.excluded,
             ..nothing
@@ -1775,10 +1812,10 @@ impl<'a> World<'a> {
         let (targets, machines) = match (&plan, stand_in) {
             (Some(plan), _) => (
                 if plan.targets.is_empty() { f::Choices::None } else { f::Choices::Many },
-                match plan.machines.len() {
-                    0 => f::Choices::None,
-                    1 => f::Choices::One,
-                    _ => f::Choices::Many,
+                match (plan.machines.is_empty(), plan.settled) {
+                    (true, _) => f::Choices::None,
+                    (false, true) => f::Choices::One,
+                    (false, false) => f::Choices::Many,
                 },
             ),
             (None, Some(stand_in)) => stand_in,

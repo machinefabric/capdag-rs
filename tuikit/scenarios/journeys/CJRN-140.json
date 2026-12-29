@@ -1,0 +1,65 @@
+{
+  "title": "A PDF and a picture combined into text: the only way keeps every nth of their texts, so it is not settled on without asking",
+  "world": "readers",
+  "args": [
+    "run",
+    "report.pdf",
+    "card.png",
+    "--to",
+    "txt",
+    "--converge",
+    "combine",
+    "--dry-run"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 2,
+        "shown": [
+          "error: the one way to make txt of these 2 files has a step that only passes items on, \"Keep Every Nth Item\", and nobody can be asked whether to take it",
+          "then Describe Image (GGUF), then Keep Every Nth Item",
+          "hint: to take it all the same: capdag run '[(input=pdf) -> "
+        ],
+        "absent": [
+          "recommended",
+          "several ways",
+          "media:"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 2,
+        "stdout": [
+          "\"offered\":\"first\"",
+          "\"recommended\":false",
+          "Keep Every Nth Item",
+          "\"type\":\"error\""
+        ],
+        "absent": [
+          "\"recommended\":true",
+          "\"type\":\"rerun\""
+        ]
+      }
+    },
+    "inline": {
+      "keys": [
+        {
+          "wait": "How should these 2 files become txt?"
+        },
+        {
+          "press": "Enter"
+        }
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "-> decimate-sequence ->"
+        ],
+        "absent": [
+          "recommended"
+        ]
+      }
+    }
+  }
+}

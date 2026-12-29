@@ -303,7 +303,7 @@ pub async fn run(ctx: &Ctx, args: Args) -> CliResult<Exit> {
         world.know_machine(index(&m.base), facts);
     }
     world.learn_line(&args.dev_bins).await?;
-    let planning_flags = args.planning.given();
+    let mut planning_flags = args.planning.given();
     if args.explain {
         return super::explain::explain(ctx, &mut world, &state, planning_flags).await;
     }
@@ -332,6 +332,10 @@ pub async fn run(ctx: &Ctx, args: Args) -> CliResult<Exit> {
             }
             f::CliVerdict::Is { v: f::Verdict::Asks { s } } => {
                 state = answer(ctx, &mut world, &positionals, state, s).await?;
+                // The machine chosen was planned with the flags: they are not
+                // beside a machine the line gave, which is refused before
+                // anything is asked.
+                planning_flags &= state.line.machine.is_none();
             }
             other => {
                 // A dry run that lists the ways says what it took the inputs as.

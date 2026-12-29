@@ -1,0 +1,33 @@
+{
+  "title": "A picture to another format: the one-step conversion is recommended, and the count of the rest is a lower bound where the search stopped at its limit",
+  "world": "readers",
+  "args": [
+    "run",
+    "card.png",
+    "--to",
+    "jpeg",
+    "--dry-run"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 2,
+        "shown": [
+          "1. Convert PNG to JPEG",
+          "1 step · recommended",
+          "and at least 2 longer or less direct ways: -v lists the first 3",
+          "hint: run the recommended one: capdag run '[(input=png) -> png2jpeg -> (output=jpeg)]' card.png"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 2,
+        "stdout": [
+          "\"recommended\":true",
+          "at least 2 longer or less direct ways"
+        ]
+      }
+    }
+  }
+}

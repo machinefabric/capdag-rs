@@ -893,7 +893,12 @@ fn nothing(world: &World<'_>, state: &RunState, positionals: &[f::Positional], s
                 }
                 if !reasons.is_empty() {
                     let ways = plan.left_out.len();
-                    error = error.context(format!("{ways} way{} cannot run on this machine:", if ways == 1 { "" } else { "s" }));
+                    let s = if ways == 1 { "" } else { "s" };
+                    error = error.context(if plan.cut {
+                        format!("more than {ways} way{s} were found, and the first {ways} cannot run on this machine:")
+                    } else {
+                        format!("{ways} way{s} cannot run on this machine:")
+                    });
                     for reason in reasons {
                         error = error.context(format!("  {reason}"));
                     }

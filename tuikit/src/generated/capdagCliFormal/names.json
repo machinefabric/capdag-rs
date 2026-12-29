@@ -2484,6 +2484,18 @@
     "renamed": false
   },
   {
+    "lean_name": "CapdagCli.Way.passes",
+    "kind": "field",
+    "rust_path": "Way.passes",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapdagCli.Way.oneEnd",
+    "kind": "field",
+    "rust_path": "Way.one_end",
+    "renamed": true
+  },
+  {
     "lean_name": "CapdagCli.Ways.mk",
     "kind": "constructor",
     "rust_path": "Ways",
@@ -2506,6 +2518,12 @@
     "kind": "field",
     "rust_path": "Ways.left_out",
     "renamed": true
+  },
+  {
+    "lean_name": "CapdagCli.Ways.taken",
+    "kind": "field",
+    "rust_path": "Ways.taken",
+    "renamed": false
   },
   {
     "lean_name": "CapdagCli.Where.name",

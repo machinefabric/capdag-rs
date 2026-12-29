@@ -1,0 +1,21 @@
+{
+  "description": "Files with several ways to be read: cartridges bundled that read a PDF, a picture and a table, one that reads a company's filing, and one that thins out a sequence",
+  "fabric": "capdag.json",
+  "cartridge_registry": "https://cartridges.capdag.com",
+  "bundled": [
+    { "id": "pdfcartridge", "version": "1.42.0", "caps": ["disbind-pdf"] },
+    { "id": "txtcartridge", "version": "1.18.3", "caps": ["concat-text", "save-as-txt"] },
+    { "id": "ggufcartridge", "version": "2.7.1", "caps": ["describe-image-gguf"] },
+    { "id": "imagecartridge", "version": "1.9.0", "caps": ["png2jpeg"] },
+    { "id": "sequencecartridge", "version": "0.3.0", "caps": ["decimate-sequence"] },
+    { "id": "filingcartridge", "version": "0.2.0", "caps": ["read-filing-pdf"] },
+    { "id": "datacartridge", "version": "1.6.0", "caps": ["repair-csv", "repair-json", "csv2json", "convert-text-list-to-json-list", "collect-csv-records-to-json-array", "collect-json-objects-to-csv", "save-as-csv", "save-as-json", "save-as-json-value", "save-as-json-record", "save-as-json-list", "save-as-json-list-records"] }
+  ],
+  "files": {
+    "report.pdf": "%PDF-1.7 a report of three pages\n",
+    "card.png": "\u0089PNG\r\n\u001a\n a card\n",
+    "notes.txt": "Buy milk. Call the bank. Read the report.\n",
+    "people.csv": "name,city\nAda,London\nGrace,New York\n",
+    "towns.tsv": "town\tcountry\nLondon\tUK\n"
+  }
+}

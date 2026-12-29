@@ -495,6 +495,49 @@ fn test20307_what_stdin_holds_is_asked_again_with_the_words_for_it() {
     assert!(ended.screen.contains("json2yaml"), "a way from the JSON file is planned:\n{}", ended.screen);
 }
 
+// TEST20308: --rank orders the ways of files of unlike types. By intent, the
+// default, a way that converts each file as it would be alone comes before a
+// shorter one that reads the table as less than it is; by the fewest caps or
+// steps, after it.
+#[test]
+fn test20308_rank_orders_the_ways_of_files_of_unlike_types() {
+    let ways = |rank: &[&str]| -> Vec<(String, u64)> {
+        let args = [&["run", "people.csv", "towns.tsv", "--to", "json", "--dry-run"], rank].concat();
+        let journey = serde_json::from_value(serde_json::json!({
+            "title": "ways", "world": "readers", "args": args, "modes": { "json": { "expect": { "exit": 2 } } },
+        }))
+        .expect("a journey");
+        let dir = tempfile::tempdir().expect("a working directory");
+        let played = player(Scenarios::bundled())
+            .play(&journey, capdag_tuikit::scenario::journey::Mode::Json, dir.path(), None)
+            .expect("it is played");
+        played
+            .stdout
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).expect("a record"))
+            .filter(|record| record["offered"] == "more")
+            .map(|way| (way["words"].to_string(), way["steps"].as_u64().expect("a number of steps")))
+            .collect()
+    };
+    let intent = ways(&["--rank", "intent"]);
+    assert_eq!(ways(&[]), intent, "intent is the default");
+    let place = |ways: &[(String, u64)]| {
+        let at = |merges: bool| {
+            ways.iter()
+                .position(|(words, _)| if merges { words.contains("Merge CSV Files into JSON Array") && words.contains("Text List") } else { words.contains("Repair JSON") })
+                .unwrap_or_else(|| panic!("both ways are offered: {ways:?}"))
+        };
+        (at(true), at(false))
+    };
+    let (merged, mended) = place(&intent);
+    assert!(merged < mended, "{intent:?}");
+    for rank in ["shortest", "cost"] {
+        let ranked = ways(&["--rank", rank]);
+        let (merged, mended) = place(&ranked);
+        assert!(mended < merged, "by {rank}: {ranked:?}");
+    }
+}
+
 // TEST24888: a world whose map reaches the whole before its last item has
 // ended says what no run does, and is refused, naming the map.
 #[tokio::test]

@@ -68,16 +68,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "e02db5863beb9313232a8bfdf1178966d875d8b1b024df48c2fabc7412cc2f7c",
+      "fingerprint": "6912e72dd9096e06302b1a391a4221aec25983b0a156f0e5b55ad8694e8dfd0d",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Ways.lean",
         "start": {
-          "line": 128,
+          "line": 141,
           "column": 1
         },
         "end": {
-          "line": 142,
+          "line": 155,
           "column": 57
         }
       }
@@ -100,17 +100,49 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "494df2445c4f72de9d8b8f6caf18ae9a8d36212f25768c372a9c8ac3469bc979",
+      "fingerprint": "63b9dd4ec606e648aa1d06d958c8f5329844b8c426f4fabad7f5617f2afba645",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Ways.lean",
         "start": {
-          "line": 102,
+          "line": 115,
           "column": 1
         },
         "end": {
-          "line": 107,
+          "line": 120,
           "column": 24
+        }
+      }
+    },
+    {
+      "name": "CapdagCli.arrange_first_passes",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapdagCli.arrange"
+      ],
+      "specifications": [],
+      "statement": "∀ (one : Bool) (ways : List CapdagCli.Way) (i : Nat),\n  i ∈ (CapdagCli.arrange one ways).first →\n    ∃ w,\n      (i, w) ∈ CapdagCli.numbered 0 ways ∧\n        (w.passes = true →\n          ∀ (j : Nat) (u : CapdagCli.Way), (j, u) ∈ CapdagCli.numbered 0 ways → u.hosted = true → u.passes = true)",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagCliFormal",
+      "fingerprint": "3b1ce20337225b7fe4fea494560d5dfb2777d8f67c85362b6a8cc7c3cfc24c84",
+      "source": {
+        "package": "capdagCliFormal",
+        "file": "CapdagCli/Laws/Ways.lean",
+        "start": {
+          "line": 192,
+          "column": 1
+        },
+        "end": {
+          "line": 209,
+          "column": 114
         }
       }
     },
@@ -132,16 +164,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "dc022abc7facfa66ffd1521118b978929d545d7e015fc8b0be2b2bb097573c93",
+      "fingerprint": "e57c870861ecd4be9fa225cac43f730fd8ff9c8b9d527ea042bcad20a2fdcf54",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Ways.lean",
         "start": {
-          "line": 117,
+          "line": 130,
           "column": 1
         },
         "end": {
-          "line": 126,
+          "line": 139,
           "column": 64
         }
       }
@@ -164,17 +196,49 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "927dadf9c64707560b2549b9ba94f751c8beee1a32320add3cfb93e563da90b9",
+      "fingerprint": "2c415106da37d99228c969f6291151c05d98b03bd8c2c9d57a5ee9f36a9c39a1",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Ways.lean",
         "start": {
-          "line": 169,
+          "line": 184,
           "column": 1
         },
         "end": {
-          "line": 174,
-          "column": 18
+          "line": 190,
+          "column": 61
+        }
+      }
+    },
+    {
+      "name": "CapdagCli.arrange_more_passes_last",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapdagCli.arrange"
+      ],
+      "specifications": [],
+      "statement": "∀ (one : Bool) (ways : List CapdagCli.Way),\n  ∃ making passing,\n    (CapdagCli.arrange one ways).more = making ++ passing ∧\n      (∀ (i : Nat), i ∈ making → ∃ w, (i, w) ∈ CapdagCli.numbered 0 ways ∧ w.passes = false) ∧\n        ∀ (i : Nat), i ∈ passing → ∃ w, (i, w) ∈ CapdagCli.numbered 0 ways ∧ w.passes = true",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagCliFormal",
+      "fingerprint": "7c017b805c5d26778a5c89e9db50993665123accb2ac3f15c48456054575eb13",
+      "source": {
+        "package": "capdagCliFormal",
+        "file": "CapdagCli/Laws/Ways.lean",
+        "start": {
+          "line": 211,
+          "column": 1
+        },
+        "end": {
+          "line": 221,
+          "column": 87
         }
       }
     },
@@ -196,17 +260,48 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "e4ec9d4e30082a25925c21445190ad68cbe73c9ae49879d7e085fa79d86a045f",
+      "fingerprint": "9a3c55f35cc2b858646beb752396bf64e3b8329b5d715b1a2282fde2d0b8fef2",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Ways.lean",
         "start": {
-          "line": 153,
+          "line": 166,
           "column": 1
         },
         "end": {
-          "line": 167,
-          "column": 77
+          "line": 182,
+          "column": 101
+        }
+      }
+    },
+    {
+      "name": "CapdagCli.arrange_taken",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapdagCli.arrange"
+      ],
+      "specifications": [],
+      "statement": "∀ (one : Bool) (ways : List CapdagCli.Way) (i : Nat),\n  (CapdagCli.arrange one ways).taken = some i →\n    ∃ w, List.filter (fun x => x.snd.hosted) (CapdagCli.numbered 0 ways) = [(i, w)] ∧ w.passes = false",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagCliFormal",
+      "fingerprint": "762f4389086102c6e872a69ab3ef1a8f26ea07b10b01fa4bfb250d1740f64812",
+      "source": {
+        "package": "capdagCliFormal",
+        "file": "CapdagCli/Laws/Ways.lean",
+        "start": {
+          "line": 223,
+          "column": 1
+        },
+        "end": {
+          "line": 238,
+          "column": 14
         }
       }
     },
@@ -1313,11 +1408,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Ways.lean",
         "start": {
-          "line": 223,
+          "line": 287,
           "column": 1
         },
         "end": {
-          "line": 226,
+          "line": 290,
           "column": 8
         }
       }
@@ -3267,7 +3362,7 @@
         "CapdagCli.sharedEnd"
       ],
       "specifications": [],
-      "statement": "∀ {ways : List (List Nat)} {e : Nat},\n  CapdagCli.sharedEnd ways = some e → ∀ (s : List Nat), s ∈ ways → 1 < s.length ∧ s.getLast? = some e",
+      "statement": "∀ {ways : List CapdagCli.Way} {e : Nat},\n  CapdagCli.sharedEnd ways = some e →\n    ∀ (w : CapdagCli.Way), w ∈ ways → w.oneEnd = true ∧ 1 < w.steps.length ∧ w.steps.getLast? = some e",
       "status": "proved",
       "evidence_trust": {
         "axioms": [
@@ -3278,16 +3373,16 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "f910e1baf6831a598a1b3984f128fe2aa5645411b39b4ff861ec889010605648",
+      "fingerprint": "4f07870dd1e8aa20ed5002f81930d0bc5e0023aef5003e263c07b1575734f28b",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Ways.lean",
         "start": {
-          "line": 176,
+          "line": 240,
           "column": 1
         },
         "end": {
-          "line": 192,
+          "line": 256,
           "column": 18
         }
       }
@@ -3695,11 +3790,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Ways.lean",
         "start": {
-          "line": 194,
+          "line": 258,
           "column": 1
         },
         "end": {
-          "line": 207,
+          "line": 271,
           "column": 14
         }
       }
@@ -4248,7 +4343,9 @@
       "module": "CapdagCli.Ways",
       "async": false,
       "trust": {
-        "axioms": [],
+        "axioms": [
+          "propext"
+        ],
         "depends_on_sorry": false,
         "unsafe_dependencies": [],
         "partial_dependencies": [],
@@ -4265,9 +4362,12 @@
       "claims": [
         "CapdagCli.arrange_first_beside_whole",
         "CapdagCli.arrange_first_ne_nil",
+        "CapdagCli.arrange_first_passes",
         "CapdagCli.arrange_first_same_work",
         "CapdagCli.arrange_more_not_first",
-        "CapdagCli.arrange_offered_iff"
+        "CapdagCli.arrange_more_passes_last",
+        "CapdagCli.arrange_offered_iff",
+        "CapdagCli.arrange_taken"
       ],
       "assumptions": [],
       "facilities": [],
@@ -4276,12 +4376,12 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Ways.lean",
         "start": {
-          "line": 128,
+          "line": 151,
           "column": 1
         },
         "end": {
-          "line": 135,
-          "column": 66
+          "line": 159,
+          "column": 33
         }
       }
     },
@@ -4518,11 +4618,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Ways.lean",
         "start": {
-          "line": 159,
+          "line": 185,
           "column": 1
         },
         "end": {
-          "line": 160,
+          "line": 186,
           "column": 70
         }
       }
@@ -5187,12 +5287,12 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Ways.lean",
         "start": {
-          "line": 137,
+          "line": 161,
           "column": 1
         },
         "end": {
-          "line": 144,
-          "column": 108
+          "line": 170,
+          "column": 20
         }
       }
     },
@@ -5367,11 +5467,11 @@
         "package": "capdagCliFormal",
         "file": "CapdagCli/Ways.lean",
         "start": {
-          "line": 146,
+          "line": 172,
           "column": 1
         },
         "end": {
-          "line": 150,
+          "line": 176,
           "column": 102
         }
       }

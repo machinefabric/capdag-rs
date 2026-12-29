@@ -1,0 +1,47 @@
+{
+  "title": "A search that stopped at --max-paths says there are more ways than it gave",
+  "world": "readers",
+  "args": [
+    "run",
+    "report.pdf",
+    "--to",
+    "csv",
+    "--max-paths",
+    "2",
+    "--dry-run"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 2,
+        "shown": [
+          "and more than 1 longer or less direct way: -v lists the first 2"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 2,
+        "stdout": [
+          "more than 1 longer or less direct way"
+        ]
+      }
+    },
+    "inline": {
+      "keys": [
+        {
+          "wait": "longer or less direct: more than 1 found"
+        },
+        {
+          "press": "Enter"
+        }
+      ],
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "-> repair-csv ->"
+        ]
+      }
+    }
+  }
+}

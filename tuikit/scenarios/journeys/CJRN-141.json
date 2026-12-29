@@ -1,0 +1,37 @@
+{
+  "title": "A PDF and a picture to text: each read first and recommended, and keeping every nth of their texts last, under more ways",
+  "world": "readers",
+  "args": [
+    "run",
+    "report.pdf",
+    "card.png",
+    "--to",
+    "txt",
+    "--dry-run"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 2,
+        "shown": [
+          "1. Extract Text from PDF Pages, then Describe Image (GGUF)",
+          "recommended",
+          "1 longer or less direct way: -v lists"
+        ],
+        "absent": [
+          "Keep Every Nth Item"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 2,
+        "stdout": [
+          "\"index\":1",
+          "\"recommended\":true",
+          "\"offered\":\"more\""
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "title": "A PDF to CSV: the text is read and mended first, and the reader of a company's filings is not listed until asked for",
+  "world": "readers",
+  "args": [
+    "run",
+    "report.pdf",
+    "--to",
+    "csv",
+    "--dry-run"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 2,
+        "shown": [
+          "1. Extract Text from PDF Pages, then Join Text, then Repair CSV",
+          "recommended",
+          "and at least 6 longer or less direct ways: -v lists the first 7"
+        ],
+        "absent": [
+          "Read Filing",
+          "media:"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 2,
+        "stdout": [
+          "\"offered\":\"first\"",
+          "\"offered\":\"more\"",
+          "Read Filing (PDF)"
+        ]
+      }
+    }
+  }
+}
