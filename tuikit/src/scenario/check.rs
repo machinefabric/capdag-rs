@@ -212,7 +212,7 @@ async fn run_through(script: &RunScript, strand: &StrandPlan, registry: &Arc<Fab
         control.ask(RunAsk::Interrupt);
     }
     let names = Names::of(strand, registry)?;
-    let result = play(script.clone(), names, observer.callbacks(key), control, 1e9).await;
+    let result = play(script.clone(), names, observer.callbacks(key), control, Default::default(), 1e9).await;
     let mut watch = crate::cli::watch::Watch::new(2);
     watch.add_run(key, String::new(), strand, registry).map_err(|e| e.to_string())?;
     while let Ok(event) = events.try_recv() {

@@ -57,9 +57,9 @@ pub struct PeerProvision {
     /// longer than one request could wait is there for the next.
     pub ready: Pin<Box<dyn Future<Output = Result<(), PeerRefusal>> + Send>>,
     /// What the caller is told when the hold's deadline passes before
-    /// `ready` is done: the provider names the cartridge and the command that
-    /// installs it outside a run.
-    pub on_expiry: PeerRefusal,
+    /// `ready` is done, asked then: the provider names the cartridge, how far
+    /// it came, and the command that installs it outside a run.
+    pub on_expiry: Box<dyn FnOnce() -> PeerRefusal + Send>,
 }
 
 /// What brings the master that serves a cap no master serves yet. The capdag
@@ -71,6 +71,13 @@ pub trait PeerProvider: Send + Sync {
     /// Find what provides `cap_urn` — the cap a cartridge's peer request
     /// named — and start bringing it; or say why nothing can.
     async fn provision(&self, cap_urn: &str) -> Result<PeerProvision, PeerRefusal>;
+
+    /// When what it brings last came nearer: the last bytes of a download. A
+    /// hold's deadline is counted from it, so a slow line is waited for and one
+    /// that gives nothing is not. `None` where it cannot tell.
+    fn last_moved(&self) -> Option<std::time::Instant> {
+        None
+    }
 }
 
 /// How much a hold may keep, and for how long.
@@ -80,7 +87,8 @@ pub struct PeerHoldBound {
     pub frames: u64,
     /// Payload bytes kept.
     pub bytes: u64,
-    /// How long a request is held before it ends with the provider's
+    /// How long a request is held with nothing of its provider coming
+    /// ([`PeerProvider::last_moved`]) before it ends with the provider's
     /// `on_expiry`, or a refusal saying nothing was found in time.
     pub deadline: Duration,
 }

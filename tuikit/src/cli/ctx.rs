@@ -30,6 +30,11 @@ pub struct Ctx {
     /// The command line as it was typed, the program's name first: what a hint
     /// that writes it again starts from.
     pub argv: Vec<String>,
+    /// Whether the command answers a question: under `--json` stdout then holds
+    /// the answer alone, and what is said meanwhile is a record on stderr.
+    pub answers: bool,
+    /// What answers a Ctrl-C until the command's runs do: of `capdag run`.
+    pub preparing: Option<super::run::Preparing>,
     registry: OnceCell<Arc<FabricRegistry>>,
     /// Whether the fabric is cached on this machine: known once the command
     /// passed its preflight ([`Ctx::preflight`]).
@@ -44,6 +49,8 @@ impl Ctx {
             host,
             fabrics,
             argv,
+            answers: false,
+            preparing: None,
             registry: OnceCell::new(),
             fabric_cached: std::sync::OnceLock::new(),
         }
@@ -119,12 +126,14 @@ impl Ctx {
 
     /// `fetch`, a wait for the network, said once it has gone on for a second:
     /// what is fetched, by its name for a person, on stderr, or as a
-    /// `fetching` record under `--json`. `-q` says nothing, and `--offline`
+    /// `fetching` record under `--json`, on stderr too where the command
+    /// [answers](Self::answers) a question. `-q` says nothing, and `--offline`
     /// fetches nothing.
     pub async fn fetching<T>(&self, what: &str, fetch: impl std::future::Future<Output = T>) -> T {
         said_after(WAIT_SAID_AFTER, fetch, || {
             match (self.offline, self.term.json) {
                 (true, _) => {}
+                (false, true) if self.answers => eprintln!("{}", fetching_record(what)),
                 (false, true) => super::term::emit_record(&fetching_record(what)),
                 (false, false) if self.term.verbosity >= 0 => eprintln!("{}", fetching_line(what)),
                 (false, false) => {}

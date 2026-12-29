@@ -22,9 +22,9 @@
       "expect": {
         "exit": 0,
         "stdout": [
-          "report.txt/1.txt",
-          "report.txt/2.txt",
-          "report.txt/3.txt"
+          "report/1.txt",
+          "report/2.txt",
+          "report/3.txt"
         ],
         "shown": [
           "Run it again with: capdag run '[(input=pdf) -> disbind-pdf -> (output=txt)]' --input pdf=@report.pdf -o out",

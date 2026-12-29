@@ -376,8 +376,9 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
         f::Refusal::OutputOther | f::Refusal::OutputSeveral => {
             let given = world.extras.output.as_ref().map(|path| path.display().to_string()).unwrap_or_default();
             let writing_to = |to: &str| super::Retyped::of(&world.ctx.argv).writing_to(&given, to).line();
-            let folder = format!("{given}/");
-            let folder = format!("for a folder of that name: {}", writing_to(&folder));
+            // A folder never bears a file's ending.
+            let name = world.made().map_or(given.clone(), |made| made.folder.display().to_string());
+            let folder = format!("for a folder: {}", writing_to(&format!("{name}/")));
             let error = CliError::usage(format!("{given}: {says}"));
             match world.made().and_then(|made| made.extension.as_ref()) {
                 Some(extension) => {
@@ -676,9 +677,10 @@ pub fn type_refusal(ctx: &Ctx, clues: &super::line::TypeClues, cues: &[f::TypeCu
                     }
                     "--to" => {
                         error = error.context(format!(
-                            "{token} is a file's name: --to says what to make, and the result goes to stdout, or where -o says"
+                            "{token} is a file's name: --to says what to make, and -o where it is written"
                         ));
-                        fixes.push(format!("to write {extension} into {token}: {line} > {}", super::shell_word(token)));
+                        let line = typed.clone().replacing(token, &extension).written_at(token).line();
+                        fixes.push(format!("to write {extension} into {token}: {line}"));
                     }
                     _ => {
                         error = error.context(format!("{token} is a file's name: {} names a type", clues.flag));

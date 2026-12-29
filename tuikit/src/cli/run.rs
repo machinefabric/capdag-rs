@@ -45,7 +45,7 @@ use capdag::orchestrator::cli_session::{
 use capdag::orchestrator::machine_plan::{ResolvedNotation, RunInputs, StrandPlan};
 use capdag::orchestrator::observe::{RunKey, RunObserver};
 use capdag::orchestrator::run_control::{join_outcomes, RunAct, RunAsk, RunControl, RunOutcome, RunPhase, ABORT_GRACE};
-use capdag::orchestrator::PlanInput;
+use capdag::orchestrator::{FileEndings, PlanInput};
 use capdag::planner::ExecutionNodeType;
 use capdag::ExecutionError;
 use super::term::emit_record;
@@ -1103,7 +1103,7 @@ pub async fn cap_value(
         Exit::Run(RunOutcome::Stopped | RunOutcome::Aborted) => {
             Err(CliError::ended(Ended::Stopped, match downloads {
                 Some(spec) => format!(
-                    "stopped before {spec} was downloaded: what came of it is kept, and the same line goes on from there: {}",
+                    "stopped before {spec} was downloaded; the next try begins again: {}",
                     super::offer(ctx, &["model", "pull", spec])
                 ),
                 None => format!("stopped before {alias} completed"),
@@ -1156,6 +1156,10 @@ async fn execute(
     let mut shower = Shower::new(&ctx.term, showing)?;
     // A key in the live view is Ctrl-C; otherwise the signal is.
     let mut interrupts = Interrupts::listen(!shower.reads_keys())?;
+    // A lookup made before the runs is still part of preparing them.
+    if let Some(preparing) = ctx.preparing.as_ref().filter(|_| showing.is_some()) {
+        preparing.over();
+    }
     // On the terminal the live view is drawn on, a run's results are printed
     // above the block rather than into it.
     // Whether what is written for stdout is read on a terminal: binary is
@@ -1176,6 +1180,13 @@ async fn execute(
     // the earlier ones wrote is carried to the later ones.
     let written_paths = capdag::orchestrator::WrittenPaths::new();
 
+    // What a folder is never called, and which names are an ending: a lookup
+    // writes no file.
+    let endings = match showing {
+        Some(_) => FileEndings::new(registry.file_endings().await.map_err(ctx::registry_failure)?),
+        None => FileEndings::default(),
+    };
+
     let total = runs.len();
     let mut outcomes: Vec<RunOutcome> = Vec::with_capacity(total);
     let mut not_started: Vec<String> = Vec::new();
@@ -1190,6 +1201,7 @@ async fn execute(
             not_started.push(run.label);
             continue;
         }
+        let alone = total == 1 && run.strands.len() == 1;
         let mut aborts: Vec<tokio::task::AbortHandle> = Vec::new();
         let mut joining = futures_util::stream::FuturesUnordered::new();
         for (strand_index, planned) in run.strands.into_iter().enumerate() {
@@ -1281,6 +1293,8 @@ async fn execute(
                                 sources: run.sources.clone(),
                                 given: run.given.clone(),
                                 machine_name: run.machine_name.clone(),
+                                endings: endings.clone(),
+                                alone,
                                 written: written_paths.clone(),
                             };
                             let report = if holds_results {
@@ -1393,6 +1407,40 @@ async fn execute(
     }
 }
 
+/// `capdag run` before its runs start: the capabilities are fetched, the inputs
+/// read and the machine planned. A Ctrl-C then ends the command at once, as it
+/// ends any program, and says so: there is nothing to finish, and nothing was
+/// written.
+pub struct Preparing(tokio::task::AbortHandle);
+
+impl Preparing {
+    pub fn until_the_runs(json: bool) -> Self {
+        let task = tokio::spawn(async move {
+            // Where Ctrl-C cannot be listened for it is left to end the command.
+            let Ok(mut interrupts) = Interrupts::listen(true) else { return };
+            interrupts.next().await;
+            let stopped = CliError::ended(Ended::Stopped, "stopped before the run began: nothing was written");
+            if json {
+                emit_record(&stopped.record());
+            }
+            eprint!("{}", stopped.render(&super::term::Style::plain()));
+            std::process::exit(stopped.exit.code());
+        });
+        Self(task.abort_handle())
+    }
+
+    /// The runs start, and take Ctrl-C from here.
+    fn over(&self) {
+        self.0.abort();
+    }
+}
+
+impl Drop for Preparing {
+    fn drop(&mut self) {
+        self.over();
+    }
+}
+
 /// The Ctrl-C signals this process is sent, from [`Interrupts::listen`] on.
 ///
 /// One listener is kept for as long as the runs go: it holds a signal that
@@ -1437,7 +1485,7 @@ impl Interrupts {
 }
 
 /// How long the cartridge that downloads a model has to end once a person
-/// stopped it. What came is on disk, so there is nothing to finish.
+/// stopped it. Part of a model is of no use, so there is nothing to finish.
 const DOWNLOAD_GRACE: Duration = Duration::from_secs(1);
 
 /// What a person, or the grace running out, asks of the runs: the model

@@ -166,7 +166,7 @@ working directory, whose paths are listed on stdout. With -o <dir>, every result
 a single one too, is written as a file in <dir>. With -o sound.m4a, where nothing of
 that name is, the one result is that file; a slash at the end (-o v1.2/) makes any
 name a folder. The items a step gives for one
-input are a folder of numbered files (report.pages/01.txt ...); inputs a result
+input are a folder of numbered files (report/01.txt ...); inputs a result
 is made of are joined with + (letter+invoice.report.md). Paths are listed as -o
 was given. Progress, logs and errors go to stderr.
 

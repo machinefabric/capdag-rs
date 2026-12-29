@@ -551,6 +551,7 @@ async fn test20243_what_was_installed_before_the_stop_stays() {
                     (at.state, at.bytes)
                 }
                 DownloadNews::List => panic!("the list was there before the download"),
+                DownloadNews::Model(_) => panic!("no step asks for a model"),
             })
             .collect();
         assert_eq!(said.first(), Some(&(DownloadState::Started, 0)), "{said:?}");

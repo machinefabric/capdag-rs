@@ -34,6 +34,7 @@ use async_trait::async_trait;
 use tokio::sync::Mutex;
 
 use crate::bifaci::cartridge_repo::CartridgeChannel;
+use crate::orchestrator::model_downloads::ModelDownloads;
 use crate::bifaci::peer_hold::{PeerProvider, PeerProvision, PeerRefusal};
 use crate::bifaci::protocol_trace::ProtocolTraceSink;
 use crate::bifaci::relay_switch::{NotReady, RelaySwitch};
@@ -41,7 +42,7 @@ use crate::cap::registry::FabricRegistry;
 use crate::cartridge_discovery::{serving_order, CartridgeSource};
 use crate::orchestrator::execute_plan::{EngineRuntime, MapFailurePolicy};
 use crate::orchestrator::executor::{
-    discover_bundled_cartridges, segment_activity_timeout, CartridgeManager, Downloads, CartridgeRef, ExecutionContext,
+    discover_bundled_cartridges, segment_activity_timeout, CartridgeDownload, CartridgeManager, DownloadState, Downloads, CartridgeRef, ExecutionContext,
     HostableCartridge, PeerSource, CAP_DISPATCH_READY_TIMEOUT,
 };
 use crate::orchestrator::observe::RunKey;
@@ -143,11 +144,9 @@ struct CartridgeSources {
 }
 
 /// How long and how much a peer request is held while the cartridge serving its
-/// cap is installed and hosted (14.2 §Peer requests no master serves). The
-/// deadline is under the 120 s a step may go without a word
-/// (`DEFAULT_ACTIVITY_TIMEOUT_SECS`): the calling cartridge says nothing while its
-/// peer call is held, and a hold that outlived its step would end as that step's
-/// inactivity rather than as what it is. A held call keeps what its caller can
+/// cap is installed and hosted (14.2 §Peer requests no master serves): for as
+/// long as its download moves, however slow the line, and no longer than the
+/// deadline once nothing of it comes. A held call keeps what its caller can
 /// send before the first credit grant — at the default limits, 32 chunks of
 /// 256 KiB per argument stream — with room to spare.
 pub const CLI_PEER_HOLD: crate::bifaci::peer_hold::PeerHoldBound = crate::bifaci::peer_hold::PeerHoldBound {
@@ -667,6 +666,11 @@ impl CliHost {
                     CLI_PEER_HOLD,
                 )
                 .map_err(|e| ExecutionError::HostError(format!("the run's switch: {e}")))?;
+            // A model is downloaded for a step by a cartridge the step's own
+            // asks: it is told as a cartridge's download is.
+            ctx.switch()
+                .set_peer_watcher(Arc::new(ModelDownloads::told_to(rt.sources.downloads.clone())))
+                .map_err(|e| ExecutionError::HostError(format!("the run's switch: {e}")))?;
             self.ctx = Some(ctx);
         }
 
@@ -837,12 +841,16 @@ impl PeerProvider for CliPeerProvider {
         let called = capability_called(&self.sources.fabric_registry, cap_urn).await;
         let by_name = |refusal: PeerRefusal| naming(refusal, cap_urn, &called);
         let PeerProvision { ready, on_expiry } = self.provide(cap_urn).await.map_err(by_name)?;
-        let on_expiry = by_name(on_expiry);
         let cap_urn = cap_urn.to_string();
+        let (expired_urn, expired_called) = (cap_urn.clone(), called.clone());
         Ok(PeerProvision {
             ready: Box::pin(async move { ready.await.map_err(|refusal| naming(refusal, &cap_urn, &called)) }),
-            on_expiry,
+            on_expiry: Box::new(move || naming(on_expiry(), &expired_urn, &expired_called)),
         })
+    }
+
+    fn last_moved(&self) -> Option<std::time::Instant> {
+        self.sources.downloads.last_moved()
     }
 }
 
@@ -861,7 +869,14 @@ impl CliPeerProvider {
                 .await
                 .map_err(|e| not_provided(&self.sources.registry, cap_urn, &e))?
         };
-        let on_expiry = not_ready_in_time(&source, cap_urn, CLI_PEER_HOLD.deadline);
+        let (late, downloads, late_urn) = (source.clone(), self.sources.downloads.clone(), cap_urn.to_string());
+        let on_expiry = Box::new(move || {
+            let at = match &late {
+                PeerSource::Registry(id) => downloads.at(id),
+                PeerSource::Dev(_) => None,
+            };
+            not_ready_in_time(&late, &late_urn, at, CLI_PEER_HOLD.deadline)
+        });
         let weak = self.host.clone();
         let sources = self.sources.clone();
         let cap_urn = cap_urn.to_string();
@@ -1042,15 +1057,34 @@ fn start_failed(source: &PeerSource, cap_urn: &str, error: &ExecutionError) -> P
     )
 }
 
-fn not_ready_in_time(source: &PeerSource, cap_urn: &str, deadline: std::time::Duration) -> PeerRefusal {
+fn not_ready_in_time(
+    source: &PeerSource,
+    cap_urn: &str,
+    at: Option<CartridgeDownload>,
+    deadline: std::time::Duration,
+) -> PeerRefusal {
+    let still = deadline.as_secs();
+    let mb = |bytes: u64| format!("{} MB", (bytes + 500_000) / 1_000_000);
     let (message, hint) = match source {
-        PeerSource::Registry(id) => (
-            format!(
-                "{id}, which provides {cap_urn}, was not installed and started within {} s",
-                deadline.as_secs()
+        PeerSource::Registry(id) => match at {
+            Some(at) if at.state == DownloadState::Installed => (
+                format!("{id}, which provides {cap_urn}, was installed and did not start within {still} s: it is kept"),
+                Some("run the command again: it is not downloaded a second time".to_string()),
             ),
-            Some(format!("capdag cartridge install {id}, then run the command again")),
-        ),
+            Some(at) => (
+                format!(
+                    "the download of {id}, which provides {cap_urn}, stopped: nothing came for {still} s, after {}{}. \
+                     Nothing of it is kept",
+                    mb(at.bytes),
+                    at.of.map(|of| format!(" of {}", mb(of))).unwrap_or_default()
+                ),
+                Some(format!("check the connection, then: capdag cartridge install {id}; and run the command again")),
+            ),
+            None => (
+                format!("nothing of {id}, which provides {cap_urn}, came for {still} s"),
+                Some(format!("check the connection, then: capdag cartridge install {id}; and run the command again")),
+            ),
+        },
         PeerSource::Dev(path) => (
             format!(
                 "the dev cartridge {}, which provides {cap_urn}, was not started within {} s",
@@ -1095,6 +1129,41 @@ impl Drop for CliHost {
 #[cfg(test)]
 mod registry_refusal_tests {
     use super::*;
+
+    // TEST20333: a download a peer call waited for, that stopped, is said with
+    // how far it came, that nothing of it is kept, and what to do; one that came
+    // and did not start is said to be kept.
+    #[test]
+    fn test20333_a_download_that_stopped_is_said_with_how_far_it_came() {
+        let downloads = Downloads::default();
+        assert_eq!(downloads.last_moved(), None);
+        let at = |state, bytes| CartridgeDownload {
+            cartridge: "ggufcartridge".to_string(),
+            version: "2.7.1".to_string(),
+            state,
+            bytes,
+            of: Some(962_000_000),
+            updates: None,
+            removed: Vec::new(),
+        };
+        let said = |downloads: &Downloads| {
+            let source = PeerSource::Registry("ggufcartridge".to_string());
+            not_ready_in_time(&source, "llm-inference", downloads.at("ggufcartridge"), std::time::Duration::from_secs(100))
+        };
+        assert!(said(&downloads).message.starts_with("nothing of ggufcartridge"));
+        downloads.say(crate::orchestrator::executor::DownloadNews::Cartridge(at(DownloadState::Coming, 235_000_000)));
+        assert!(downloads.last_moved().is_some_and(|moved| moved.elapsed().as_secs() < 60));
+        let stopped = said(&downloads);
+        assert_eq!(
+            stopped.message,
+            "the download of ggufcartridge, which provides llm-inference, stopped: nothing came for 100 s, \
+             after 235 MB of 962 MB. Nothing of it is kept"
+        );
+        assert!(stopped.hint.unwrap().starts_with("check the connection, then: capdag cartridge install ggufcartridge"));
+        downloads.say(crate::orchestrator::executor::DownloadNews::Cartridge(at(DownloadState::Installed, 962_000_000)));
+        assert!(said(&downloads).message.ends_with("did not start within 100 s: it is kept"));
+        assert_eq!(downloads.at("imagecartridge"), None);
+    }
     use crate::bifaci::registry_verdict::RegistryVerdictState;
 
     const CAP: &str = "cap:in=\"media:pdf\";extract-text;out=\"media:enc=utf8\"";

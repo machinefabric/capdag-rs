@@ -13,9 +13,9 @@
       "expect": {
         "exit": 0,
         "screen": [
-          "pages/report.pages/1.txt",
-          "pages/report.pages/2.txt",
-          "pages/report.pages/3.txt",
+          "pages/report/1.txt",
+          "pages/report/2.txt",
+          "pages/report/3.txt",
           "✓ report.pdf  1 step · {*} s"
         ]
       }
@@ -24,14 +24,14 @@
       "expect": {
         "exit": 0,
         "stdout": [
-          "report.pages/1.txt",
-          "report.pages/3.txt"
+          "report/1.txt",
+          "report/3.txt"
         ],
         "screen": [
           "✓ report.pdf  1 step · {*} s",
-          "  → pages/report.pages/1.txt",
-          "  → pages/report.pages/2.txt",
-          "  → pages/report.pages/3.txt"
+          "  → pages/report/1.txt",
+          "  → pages/report/2.txt",
+          "  → pages/report/3.txt"
         ]
       }
     },
@@ -39,7 +39,7 @@
       "expect": {
         "exit": 0,
         "stdout": [
-          "report.pages/1.txt"
+          "report/1.txt"
         ],
         "shown": [
           "[1/1] disbind-pdf    0%",

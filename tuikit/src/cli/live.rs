@@ -41,7 +41,7 @@ use super::term::{emit_record, Style, Term};
 use super::ways::size_said;
 use super::watch::{over, Changed, MapWatch, NoteLine, Row, RowItems, RunWatch, StepState, Watch};
 use capdag::formal::run::control as model;
-use capdag::orchestrator::executor::{CartridgeDownload, DownloadNews, DownloadState};
+use capdag::orchestrator::executor::{CartridgeDownload, DownloadNews, DownloadState, ModelDownload, ModelDownloadState};
 use capdag::orchestrator::observe::RunKey;
 use capdag::orchestrator::run_control::{RunAct, RunAsk, RunOutcome, RunPhase};
 
@@ -200,6 +200,7 @@ impl Shower {
                 return;
             }
             DownloadNews::Cartridge(download) => download,
+            DownloadNews::Model(download) => return self.model_download(download),
         };
         match self {
             Shower::Quiet(_) | Shower::Silent => {}
@@ -215,6 +216,30 @@ impl Shower {
                 if matches!(download.state, DownloadState::Installed | DownloadState::Dropped) {
                     let line = download_said(download, &view.style);
                     view.say_lines(line.as_slice());
+                }
+            }
+        }
+    }
+
+    /// The download of a model a step asked for, shown as a cartridge's is: by
+    /// its name, how much of how much came and how fast, to its end.
+    fn model_download(&mut self, download: &ModelDownload) {
+        let ended = download.state != ModelDownloadState::Coming;
+        match self {
+            Shower::Quiet(_) | Shower::Silent => {}
+            Shower::Json(_) => emit_record(&model_record(download)),
+            Shower::Plain(lines) => {
+                if let Some(line) = lines.model_line(download, Instant::now()) {
+                    eprintln!("{line}");
+                }
+            }
+            Shower::Live(view) => {
+                view.models.retain(|other| other.model != download.model);
+                if ended {
+                    let line = model_said(download, &view.style);
+                    view.say(&line);
+                } else {
+                    view.models.push(download.clone());
                 }
             }
         }
@@ -338,6 +363,15 @@ fn state_word(state: &StepState) -> &'static str {
     }
 }
 
+/// The word for how a step stands: what its state says, but that a stop ended a
+/// step with items it had not done.
+fn standing(row: &Row) -> &'static str {
+    match (&row.items, &row.state) {
+        (Some(items), StepState::Done) if items.was_stopped() => "stopped",
+        (_, state) => state_word(state),
+    }
+}
+
 fn row_record(run: &RunWatch, index: usize) -> serde_json::Value {
     let row = &run.rows[index];
     serde_json::json!({
@@ -346,7 +380,7 @@ fn row_record(run: &RunWatch, index: usize) -> serde_json::Value {
         "index": index,
         "step": row.name,
         "token": row.token,
-        "state": state_word(&row.state),
+        "state": standing(row),
         "progress": row.progress,
         "items": row.items.as_ref().map(|items| serde_json::json!({
             "of": items.of,
@@ -391,8 +425,14 @@ fn row_text(run: &RunWatch, row: &Row, style: &Style) -> String {
     let stopped = matches!(&run.ended, Some((RunOutcome::Stopped, _)));
     match (&row.items, &row.state) {
         (_, StepState::Tolerated) => "failed, and the run went on without it".to_string(),
-        (Some(items), StepState::Done) if stopped && items.total.is_some_and(|total| items.finished() < total) => {
-            format!("stopped at {}", items_text(items, style))
+        (Some(items), StepState::Done)
+            if items.was_stopped() || (stopped && items.total.is_some_and(|total| items.finished() < total)) =>
+        {
+            let counted = match items.total {
+                Some(_) => items_text(items, style),
+                None => format!("{} {}{}", items.finished(), items.of, failed_text(items.failed, style)),
+            };
+            format!("stopped at {counted}")
         }
         (Some(items), StepState::Done) => {
             // An item that failed at an earlier step never came to this one.
@@ -584,7 +624,12 @@ impl JsonRecords {
             return None;
         }
         self.model = Some(said.clone());
-        Some(serde_json::json!({ "type": "download", "model": spec, "progress": row.progress, "said": said }))
+        Some(model_record(&ModelDownload {
+            model: spec.clone(),
+            state: ModelDownloadState::Coming,
+            progress: row.progress,
+            said: said.clone(),
+        }))
     }
 }
 
@@ -599,7 +644,13 @@ pub struct PlainLines {
     shown: HashMap<(RunKey, usize), (String, StepState, Instant)>,
     /// The rows whose end waits for that of an earlier one.
     held: HashSet<(RunKey, usize)>,
+    /// When a line was last said of each model that is coming, by its spec, and
+    /// whether that said how much of it had come.
+    models: HashMap<String, (Instant, bool)>,
 }
+
+/// How often a plain line says how far a model is.
+const MODEL_SAID_EVERY: Duration = Duration::from_secs(10);
 
 impl PlainLines {
     fn new(style: Style) -> Self {
@@ -607,7 +658,27 @@ impl PlainLines {
             style,
             shown: HashMap::new(),
             held: HashSet::new(),
+            models: HashMap::new(),
         }
+    }
+
+    /// The line for a model's download at `now`: its start, the first of it to
+    /// come, then at most one every [`MODEL_SAID_EVERY`], and its end.
+    fn model_line(&mut self, download: &ModelDownload, now: Instant) -> Option<String> {
+        let coming = download.state == ModelDownloadState::Coming;
+        if coming {
+            let begun = download.progress > 0.0;
+            let due = self.models.get(&download.model).map_or(true, |(at, had_begun)| {
+                (begun && !had_begun) || now.duration_since(*at) >= MODEL_SAID_EVERY
+            });
+            if !due {
+                return None;
+            }
+            self.models.insert(download.model.clone(), (now, begun));
+        } else {
+            self.models.remove(&download.model);
+        }
+        Some(model_said(download, &self.style))
     }
 
     /// The lines for the rows a signal changed: at once for one whose state
@@ -690,10 +761,15 @@ impl PlainLines {
 pub fn plain_line(run: &RunWatch, index: usize, style: &Style) -> String {
     let r = &run.rows[index];
     if let Some(spec) = &run.downloads {
-        // As a cartridge's download is said: its name, then its size.
-        let far = (r.progress > 0.0).then(|| format!("{:.0}%", r.progress * 100.0));
-        let said: Vec<String> = [Some(spec.clone()), far, r.last.clone()].into_iter().flatten().collect();
-        return format!("Downloading {}", said.join(style.glyph(" · ", ", ")));
+        return model_said(
+            &ModelDownload {
+                model: spec.clone(),
+                state: ModelDownloadState::Coming,
+                progress: r.progress,
+                said: r.last.clone().unwrap_or_default(),
+            },
+            style,
+        );
     }
     let shown = match (&r.items, &r.state, run.waits_on(r)) {
         (Some(items), StepState::Running, Some(waits)) => format!("{} {waits}", items_text(items, style)),
@@ -720,6 +796,8 @@ pub struct LiveView {
     said: Vec<(Stream, Vec<u8>)>,
     /// The cartridges being downloaded, each where it is.
     downloading: Vec<CartridgeDownload>,
+    /// The models being downloaded, each where it is.
+    models: Vec<ModelDownload>,
 }
 
 /// How often the live view looks for a key.
@@ -736,6 +814,7 @@ impl LiveView {
             viewing: Viewing::default(),
             said: Vec::new(),
             downloading: Vec::new(),
+            models: Vec::new(),
         })
     }
 
@@ -803,11 +882,13 @@ impl LiveView {
         let style = self.style;
         // The downloads drawn over the steps take lines the steps then have not.
         let (width, height) = self.surface.size().map_err(failed)?;
-        let size = (width, height.saturating_sub(self.downloading.len() as u16));
+        let size = (width, height.saturating_sub((self.downloading.len() + self.models.len()) as u16));
         let mut lines = block_lines(watch, phase, &mut self.viewing, style, size);
         // Under the run's name, over its steps: they wait for these.
         let under = lines.len().min(1);
-        lines.splice(under..under, self.downloading.iter().map(|download| Line::from(download_line(download, &style))));
+        let cartridges = self.downloading.iter().map(|download| download_line(download, &style));
+        let models = self.models.iter().map(|download| model_coming(download, &style));
+        lines.splice(under..under, cartridges.chain(models).map(Line::from).collect::<Vec<_>>());
         // The block grows to show every line, and does not shrink while the
         // run is shown, so it does not jump.
         let needed = u16::try_from(lines.len()).unwrap_or(u16::MAX);
@@ -866,6 +947,47 @@ fn download_line(download: &CartridgeDownload, style: &Style) -> String {
     };
     let what = if updates(download).is_some() { "updating" } else { "downloading" };
     format!("{mark} {what} {}  {far}", download.cartridge)
+}
+
+/// A model's download as a line of its own, as a cartridge's is said: its name,
+/// how far it is and what is said of it; or how it ended.
+fn model_said(download: &ModelDownload, style: &Style) -> String {
+    let ModelDownload { model, state, progress, said } = download;
+    match state {
+        ModelDownloadState::Coming => {
+            let far = (*progress > 0.0).then(|| format!("{:.0}%", progress * 100.0));
+            // That it is being downloaded, by its name, is what the line says.
+            let said = (!said.is_empty() && !said.contains(model.as_str())).then(|| said.clone());
+            let parts: Vec<String> = [Some(model.clone()), far, said].into_iter().flatten().collect();
+            format!("Downloading {}", parts.join(style.glyph(" · ", ", ")))
+        }
+        ModelDownloadState::Downloaded => format!("Downloaded {model}"),
+        ModelDownloadState::Dropped => format!("{model} was not downloaded; the next try begins again"),
+    }
+}
+
+/// A model's download as the live view draws it: how far it is, then the file
+/// that is coming, how much of how much and how fast, which name the model; its
+/// name until one is.
+fn model_coming(download: &ModelDownload, style: &Style) -> String {
+    let name = if download.progress > 0.0 { "a model" } else { super::model::short(&download.model) };
+    let said = if download.said.contains(&download.model) { "" } else { &download.said };
+    format!("{} downloading {name}  {}  {said}", style.glyph("↓", "v"), bar(download.progress, 10, style)).trim_end().to_string()
+}
+
+/// A model's download as its `--json` record.
+fn model_record(download: &ModelDownload) -> serde_json::Value {
+    serde_json::json!({
+        "type": "download",
+        "model": download.model,
+        "state": match download.state {
+            ModelDownloadState::Coming => "coming",
+            ModelDownloadState::Downloaded => "downloaded",
+            ModelDownloadState::Dropped => "dropped",
+        },
+        "progress": download.progress,
+        "said": download.said,
+    })
 }
 
 /// The former version a download brings a cartridge up to date from; none for a
@@ -1072,6 +1194,7 @@ fn run_lines(run: &RunWatch, viewing: Viewing, style: Style, size: Size) -> Vec<
         let (mark, color) = match row.state {
             StepState::Waiting => (style.glyph("·", "."), Color::DarkGray),
             StepState::Running => (style.glyph("◐", "*"), Color::Cyan),
+            StepState::Done if standing(row) == "stopped" => (style.glyph("■", "#"), Color::Yellow),
             StepState::Done => (style.glyph("✓", "+"), Color::Green),
             StepState::Skipped => (style.glyph("↷", ">"), Color::DarkGray),
             StepState::Tolerated => (style.glyph("⚠", "!"), Color::Yellow),
@@ -1121,7 +1244,7 @@ fn keys_line(phase: RunPhase, run: &RunWatch, viewing: Viewing, style: Style, si
     if run.downloads.is_some() {
         return match phase {
             RunPhase::Ended => "",
-            RunPhase::Running => "Ctrl-C stops it: what came is kept",
+            RunPhase::Running => "Ctrl-C stops it; the next try begins again",
             RunPhase::Stopping | RunPhase::Aborting => "stopping",
         }
         .to_string();
@@ -1232,6 +1355,49 @@ mod tests {
         let record = download_record(&download(DownloadState::Coming, 5, None));
         assert_eq!((&record["type"], &record["state"], &record["bytes"]), (&"download".into(), &"coming".into(), &5.into()));
         assert!(record["of"].is_null(), "a size nothing says is null, never a guess: {record}");
+    }
+
+    // TEST20320: a model a step asks for is shown as a cartridge's download is:
+    // in the live view how far it is, of how much and how fast; in plain lines
+    // its start, the first of it to come, a line every ten seconds, and its
+    // end; and as a record.
+    #[test]
+    fn test20320_a_steps_model_is_shown_coming_to_its_end() {
+        let style = Style::plain();
+        let at = |state, progress, said: &str| ModelDownload { model: "hf:acme/chat-GGUF?include=q4.gguf".into(), state, progress, said: said.into() };
+        use ModelDownloadState::*;
+        assert_eq!(model_coming(&at(Coming, 0.0, "2.5 GB"), &style), "↓ downloading acme/chat-GGUF  ░░░░░░░░░░   0%  2.5 GB");
+        assert_eq!(
+            model_coming(&at(Coming, 0.5, "q4.gguf: 1.2 GB of 2.5 GB, 48 MB/s"), &style),
+            "↓ downloading a model  █████░░░░░  50%  q4.gguf: 1.2 GB of 2.5 GB, 48 MB/s"
+        );
+        let mut lines = PlainLines::new(style);
+        let began = Instant::now();
+        let mut said = Vec::new();
+        for (second, news) in [
+            (0, at(Coming, 0.0, "2.5 GB")),
+            (1, at(Coming, 0.1, "q4.gguf: 250 MB of 2.5 GB, 250 MB/s")),
+            (5, at(Coming, 0.5, "q4.gguf: 1.2 GB of 2.5 GB, 250 MB/s")),
+            (11, at(Coming, 0.9, "q4.gguf: 2.2 GB of 2.5 GB, 250 MB/s")),
+            (12, at(Downloaded, 1.0, "")),
+        ] {
+            said.extend(lines.model_line(&news, began + Duration::from_secs(second)));
+        }
+        assert_eq!(
+            said,
+            [
+                "Downloading hf:acme/chat-GGUF?include=q4.gguf · 2.5 GB",
+                "Downloading hf:acme/chat-GGUF?include=q4.gguf · 10% · q4.gguf: 250 MB of 2.5 GB, 250 MB/s",
+                "Downloading hf:acme/chat-GGUF?include=q4.gguf · 90% · q4.gguf: 2.2 GB of 2.5 GB, 250 MB/s",
+                "Downloaded hf:acme/chat-GGUF?include=q4.gguf",
+            ]
+        );
+        assert!(model_said(&at(Dropped, 0.5, ""), &style).ends_with("was not downloaded; the next try begins again"));
+        assert_eq!(model_record(&at(Coming, 0.5, "x"))["state"], "coming");
+        // Its cartridge first says that it downloads it, by the same name.
+        let begun = at(Coming, 0.0, "Downloading: hf:acme/chat-GGUF?include=q4.gguf");
+        assert_eq!(model_said(&begun, &style), "Downloading hf:acme/chat-GGUF?include=q4.gguf");
+        assert_eq!(model_coming(&begun, &style), "↓ downloading acme/chat-GGUF  ░░░░░░░░░░   0%");
     }
 
     // TEST20116: a step's items read as how many ended of how many there are,
@@ -1732,6 +1898,76 @@ mod tests {
         assert_eq!(said.len(), 4, "and a line for each step: {said:?}");
         assert!(said[2].contains("stopped at 158/400 notes"), "{said:?}");
         assert_eq!(map_record(&watch.runs[&key].maps[0])["done"], 158);
+    }
+
+    // TEST20317: a file whose first step gives a sequence is done when the
+    // second step has run on all of it. One stopped part of the way is not
+    // counted, and the second step says it was stopped, with how many it did,
+    // in the plain line, the summary and the records; the step that did all it
+    // was given does not.
+    #[tokio::test]
+    async fn test20317_a_file_stopped_between_its_parts_is_not_done() {
+        use capdag::orchestrator::machine_plan::{ResolvedNotation, RunInputs};
+        use capdag::orchestrator::observe::{RunEvent, RunSignal};
+        let scenarios = crate::scenario::world::Scenarios::bundled();
+        let world = scenarios.world("ordinary").expect("the ordinary world");
+        let registry = scenarios.fabric(&world.fabric).expect("its fabric").registry().expect("its registry");
+        let notation = "[docs -> disbind-pdf -> pages][(pages, for=\"a child\") -> summarize-en -> short]";
+        let resolved = ResolvedNotation::resolve(notation, registry.clone()).await.expect("the machine resolves");
+        let inputs = RunInputs { sequences: ["docs".to_string()].into(), media: HashMap::new() };
+        let strand = resolved.plan(0, &inputs).await.expect("the machine plans over several files");
+        let key = RunKey { run: 0, strand: 0 };
+        let mut watch = Watch::new(0);
+        watch.add_run(key, "the machine".into(), &strand, &registry).expect("the run is watched");
+        let run = &watch.runs[&key];
+        let docs = capdag::ForEachBodyCoordinate {
+            foreach_token_id: run.maps[0].token.parse().unwrap(),
+            body_index: 0,
+            enclosing: Vec::new(),
+        };
+        let inner: capdag::planner::StepToken = run.rows[1].items.as_ref().unwrap().within[1].parse().unwrap();
+        let steps: Vec<capdag::planner::StepToken> = run.rows.iter().map(|row| row.token.parse().unwrap()).collect();
+        let of_doc = |doc: usize| capdag::ForEachBodyCoordinate { body_index: doc, ..docs.clone() };
+        let of_page = |doc: usize, page: usize| capdag::ForEachBodyCoordinate {
+            foreach_token_id: inner.clone(),
+            body_index: page,
+            enclosing: vec![capdag::planner::MapRun { foreach_token_id: docs.foreach_token_id.clone(), body_index: doc }],
+        };
+        let mut reports = vec![capdag::MapReport::Opened {
+            foreach_token_id: docs.foreach_token_id.clone(),
+            enclosing: Vec::new(),
+            total: Some(2),
+        }];
+        let mut ran = |step: usize, body: capdag::ForEachBodyCoordinate| {
+            reports.push(capdag::MapReport::StepStarted { step_token_id: steps[step].clone(), body: body.clone() });
+            reports.push(capdag::MapReport::StepEnded { step_token_id: steps[step].clone(), body, end: capdag::BodyStepEnd::Completed });
+        };
+        // Both files are through the first step; the second did all three
+        // pages of one, and one page of the other.
+        for (doc, pages) in [(0, 3), (1, 1)] {
+            ran(0, of_doc(doc));
+            (0..pages).for_each(|page| ran(1, of_page(doc, page)));
+        }
+        reports.push(capdag::MapReport::CutShort { foreach_token_id: inner.clone(), enclosing: of_page(1, 0).enclosing });
+        for report in reports {
+            watch.apply(&RunEvent { key, signal: RunSignal::MapReport(report) }).unwrap();
+        }
+        let mut outcomes = Notes { key, map: docs.foreach_token_id.to_string(), steps: [steps[0].to_string(), steps[1].to_string()], outcomes: Vec::new() };
+        for event in [outcomes.outcome(0, None), outcomes.outcome(1, Some("stopped"))] {
+            watch.apply(&event).unwrap();
+        }
+        let whole = RunSignal::StepProgress { token_id: docs.foreach_token_id.to_string(), cap_urn: String::new(), progress: 1.0 };
+        watch.apply(&RunEvent { key, signal: whole }).unwrap();
+        let line = plain_line(&watch.runs[&key], 1, &Style::plain());
+        assert!(line.ends_with("stopped at 4 pages"), "{line}");
+        assert_eq!(row_record(&watch.runs[&key], 1)["state"], "stopped");
+        assert_eq!(row_record(&watch.runs[&key], 0)["state"], "done");
+        watch.end_run(key, RunOutcome::Stopped).unwrap();
+        let said = summary(&watch.runs[&key], &["out/a/1.txt".into()], true, &Style::plain());
+        assert!(said[0].contains("2 steps · 1 of 2 docs done"), "{said:?}");
+        assert!(said[2].ends_with("done (2/2 docs)") && said[3].ends_with("stopped at 4 pages"), "{said:?}");
+        let record = map_record(&watch.runs[&key].maps[0]);
+        assert_eq!((&record["done"], &record["stopped"]), (&1.into(), &1.into()));
     }
 
     // TEST20266: items that failed are said as failed, while the run goes on

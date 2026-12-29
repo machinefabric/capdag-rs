@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
+use capdag::orchestrator::executor::{DownloadNews, Downloads, ModelDownload, ModelDownloadState};
 use capdag::orchestrator::machine_plan::StrandPlan;
 use capdag::orchestrator::run_control::RunControl;
 use capdag::orchestrator::{
@@ -74,6 +75,15 @@ pub enum Signal {
         value: f32,
         #[serde(default)]
         message: String,
+    },
+    /// The model a step asked for is coming, `progress` of it, 0 to 1, with what
+    /// its cartridge says; it is there once `said` is left out.
+    Model {
+        model: String,
+        #[serde(default)]
+        progress: f32,
+        #[serde(default)]
+        said: Option<String>,
     },
     /// A step's own progress, 0 to 1 — a map's, under the map's name.
     Step { step: String, progress: f32 },
@@ -366,7 +376,7 @@ impl Names {
                             _ => {}
                         }
                     }
-                    Signal::Wait(_) | Signal::Linger(_) | Signal::Progress { .. } | Signal::Log { step: None, .. } => {}
+                    Signal::Wait(_) | Signal::Linger(_) | Signal::Progress { .. } | Signal::Model { .. } | Signal::Log { step: None, .. } => {}
                 }
             }
             match end {
@@ -402,6 +412,7 @@ pub async fn play(
     names: Names,
     callbacks: RunCallbacks,
     control: Arc<RunControl>,
+    downloads: Arc<Downloads>,
     speed: f64,
 ) -> Result<PipelineResult, ExecutionError> {
     let mut signals = script.signals;
@@ -449,6 +460,10 @@ pub async fn play(
                     progress(value, "", &message);
                 }
             }
+            Signal::Model { model, progress, said } => downloads.say(DownloadNews::Model(match said {
+                Some(said) => ModelDownload { model, state: ModelDownloadState::Coming, progress, said },
+                None => ModelDownload { model, state: ModelDownloadState::Downloaded, progress: 1.0, said: String::new() },
+            })),
             Signal::Step { step, progress } => {
                 let (token, urn) = match names.maps.get(&step) {
                     Some((token, caps)) => (token.clone(), caps.first().cloned().unwrap_or_default()),

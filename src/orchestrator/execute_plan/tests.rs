@@ -3852,3 +3852,65 @@ async fn test20263_an_item_a_stop_dropped_has_not_succeeded() {
     assert_eq!(produced(&result, &built, "out").0, texts(&["A."]), "the fold is given what finished");
     assert_eq!(control.outcome(false, result.verdict != RunVerdict::Completed), RunOutcome::Stopped);
 }
+
+// TEST20313: an item whose first step gives a sequence is done when the map
+// over that sequence has run on all of it. A stop that comes with parts of it
+// not taken yet leaves the item unfinished, though its first step completed and
+// every part taken was written; the map around it, and the map over the parts,
+// each say that they were cut short. An item whose parts all ran is done.
+#[tokio::test]
+async fn test20313_an_item_is_done_when_all_it_leads_to_is() {
+    let built = build("[docs -> split -> ws][ws -> slow -> out]", &["docs"]).await;
+    let runtime = Scripted::new();
+    let control = Arc::new(RunControl::new());
+    let stopping = control.clone();
+    // The first item has one part. The second has more than run at once: the
+    // stop comes while the first of them run, and the rest are never taken.
+    let parts = REGION_BODY_MAX_IN_FLIGHT + 5;
+    runtime.on("slow", move |call| {
+        let word = call.main().to_string();
+        if word == "b0" {
+            stopping.ask(RunAsk::Stop);
+        }
+        Reply { after: Duration::from_millis(if word == "a" { 0 } else { 100 }), result: Ok(vec![("", Emit::Value(word))]) }
+    });
+    let said: Arc<Mutex<Vec<MapReport>>> = Arc::default();
+    let hears = said.clone();
+    let callbacks = RunCallbacks::hearing_maps(MapReports::To(Arc::new(move |report: &MapReport| {
+        hears.lock().unwrap().push(report.clone())
+    })));
+    let many: Vec<String> = (0..parts).map(|n| format!("b{n}")).collect();
+    let slot = built.slot("docs");
+    let docs = PlanInput::Items {
+        items: vec![b"a".to_vec(), many.join(" ").into_bytes()],
+        labels: vec![crate::MediaUrn::from_string(TEXT).unwrap(); 2],
+    };
+    let result = execute_plan(
+        &built.plan,
+        runtime.clone() as Arc<dyn EngineRuntime>,
+        HashMap::from([(slot.clone(), docs)]),
+        HashMap::from([(slot, true)]),
+        Arc::new(RunArgumentLedger::new(&built.plan, HashMap::new()).unwrap()),
+        callbacks,
+        control.clone(),
+    )
+    .await
+    .expect("a stopped run completes with what it has");
+    let ended = |item: usize| {
+        result.body_outcomes.iter().find(|o| o.enclosing.is_empty() && o.body_index == item).expect("the item ended")
+    };
+    assert!(ended(0).success, "every part of the first ran");
+    assert!(!ended(1).success, "parts of the second were never taken");
+    assert_eq!(ended(1).failed_token_id.as_ref().map(|t| t.to_string()), Some(built.token("slow").to_string()));
+    let cut: Vec<usize> = said
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|report| match report {
+            MapReport::CutShort { enclosing, .. } => Some(enclosing.first().expect("only the inner map was cut").body_index),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(cut, vec![1], "the map over the second item's parts says so, once");
+    assert_eq!(control.outcome(false, result.verdict != RunVerdict::Completed), RunOutcome::Stopped);
+}

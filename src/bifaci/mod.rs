@@ -22,6 +22,7 @@ pub mod live_feed;
 pub mod local_socket;
 pub mod manifest;
 pub mod peer_hold;
+pub mod peer_watch;
 pub mod policy;
 pub mod pools;
 pub mod protocol_trace;

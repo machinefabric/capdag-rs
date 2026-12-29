@@ -26,16 +26,89 @@ use super::line::{self, PlanFacts, World};
 use super::names;
 use super::term::emit_record;
 
-/// How much a way downloads before it runs.
+/// What a way downloads: everything its run needs that is not on this machine,
+/// each once.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Download(Vec<Needed>);
+
+/// One thing a run downloads, and its bytes, where they are known.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Download {
-    /// Everything it needs is on this machine.
-    Nothing,
-    /// The registry lists the builds it needs: this many bytes.
-    Bytes(u64),
-    /// Something it needs is not on this machine, and no registry was read to
-    /// say how much it is.
-    Unknown,
+struct Needed {
+    what: What,
+    bytes: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum What {
+    /// A cartridge of the registry, by id.
+    Cartridge(String),
+    /// A cartridge no registry was read to name.
+    SomeCartridge,
+    /// A model, by its spec.
+    Model(String),
+}
+
+impl Download {
+    fn add(&mut self, what: What, bytes: Option<u64>) {
+        if !self.0.iter().any(|needed| needed.what == what) {
+            self.0.push(Needed { what, bytes });
+        }
+    }
+
+    fn is_nothing(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// How many bytes it is in all: none where the size of a part is not known.
+    fn bytes(&self) -> Option<u64> {
+        self.0.iter().map(|needed| needed.bytes).sum()
+    }
+
+    /// "downloads 3.5 GB: datacartridge 24 MB, ggufcartridge 962 MB, the model
+    /// unsloth/Qwen3-4B-Instruct-2507-GGUF 2.5 GB"; "downloads 986 MB and more:
+    /// …" where the size of a part is not known, which is said of it.
+    fn said(&self) -> Option<String> {
+        let named = |needed: &Needed| match &needed.what {
+            What::Cartridge(id) => id.clone(),
+            What::SomeCartridge => "a cartridge".to_string(),
+            What::Model(spec) => format!("the model {}", super::model::short(spec)),
+        };
+        match self.0.as_slice() {
+            [] => None,
+            [Needed { what: What::SomeCartridge, .. }] => Some("needs a download".into()),
+            [only] => Some(match only.bytes {
+                Some(bytes) => format!("downloads {}, {}", named(only), size_said(bytes)),
+                None => format!("downloads {}, of a size not known", named(only)),
+            }),
+            several => {
+                let known: u64 = several.iter().filter_map(|needed| needed.bytes).sum();
+                let total = match (self.bytes(), known) {
+                    (Some(all), _) => format!("{}: ", size_said(all)),
+                    (None, 0) => String::new(),
+                    (None, known) => format!("{} and more: ", size_said(known)),
+                };
+                let each: Vec<String> = several
+                    .iter()
+                    .map(|needed| match needed.bytes {
+                        Some(bytes) => format!("{} {}", named(needed), size_said(bytes)),
+                        None => format!("{} of a size not known", named(needed)),
+                    })
+                    .collect();
+                Some(format!("downloads {total}{}", each.join(", ")))
+            }
+        }
+    }
+
+    fn records(&self) -> Vec<serde_json::Value> {
+        self.0
+            .iter()
+            .map(|needed| match &needed.what {
+                What::Cartridge(id) => serde_json::json!({ "cartridge": id, "bytes": needed.bytes }),
+                What::SomeCartridge => serde_json::json!({ "cartridge": null, "bytes": needed.bytes }),
+                What::Model(spec) => serde_json::json!({ "model": spec, "bytes": needed.bytes }),
+            })
+            .collect()
+    }
 }
 
 /// A planned machine, as it is offered.
@@ -64,7 +137,8 @@ impl Way {
         self.words.join(", then ")
     }
 
-    /// What it takes to run: "2 steps · uses a model · downloads 48 MB".
+    /// What it takes to run: "2 steps · uses a model · downloads
+    /// ggufcartridge, 962 MB".
     pub fn detail(&self, recommended: bool) -> String {
         let mut parts = Vec::new();
         if !self.gives.is_empty() {
@@ -74,11 +148,7 @@ impl Way {
         if self.model {
             parts.push("uses a model".into());
         }
-        match &self.download {
-            Download::Nothing => {}
-            Download::Bytes(bytes) => parts.push(format!("downloads {}", size_said(*bytes))),
-            Download::Unknown => parts.push("needs a download".into()),
-        }
+        parts.extend(self.download.said());
         if recommended {
             parts.push("recommended".into());
         }
@@ -326,10 +396,69 @@ async fn need_of(store: Option<&dyn CartridgeStore>, cap: &Cap) -> Need {
     })
 }
 
+/// What the models of the ways need: each is asked after once.
+struct Models<'a> {
+    ctx: &'a Ctx,
+    here: &'a [capdag::CapUrn],
+    store: Option<&'a dyn CartridgeStore>,
+    known: Vec<(String, Download)>,
+}
+
+impl Models<'_> {
+    /// Add to `download` what a step that runs the model at `spec` needs beside
+    /// its own cartridge: where it is a language model, the cartridge that runs
+    /// it, which the step's may ask; and where it is not here, the model and the
+    /// cartridge that downloads it.
+    async fn need(&mut self, spec: &str, language: bool, download: &mut Download) {
+        let at = match self.known.iter().position(|(known, _)| known == spec) {
+            Some(at) => at,
+            None => {
+                let needs = self.of(spec, language).await;
+                self.known.push((spec.to_string(), needs));
+                self.known.len() - 1
+            }
+        };
+        for needed in &self.known[at].1 .0 {
+            download.add(needed.what.clone(), needed.bytes);
+        }
+    }
+
+    async fn of(&self, spec: &str, language: bool) -> Download {
+        let mut needs = Download::default();
+        if language {
+            let cap = capdag::llm::protocol::inference_cap_for_model_spec(spec);
+            self.cartridge_for(&capdag::CapUrn::from_string(cap).expect("the protocol's caps are cap URNs"), &mut needs).await;
+        }
+        if let super::model::Held::Away(bytes) = super::model::held(self.ctx, self.here, spec).await {
+            self.cartridge_for(&capdag::standard::caps::model_download_urn(), &mut needs).await;
+            needs.add(What::Model(spec.to_string()), bytes);
+        }
+        needs
+    }
+
+    /// The registry's cartridge for `cap`, which the step's own cartridge asks,
+    /// where none here serves it. Where the registry lists none either, the
+    /// step's own does it, or its run says what is missing.
+    async fn cartridge_for(&self, cap: &capdag::CapUrn, needs: &mut Download) {
+        if self.here.iter().any(|provided| provided.is_dispatchable(cap)) {
+            return;
+        }
+        let Some(store) = self.store else { return };
+        for id in store.providers_of(&cap.to_string()).await {
+            if let Ok(bytes) = store.download_of(&id).await {
+                needs.add(What::Cartridge(id), Some(bytes));
+                return;
+            }
+        }
+    }
+}
+
 /// The planner's `candidates` as they are offered to make `made` of `inputs`
 /// inputs. `here` is every cap a cartridge on this machine provides; `store`
 /// the registry, when it could be read.
+#[allow(clippy::too_many_arguments)]
 pub async fn offer(
+    ctx: &Ctx,
     registry: &Arc<FabricRegistry>,
     here: &[capdag::CapUrn],
     store: Option<&dyn CartridgeStore>,
@@ -338,9 +467,10 @@ pub async fn offer(
     inputs: usize,
 ) -> CliResult<Offered> {
     let mut ways = Ways::new(registry, inputs > 1).await.map_err(unread)?;
+    let mut models = Models { ctx, here, store, known: Vec::new() };
     let mut found = Vec::with_capacity(candidates.len());
     for candidate in candidates {
-        found.push(find(registry, here, store, &mut ways, candidate, made, inputs).await?);
+        found.push(find(registry, here, store, &mut ways, &mut models, candidate, made, inputs).await?);
     }
     let hosted: Vec<bool> = found.iter().map(|way| way.refused.is_none()).collect();
     let arranged = ways.arrange(&hosted);
@@ -370,11 +500,13 @@ fn unread(error: WaysError) -> CliError {
 }
 
 /// What is known of one candidate, added to `ways` after those before it.
+#[allow(clippy::too_many_arguments)]
 async fn find(
     registry: &Arc<FabricRegistry>,
     here: &[capdag::CapUrn],
     store: Option<&dyn CartridgeStore>,
     ways: &mut Ways<'_>,
+    models: &mut Models<'_>,
     candidate: &p::PlanCandidate,
     made: &str,
     inputs: usize,
@@ -385,24 +517,30 @@ async fn find(
     let notation = names::machine(registry, &machine)
         .map_err(|e| CliError::failed("a planned machine could not be written in alias form").context(e).ours())?;
     let place = ways.add(&candidate.notation).await.map_err(unread)?;
+    let undescribed = |e: String| CliError::failed("a planned machine could not be described").context(e).ours();
     let mut model = false;
-    let mut downloads: Vec<(String, u64)> = Vec::new();
-    let (mut unknown, mut refused) = (false, None);
+    let mut download = Download::default();
+    // What the models of its steps need, said after what the steps do.
+    let mut for_models = Download::default();
+    let mut refused = None;
     for step in ways.steps(place) {
         let cap = ways.cap(*step);
         // A cap that takes a model spec uses a model, default or not.
-        model |= cap
-            .model_spec_arg()
-            .map_err(|e| CliError::failed("a planned machine could not be described").context(e.to_string()).ours())?
-            .is_some();
+        if let Some(arg) = cap.model_spec_arg().map_err(|e| undescribed(e.to_string()))? {
+            model = true;
+            let media = MediaUrn::from_string(&arg.media_urn).map_err(|e| undescribed(e.to_string()))?;
+            let spec = match super::setting::kept_for(models.ctx, &media)? {
+                Some(set) => Some(set),
+                None => cap.default_model_spec().map_err(|e| undescribed(e.to_string()))?,
+            };
+            if let Some(spec) = spec {
+                models.need(&spec, media.get_tag("llm").is_some(), &mut for_models).await;
+            }
+        }
         if !here.iter().any(|provided| provided.is_equivalent(&cap.urn)) {
             match need_of(store, cap).await {
-                Need::Bytes { cartridge, bytes } => {
-                    if !downloads.iter().any(|(known, _)| *known == cartridge) {
-                        downloads.push((cartridge, bytes));
-                    }
-                }
-                Need::Unknown => unknown = true,
+                Need::Bytes { cartridge, bytes } => download.add(What::Cartridge(cartridge), Some(bytes)),
+                Need::Unknown => download.add(What::SomeCartridge, None),
                 Need::Refused(reason) => refused = refused.or(Some(reason)),
             }
         }
@@ -414,6 +552,9 @@ async fn find(
             comes.push(said);
         }
     }
+    for needed in for_models.0 {
+        download.add(needed.what, needed.bytes);
+    }
     Ok(Found {
         way: Way {
             notation,
@@ -422,13 +563,7 @@ async fn find(
             words: Vec::new(),
             model,
             passes: ways.passing_step(place).map(|cap| cap.title.clone()),
-            download: if unknown {
-                Download::Unknown
-            } else if downloads.is_empty() {
-                Download::Nothing
-            } else {
-                Download::Bytes(downloads.iter().map(|(_, bytes)| bytes).sum())
-            },
+            download,
             gives: if inputs > 1 { comes.join(" and ") } else { String::new() },
         },
         refused,
@@ -487,12 +622,9 @@ pub fn emit_ways(plan: &PlanFacts) {
             "canonical": way.canonical,
             "steps": way.steps,
             "model": way.model,
-            "downloads": way.download != Download::Nothing,
-            "download_bytes": match way.download {
-                Download::Nothing => Some(0),
-                Download::Bytes(bytes) => Some(bytes),
-                Download::Unknown => None,
-            },
+            "downloads": !way.download.is_nothing(),
+            "download_bytes": way.download.bytes(),
+            "download": way.download.records(),
         })
     };
     for (k, way) in plan.described.iter().enumerate() {
@@ -549,6 +681,30 @@ pub fn ways_unsettled(ctx: &Ctx, plan: &PlanFacts, inputs: &str) -> CliError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // TEST20321: what a way downloads is said part by part, each named with its
+    // size, and in all; a part whose size is not known is said to be more, and
+    // which it is.
+    #[test]
+    fn test20321_a_way_names_all_it_downloads() {
+        let said = |parts: &[(What, Option<u64>)]| {
+            let mut download = Download::default();
+            parts.iter().for_each(|(what, bytes)| download.add(what.clone(), *bytes));
+            (download.said().unwrap_or_default(), download.bytes())
+        };
+        let cartridge = |id: &str| What::Cartridge(id.into());
+        let model = What::Model("hf:acme/chat-GGUF?include=chat-Q4_K_M.gguf".into());
+        assert_eq!(said(&[]), (String::new(), Some(0)));
+        assert_eq!(said(&[(What::SomeCartridge, None)]).0, "needs a download");
+        assert_eq!(said(&[(cartridge("a"), Some(24_000_000)), (cartridge("a"), Some(24_000_000))]).0, "downloads a, 24 MB");
+        assert_eq!(said(&[(model.clone(), None)]).0, "downloads the model acme/chat-GGUF, of a size not known");
+        let (two, bytes) = said(&[(cartridge("a"), Some(24_000_000)), (cartridge("b"), Some(962_000_000)), (model.clone(), Some(2_500_000_000))]);
+        assert_eq!(two, "downloads 3.5 GB: a 24 MB, b 962 MB, the model acme/chat-GGUF 2.5 GB");
+        assert_eq!(bytes, Some(3_486_000_000));
+        let (more, bytes) = said(&[(cartridge("a"), Some(24_000_000)), (model, None)]);
+        assert_eq!(more, "downloads 24 MB and more: a 24 MB, the model acme/chat-GGUF of a size not known");
+        assert_eq!(bytes, None);
+    }
 
     fn media(urn: &str) -> MediaUrn {
         MediaUrn::from_string(urn).unwrap()
@@ -639,18 +795,25 @@ mod tests {
             way(PDF, &[&extract, &summarize]),
             way(PDF, &[&pictures, &read]),
         ];
+        let scenarios = crate::scenario::world::Scenarios::bundled();
+        let world = scenarios.world("bare").expect("the bare world");
+        let fabric = scenarios.fabric(&world.fabric).expect("its fabric");
+        let host = crate::scenario::host::ScenarioHost::new("bare", world, fabric, std::path::Path::new("/nonexistent"), 1.0)
+            .expect("the world is served");
+        let term = super::super::term::Term::decide(false, true, super::super::term::ColorChoice::Never, 0, false, false);
+        let ctx = Ctx::new(term, true, Arc::new(host), Vec::new(), vec!["capdag".to_string()]);
         let said = |offered: &Offered| offered.ways.iter().map(Way::said).collect::<Vec<_>>();
-        let one = offer(&registry, &here, None, &pdf, "txt", 1).await.expect("the ways are offered");
+        let one = offer(&ctx, &registry, &here, None, &pdf, "txt", 1).await.expect("the ways are offered");
         assert_eq!(said(&one)[..one.first], ["extract, then join", "extract", "extract, then join, then summarize"], "{:?}", said(&one));
         assert_eq!(one.ways.len(), pdf.len(), "the rest are under more");
 
-        let two = offer(&registry, &here, None, &pdf[..3], "txt", 2).await.expect("the ways are offered");
+        let two = offer(&ctx, &registry, &here, None, &pdf[..3], "txt", 2).await.expect("the ways are offered");
         let gives: Vec<&str> = two.ways.iter().map(|way| way.gives.as_str()).collect();
         assert_eq!(gives, ["one txt for each file", "several txt for each file", "one txt for each file"]);
-        let all = offer(&registry, &here, None, &[way(PDF, &[&extract, &join, &join])], "txt", 2).await.expect("it is offered");
+        let all = offer(&ctx, &registry, &here, None, &[way(PDF, &[&extract, &join, &join])], "txt", 2).await.expect("it is offered");
         assert_eq!(all.ways[0].gives, "one txt from all of them");
 
-        let note = offer(&registry, &here, None, &[way(TEXT, &[&summarize])], "txt", 1).await.expect("it is offered");
+        let note = offer(&ctx, &registry, &here, None, &[way(TEXT, &[&summarize])], "txt", 1).await.expect("it is offered");
         assert_eq!((said(&note), note.first), (vec!["summarize".to_string()], 1));
     }
 }

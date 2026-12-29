@@ -235,6 +235,31 @@ pub fn find(query: &Query, things: &[Described]) -> Vec<usize> {
     f::search(f::list(directed), f::list(plain)).0.iter().map(index).collect()
 }
 
+/// The words of `words` that nothing among `things` has in any form, each with
+/// those of their names and titles it is a typo of: what a search that finds
+/// nothing most likely meant. Empty where a word is a typo of none.
+pub fn spelt(words: &[String], things: &[Described]) -> Vec<(String, Vec<String>)> {
+    let known: std::collections::BTreeSet<&str> = things
+        .iter()
+        .flat_map(|thing| [&thing.names, &thing.title, &thing.takes, &thing.gives])
+        .flatten()
+        .map(String::as_str)
+        .filter(|word| word.chars().count() >= 3)
+        .collect();
+    let mut spelt = Vec::new();
+    for word in words.iter().flat_map(|text| words_of(text)).filter(|word| !SMALL.contains(&word.as_str()) && !is_to(word)) {
+        if things.iter().any(|thing| thing.place(&word) != f::Where::Nowhere) {
+            continue;
+        }
+        let near = super::line::typos_of(&word, known.iter().copied());
+        if near.is_empty() {
+            return Vec::new();
+        }
+        spelt.push((word, near));
+    }
+    spelt
+}
+
 /// Of the things `query` finds, those it finds best alone.
 fn best(query: &Query, things: &[Described]) -> Vec<usize> {
     let of = |found: Vec<lungo::List<f::Where>>| -> Vec<usize> { f::strongest(f::list(found)).0.iter().map(index).collect() };

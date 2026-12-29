@@ -59,6 +59,7 @@ use crate::bifaci::local_socket::{OwnedReadHalf, OwnedWriteHalf, UnixStream};
 use crate::bifaci::peer_hold::{
     Arrived, Holds, PeerHoldBound, PeerProvider, PeerRefusal, Released, Settlement,
 };
+use crate::bifaci::peer_watch::PeerWatcher;
 use crate::cap::registry::FabricRegistry;
 use crate::planner::live_cap_fab::{LiveCapFab, ReachableTargets, Strand};
 use crate::planner::plan_space::PlanError;
@@ -1270,6 +1271,8 @@ pub struct RelaySwitch {
     /// requests held while it does ([`RelaySwitch::set_peer_provider`]).
     /// Unset: such a request is refused with NO_HANDLER.
     peer_providing: std::sync::OnceLock<PeerProviding>,
+    /// What sees the peer calls it routes ([`RelaySwitch::set_peer_watcher`]).
+    peer_watcher: std::sync::OnceLock<Arc<dyn PeerWatcher>>,
 }
 
 /// One item of the switch's inbound stream.
@@ -1562,6 +1565,7 @@ impl RelaySwitch {
             add_master_lock: tokio::sync::Mutex::new(()),
             policy: std::sync::Mutex::new(policy),
             peer_providing: std::sync::OnceLock::new(),
+            peer_watcher: std::sync::OnceLock::new(),
         };
 
         let initial_inventories = {
@@ -4169,6 +4173,14 @@ impl RelaySwitch {
             })
     }
 
+    /// Show `watcher` the peer calls this switch routes from now on. Set once;
+    /// a second watcher is refused.
+    pub fn set_peer_watcher(&self, watcher: Arc<dyn PeerWatcher>) -> Result<(), RelaySwitchError> {
+        self.peer_watcher
+            .set(watcher)
+            .map_err(|_| RelaySwitchError::Protocol("this switch already has a peer watcher".to_string()))
+    }
+
     /// Hold peer REQ `frame` and start bringing the provider of its cap. The
     /// end of bringing it arrives on the inbound stream
     /// ([`Inbound::Settled`]), in order with every frame the caller sends.
@@ -4441,6 +4453,10 @@ impl RelaySwitch {
             }
         }
 
+        if let Some(watcher) = self.peer_watcher.get() {
+            watcher.asked(&key, &frame);
+        }
+
         // Forward to destination with XID
         self.write_initial_request(&key, &mut frame).await?;
 
@@ -4634,6 +4650,9 @@ impl RelaySwitch {
                             Ok(Some(frame))
                         }
                         RouteBack::Master(master_idx) => {
+                            if let Some(watcher) = self.peer_watcher.get() {
+                                watcher.answered(&key, &frame);
+                            }
                             // Route back to source master — KEEP XID.
                             self.write_to_master_idx(master_idx, &mut frame).await?;
                             Ok(None)
@@ -4682,6 +4701,9 @@ impl RelaySwitch {
 
                     // Add XID to frame for forwarding
                     frame.routing_id = Some(xid.clone());
+                    if let Some(watcher) = self.peer_watcher.get() {
+                        watcher.asked(&(xid, rid), &frame);
+                    }
 
                     // Forward to destination master (keep XID)
                     self.write_to_master_idx(dest_idx, &mut frame).await?;
@@ -5338,9 +5360,8 @@ async fn bring_provider(
     request: &crate::CapUrn,
     deadline: std::time::Duration,
 ) -> Settlement {
-    let started = Instant::now();
-    let provision = match tokio::time::timeout(deadline, provider.provision(cap_urn)).await {
-        Err(_) => {
+    let provision = match while_it_moves(provider.as_ref(), deadline, provider.provision(cap_urn)).await {
+        None => {
             return Settlement::Expired(PeerRefusal {
                 code: crate::EngineCode::PeerProviderTimeout.as_str().to_string(),
                 class: crate::failure::AttributionClass::Environment,
@@ -5351,13 +5372,12 @@ async fn bring_provider(
                 hint: None,
             })
         }
-        Ok(Err(refusal)) => return Settlement::Refused(refusal),
-        Ok(Ok(provision)) => provision,
+        Some(Err(refusal)) => return Settlement::Refused(refusal),
+        Some(Ok(provision)) => provision,
     };
     let on_expiry = provision.on_expiry;
     let ready = tokio::spawn(provision.ready);
-    let remaining = deadline.saturating_sub(started.elapsed());
-    let served = tokio::time::timeout(remaining, async move {
+    let served = while_it_moves(provider.as_ref(), deadline, async move {
         match ready.await {
             Ok(Ok(())) => {}
             Ok(Err(refusal)) => return Err(refusal),
@@ -5388,9 +5408,32 @@ async fn bring_provider(
     })
     .await;
     match served {
-        Ok(Ok(())) => Settlement::Provided,
-        Ok(Err(refusal)) => Settlement::Refused(refusal),
-        Err(_) => Settlement::Expired(on_expiry),
+        Some(Ok(())) => Settlement::Provided,
+        Some(Err(refusal)) => Settlement::Refused(refusal),
+        None => Settlement::Expired(on_expiry()),
+    }
+}
+
+/// `work`, waited for until nothing has come of what `provider` brings for
+/// `still`: `None` then. Counted from the start where nothing has come yet.
+async fn while_it_moves<T>(
+    provider: &dyn PeerProvider,
+    still: std::time::Duration,
+    work: impl std::future::Future<Output = T>,
+) -> Option<T> {
+    let started = Instant::now();
+    tokio::pin!(work);
+    loop {
+        let last = provider.last_moved().map_or(started, |moved| moved.max(started));
+        let left = still.saturating_sub(last.elapsed());
+        if left.is_zero() {
+            return None;
+        }
+        tokio::select! {
+            biased;
+            done = &mut work => return Some(done),
+            () = tokio::time::sleep(left) => {}
+        }
     }
 }
 

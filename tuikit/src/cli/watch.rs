@@ -65,12 +65,21 @@ pub struct RowItems {
     pub failed: usize,
     /// How many of those a stop kept it from finishing.
     pub stopped: usize,
+    /// The maps it runs in, by token, outermost first.
+    pub within: Vec<String>,
+    /// Whether a stop came with items still to come: it never started them.
+    pub cut: bool,
 }
 
 impl RowItems {
     /// How many it ended that no stop cut short.
     pub fn finished(&self) -> usize {
         self.ended - self.stopped
+    }
+
+    /// Whether a stop kept it from an item, started or not.
+    pub fn was_stopped(&self) -> bool {
+        self.cut || self.stopped > 0
     }
 }
 
@@ -421,6 +430,24 @@ impl Watch {
                 }
                 Ok(Changed::row(index))
             }
+            // Every step inside the map was stopped with items to come; and,
+            // where the map is inside another's body, so was the item around it.
+            RunSignal::MapReport(MapReport::CutShort { foreach_token_id, enclosing }) => {
+                let mut rows = Vec::new();
+                for (index, row) in run.rows.iter_mut().enumerate() {
+                    if let Some(items) = row.items.as_mut().filter(|items| items.within.iter().any(|map| map == foreach_token_id.as_str())) {
+                        items.cut = true;
+                        row.changed = now;
+                        rows.push(index);
+                    }
+                }
+                if let Some(around) = enclosing.first() {
+                    if let Some(map) = run.maps.iter_mut().find(|map| map.token == around.foreach_token_id.as_str()) {
+                        map.stopped.insert(around.body_index);
+                    }
+                }
+                Ok(Changed { rows, log: None, note: None })
+            }
             // An item is told by what each step does with it.
             RunSignal::ForEachItems { .. } => Ok(Changed::NOTHING),
             RunSignal::BodyOutcomes(outcomes) => {
@@ -657,14 +684,14 @@ fn report(row: &Row, report: model::StepReport) -> Result<StepState, WatchError>
 }
 
 /// The steps a map's `body` runs, by the plan's node: its own, and those of the
-/// maps opened inside it, whose bodies list theirs; each with the map it is
-/// directly in.
-fn steps_in<'a>(plan: &'a MachinePlan, map: &'a str, body: &'a [String]) -> Vec<(&'a str, &'a str)> {
+/// maps opened inside it, whose bodies list theirs; each with the maps it is
+/// in, outermost first.
+fn steps_in<'a>(plan: &'a MachinePlan, maps: &[&'a str], body: &'a [String]) -> Vec<(&'a str, Vec<&'a str>)> {
     body.iter()
         .filter_map(|id| plan.nodes.get(id).map(|node| (id.as_str(), node)))
         .flat_map(|(id, node)| match &node.node_type {
-            ExecutionNodeType::Cap { .. } => vec![(id, map)],
-            ExecutionNodeType::ForEach { body, .. } => steps_in(plan, id, body),
+            ExecutionNodeType::Cap { .. } => vec![(id, maps.to_vec())],
+            ExecutionNodeType::ForEach { body, .. } => steps_in(plan, &[maps, &[id]].concat(), body),
             _ => Vec::new(),
         })
         .collect()
@@ -739,6 +766,10 @@ fn rows_of(
             _ => String::new(),
         }
     };
+    let map_token = |map: &str| match plan.nodes.get(map).map(|node| &node.node_type) {
+        Some(ExecutionNodeType::ForEach { token_id, .. }) => Some(token_id.as_str().to_string()),
+        _ => None,
+    };
     let row = |token: &StepToken, id: &str, reads: Vec<String>, items: Option<RowItems>, nested: bool| Row {
         token: token.as_str().to_string(),
         name: names[id].clone(),
@@ -759,15 +790,17 @@ fn rows_of(
         match &plan.nodes[*id].node_type {
             ExecutionNodeType::Cap { token_id, .. } => rows.push(row(token_id, id, reads(id), None, false)),
             ExecutionNodeType::ForEach { token_id, sources, body } => {
-                let inside: HashMap<&str, &str> = steps_in(plan, id, body).into_iter().collect();
+                let inside: HashMap<&str, Vec<&str>> = steps_in(plan, &[id], body).into_iter().collect();
                 let steps: Vec<&str> = order.iter().copied().filter(|step| inside.contains_key(step)).collect();
                 let own: Vec<String> =
-                    steps.iter().filter(|step| inside[*step] == *id).map(|step| names[step].clone()).collect();
+                    steps.iter().filter(|step| inside[*step] == [*id]).map(|step| names[step].clone()).collect();
                 for step in steps {
                     let ExecutionNodeType::Cap { token_id, .. } = &plan.nodes[step].node_type else { continue };
-                    let directly = inside[step];
-                    let items = RowItems { map: maps.len(), of: of(directly), ..RowItems::default() };
-                    rows.push(row(token_id, step, reads(id), Some(items), directly != *id));
+                    let around = &inside[step];
+                    let within = around.iter().filter_map(|map| map_token(map)).collect();
+                    let of = of(around.last().expect("a step of a map is in one"));
+                    let items = RowItems { map: maps.len(), of, within, ..RowItems::default() };
+                    rows.push(row(token_id, step, reads(id), Some(items), around.len() > 1));
                 }
                 maps.push(MapWatch {
                     token: token_id.as_str().to_string(),
@@ -799,7 +832,10 @@ mod tests {
         plan.add_node(MachineNode::cap("inner", "cap:inner"));
         plan.add_node(MachineNode::for_each("inside", Vec::new(), vec!["inner".into()]));
         let outer = ["first".to_string(), "inside".to_string(), "second".to_string()];
-        assert_eq!(steps_in(&plan, "map", &outer), [("first", "map"), ("inner", "inside"), ("second", "map")]);
+        assert_eq!(
+            steps_in(&plan, &["map"], &outer),
+            [("first", vec!["map"]), ("inner", vec!["map", "inside"]), ("second", vec!["map"])]
+        );
     }
 
     // TEST22280: a log line is said on the signal that adds it and on no other:

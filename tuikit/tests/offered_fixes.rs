@@ -444,3 +444,29 @@ fn test24737_a_line_offered_keeps_the_options_every_command_takes() {
         assert!(refused.shown.trim_end().ends_with(&format!(": {line}")), "{line}\n{}", said(&refused));
     }
 }
+
+// TEST20328: a file's name given to `--to` is answered with the line that writes
+// that file, which it does; and a name `-o` gives several results is answered
+// with a folder that does not bear the file's ending, which they are written in.
+#[test]
+fn test20328_a_file_named_is_written_and_a_folder_bears_no_ending() {
+    let dir = dir();
+    let line = "capdag run --to txt notes.txt -o summary.txt";
+    refused(
+        &["run", "--to", "summary.txt", "notes.txt"],
+        "'summary.txt': --to or --from names no media type: see capdag caps",
+        &format!("to write txt into summary.txt: {line}"),
+        dir.path(),
+    );
+    let several = "[doc -> disbind-pdf -> txt]";
+    let line = format!("capdag run '{several}' report.pdf -o pages/");
+    refused(
+        &["run", several, "report.pdf", "-o", "pages.png"],
+        "pages.png: -o names one file, and the run makes several results: give a folder",
+        &format!("for a folder: {line}"),
+        dir.path(),
+    );
+    let ran = run_offered(&line, dir.path());
+    assert_eq!(ran.code, Some(0), "{}", said(&ran));
+    assert!(ran.stdout.starts_with("pages/report/1.txt\n"), "{}", said(&ran));
+}

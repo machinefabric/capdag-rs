@@ -7,4 +7,4 @@ exit: 1
   ask failed
 error: ask could not download its model
   the connection was reset after 1.0 of 2.5 GB
-hint: check the connection, and run it again: what was downloaded is kept
+hint: check the connection, and run it again: the download begins again

@@ -402,6 +402,16 @@ async fn unset(ctx: &Ctx, word: &str) -> CliResult<Exit> {
 // What a run is given
 // =============================================================================
 
+/// The value kept on this machine for an argument of the type `media`, which
+/// every step that takes one, and is given none, takes.
+pub fn kept_for(ctx: &Ctx, media: &MediaUrn) -> CliResult<Option<String>> {
+    match ctx.host.settings_file() {
+        Ok(path) => Ok(Kept::read(&path)?.value_of(media).map(str::to_string)),
+        Err(super::host::HostError::NoHome) => Ok(None),
+        Err(e) => Err(ctx::host_failure("the settings could not be found", e, then_report("run the command again"))),
+    }
+}
+
 /// Give each strand the settings kept on this machine: every step's argument
 /// the machine leaves unbound and with a default (`HasDefault`) whose media
 /// type has a value set takes that value, unless the line already gives the

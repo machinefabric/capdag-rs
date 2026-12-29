@@ -65,6 +65,21 @@ fn test20302_a_search_finds_what_does_it_or_says_there_is_none() {
     }
 }
 
+// TEST20327: a search with a word mistyped, which finds nothing, is answered
+// with the line of the word meant, which finds what does it; the other words
+// and options of the line stay.
+#[test]
+fn test20327_a_mistyped_search_is_answered_as_spelt() {
+    assert_eq!(hint(&["caps", "sumarize"]), "did you mean summarize: capdag caps summarize");
+    assert_eq!(
+        hint(&["caps", "--in", "txt", "sumarize"]),
+        "did you mean summarize: capdag caps --in txt summarize"
+    );
+    let found = play(&["caps", "summarize"]);
+    assert_eq!(found.code, Some(0), "{}", said(&found));
+    assert!(found.stdout.contains("summarize-en"), "{}", said(&found));
+}
+
 // TEST20303: a step named by what it does leads to the capability that does
 // it, and never to one that does the reverse.
 #[test]

@@ -64,6 +64,10 @@ pub struct World {
     /// shout`, or one cap's alias.
     #[serde(default)]
     pub runs: BTreeMap<String, RunScript>,
+    /// How long the cartridge registry takes to give its list, in milliseconds
+    /// (at speed 1).
+    #[serde(default)]
+    pub registry_ms: u64,
     /// What `capdag self update` finds.
     #[serde(default)]
     pub update: Option<UpdateScript>,

@@ -13,7 +13,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::orchestrator::cli_output::{emit_terminals_by_output, EmitOptions, EmitRefusal, OutputNaming, UnsavedContent, WrittenPaths};
+use crate::orchestrator::cli_output::{emit_terminals_by_output, EmitOptions, EmitRefusal, FileEndings, OutputNaming, UnsavedContent, WrittenPaths};
 use crate::orchestrator::cli_runtime::{CliRuntime, TransientSink};
 use crate::orchestrator::execute_plan::{
     execute_plan, EngineRuntime, ForEachBodyCoordinate, PipelineResult, PlanInput, RunVerdict, StepFailure,
@@ -126,6 +126,10 @@ pub struct EmitTarget {
     pub given: Vec<String>,
     /// What a result that reads no input is named: the machine's name.
     pub machine_name: String,
+    /// The endings files have ([`OutputNaming::endings`]).
+    pub endings: FileEndings,
+    /// Whether the strand is all the invocation runs ([`OutputNaming::alone`]).
+    pub alone: bool,
     /// What the invocation has written so far, shared by all its strands.
     pub written: WrittenPaths,
 }
@@ -243,6 +247,8 @@ pub fn emit_strand(
             sources: target.sources.clone(),
             given: target.given.clone(),
             machine_name: target.machine_name.clone(),
+            endings: target.endings.clone(),
+            alone: target.alone,
         },
         output_names: strand.output_names(),
         written: target.written.clone(),

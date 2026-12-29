@@ -1023,16 +1023,42 @@ pub struct Former {
 pub struct Downloads {
     stopped: tokio::sync::watch::Sender<bool>,
     told: std::sync::OnceLock<Box<dyn Fn(DownloadNews) + Send + Sync>>,
+    /// The cartridge's download last said something of, and when.
+    last: std::sync::Mutex<Option<(std::time::Instant, CartridgeDownload)>>,
 }
 
 /// What is said of what a run fetches before its steps can start.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum DownloadNews {
     /// The registry's list of cartridges is waited for, and has been for
     /// [`WAIT_SAID_AFTER`].
     List,
     /// A cartridge's download, where it is.
     Cartridge(CartridgeDownload),
+    /// The download of a model a step's cartridge asked for, where it is.
+    Model(ModelDownload),
+}
+
+/// Where the download of a model is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelDownload {
+    /// The model's spec, as the step asked for it.
+    pub model: String,
+    pub state: ModelDownloadState,
+    /// How much of it has come, from 0 to 1.
+    pub progress: f32,
+    /// What the cartridge that downloads it says: what the model takes, then the
+    /// file, how much of how much came and how fast.
+    pub said: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModelDownloadState {
+    Coming,
+    /// All of it came, and the step has it.
+    Downloaded,
+    /// It ended without the model. What came of it is kept.
+    Dropped,
 }
 
 /// How long a wait for the network goes unsaid.
@@ -1093,7 +1119,7 @@ impl Drop for Telling<'_> {
 
 impl Default for Downloads {
     fn default() -> Self {
-        Self { stopped: tokio::sync::watch::channel(false).0, told: std::sync::OnceLock::new() }
+        Self { stopped: tokio::sync::watch::channel(false).0, told: std::sync::OnceLock::new(), last: std::sync::Mutex::new(None) }
     }
 }
 
@@ -1106,6 +1132,9 @@ impl Downloads {
 
     /// Say `news` to whoever asked to be told.
     pub fn say(&self, news: DownloadNews) {
+        if let DownloadNews::Cartridge(download) = &news {
+            *self.last.lock().expect("the last download") = Some((std::time::Instant::now(), download.clone()));
+        }
         if let Some(told) = self.told.get() {
             told(news);
         }
@@ -1122,6 +1151,17 @@ impl Downloads {
         }
         self.say(DownloadNews::List);
         listing.await
+    }
+
+    /// When a cartridge's download last moved on.
+    pub fn last_moved(&self) -> Option<std::time::Instant> {
+        self.last.lock().expect("the last download").as_ref().map(|(at, _)| *at)
+    }
+
+    /// Where the download of `cartridge` is, when it is the last that moved.
+    pub fn at(&self, cartridge: &str) -> Option<CartridgeDownload> {
+        let last = self.last.lock().expect("the last download");
+        last.as_ref().map(|(_, download)| download).filter(|download| download.cartridge == cartridge).cloned()
     }
 
     /// Drop what is being downloaded, and let nothing more be.

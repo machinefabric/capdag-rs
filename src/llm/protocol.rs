@@ -398,6 +398,16 @@ pub fn backend_for_model_spec(model_spec: &str) -> &'static str {
     }
 }
 
+/// The cap a run of the language model at `model_spec` is asked of: the one the
+/// cartridge of its backend serves.
+pub fn inference_cap_for_model_spec(model_spec: &str) -> &'static str {
+    match backend_for_model_spec(model_spec) {
+        BACKEND_MLX => CAP_LLM_INFERENCE_MLX,
+        BACKEND_GGUF => CAP_LLM_INFERENCE_GGUF,
+        _ => CAP_LLM_INFERENCE_CANDLE,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

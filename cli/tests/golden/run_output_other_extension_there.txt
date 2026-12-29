@@ -4,4 +4,4 @@ exit: 2
 --- stderr ---
 error: other.m4a: -o names a file by an extension the result does not have
   the result is written as .txt, and other.txt is already there
-hint: for a folder of that name: capdag run upper.machine in.txt -o other.m4a/ --dev-bin <cartridge>
+hint: for a folder: capdag run upper.machine in.txt -o other.m4a/ --dev-bin <cartridge>

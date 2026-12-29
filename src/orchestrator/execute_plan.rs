@@ -377,6 +377,9 @@ pub enum MapReport {
     /// reached for. Not said of a step cancelled because something else ended
     /// the run.
     StepEnded { step_token_id: StepToken, body: ForEachBodyCoordinate, end: BodyStepEnd },
+    /// A stop of the run came before it had taken every item it has: it runs
+    /// on none of the rest, so its body's steps never start for them.
+    CutShort { foreach_token_id: StepToken, enclosing: Vec<MapRun> },
 }
 
 /// Delivers what a map says of itself, in the order it happens.
@@ -1845,6 +1848,29 @@ impl Run {
         }
     }
 
+    /// A stop came before `map` had taken all its items. The run of a body the
+    /// map is inside has then not done all it leads to: it is cut short, by the
+    /// first of the map's `steps`, which did not run on the items left.
+    fn map_cut_short(&self, map: &StepToken, enclosing: &[MapRun], steps: &[String], outer: Option<&BodyCtx>) {
+        self.map_report(MapReport::CutShort { foreach_token_id: map.clone(), enclosing: enclosing.to_vec() });
+        let Some(outer) = outer else { return };
+        let first = steps.iter().find_map(|step| match self.plan.nodes.get(step).map(|node| &node.node_type) {
+            Some(ExecutionNodeType::Cap { token_id, cap_urn, .. }) => Some((token_id, cap_urn)),
+            _ => None,
+        });
+        let (step, cap_urn) = first.expect("a map's body runs a step");
+        self.report(StepReport {
+            step_token_id: step.clone(),
+            cap_urn: cap_urn.clone(),
+            body: Some(outer.coordinate.clone()),
+            outcome: StepOutcome::Skipped { absent: Vec::new() },
+        });
+        outer.cut_short(CutShort {
+            step: step.clone(),
+            reason: "the run was stopped before it ran on every item".to_string(),
+        });
+    }
+
     /// Say what the run itself observes, once, in its own form (13.4).
     fn note(&self, note: RunNote) {
         if let Some(callback) = &self.callbacks.note {
@@ -2911,6 +2937,9 @@ impl Run {
                 // stop). The items it admitted run on to the outputs.
                 _ = self.control.admission_closed(), if !source_done && !stopping => {
                     source_done = true;
+                    if known_total.is_some_and(|total| dispatched < total) {
+                        self.map_cut_short(&token_id, &enclosing, &steps_inside, outer.as_ref());
+                    }
                     continue;
                 }
                 joined = bodies.join_next(), if completed < dispatched => {

@@ -377,6 +377,7 @@ impl Host for ScenarioHost {
     }
 
     async fn cartridge_store(&self) -> Result<Box<dyn CartridgeStore>, HostError> {
+        tokio::time::sleep(Duration::from_secs_f64(self.world.registry_ms as f64 / 1000.0 / self.speed)).await;
         Ok(Box::new(self.store(Arc::default())))
     }
 
@@ -734,6 +735,7 @@ impl RunHost for ScenarioRuns {
         let speed = self.speed;
         let registry = self.registry.clone();
         let (store, provided) = (self.store.clone(), self.provided.clone());
+        let downloads = self.downloads.clone();
         let task = tokio::spawn(async move {
             if let Err(refused) = store.bring(&strand, &provided).await {
                 return (strand, Err(refused));
@@ -746,7 +748,7 @@ impl RunHost for ScenarioRuns {
             if let Err(refused) = names.needs_met(&script, &strand, &given) {
                 return (strand, Err(refused));
             }
-            let result: Result<PipelineResult, ExecutionError> = script::play(script, names, callbacks, control, speed).await;
+            let result: Result<PipelineResult, ExecutionError> = script::play(script, names, callbacks, control, downloads, speed).await;
             if observer.lost() {
                 return (
                     strand,

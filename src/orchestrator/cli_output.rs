@@ -13,13 +13,17 @@
 //!   - a value is `{title}.{output}.{ext}`: `{title}` what it descends from
 //!     ([`crate::orchestrator::lineage::file_title`]), the names of the inputs
 //!     it was made of, as given, joined with `+`; `{output}` the name the
-//!     machine's notation gives the output. An output named as its extension
-//!     (`m4a`) does not repeat it: the value is `{title}.{ext}`, unless an
-//!     input of the run has that file name, which a result never takes;
+//!     machine's notation gives the output. An output named as an ending of
+//!     its own kind of file (`m4a`; `jpg` as well as `jpeg` for a JPEG) is the
+//!     ending: the value is `{title}.{output}`, unless an input of the run has
+//!     that file name, which a result never takes;
 //!   - the items a step gives as a sequence for what they descend from (the
 //!     pages of one PDF, the answers for one CV) are a directory
 //!     `{title}.{output}/` of `{k}.{ext}`, `k` from 1 padded with zeros to the
-//!     width of their count, made with one item and with none;
+//!     width of their count, made with one item and with none. A directory
+//!     never bears a file's ending: where the output is named as one (`txt`)
+//!     it is `{title}/`, or `{title}-{output}/` where the run has another
+//!     output to tell it from or an input has that name;
 //!   - a map's one value for each file given is a file for each.
 //!
 //!   Where `--output` names the file itself ([`EmitOptions::file`]), the one
@@ -34,7 +38,9 @@
 //!   `--force` does not let one overwrite another.
 //! - An existing file or directory an earlier invocation left is a hard error
 //!   unless `--force`, which replaces it whole — a sequence's directory too,
-//!   so no item of an earlier run stays among the new ones. A refused
+//!   so no item of an earlier run stays among the new ones. A directory that
+//!   holds anything but a sequence's items is no result of an earlier
+//!   invocation, and is never replaced. A refused
 //!   emission hands back everything it did not write, with what each item
 //!   holds ([`EmitRefusal`]): the caller gives it to the person another way,
 //!   and nothing a run made is thrown away.
@@ -108,6 +114,47 @@ pub struct OutputNaming {
     /// What a result that reads no input is named: the machine file's name,
     /// or an inline machine's first step as its notation writes it.
     pub machine_name: String,
+    /// The endings files have, by their kind.
+    pub endings: FileEndings,
+    /// Whether the plan is all of the invocation: it has no other strand,
+    /// whose outputs are written beside this one's.
+    pub alone: bool,
+}
+
+/// The endings files have, as the fabric's file types list them: those of one
+/// kind (`jpg` and `jpeg`) together.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FileEndings(Arc<Vec<Vec<String>>>);
+
+impl FileEndings {
+    /// `kinds`: the endings each kind of file has.
+    pub fn new(kinds: impl IntoIterator<Item = Vec<String>>) -> Self {
+        let mut kinds: Vec<Vec<String>> =
+            kinds.into_iter().map(|kind| kind.iter().map(|ending| ending.to_lowercase()).collect()).collect();
+        kinds.sort();
+        kinds.dedup();
+        Self(Arc::new(kinds))
+    }
+
+    /// Whether some kind of file ends in `name`.
+    pub fn has(&self, name: &str) -> bool {
+        let name = name.to_lowercase();
+        self.0.iter().flatten().any(|ending| *ending == name)
+    }
+
+    /// Whether `name` is an ending of the kind of file that `ext` is one of.
+    fn alike(&self, name: &str, ext: &str) -> bool {
+        let (name, ext) = (name.to_lowercase(), ext.to_lowercase());
+        name == ext || self.0.iter().any(|kind| kind.contains(&name) && kind.contains(&ext))
+    }
+
+    /// `name` without the file endings it ends in: what a folder is called.
+    pub fn without<'a>(&self, name: &'a str) -> &'a str {
+        match name.rsplit_once('.') {
+            Some((stem, ending)) if !stem.is_empty() && self.has(ending) => self.without(stem),
+            _ => name,
+        }
+    }
 }
 
 /// The top-level paths an invocation has written so far — each file, and
@@ -148,27 +195,62 @@ pub fn extension_for_media(media_urn: &str) -> String {
     "bin".to_string()
 }
 
+/// Whether an input of the run has the file name `name`, which no result ever
+/// takes: beside the input it could only be refused, or replace it under
+/// `--force`. A name is the same whatever its case, as file systems that ignore
+/// case have it.
+fn an_input_has(name: &str, naming: &OutputNaming) -> bool {
+    naming
+        .given
+        .iter()
+        .filter_map(|given| Path::new(given).file_name()?.to_str())
+        .any(|given| given.to_lowercase() == name.to_lowercase())
+}
+
 /// The file name of one value of the output `node`, made of what `title`
-/// says: `{title}.{node}.{ext}`, and `{title}.{ext}` for an output named as
-/// its extension. That is what an input of the run may itself be called
-/// (`report.txt` to `txt`), and a result never takes an input's name: beside
-/// it, it could only be refused, or replace it under `--force`. The name then
-/// keeps the output's. A name is the same whatever its case, as file systems
-/// that ignore case have it.
+/// says: `{title}.{node}.{ext}`, and `{title}.{node}` for an output named as
+/// an ending of its own kind of file. That is what an input of the run may
+/// itself be called (`report.txt` to `txt`): the name then keeps both.
 fn value_file_name(title: &str, node: &str, ext: &str, naming: &OutputNaming) -> String {
-    let short = format!("{title}.{ext}");
-    let an_input_has_it = || {
-        naming
-            .given
-            .iter()
-            .filter_map(|given| Path::new(given).file_name()?.to_str())
-            .any(|name| name.to_lowercase() == short.to_lowercase())
-    };
-    if node == ext && !an_input_has_it() {
+    let short = format!("{title}.{node}");
+    if naming.endings.alike(node, ext) && !an_input_has(&short, naming) {
         short
     } else {
         format!("{title}.{node}.{ext}")
     }
+}
+
+/// The name of the folder the items of the output `node` are in, made of what
+/// `title` says: `{title}.{node}`, where that is no file's name. A folder never
+/// bears a file's ending, so an output named as one leaves it to the title,
+/// `sole` output as it is; or is told by `-` from the run's others, and from an
+/// input of that name.
+fn folder_name(title: &str, node: &str, sole: bool, naming: &OutputNaming) -> String {
+    if !naming.endings.has(node) {
+        return format!("{title}.{node}");
+    }
+    let bare = naming.endings.without(title);
+    if sole && !an_input_has(bare, naming) {
+        bare.to_string()
+    } else {
+        format!("{bare}-{node}")
+    }
+}
+
+/// Whether the folder at `path` holds only what an emission writes in a
+/// sequence's: files named by their place, `{k}.{ext}`.
+fn holds_only_items(path: &Path) -> std::io::Result<bool> {
+    for entry in std::fs::read_dir(path)? {
+        let entry = entry?;
+        let item = Path::new(&entry.file_name())
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .is_some_and(|stem| stem.bytes().all(|b| b.is_ascii_digit()));
+        if !item || !entry.file_type()?.is_file() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// What a refused emission leaves: why it was refused, what it wrote before,
@@ -383,6 +465,7 @@ pub fn emit_terminals_by_output(
     let source_ids: Vec<String> = (0..naming.sources.len()).map(|at| at.to_string()).collect();
     let lineage = RunLineage::new(&naming.plan, &naming.slots, &source_ids);
     let mut entries: Vec<Entry<'_>> = Vec::new();
+    let sole = naming.alone && options.output_names.len() == 1;
     let mut unnamed: Option<&str> = None;
     // What the items descend from that could not be told: the run and its
     // plan disagree, and its items are handed back under their place.
@@ -463,7 +546,7 @@ pub fn emit_terminals_by_output(
                     });
                 }
             } else {
-                let directory = format!("{title}.{node}");
+                let directory = folder_name(&title, node, sole, naming);
                 let width = contents.len().to_string().len();
                 let items = contents
                     .into_iter()
@@ -584,6 +667,14 @@ pub fn emit_terminals_by_output(
                     &rest(0),
                 ));
             }
+            // A folder of the person's own is never removed for a result.
+            if path.is_dir() && !holds_only_items(&path).unwrap_or(false) {
+                return Err(refused(
+                    format!("{path:?} is a folder that holds other things than a run's results, and is not replaced: write them elsewhere"),
+                    written,
+                    &rest(0),
+                ));
+            }
             // What an earlier invocation left is replaced whole: a sequence's
             // directory keeps no item of the run that wrote it.
             let removed = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
@@ -670,7 +761,14 @@ mod tests {
             sources: vec![source.to_string()],
             given: vec![source.to_string()],
             machine_name: "machine".to_string(),
+            endings: endings(),
+            alone: true,
         }
+    }
+
+    /// The endings of a few kinds of file.
+    fn endings() -> FileEndings {
+        FileEndings::new([vec!["jpeg", "jpg"], vec!["png"], vec!["txt"]].map(|kind| kind.into_iter().map(str::to_string).collect()))
     }
 
     fn result_of(terminals: Vec<PlanTerminal>) -> PipelineResult {
@@ -875,6 +973,8 @@ mod tests {
             sources: vec!["letter".to_string(), "invoice".to_string()],
             given: vec!["letter.pdf".to_string(), "invoice.pdf".to_string()],
             machine_name: "docs".to_string(),
+            endings: endings(),
+            alone: true,
         };
         let run = |index: usize| ForEachBodyCoordinate {
             foreach_token_id: "tok-map".parse().unwrap(),
@@ -979,6 +1079,101 @@ mod tests {
         let handed_back: Vec<&str> = error.unsaved.iter().map(|item| item.file_name.as_str()).collect();
         assert_eq!(handed_back, vec!["doc.summary.md"], "only the named output is handed back");
         assert_eq!(error.unsaved[0].content, UnsavedContent::Bytes(b"# summary".to_vec()));
+    }
+
+    /// What a sequence or a value of `media` named `node` is written as, of
+    /// a run given `given` that has the outputs `outputs`.
+    fn written_as(given: &str, node: &str, media: &str, is_sequence: bool, outputs: &[&str], alone: bool) -> String {
+        let dir = tempfile::tempdir().unwrap();
+        let mut naming = naming(Path::new(given).file_stem().unwrap().to_str().unwrap());
+        naming.given = vec![given.to_string()];
+        naming.alone = alone;
+        let mut output_names: std::collections::HashMap<String, String> =
+            outputs.iter().map(|name| (format!("other_{name}"), name.to_string())).collect();
+        output_names.insert("output".to_string(), node.to_string());
+        let written = emit_terminals(
+            &result_of(vec![terminal("output", media, is_sequence, vec![b"one"])]),
+            &EmitOptions {
+                output_dir: Some(dir.path().to_path_buf()),
+                file: None,
+                to_stdout: false,
+                force: false,
+                stdout_is_terminal: false,
+                naming,
+                output_names,
+                written: WrittenPaths::new(),
+            },
+            &mut Vec::new(),
+        )
+        .unwrap();
+        written[0].strip_prefix(dir.path()).unwrap().display().to_string()
+    }
+
+    // TEST20314: the folder of a sequence never bears a file's ending, its
+    // output's or one in the title: the pages of report.pdf named `txt`, or
+    // named `png` and written as text, are in `report/`. Where the run has
+    // another output, in this strand or another, or an input has that name, the
+    // output's name tells it apart; one that is no ending is kept as it was.
+    #[test]
+    fn test20314_a_folder_never_bears_a_files_ending() {
+        const TEXT: &str = "media:enc=utf8;ext=txt;text=prose";
+        let folder = |given: &str, node: &str, outputs: &[&str], alone: bool| written_as(given, node, TEXT, true, outputs, alone);
+        assert_eq!(folder("report.pdf", "txt", &[], true), "report/1.txt");
+        assert_eq!(folder("report.pdf", "PNG", &[], true), "report/1.txt");
+        assert_eq!(folder("report.txt.pdf", "txt", &[], true), "report/1.txt");
+        assert_eq!(folder("report.pdf", "txt", &["png"], true), "report-txt/1.txt");
+        assert_eq!(folder("report.pdf", "txt", &[], false), "report-txt/1.txt");
+        assert_eq!(folder("in/report", "txt", &[], true), "report-txt/1.txt");
+        assert_eq!(folder("report.pdf", "parts", &[], true), "report.parts/1.txt");
+    }
+
+    // TEST20315: an output named as an ending of its own kind of file is the
+    // ending, whichever of them it is: photo.jpg, and not photo.jpg.jpeg. An
+    // ending of another kind is a name like any other.
+    #[test]
+    fn test20315_a_name_that_is_its_kinds_ending_is_the_ending() {
+        const JPEG: &str = "media:ext=jpeg;image";
+        let file = |given: &str, node: &str| written_as(given, node, JPEG, false, &[], true);
+        assert_eq!(file("photo.png", "jpg"), "photo.jpg");
+        assert_eq!(file("photo.png", "jpeg"), "photo.jpeg");
+        assert_eq!(file("photo.png", "png"), "photo.png.jpeg");
+        assert_eq!(file("photo.jpg", "jpg"), "photo.jpg.jpeg", "an input has the name");
+        assert_eq!(file("photo.png", "small"), "photo.small.jpeg");
+    }
+
+    // TEST20316: `--force` replaces the folder an earlier run made of a
+    // sequence, and never a folder of the person's own that has its name.
+    #[test]
+    fn test20316_force_never_removes_a_persons_own_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut of_report = naming("report");
+        of_report.given = vec!["report.pdf".to_string()];
+        let emit = || {
+            emit_terminals(
+                &result_of(vec![terminal("output", "media:enc=utf8", true, vec![b"new"])]),
+                &EmitOptions {
+                    output_dir: Some(dir.path().to_path_buf()),
+                    file: None,
+                    to_stdout: false,
+                    force: true,
+                    stdout_is_terminal: false,
+                    naming: of_report.clone(),
+                    output_names: [("output".to_string(), "txt".to_string())].into(),
+                    written: WrittenPaths::new(),
+                },
+                &mut Vec::new(),
+            )
+        };
+        let folder = dir.path().join("report");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("2.txt"), b"old").unwrap();
+        emit().expect("an earlier run's folder is replaced");
+        assert!(!folder.join("2.txt").exists() && folder.join("1.txt").exists());
+        std::fs::write(folder.join("figures.xlsx"), b"mine").unwrap();
+        let refused = emit().unwrap_err();
+        assert!(refused.reason.contains("holds other things than a run's results"), "{}", refused.reason);
+        assert_eq!(std::fs::read(folder.join("figures.xlsx")).unwrap(), b"mine");
+        assert_eq!(refused.unsaved.len(), 1, "what the run made is handed back");
     }
 
     // TEST24617: with stdout a terminal and no --output, a single result that
@@ -1351,6 +1546,8 @@ mod tests {
             sources: names.iter().map(|name| name.to_string()).collect(),
             given: given.iter().map(|given| given.to_string()).collect(),
             machine_name: "docs".to_string(),
+            endings: endings(),
+            alone: true,
         }
     }
 

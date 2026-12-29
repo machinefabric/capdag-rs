@@ -5,7 +5,7 @@
   "bundled": [
     { "id": "pdfcartridge", "version": "1.42.0", "caps": ["disbind-pdf", "pdf2png", "bind-pdf"] },
     { "id": "txtcartridge", "version": "1.18.3", "caps": ["save-as-txt"] },
-    { "id": "modelcartridge", "version": "3.2.0", "caps": ["list-models", "search-models", "model-download", "model-delete"] }
+    { "id": "modelcartridge", "version": "3.2.0", "caps": ["list-models", "search-models", "model-download", "model-delete", "model-available"] }
   ],
   "installed": [
     { "id": "ggufcartridge", "version": "2.7.1", "caps": ["summarize-en", "ocr-gguf"] },
@@ -26,7 +26,7 @@
     "build/pdfcartridge": "a pdf cartridge built from its project\n",
     "summaries.machine": "[doc -> disbind-pdf -> pages]\n[(pages, for=\"a reader in a hurry\") -> summarize-en -> summary]\n",
     "broken.machine": "[doc -> disbind-pdf -> pages]\n[(pages, for=\"a reader in a hurry\") -> summarize-en -> summary\n",
-    "earlier/report.pages/1.txt": "The first page, from an earlier run.\n",
+    "earlier/report/1.txt": "The first page, from an earlier run.\n",
     "earlier/report.image.png": "an image from an earlier run\n"
   },
   "refused_machines": ["broken.machine"],
@@ -189,6 +189,10 @@
           "outputs": { "model-delete-result": "{\"success\":true,\"model_spec\":\"hf:unsloth/Qwen3-4B-Instruct-2507-GGUF\",\"error\":null}" }
         }
       }
+    },
+    "model-available": {
+      "signals": [],
+      "end": { "completed": { "outputs": { "model-availability": "{\"model_spec\":\"hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf\",\"local_available\":true,\"remote_available\":true,\"local_path\":null,\"size_bytes\":2497281312}" } } }
     },
     "list-models": {
       "signals": [{ "wait": 100 }],

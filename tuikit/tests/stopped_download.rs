@@ -56,7 +56,7 @@ fn test20245_one_ctrl_c_ends_an_install() {
 }
 
 // TEST20310: one Ctrl-C ends a model's download at once: the command says that
-// what came is kept and the line that goes on from there, and exits 130. No
+// the next try begins again, with its line, and exits 130. No
 // second Ctrl-C is asked for, and nothing is said of what started finishing.
 #[test]
 fn test20310_one_ctrl_c_ends_a_models_download() {
@@ -104,7 +104,7 @@ fn test20310_one_ctrl_c_ends_a_models_download() {
     assert_eq!(
         last,
         format!(
-            "stopped before {SPEC} was downloaded: what came of it is kept, and the same line goes on from there: capdag model pull '{SPEC}'"
+            "stopped before {SPEC} was downloaded; the next try begins again: capdag model pull '{SPEC}'"
         ),
         "{heard}"
     );

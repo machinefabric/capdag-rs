@@ -29,6 +29,7 @@ use super::inspect::Inspection;
 use super::names;
 use super::ways::{self, LeftOut, Way};
 use capdag::fabric::registry::{FabricRegistry, FabricRegistryError};
+use capdag::orchestrator::FileEndings;
 use capdag::orchestrator::machine_plan::{MachineAnchor, ResolvedNotation, RunInputs, StrandPlan};
 use capdag::planner as p;
 use capdag::{CapUrn, MediaUrn};
@@ -507,6 +508,9 @@ pub struct Made {
     pub results: f::Results,
     /// The extension of the one result, when there is one.
     pub extension: Option<String>,
+    /// The folder results are written in instead: what `-o` gives, without the
+    /// file's ending it has.
+    pub folder: PathBuf,
 }
 
 /// What an input is given, as far as a plan is made of it.
@@ -1591,11 +1595,17 @@ impl<'a> World<'a> {
                     .map_err(|e| CliError::failed("the machine could not be planned").context(e.to_string()).ours())?,
             );
         }
+        let given = self.extras.output.clone().unwrap_or_default();
+        let endings = FileEndings::new(self.registry.file_endings().await.map_err(ctx::registry_failure)?);
+        let folder = match named_file(&given) {
+            Some(name) => given.with_file_name(endings.without(&name)),
+            None => given,
+        };
         let one = match results.as_slice() {
             // Nothing is written, whatever -o says.
-            [] => return Ok(Made { results: f::Results::Own, extension: None }),
+            [] => return Ok(Made { results: f::Results::Own, extension: None, folder }),
             [one] if !one.is_sequence => one,
-            _ => return Ok(Made { results: f::Results::Several, extension: None }),
+            _ => return Ok(Made { results: f::Results::Several, extension: None, folder }),
         };
         let urn = one.media_urn.to_string();
         let extension = capdag::orchestrator::extension_for_media(&urn);
@@ -1612,7 +1622,7 @@ impl<'a> World<'a> {
             }
         };
         let own = listed.iter().chain([&extension]).any(|known| known.eq_ignore_ascii_case(&asked));
-        Ok(Made { results: if own { f::Results::Own } else { f::Results::Other }, extension: Some(extension) })
+        Ok(Made { results: if own { f::Results::Own } else { f::Results::Other }, extension: Some(extension), folder })
     }
 
     /// The caps a cartridge on this machine provides a run: the bundled
@@ -1781,7 +1791,7 @@ impl<'a> World<'a> {
             _ => None,
         };
         let offered =
-            ways::offer(&self.registry, &here, store.as_deref(), &outcome.candidates, &nothing.made, inputs.len()).await?;
+            ways::offer(self.ctx, &self.registry, &here, store.as_deref(), &outcome.candidates, &nothing.made, inputs.len()).await?;
         let described = offered.ways;
         let machines = described.iter().map(|way| self.tables.add_machine(MachineEntry::Inline(way.on_one_line()))).collect();
         Ok(PlanFacts {

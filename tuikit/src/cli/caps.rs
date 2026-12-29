@@ -84,9 +84,13 @@ pub async fn caps(ctx: &Ctx, args: Args) -> CliResult<Exit> {
         }
     }
     listed.sort_by(|a, b| a.0.alias.cmp(&b.0.alias));
+    let mut spelt: Vec<Vec<String>> = Vec::new();
     if !query.is_empty() {
         // Best first: the order is the model's.
         let things = listed.iter().map(|(_, cap)| Described::cap(&registry, cap)).collect::<CliResult<Vec<_>>>()?;
+        if search::find(&query, &things).is_empty() {
+            spelt = meant_by(&args.query, &things);
+        }
         let mut held: Vec<Option<(Listed, &Cap)>> = listed.into_iter().map(Some).collect();
         listed = search::find(&query, &things)
             .into_iter()
@@ -132,6 +136,20 @@ pub async fn caps(ctx: &Ctx, args: Args) -> CliResult<Exit> {
                 (false, true) => CliError::failed(format!("no capability of these types does this: {words}")),
                 (false, false) => CliError::failed(format!("no capability does this: {words}")),
             };
+            if !spelt.is_empty() {
+                let fixes: Vec<String> = spelt
+                    .iter()
+                    .map(|words| {
+                        let line = args
+                            .query
+                            .iter()
+                            .zip(words)
+                            .fold(super::Retyped::of(&ctx.argv), |line, (typed, meant)| line.replacing(typed, meant));
+                        format!("did you mean {}: {}", words.join(" "), line.line())
+                    })
+                    .collect();
+                return Err(super::say::with_exit(error.hint(fixes.join("; or ")), &verdict));
+            }
             if query.is_directed() {
                 error = error.context(format!(
                     "none does it in one step; what several steps make of a file is listed by {}",
@@ -177,6 +195,28 @@ pub async fn caps(ctx: &Ctx, args: Args) -> CliResult<Exit> {
     }
     eprintln!("\n{} capabilit{}. More about one: capdag info <alias>", listed.len(), if listed.len() == 1 { "y" } else { "ies" });
     Ok(Exit::Ok)
+}
+
+/// The query `typed` as it was most likely meant, where it finds nothing among
+/// `things`: each word that is a typo written as what it is a typo of. Only
+/// what finds something is given.
+fn meant_by(typed: &[String], things: &[Described]) -> Vec<Vec<String>> {
+    let spelt = search::spelt(typed, things);
+    let Some((_, last)) = spelt.last() else { return Vec::new() };
+    (0..last.len())
+        .map(|k| {
+            typed
+                .iter()
+                .map(|text| {
+                    spelt.iter().enumerate().fold(text.to_lowercase(), |text, (at, (word, near))| {
+                        // The words before the last are written the first way.
+                        text.replace(word.as_str(), &near[if at + 1 == spelt.len() { k } else { 0 }])
+                    })
+                })
+                .collect::<Vec<String>>()
+        })
+        .filter(|words| !search::find(&Query::read(&words.join(" ")), things).is_empty())
+        .collect()
 }
 
 /// Whether everything `cap` gives, whatever it takes, is of the type `wanted`,

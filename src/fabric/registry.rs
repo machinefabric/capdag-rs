@@ -2716,6 +2716,26 @@ impl FabricRegistry {
         Ok(bookends)
     }
 
+    /// The endings files have, those of one kind together: what each of the
+    /// fabric's file types lists, and its own `ext` value. They are loaded as
+    /// [`file_media_for_extension`](Self::file_media_for_extension) loads
+    /// them.
+    pub async fn file_endings(&self) -> Result<Vec<Vec<String>>, FabricRegistryError> {
+        let index = self.file_media_index().await?;
+        index
+            .values()
+            .flatten()
+            .map(|def| {
+                let urn = crate::MediaUrn::from_string(&def.urn).map_err(|e| {
+                    FabricRegistryError::ParseError(format!("the media definition '{}' is not a media URN: {e}", def.urn))
+                })?;
+                let mut endings = def.extensions.clone();
+                endings.extend(urn.exact_value("ext").map(str::to_string));
+                Ok(endings)
+            })
+            .collect()
+    }
+
     async fn file_media_index(&self) -> Result<Arc<FileMediaIndex>, FabricRegistryError> {
         if let Some(index) = self.loaded_file_media()? {
             return Ok(index);

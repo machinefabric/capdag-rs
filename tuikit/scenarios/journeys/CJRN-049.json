@@ -4,7 +4,7 @@
   "args": ["dev", "new", "sentiment2", "--lang", "cobol"],
   "modes": {
     "plain": {
-      "expect": { "exit": 2, "shown": ["invalid value 'cobol' for '--lang <LANGUAGE>'", "[possible values: python, rust, go, swift]"] }
+      "expect": { "exit": 2, "shown": ["invalid value 'cobol' for '--lang <LANGUAGE>'", "it takes: python, rust, go, swift"] }
     }
   }
 }

@@ -221,6 +221,8 @@ struct TestProvider {
     bring: Bring,
     upper: Arc<Upper>,
     asked: AtomicUsize,
+    /// When what it brings last moved on.
+    moved: StdMutex<Option<std::time::Instant>>,
 }
 
 fn expiry() -> PeerRefusal {
@@ -266,8 +268,12 @@ impl PeerProvider for TestProvider {
                         hint: None,
                     })
             }),
-            on_expiry: expiry(),
+            on_expiry: Box::new(expiry),
         })
+    }
+
+    fn last_moved(&self) -> Option<std::time::Instant> {
+        *self.moved.lock().unwrap()
     }
 }
 
@@ -299,6 +305,7 @@ async fn switch_with(
             bring,
             upper: Arc::new(Upper::default()),
             asked: AtomicUsize::new(0),
+            moved: StdMutex::new(None),
         });
         switch.set_peer_provider(provider.clone(), bound).unwrap();
         provider
@@ -361,6 +368,48 @@ async fn test463_held_peer_call_is_answered_once_its_provider_is_brought() {
     assert_eq!(provider.asked.load(Ordering::SeqCst), 1, "a served cap is not provided again");
 }
 
+/// What a watcher was shown: each frame's call and type, and whether it was the
+/// caller's.
+#[derive(Default)]
+struct Shown(StdMutex<Vec<(crate::bifaci::request_state::RequestKey, bool, FrameType)>>);
+
+impl crate::bifaci::peer_watch::PeerWatcher for Shown {
+    fn asked(&self, key: &crate::bifaci::request_state::RequestKey, frame: &Frame) {
+        self.0.lock().unwrap().push((key.clone(), true, frame.frame_type));
+    }
+
+    fn answered(&self, key: &crate::bifaci::request_state::RequestKey, frame: &Frame) {
+        self.0.lock().unwrap().push((key.clone(), false, frame.frame_type));
+    }
+}
+
+// TEST20330: a switch shows its watcher a call one cartridge makes of another
+// whole, one that was held as well: the REQ and the argument's streams from the
+// caller, then the answer to its END, all of one call; and nothing of the
+// request the host itself made.
+#[tokio::test]
+async fn test20330_a_peer_call_is_shown_to_the_watcher_whole() {
+    let (switch, _provider) = switch_with(
+        Arc::new(Caller { copies: 1 }),
+        Some(Bring::Host { urn: PROVIDED_CAP, delay: Duration::from_millis(50) }),
+        ROOMY,
+    )
+    .await;
+    let shown = Arc::new(Shown::default());
+    switch.set_peer_watcher(shown.clone()).unwrap();
+    assert!(switch.set_peer_watcher(shown.clone()).is_err(), "a second watcher is refused");
+    assert_eq!(run_caller(&switch, "hello peer").await, "ok:HELLO PEER");
+    let shown = shown.0.lock().unwrap();
+    assert!(shown.iter().all(|(key, _, _)| *key == shown[0].0), "one call: {shown:?}");
+    let of = |asked: bool| -> Vec<FrameType> {
+        let flow = |kind: &FrameType| !matches!(kind, FrameType::Credit | FrameType::Log);
+        shown.iter().filter(|(_, by, _)| *by == asked).map(|(_, _, kind)| *kind).filter(flow).collect()
+    };
+    let whole = [FrameType::StreamStart, FrameType::Chunk, FrameType::StreamEnd, FrameType::End];
+    assert_eq!(of(true), [&[FrameType::Req], whole.as_slice()].concat());
+    assert_eq!(of(false), whole);
+}
+
 // TEST464: A provider that cannot bring what serves the cap ends the held
 // call with its own ERR — its code, its message naming what is missing, and
 // its hint, the command that brings it, as the ERR's own hint.
@@ -411,6 +460,36 @@ async fn test465_held_call_ends_at_its_deadline_and_the_late_provider_serves_the
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert_eq!(run_caller(&switch, "later").await, "ok:LATER");
     assert_eq!(provider.asked.load(Ordering::SeqCst), 1);
+}
+
+/// Has what `provider` brings move on every 50 ms, `times` times.
+fn moving(provider: &Arc<TestProvider>, times: usize) {
+    let provider = provider.clone();
+    tokio::spawn(async move {
+        for _ in 0..times {
+            *provider.moved.lock().unwrap() = Some(std::time::Instant::now());
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    });
+}
+
+// TEST20332: A held call waits for as long as what it waits for comes, however
+// much longer than its deadline that is, and is answered. Where it stops coming
+// the call ends a deadline after the last of it, and not before.
+#[tokio::test]
+async fn test20332_a_held_call_waits_while_its_provider_is_coming() {
+    let bound = PeerHoldBound { deadline: Duration::from_millis(300), ..ROOMY };
+    let slow = || Some(Bring::Host { urn: PROVIDED_CAP, delay: Duration::from_millis(1200) });
+    let (switch, provider) = switch_with(Arc::new(Caller { copies: 1 }), slow(), bound).await;
+    moving(&provider.unwrap(), 30);
+    assert_eq!(run_caller(&switch, "a slow line").await, "ok:A SLOW LINE");
+
+    let (switch, provider) = switch_with(Arc::new(Caller { copies: 1 }), slow(), bound).await;
+    moving(&provider.unwrap(), 10);
+    let started = std::time::Instant::now();
+    assert_eq!(run_caller(&switch, "a dead line").await, answered_with(&expiry()));
+    let waited = started.elapsed();
+    assert!(waited >= Duration::from_millis(700) && waited < Duration::from_millis(1200), "{waited:?}");
 }
 
 // TEST466: A hold keeps no more frames than its bound: a call that sends more

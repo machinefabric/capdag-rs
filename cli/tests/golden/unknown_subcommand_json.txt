@@ -1,10 +1,8 @@
 $ capdag --json self version
 exit: 2
 --- stdout ---
-{"context":["Usage: capdag self [OPTIONS] <COMMAND>"],"exit":2,"hint":"try '--help'","problem":"unrecognized subcommand 'version'","type":"error"}
+{"context":["its commands are: update"],"exit":2,"hint":"see what it takes: capdag help self","problem":"'version': capdag self has no command of that name","type":"error"}
 --- stderr ---
-error: unrecognized subcommand 'version'
-
-Usage: capdag self [OPTIONS] <COMMAND>
-
-For more information, try '--help'.
+error: 'version': capdag self has no command of that name
+  its commands are: update
+hint: see what it takes: capdag help self

@@ -132,6 +132,45 @@ async fn downloaded(ctx: &Ctx) -> CliResult<Vec<serde_json::Value>> {
         .ok_or_else(|| CliError::failed("list-models gave no list of models").context(response.to_string()).ours())
 }
 
+/// What a run that uses the model at `spec` finds of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Held {
+    /// It is on this machine.
+    Here,
+    /// It is downloaded: this many bytes, where that could be told.
+    Away(Option<u64>),
+}
+
+/// Whether the model at `spec` is on this machine, and how much it is where it
+/// is not, as the cartridge that keeps the models says. `here` is every cap a
+/// cartridge on this machine provides: none is fetched to ask it. Offline only
+/// this machine is asked. What cannot be told stops nobody: the model is then
+/// one to be downloaded, of a size that is not known.
+pub async fn held(ctx: &Ctx, here: &[capdag::CapUrn], spec: &str) -> Held {
+    use capdag::standard::caps::{model_availability_urn, model_path_urn};
+    let cap = if ctx.offline { model_path_urn() } else { model_availability_urn() };
+    if !here.iter().any(|provided| provided.is_dispatchable(&cap)) {
+        return Held::Away(None);
+    }
+    let asked = |cap: String| async move {
+        let answer = cap_value(ctx, &cap, Some(spec.as_bytes().to_vec()), Vec::new(), None, None).await.ok()?;
+        serde_json::from_slice::<serde_json::Value>(&answer).ok()
+    };
+    let Some(answer) = asked(cap.to_string()).await else { return Held::Away(None) };
+    if ctx.offline || answer["local_available"].as_bool() == Some(true) {
+        return Held::Here;
+    }
+    // How much a download takes is the files it takes, which the spec picks out
+    // of the repository's.
+    let files = asked("resolve-model-filters".to_string()).await;
+    Held::Away(files.and_then(|files| files["applied"]["effective_bytes"].as_u64()))
+}
+
+/// A model as a person is told of it: `<owner>/<repo>` of its spec.
+pub fn short(spec: &str) -> &str {
+    spec.strip_prefix("hf:").unwrap_or(spec).split('?').next().unwrap_or(spec)
+}
+
 async fn list(ctx: &Ctx) -> CliResult<Exit> {
     if let Some(error) = super::ends(ctx, &ctx.decide(f::Command::ModelList, false)) {
         return Err(error);
@@ -294,7 +333,7 @@ async fn pull(ctx: &Ctx, spec: &str) -> CliResult<Exit> {
         // what a person can check, and a download run again resumes.
         return Err(CliError::failed(format!("'{spec}' was not downloaded"))
             .context(response["error"].as_str().unwrap_or("model-download gave no reason").to_string())
-            .hint("check the model spec and the connection, and run it again: what was downloaded is kept"));
+            .hint("check the model spec and the connection, and run it again: the download begins again"));
     }
     if ctx.term.json {
         emit_record(&serde_json::json!({ "type": "model_downloaded", "spec": spec, "result": response }));

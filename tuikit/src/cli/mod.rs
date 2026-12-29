@@ -36,6 +36,7 @@ pub mod say;
 pub mod search;
 pub mod setting;
 pub mod term;
+mod unread;
 pub mod watch;
 pub mod ways;
 
@@ -148,7 +149,7 @@ pub enum Command {
         a single one too, is written as a file in <dir>. With -o sound.m4a, where nothing of\n\
         that name is, the one result is that file; a slash at the end (-o v1.2/) makes any\n\
         name a folder. The items a step gives for one\n\
-        input are a folder of numbered files (report.pages/01.txt ...); inputs a result\n\
+        input are a folder of numbered files (report/01.txt ...); inputs a result\n\
         is made of are joined with + (letter+invoice.report.md). Paths are listed as -o\n\
         was given. Progress, logs and errors go to stderr.\n\n\
         Ctrl-C stops the run: nothing new starts, what started finishes and is written.\n\
@@ -259,9 +260,16 @@ pub async fn run_command_line(argv: Vec<String>, host: std::sync::Arc<dyn Host>)
         eprint!("{}", error.render(&style));
         return error.exit.code();
     }
+    // Until its runs start and take Ctrl-C themselves.
+    let preparing = match cli.command {
+        Command::Run(_) => Some(run::Preparing::until_the_runs(json)),
+        _ => None,
+    };
     let outcome = match ctx::bind_fabric(host.as_ref(), cli.global.fabric.first().map(String::as_str)) {
         Ok(()) => {
-            let ctx = Ctx::new(term, cli.global.offline, host, cli.global.fabric.clone(), argv.clone());
+            let mut ctx = Ctx::new(term, cli.global.offline, host, cli.global.fabric.clone(), argv.clone());
+            ctx.preparing = preparing;
+            ctx.answers = answers(&cli.command);
             dispatch(&ctx, cli.command).await
         }
         Err(error) => Err(error),
@@ -278,20 +286,39 @@ pub async fn run_command_line(argv: Vec<String>, host: std::sync::Arc<dyn Host>)
     }
 }
 
+/// Whether a command answers a question, and does nothing: a script reads what
+/// it prints under `--json` as the answer, from its first line on.
+fn answers(command: &Command) -> bool {
+    match command {
+        Command::Caps(_) | Command::Info(_) | Command::Graph(_) | Command::View(_) | Command::Help { .. } | Command::Unknown(_) => true,
+        Command::Run(args) => args.dry_run || args.explain,
+        Command::Cartridge(command) => matches!(command, cartridge::Command::List),
+        Command::Model(command) => matches!(command, model::Command::List | model::Command::Search { .. }),
+        Command::Setting(command) => matches!(command, setting::Command::List),
+        Command::Edit(_) | Command::Cache(_) | Command::Dev(_) | Command::SelfCmd(_) => false,
+    }
+}
+
 /// A line the argument parser did not hand over as a command: help or the
 /// version asked for, no command named, or a line it could not read. clap
 /// says what, and the model what it comes to. A line it could not read that
-/// asks for `--json` is also the `error` record every refusal is, on stdout;
-/// help and the version are text.
+/// is said as every refusal is ([`unread`]), and where it asks for `--json` is
+/// also the `error` record, on stdout; help and the version are text.
 fn parse_outcome(argv: &[String], error: clap::Error) -> i32 {
     let invocation = invocation_of(argv, error.kind());
     let unreadable = matches!(invocation, f::Invocation::Unreadable);
     let verdict = f::cli(ctx_free_world(), invocation);
     let code = f::exit_of(&verdict).expect("help, the version and a line not read each end the command");
-    if unreadable && asks_for_json(argv) {
-        term::emit_record(&unreadable_error(&error, &verdict).record());
+    if !unreadable {
+        let _ = error.print();
+        return code;
     }
-    let _ = error.print();
+    let style = Term::decide(false, true, ColorChoice::Auto, 0, false, false).style;
+    let refused = say::with_exit(unread::answer(argv, &error), &verdict);
+    if asks_for_json(argv) {
+        term::emit_record(&refused.record());
+    }
+    eprint!("{}", refused.render(&style));
     code
 }
 
@@ -303,25 +330,6 @@ fn parse_outcome(argv: &[String], error: clap::Error) -> i32 {
 /// unread. After `--` every word is an input.
 fn asks_for_json(argv: &[String]) -> bool {
     argv.iter().skip(1).take_while(|word| *word != "--").any(|word| word == "--json")
-}
-
-/// A line the parser could not read, as the error every refusal is: clap's
-/// first line is the problem, its other lines (a tip, the usage) the
-/// context, and its pointer to the help the hint.
-fn unreadable_error(error: &clap::Error, verdict: &f::CliVerdict) -> CliError {
-    let text = error.render().to_string();
-    let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
-    let problem = lines.next().expect("clap says what it could not read");
-    let problem = problem.strip_prefix("error: ").unwrap_or(problem);
-    let mut said = CliError::usage(problem);
-    let mut pointer = None;
-    for line in lines {
-        match line.strip_prefix("For more information, ") {
-            Some(line) => pointer = Some(line.trim_end_matches('.').to_string()),
-            None => said = said.context(line),
-        }
-    }
-    say::with_exit(said.hint(pointer.unwrap_or_else(|| "see every command with: capdag help".to_string())), verdict)
 }
 
 /// What a line the parser did not hand over is, as the model knows it.
@@ -552,6 +560,19 @@ impl Retyped {
                     break;
                 }
             }
+        }
+        self
+    }
+
+    /// With the result written at `path` (`-o`), where the line says nothing of
+    /// where it goes.
+    pub fn written_at(mut self, path: &str) -> Self {
+        let end = self.words.iter().position(|word| word == "--").unwrap_or(self.words.len());
+        let said = self.words[..end].iter().any(|word| {
+            word == "--output" || word.starts_with("--output=") || (word.starts_with("-o") && !word.starts_with("--"))
+        });
+        if !said {
+            self.words.splice(end..end, ["-o".to_string(), path.to_string()]);
         }
         self
     }

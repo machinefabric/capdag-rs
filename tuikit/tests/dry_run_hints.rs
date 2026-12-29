@@ -211,6 +211,6 @@ fn test24406_a_way_says_what_it_downloads_and_one_that_cannot_run_is_not_offered
     let shown = play_on("installed", &["-v", "run", "report.pdf", "--to", "png", "--dry-run"], Mode::Plain, serde_json::json!([]), dir.path());
     assert_eq!(shown.code, Some(2), "{}", shown.shown);
     assert!(shown.shown.contains("Extract Text from PDF Pages, then Render Text Page Image"), "{}", shown.shown);
-    assert!(shown.shown.contains("2 steps · downloads 48 MB"), "{}", shown.shown);
+    assert!(shown.shown.contains("2 steps · downloads txtcartridge, 48 MB"), "{}", shown.shown);
     assert!(!shown.shown.contains("MLX"), "a way that cannot run here is not listed\n{}", shown.shown);
 }

@@ -30,6 +30,7 @@ pub mod executor;
 pub mod host_feed;
 pub mod live_output;
 pub mod machine_plan;
+mod model_downloads;
 pub mod observe;
 pub mod plan_converter;
 pub mod plan_view;
@@ -66,7 +67,7 @@ pub use cli_cap::{
     SINGLE_CAP_INPUT_NODE, SINGLE_CAP_OUTPUT_NODE, SINGLE_CAP_STEP_NAME,
 };
 pub use cli_output::{
-    emit_terminals, emit_terminals_by_output, extension_for_media, is_text_media, EmitOptions, EmitRefusal, OutputNaming,
+    emit_terminals, emit_terminals_by_output, extension_for_media, is_text_media, EmitOptions, EmitRefusal, FileEndings, OutputNaming,
     UnsavedContent,
     UnsavedItem, WrittenPaths,
 };

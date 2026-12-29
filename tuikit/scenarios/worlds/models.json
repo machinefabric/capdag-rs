@@ -1,0 +1,153 @@
+{
+  "description": "A summary on a machine that has none of what it takes: its cartridge, the one that runs the model, and the model itself are all to be downloaded",
+  "fabric": "capdag.json",
+  "cartridge_registry": "https://cartridges.capdag.com",
+  "fabric_ms": 1500,
+  "registry_ms": 1500,
+  "bundled": [
+    {
+      "id": "pdfcartridge",
+      "version": "1.42.0",
+      "caps": [
+        "disbind-pdf"
+      ]
+    },
+    {
+      "id": "txtcartridge",
+      "version": "1.18.3",
+      "caps": [
+        "save-as-txt"
+      ]
+    },
+    {
+      "id": "modelcartridge",
+      "version": "3.2.0",
+      "caps": [
+        "model-download",
+        "model-available",
+        "resolve-model-filters"
+      ]
+    }
+  ],
+  "store": [
+    {
+      "id": "datacartridge",
+      "version": "1.9.0",
+      "caps": [
+        "summarize-en"
+      ],
+      "bytes": 24000000,
+      "install_ms": 100
+    },
+    {
+      "id": "ggufcartridge",
+      "version": "2.7.1",
+      "caps": [
+        "llm-inference-gguf",
+        "llm-inference-constrained-gguf"
+      ],
+      "bytes": 962000000,
+      "install_ms": 100
+    }
+  ],
+  "files": {
+    "notes.txt": "Buy milk. Call the bank. Read the report.\n",
+    "report.pdf": "%PDF-1.7 a report of three pages\n"
+  },
+  "runs": {
+    "model-available": {
+      "signals": [],
+      "end": {
+        "completed": {
+          "outputs": {
+            "model-availability": "{\"model_spec\":\"hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf\",\"local_available\":false,\"remote_available\":true,\"local_path\":null,\"size_bytes\":null}"
+          }
+        }
+      }
+    },
+    "summarize-en": {
+      "signals": [
+        {
+          "step": {
+            "step": "summarize-en",
+            "progress": 0.0
+          }
+        },
+        {
+          "model": {
+            "model": "hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+            "progress": 0.0,
+            "said": "2.5 GB"
+          }
+        },
+        {
+          "wait": 300
+        },
+        {
+          "model": {
+            "model": "hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+            "progress": 0.25,
+            "said": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf: 624 MB of 2.5 GB, 48 MB/s"
+          }
+        },
+        {
+          "wait": 300
+        },
+        {
+          "model": {
+            "model": "hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+            "progress": 0.5,
+            "said": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf: 1.2 GB of 2.5 GB, 48 MB/s"
+          }
+        },
+        {
+          "wait": 300
+        },
+        {
+          "model": {
+            "model": "hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+            "progress": 1.0,
+            "said": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf: 2.5 GB of 2.5 GB, 48 MB/s"
+          }
+        },
+        {
+          "model": {
+            "model": "hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+          }
+        },
+        {
+          "step": {
+            "step": "summarize-en",
+            "progress": 0.5
+          }
+        },
+        {
+          "wait": 200
+        },
+        {
+          "step": {
+            "step": "summarize-en",
+            "progress": 1.0
+          }
+        }
+      ],
+      "end": {
+        "completed": {
+          "outputs": {
+            "txt": "Three errands: milk, the bank and the report.\n"
+          }
+        }
+      }
+    },
+    "model-resolve-filters": {
+      "signals": [],
+      "end": {
+        "completed": {
+          "outputs": {
+            "model-filter-resolution": "{\"model_spec\":\"hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf\",\"applied\":{\"include\":[\"Qwen3-4B-Instruct-2507-Q4_K_M.gguf\"],\"exclude\":[],\"mandatory_added\":[],\"model_type\":null,\"effective_files\":[\"Qwen3-4B-Instruct-2507-Q4_K_M.gguf\"],\"effective_file_sizes\":[2497281312],\"effective_bytes\":2497281312}}"
+          }
+        }
+      }
+    }
+  }
+}
