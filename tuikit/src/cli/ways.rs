@@ -1,10 +1,11 @@
 //! What a person is offered to choose from: what their inputs can become, and
 //! the ways that make it.
 //!
-//! The planner finds forms and machines; what is offered of them, and in what
-//! order, is the model's decision (`Ways.lean`: [`f::arrange`],
-//! [`f::form_rows`]). This gathers what the model asks of each way, and says
-//! each in words: a form by its short name (`json`), a way by its steps'
+//! The planner finds forms and machines. Which ways are offered, and in what
+//! order, is capdag's decision ([`capdag::planner::ways`]), the same for every
+//! client of it; the rows of the forms are the command's own
+//! ([`f::form_rows`]). This says what a way needs to run here, and says each
+//! in words: a form by its short name (`json`), a way by its steps'
 //! titles, how many steps the run counts, whether it uses a model and how much
 //! it downloads. A media URN or machine notation is shown on request (`-v`)
 //! and in `--json`, never in a list a person chooses from.
@@ -12,12 +13,12 @@
 use std::sync::Arc;
 
 use capdag::fabric::registry::{FabricRegistry, FabricRegistryError};
-use capdag::machine::{Machine, MachineStrand};
 use capdag::planner as p;
-use capdag::{Cap, CapEffect, MediaUrn};
+use capdag::planner::ways::{Stands, Ways, WaysError};
+use capdag::{Cap, MediaUrn};
 
 use super::ask::{Choice, Question};
-use super::ctx::{self, registry_failure, Ctx};
+use super::ctx::{registry_failure, Ctx};
 use super::error::{CliError, CliResult};
 use super::formal::{self as f, index, list, nat};
 use super::host::CartridgeStore;
@@ -278,24 +279,9 @@ pub fn form_rows_said(forms: &[Form]) -> Vec<String> {
 // The ways that make it
 // =============================================================================
 
-/// What the model asks of a way, and what is said of it.
+/// A way, and why it cannot run here, when it cannot.
 struct Found {
     way: Way,
-    /// Its steps' capabilities, by their place in the table of them.
-    steps: Vec<usize>,
-    kinds: Vec<usize>,
-    merges: bool,
-    /// Those of `steps` that join parts into one value.
-    joins: Vec<usize>,
-    /// Whether it gives one result for the whole of each input, by a join.
-    whole: bool,
-    /// Whether its last step gives back the type and count it was given.
-    keeps: bool,
-    /// Whether one step ends it, and that step makes something.
-    one_end: bool,
-    /// What it reads the inputs as, their file type left out.
-    reads: Vec<MediaUrn>,
-    /// Why it cannot run here, when it cannot.
     refused: Option<String>,
 }
 
@@ -309,25 +295,6 @@ pub struct Offered {
     pub left_out: Vec<LeftOut>,
     /// Whether the line settles on the only way there is, asking nobody.
     pub settled: bool,
-}
-
-/// The capabilities of the ways, each once: a way names its steps by their
-/// place here.
-#[derive(Default)]
-struct Caps {
-    caps: Vec<Cap>,
-}
-
-impl Caps {
-    fn number(&mut self, cap: &Cap) -> usize {
-        match self.caps.iter().position(|known| known.urn.is_equivalent(&cap.urn)) {
-            Some(at) => at,
-            None => {
-                self.caps.push(cap.clone());
-                self.caps.len() - 1
-            }
-        }
-    }
 }
 
 /// What installing a capability's cartridge takes on this machine.
@@ -370,67 +337,44 @@ pub async fn offer(
     made: &str,
     inputs: usize,
 ) -> CliResult<Offered> {
-    // The narrowest first: a capability is a case of the nearest one above it.
-    let mut abstracts: Vec<Cap> =
-        registry.get_cached_caps().await.map_err(registry_failure)?.into_iter().filter(Cap::is_abstract).collect();
-    abstracts.sort_by_key(|cap| (std::cmp::Reverse(cap.urn.specificity()), cap.urn.to_string()));
-    let mut table = Caps::default();
+    let mut ways = Ways::new(registry, inputs > 1).await.map_err(unread)?;
     let mut found = Vec::with_capacity(candidates.len());
     for candidate in candidates {
-        found.push(find(registry, here, store, &abstracts, &mut table, candidate, made, inputs).await?);
+        found.push(find(registry, here, store, &mut ways, candidate, made, inputs).await?);
     }
-    let facts: Vec<f::Way> = found
-        .iter()
-        .map(|way| f::Way {
-            steps: list(way.steps.iter().map(|n| nat(*n))),
-            kinds: list(way.kinds.iter().map(|n| nat(*n))),
-            hosted: way.refused.is_none(),
-            closest: !found.iter().any(|other| other.refused.is_none() && closer(&other.reads, &way.reads)),
-            merges: way.merges,
-            joins: list(way.joins.iter().map(|n| nat(*n))),
-            whole: way.whole,
-            keeps: way.keeps,
-            passes: way.way.passes.is_some(),
-            one_end: way.one_end,
-        })
-        .collect();
-    let arranged = f::arrange(inputs == 1, list(facts.iter().cloned()));
-    let places = |of: &lungo::List<lungo::Nat>| of.iter().map(index).collect::<Vec<usize>>();
-    let (first, more, left_out) = (places(&arranged.first), places(&arranged.more), places(&arranged.left_out));
-    let shared = f::shared_end(list(first.iter().map(|&k| facts[k].clone())));
-    for way in &mut found {
-        way.way.words = f::worded(shared.clone(), list(way.steps.iter().map(|n| nat(*n))))
-            .iter()
-            .map(|n| table.caps[index(n)].title.clone())
-            .collect();
+    let hosted: Vec<bool> = found.iter().map(|way| way.refused.is_none()).collect();
+    let arranged = ways.arrange(&hosted);
+    for (way, worded) in found.iter_mut().zip(&arranged.worded) {
+        way.way.words = worded.iter().map(|step| ways.cap(*step).title.clone()).collect();
     }
     Ok(Offered {
-        ways: first.iter().chain(&more).map(|&k| found[k].way.clone()).collect(),
-        first: first.len(),
+        ways: arranged.offered().map(|k| found[k].way.clone()).collect(),
+        first: arranged.first.len(),
         settled: arranged.taken.is_some(),
-        left_out: left_out
+        left_out: arranged
+            .left_out
             .iter()
             .map(|&k| LeftOut { way: found[k].way.clone(), reason: found[k].refused.clone().unwrap_or_default() })
             .collect(),
     })
 }
 
-/// Whether `a` reads the inputs more closely than `b`: everything it reads
-/// refines something `b` reads, and something strictly.
-fn closer(a: &[MediaUrn], b: &[MediaUrn]) -> bool {
-    a.len() == b.len()
-        && a.iter().all(|x| b.iter().any(|y| x.conforms_to(y)))
-        && a.iter().any(|x| !b.iter().any(|y| x.is_equivalent(y)))
+/// The failure of a way whose steps' definitions could not be read.
+fn unread(error: WaysError) -> CliError {
+    match error {
+        WaysError::Definition(refused) => registry_failure(refused),
+        defect @ (WaysError::Notation(_) | WaysError::Media { .. }) => {
+            CliError::failed("a planned machine could not be described").context(defect.to_string()).ours()
+        }
+    }
 }
 
-/// What is known of one candidate.
-#[allow(clippy::too_many_arguments)]
+/// What is known of one candidate, added to `ways` after those before it.
 async fn find(
     registry: &Arc<FabricRegistry>,
     here: &[capdag::CapUrn],
     store: Option<&dyn CartridgeStore>,
-    abstracts: &[Cap],
-    table: &mut Caps,
+    ways: &mut Ways<'_>,
     candidate: &p::PlanCandidate,
     made: &str,
     inputs: usize,
@@ -440,61 +384,34 @@ async fn find(
         .map_err(|e| CliError::failed("a planned machine could not be read back").context(e.to_string()).ours())?;
     let notation = names::machine(registry, &machine)
         .map_err(|e| CliError::failed("a planned machine could not be written in alias form").context(e).ours())?;
-    let (mut steps, mut kinds) = (Vec::new(), Vec::new());
-    let (mut model, mut merges) = (false, false);
+    let place = ways.add(&candidate.notation).await.map_err(unread)?;
+    let mut model = false;
     let mut downloads: Vec<(String, u64)> = Vec::new();
     let (mut unknown, mut refused) = (false, None);
-    let mut comes: Vec<String> = Vec::new();
-    let (mut joins, mut whole, mut keeps) = (Vec::new(), true, false);
-    let (mut passes, mut one_end) = (None, machine.strands().len() == 1);
-    for strand in machine.strands() {
-        let mut caps = Vec::with_capacity(strand.edges().len());
-        let mut last_passes = false;
-        for edge in strand.edges() {
-            let cap = registry.get_cap(&edge.cap_urn.to_string()).await.map_err(ctx::registry_failure)?;
-            // A cap that takes a model spec uses a model, default or not.
-            model |= cap
-                .model_spec_arg()
-                .map_err(|e| CliError::failed("a planned machine could not be described").context(e.to_string()).ours())?
-                .is_some();
-            // Its output is its input as it is: it makes nothing of it.
-            let passing = cap.urn.effect() == CapEffect::None;
-            if passing {
-                passes.get_or_insert_with(|| cap.title.clone());
-            }
-            last_passes = passing;
-            let number = table.number(&cap);
-            steps.push(number);
-            kinds.push(match abstracts.iter().find(|kind| cap.urn.conforms_to(&kind.urn)) {
-                Some(kind) => table.number(kind),
-                None => number,
-            });
-            if !here.iter().any(|provided| provided.is_equivalent(&edge.cap_urn)) {
-                match need_of(store, &cap).await {
-                    Need::Bytes { cartridge, bytes } => {
-                        if !downloads.iter().any(|(known, _)| *known == cartridge) {
-                            downloads.push((cartridge, bytes));
-                        }
+    for step in ways.steps(place) {
+        let cap = ways.cap(*step);
+        // A cap that takes a model spec uses a model, default or not.
+        model |= cap
+            .model_spec_arg()
+            .map_err(|e| CliError::failed("a planned machine could not be described").context(e.to_string()).ours())?
+            .is_some();
+        if !here.iter().any(|provided| provided.is_equivalent(&cap.urn)) {
+            match need_of(store, cap).await {
+                Need::Bytes { cartridge, bytes } => {
+                    if !downloads.iter().any(|(known, _)| *known == cartridge) {
+                        downloads.push((cartridge, bytes));
                     }
-                    Need::Unknown => unknown = true,
-                    Need::Refused(reason) => refused = refused.or(Some(reason)),
                 }
+                Need::Unknown => unknown = true,
+                Need::Refused(reason) => refused = refused.or(Some(reason)),
             }
-            caps.push(cap);
         }
-        let flow = Flow::through(strand, &caps, inputs > 1);
-        merges |= flow.merges_one;
-        let first = steps.len() - caps.len();
-        joins.extend(flow.joins.iter().map(|at| steps[first + at]));
-        one_end &= !last_passes && flow.outputs.len() == 1;
-        whole &= flow.outputs.iter().all(|output| output.is_whole());
-        // A way of several strands has no one last step.
-        keeps = machine.strands().len() == 1 && flow.keeps;
-        for output in flow.outputs {
-            let said = output.said(made);
-            if !comes.contains(&said) {
-                comes.push(said);
-            }
+    }
+    let mut comes: Vec<String> = Vec::new();
+    for result in ways.results(place) {
+        let said = result_said(&result, made);
+        if !comes.contains(&said) {
+            comes.push(said);
         }
     }
     Ok(Found {
@@ -504,7 +421,7 @@ async fn find(
             steps: candidate.cost.cap_steps,
             words: Vec::new(),
             model,
-            passes,
+            passes: ways.passing_step(place).map(|cap| cap.title.clone()),
             download: if unknown {
                 Download::Unknown
             } else if downloads.is_empty() {
@@ -514,144 +431,18 @@ async fn find(
             },
             gives: if inputs > 1 { comes.join(" and ") } else { String::new() },
         },
-        steps,
-        kinds,
-        merges,
-        joins,
-        whole,
-        keeps,
-        one_end,
-        reads: reads(&machine),
         refused,
     })
 }
 
-/// What a machine reads its inputs as. That a value is a file of some type is
-/// left out: a step that takes prose reads a `.txt` as closely as one that
-/// takes the file.
-fn reads(machine: &Machine) -> Vec<MediaUrn> {
-    machine.strands().iter().flat_map(MachineStrand::input_anchors).map(|media| media.without_tag("ext")).collect()
-}
-
-/// What stands at a point of a strand.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Stands {
-    /// One for each input, not one made of all of them.
-    each: bool,
-    /// How deep it is in parts: how many sequences steps gave, one inside
-    /// another, it is one item of or holds.
-    parts: usize,
-    /// Whether a join of parts led to it.
-    joined: bool,
-}
-
-impl Stands {
-    /// What a strand is given: each input itself.
-    const GIVEN: Stands = Stands { each: true, parts: 0, joined: false };
-
-    /// One result for the whole of each input, made by a join.
-    fn is_whole(self) -> bool {
-        self.joined && self.each && self.parts == 0
-    }
-
-    /// "one yaml for each file", "one yaml from all of them".
-    fn said(self, made: &str) -> String {
-        format!(
-            "{} {made} {}",
-            if self.parts > 0 { "several" } else { "one" },
-            if self.each { "for each file" } else { "from all of them" }
-        )
-    }
-}
-
-/// How a step takes what one of its arguments is bound to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Takes {
-    /// One value at a time: the step runs for each.
-    One,
-    /// The parts an earlier step gave, together.
-    Parts,
-    /// All the inputs together.
-    Inputs,
-    /// One value alone, where it takes several.
-    Alone,
-}
-
-impl Takes {
-    /// `several`: whether the argument takes several values; `given`, what it
-    /// is bound to; `many`, whether the strand is given several inputs.
-    fn of(several: bool, given: Stands, many: bool) -> Self {
-        match (several, given.parts, given.each && many) {
-            (false, ..) => Takes::One,
-            // The innermost first: the pages of each file, before the files.
-            (true, 1.., _) => Takes::Parts,
-            (true, 0, true) => Takes::Inputs,
-            (true, 0, false) => Takes::Alone,
-        }
-    }
-}
-
-/// How many values pass through a strand.
-struct Flow {
-    outputs: Vec<Stands>,
-    /// Whether a step that takes several values is given one.
-    merges_one: bool,
-    /// The places of the steps that join parts into one value, inside what
-    /// they take.
-    joins: Vec<usize>,
-    /// Whether the last step gives back what it was given at its type and
-    /// count.
-    keeps: bool,
-}
-
-impl Flow {
-    /// `caps` are the strand's steps' definitions, in its order; `many`,
-    /// whether the strand is given several inputs.
-    fn through(strand: &MachineStrand, caps: &[Cap], many: bool) -> Self {
-        let mut nodes = vec![Stands::GIVEN; strand.nodes().len()];
-        let mut flow = Flow { outputs: Vec::new(), merges_one: false, joins: Vec::new(), keeps: false };
-        for (at, (edge, cap)) in strand.edges().iter().zip(caps).enumerate() {
-            let mut stands = Stands { each: true, parts: 0, joined: false };
-            let mut inside = false;
-            let mut taken = Vec::new();
-            for binding in &edge.assignment {
-                let Some(node) = binding.node() else { continue };
-                let given = nodes[node as usize];
-                let several = cap
-                    .args
-                    .iter()
-                    .any(|arg| arg.is_sequence && binding.cap_arg_media_urn.is_equivalent_str(&arg.media_urn).unwrap_or(false));
-                let takes = Takes::of(several, given, many);
-                flow.merges_one |= takes == Takes::Alone;
-                stands.each &= given.each && takes != Takes::Inputs;
-                stands.parts = stands.parts.max(given.parts - usize::from(takes == Takes::Parts));
-                stands.joined |= given.joined;
-                // One value of the parts, inside what it takes of them.
-                inside |= takes == Takes::Parts
-                    && edge.outputs.iter().any(|output| output.output_media_urn.conforms_to(&binding.cap_arg_media_urn));
-                taken.push((node, takes));
-            }
-            let gives_several = |of: &MediaUrn| cap.outputs.iter().any(|out| out.is_sequence && of.is_equivalent_str(&out.media_urn).unwrap_or(false));
-            let joins = inside && !edge.outputs.iter().any(|output| gives_several(&output.output_media_urn));
-            if joins {
-                flow.joins.push(at);
-                stands.joined = true;
-            }
-            for output in &edge.outputs {
-                let parts = stands.parts + usize::from(gives_several(&output.output_media_urn));
-                nodes[output.node as usize] = Stands { parts, ..stands };
-            }
-            flow.keeps = match (taken.as_slice(), edge.outputs.as_slice()) {
-                ([(node, Takes::One)], [output]) => {
-                    let (from, to) = (*node as usize, output.node as usize);
-                    strand.nodes()[from].is_equivalent(&strand.nodes()[to]) && nodes[from].parts == nodes[to].parts
-                }
-                _ => false,
-            };
-        }
-        flow.outputs = strand.output_anchor_ids().iter().map(|id| nodes[*id as usize]).collect();
-        flow
-    }
+/// A result of a way in words: "one yaml for each file", "one yaml from all of
+/// them".
+fn result_said(result: &Stands, made: &str) -> String {
+    format!(
+        "{} {made} {}",
+        if index(&result.parts) > 0 { "several" } else { "one" },
+        if result.each { "for each file" } else { "from all of them" }
+    )
 }
 
 /// The question a person is asked of the ways: `made` is what they make.
@@ -774,27 +565,14 @@ mod tests {
         assert_eq!(size_said(961_541_840 + 749_210_000), "1.7 GB");
     }
 
-    // TEST20235: a way that reads a CSV as a CSV reads it more closely than
-    // one that reads it as a list or as text; a way that takes prose reads a
-    // text file as closely as one that takes the file.
-    #[test]
-    fn test20235_reading_a_file_more_closely() {
-        let csv = [media("media:enc=utf8;fmt=csv;list;record")];
-        let rows = [media("media:enc=utf8;list")];
-        let text = [media("media:enc=utf8")];
-        assert!(closer(&csv, &rows) && closer(&csv, &text) && closer(&rows, &text));
-        assert!(!closer(&text, &csv) && !closer(&csv, &csv));
-        let file = media("media:enc=utf8;ext=txt;text=prose").without_tag("ext");
-        assert!(file.is_equivalent(&media("media:enc=utf8;text=prose")));
-    }
-
     // TEST20236: what comes out of several files is said for each of them or
     // from all of them.
     #[test]
     fn test20236_what_comes_out_of_several_files() {
-        assert_eq!(Stands::GIVEN.said("yaml"), "one yaml for each file");
-        assert_eq!(Stands { each: false, ..Stands::GIVEN }.said("yaml"), "one yaml from all of them");
-        assert_eq!(Stands { parts: 1, ..Stands::GIVEN }.said("png"), "several png for each file");
+        let result = |each, parts| Stands { each, parts: nat(parts), joined: false };
+        assert_eq!(result_said(&result(true, 0), "yaml"), "one yaml for each file");
+        assert_eq!(result_said(&result(false, 0), "yaml"), "one yaml from all of them");
+        assert_eq!(result_said(&result(true, 1), "png"), "several png for each file");
     }
 
     // TEST20282: a PDF to text lists the whole text first, then the text of

@@ -216,6 +216,48 @@
     "renamed": false
   },
   {
+    "lean_name": "CapDAG.Offer.Given",
+    "kind": "type",
+    "rust_path": "offer::Given",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Stands",
+    "kind": "type",
+    "rust_path": "offer::Stands",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Step",
+    "kind": "type",
+    "rust_path": "offer::Step",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Strand",
+    "kind": "type",
+    "rust_path": "offer::Strand",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Taken",
+    "kind": "type",
+    "rust_path": "offer::Taken",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Way",
+    "kind": "type",
+    "rust_path": "offer::Way",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Ways",
+    "kind": "type",
+    "rust_path": "offer::Ways",
+    "renamed": false
+  },
+  {
     "lean_name": "CapDAG.PlanCost",
     "kind": "type",
     "rust_path": "PlanCost",
@@ -828,6 +870,12 @@
     "renamed": true
   },
   {
+    "lean_name": "CapDAG.Exec.readsCloser",
+    "kind": "function",
+    "rust_path": "exec::reads_closer",
+    "renamed": true
+  },
+  {
     "lean_name": "CapDAG.Exec.routeAnswer",
     "kind": "function",
     "rust_path": "exec::route_answer",
@@ -904,6 +952,36 @@
     "kind": "function",
     "rust_path": "exec::within_complete",
     "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Offer.arrange",
+    "kind": "function",
+    "rust_path": "offer::arrange",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.describe",
+    "kind": "function",
+    "rust_path": "offer::describe",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.results",
+    "kind": "function",
+    "rust_path": "offer::results",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.sharedEnd",
+    "kind": "function",
+    "rust_path": "offer::shared_end",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Offer.worded",
+    "kind": "function",
+    "rust_path": "offer::worded",
+    "renamed": false
   },
   {
     "lean_name": "CapDAG.Registry.Held.replacedVersions",
@@ -2032,6 +2110,228 @@
     "kind": "constructor",
     "rust_path": "Illegal::NoneNotInside",
     "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Offer.Given.mk",
+    "kind": "constructor",
+    "rust_path": "offer::Given",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Offer.Given.node",
+    "kind": "field",
+    "rust_path": "offer::Given.node",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Given.several",
+    "kind": "field",
+    "rust_path": "offer::Given.several",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Stands.mk",
+    "kind": "constructor",
+    "rust_path": "offer::Stands",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Offer.Stands.each",
+    "kind": "field",
+    "rust_path": "offer::Stands.each",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Stands.parts",
+    "kind": "field",
+    "rust_path": "offer::Stands.parts",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Stands.joined",
+    "kind": "field",
+    "rust_path": "offer::Stands.joined",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Step.mk",
+    "kind": "constructor",
+    "rust_path": "offer::Step",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Offer.Step.cap",
+    "kind": "field",
+    "rust_path": "offer::Step.cap",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Step.kind",
+    "kind": "field",
+    "rust_path": "offer::Step.kind",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Step.passes",
+    "kind": "field",
+    "rust_path": "offer::Step.passes",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Step.sameType",
+    "kind": "field",
+    "rust_path": "offer::Step.same_type",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Offer.Step.takes",
+    "kind": "field",
+    "rust_path": "offer::Step.takes",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Step.gives",
+    "kind": "field",
+    "rust_path": "offer::Step.gives",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Strand.mk",
+    "kind": "constructor",
+    "rust_path": "offer::Strand",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Offer.Strand.steps",
+    "kind": "field",
+    "rust_path": "offer::Strand.steps",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Strand.ends",
+    "kind": "field",
+    "rust_path": "offer::Strand.ends",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Taken.mk",
+    "kind": "constructor",
+    "rust_path": "offer::Taken",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Offer.Taken.node",
+    "kind": "field",
+    "rust_path": "offer::Taken.node",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Taken.several",
+    "kind": "field",
+    "rust_path": "offer::Taken.several",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Taken.inside",
+    "kind": "field",
+    "rust_path": "offer::Taken.inside",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Way.mk",
+    "kind": "constructor",
+    "rust_path": "offer::Way",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Offer.Way.steps",
+    "kind": "field",
+    "rust_path": "offer::Way.steps",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Way.kinds",
+    "kind": "field",
+    "rust_path": "offer::Way.kinds",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Way.hosted",
+    "kind": "field",
+    "rust_path": "offer::Way.hosted",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Way.closest",
+    "kind": "field",
+    "rust_path": "offer::Way.closest",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Way.merges",
+    "kind": "field",
+    "rust_path": "offer::Way.merges",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Way.joins",
+    "kind": "field",
+    "rust_path": "offer::Way.joins",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Way.whole",
+    "kind": "field",
+    "rust_path": "offer::Way.whole",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Way.keeps",
+    "kind": "field",
+    "rust_path": "offer::Way.keeps",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Way.passes",
+    "kind": "field",
+    "rust_path": "offer::Way.passes",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Way.oneEnd",
+    "kind": "field",
+    "rust_path": "offer::Way.one_end",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Offer.Ways.mk",
+    "kind": "constructor",
+    "rust_path": "offer::Ways",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Offer.Ways.first",
+    "kind": "field",
+    "rust_path": "offer::Ways.first",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Ways.more",
+    "kind": "field",
+    "rust_path": "offer::Ways.more",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Offer.Ways.leftOut",
+    "kind": "field",
+    "rust_path": "offer::Ways.left_out",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Offer.Ways.taken",
+    "kind": "field",
+    "rust_path": "offer::Ways.taken",
+    "renamed": false
   },
   {
     "lean_name": "CapDAG.PlanCost.mk",

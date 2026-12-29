@@ -36,18 +36,6 @@
     ]
   },
   {
-    "lean_name": "Array.pop",
-    "file": "<lean>/Init/Data/Array/Basic.lean",
-    "start": [
-      196,
-      1
-    ],
-    "end": [
-      207,
-      31
-    ]
-  },
-  {
     "lean_name": "Array.push",
     "file": "<lean>/Init/Prelude.lean",
     "start": [
@@ -3552,42 +3540,6 @@
     ]
   },
   {
-    "lean_name": "CapdagCli.Way.besideWhole",
-    "file": "CapdagCli/Ways.lean",
-    "start": [
-      96,
-      1
-    ],
-    "end": [
-      98,
-      79
-    ]
-  },
-  {
-    "lean_name": "CapdagCli.Way.detourOf",
-    "file": "CapdagCli/Ways.lean",
-    "start": [
-      84,
-      1
-    ],
-    "end": [
-      89,
-      72
-    ]
-  },
-  {
-    "lean_name": "CapdagCli.Way.work",
-    "file": "CapdagCli/Ways.lean",
-    "start": [
-      91,
-      1
-    ],
-    "end": [
-      94,
-      97
-    ]
-  },
-  {
     "lean_name": "CapdagCli.Where.ctorElim",
     "file": "CapdagCli/Search.lean",
     "start": [
@@ -3828,30 +3780,6 @@
     ]
   },
   {
-    "lean_name": "CapdagCli.arrange",
-    "file": "CapdagCli/Ways.lean",
-    "start": [
-      151,
-      1
-    ],
-    "end": [
-      159,
-      33
-    ]
-  },
-  {
-    "lean_name": "CapdagCli.besideWhole",
-    "file": "CapdagCli/Ways.lean",
-    "start": [
-      129,
-      1
-    ],
-    "end": [
-      131,
-      83
-    ]
-  },
-  {
     "lean_name": "CapdagCli.bound",
     "file": "CapdagCli/Line.lean",
     "start": [
@@ -3948,18 +3876,6 @@
     ]
   },
   {
-    "lean_name": "CapdagCli.direct",
-    "file": "CapdagCli/Ways.lean",
-    "start": [
-      133,
-      1
-    ],
-    "end": [
-      140,
-      50
-    ]
-  },
-  {
     "lean_name": "CapdagCli.dropFirst",
     "file": "CapdagCli/Line.lean",
     "start": [
@@ -4020,26 +3936,14 @@
     ]
   },
   {
-    "lean_name": "CapdagCli.firstOfKinds",
-    "file": "CapdagCli/Ways.lean",
-    "start": [
-      109,
-      1
-    ],
-    "end": [
-      114,
-      54
-    ]
-  },
-  {
     "lean_name": "CapdagCli.firstOfNames",
-    "file": "CapdagCli/Ways.lean",
+    "file": "CapdagCli/Forms.lean",
     "start": [
-      178,
+      12,
       1
     ],
     "end": [
-      183,
+      17,
       54
     ]
   },
@@ -4081,13 +3985,13 @@
   },
   {
     "lean_name": "CapdagCli.formRows",
-    "file": "CapdagCli/Ways.lean",
+    "file": "CapdagCli/Forms.lean",
     "start": [
-      185,
+      19,
       1
     ],
     "end": [
-      186,
+      20,
       70
     ]
   },
@@ -4748,54 +4652,6 @@
     ],
     "end": [
       943,
-      29
-    ]
-  },
-  {
-    "lean_name": "CapdagCli.instDecidableEqWay",
-    "file": "CapdagCli/Ways.lean",
-    "start": [
-      76,
-      18
-    ],
-    "end": [
-      76,
-      29
-    ]
-  },
-  {
-    "lean_name": "CapdagCli.instDecidableEqWay.decEq",
-    "file": "CapdagCli/Ways.lean",
-    "start": [
-      76,
-      18
-    ],
-    "end": [
-      76,
-      29
-    ]
-  },
-  {
-    "lean_name": "CapdagCli.instDecidableEqWays",
-    "file": "CapdagCli/Ways.lean",
-    "start": [
-      123,
-      18
-    ],
-    "end": [
-      123,
-      29
-    ]
-  },
-  {
-    "lean_name": "CapdagCli.instDecidableEqWays.decEq",
-    "file": "CapdagCli/Ways.lean",
-    "start": [
-      123,
-      18
-    ],
-    "end": [
-      123,
       29
     ]
   },
@@ -5592,54 +5448,6 @@
     ]
   },
   {
-    "lean_name": "CapdagCli.instReprWay",
-    "file": "CapdagCli/Ways.lean",
-    "start": [
-      76,
-      12
-    ],
-    "end": [
-      76,
-      16
-    ]
-  },
-  {
-    "lean_name": "CapdagCli.instReprWay.repr",
-    "file": "CapdagCli/Ways.lean",
-    "start": [
-      76,
-      12
-    ],
-    "end": [
-      76,
-      16
-    ]
-  },
-  {
-    "lean_name": "CapdagCli.instReprWays",
-    "file": "CapdagCli/Ways.lean",
-    "start": [
-      123,
-      12
-    ],
-    "end": [
-      123,
-      16
-    ]
-  },
-  {
-    "lean_name": "CapdagCli.instReprWays.repr",
-    "file": "CapdagCli/Ways.lean",
-    "start": [
-      123,
-      12
-    ],
-    "end": [
-      123,
-      16
-    ]
-  },
-  {
     "lean_name": "CapdagCli.instReprWhere",
     "file": "CapdagCli/Search.lean",
     "start": [
@@ -5721,18 +5529,6 @@
     "end": [
       1124,
       20
-    ]
-  },
-  {
-    "lean_name": "CapdagCli.leastWork",
-    "file": "CapdagCli/Ways.lean",
-    "start": [
-      125,
-      1
-    ],
-    "end": [
-      127,
-      70
     ]
   },
   {
@@ -5820,18 +5616,6 @@
     ]
   },
   {
-    "lean_name": "CapdagCli.numbered",
-    "file": "CapdagCli/Ways.lean",
-    "start": [
-      100,
-      1
-    ],
-    "end": [
-      103,
-      45
-    ]
-  },
-  {
     "lean_name": "CapdagCli.ofLine",
     "file": "CapdagCli/Cli.lean",
     "start": [
@@ -5852,18 +5636,6 @@
     ],
     "end": [
       792,
-      14
-    ]
-  },
-  {
-    "lean_name": "CapdagCli.onlyMaking",
-    "file": "CapdagCli/Ways.lean",
-    "start": [
-      146,
-      1
-    ],
-    "end": [
-      149,
       14
     ]
   },
@@ -5889,18 +5661,6 @@
     "end": [
       842,
       12
-    ]
-  },
-  {
-    "lean_name": "CapdagCli.passingLast",
-    "file": "CapdagCli/Ways.lean",
-    "start": [
-      142,
-      1
-    ],
-    "end": [
-      144,
-      70
     ]
   },
   {
@@ -5961,18 +5721,6 @@
     "end": [
       548,
       112
-    ]
-  },
-  {
-    "lean_name": "CapdagCli.prefer",
-    "file": "CapdagCli/Ways.lean",
-    "start": [
-      105,
-      1
-    ],
-    "end": [
-      107,
-      39
     ]
   },
   {
@@ -6132,18 +5880,6 @@
     ]
   },
   {
-    "lean_name": "CapdagCli.sharedEnd",
-    "file": "CapdagCli/Ways.lean",
-    "start": [
-      161,
-      1
-    ],
-    "end": [
-      170,
-      20
-    ]
-  },
-  {
     "lean_name": "CapdagCli.shortFlags",
     "file": "CapdagCli/Cli.lean",
     "start": [
@@ -6261,30 +5997,6 @@
     "end": [
       43,
       37
-    ]
-  },
-  {
-    "lean_name": "CapdagCli.within",
-    "file": "CapdagCli/Ways.lean",
-    "start": [
-      78,
-      1
-    ],
-    "end": [
-      82,
-      77
-    ]
-  },
-  {
-    "lean_name": "CapdagCli.worded",
-    "file": "CapdagCli/Ways.lean",
-    "start": [
-      172,
-      1
-    ],
-    "end": [
-      176,
-      102
     ]
   },
   {
@@ -6840,18 +6552,6 @@
     ]
   },
   {
-    "lean_name": "Lean.Option.hasQuote",
-    "file": "<lean>/Init/Meta/Defs.lean",
-    "start": [
-      1465,
-      1
-    ],
-    "end": [
-      1468,
-      50
-    ]
-  },
-  {
     "lean_name": "List.all",
     "file": "<lean>/Init/Data/List/Basic.lean",
     "start": [
@@ -7005,30 +6705,6 @@
     "end": [
       3255,
       37
-    ]
-  },
-  {
-    "lean_name": "List.getLast",
-    "file": "<lean>/Init/Data/List/Basic.lean",
-    "start": [
-      296,
-      1
-    ],
-    "end": [
-      306,
-      81
-    ]
-  },
-  {
-    "lean_name": "List.getLast?",
-    "file": "<lean>/Init/Data/List/Basic.lean",
-    "start": [
-      310,
-      1
-    ],
-    "end": [
-      323,
-      82
     ]
   },
   {
@@ -7329,18 +7005,6 @@
     "end": [
       205,
       43
-    ]
-  },
-  {
-    "lean_name": "Option.instBEq.beq",
-    "file": "<lean>/Init/Data/Option/Basic.lean",
-    "start": [
-      52,
-      19
-    ],
-    "end": [
-      52,
-      22
     ]
   },
   {

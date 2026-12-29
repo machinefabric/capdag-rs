@@ -33,6 +33,7 @@ pub mod plan_builder;
 pub mod plan_engine;
 pub mod plan_space;
 pub mod viz;
+pub mod ways;
 
 // Re-exports - Shape types (cardinality + structure)
 pub use argument_binding::{

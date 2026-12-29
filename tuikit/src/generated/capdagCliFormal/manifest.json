@@ -660,11 +660,11 @@
     "Init",
     "CapdagCli.Line",
     "CapdagCli.Cli",
-    "CapdagCli.Ways",
+    "CapdagCli.Forms",
     "CapdagCli.Rows",
     "CapdagCli.Search"
   ],
-  "declarations": 2570,
+  "declarations": 2421,
   "exports": [
     {
       "lean_name": "CapdagCli.Choices.ofCandidates",
@@ -737,13 +737,6 @@
       "source": "CapdagCli/Line.lean:1070:1"
     },
     {
-      "lean_name": "CapdagCli.arrange",
-      "module": "CapdagCli.Ways",
-      "rust_path": "arrange",
-      "lean_type": "Bool → List CapdagCli.Way → CapdagCli.Ways",
-      "source": "CapdagCli/Ways.lean:151:1"
-    },
-    {
       "lean_name": "CapdagCli.cli",
       "module": "CapdagCli.Cli",
       "rust_path": "cli",
@@ -787,10 +780,10 @@
     },
     {
       "lean_name": "CapdagCli.formRows",
-      "module": "CapdagCli.Ways",
+      "module": "CapdagCli.Forms",
       "rust_path": "form_rows",
       "lean_type": "List Nat → List Nat",
-      "source": "CapdagCli/Ways.lean:185:1"
+      "source": "CapdagCli/Forms.lean:19:1"
     },
     {
       "lean_name": "CapdagCli.freeze",
@@ -919,13 +912,6 @@
       "source": "CapdagCli/Line.lean:222:1"
     },
     {
-      "lean_name": "CapdagCli.sharedEnd",
-      "module": "CapdagCli.Ways",
-      "rust_path": "shared_end",
-      "lean_type": "List CapdagCli.Way → Option Nat",
-      "source": "CapdagCli/Ways.lean:161:1"
-    },
-    {
       "lean_name": "CapdagCli.shortFlags",
       "module": "CapdagCli.Cli",
       "rust_path": "short_flags",
@@ -952,13 +938,6 @@
       "rust_path": "strongest",
       "lean_type": "List (List CapdagCli.Where) → List Nat",
       "source": "CapdagCli/Search.lean:61:1"
-    },
-    {
-      "lean_name": "CapdagCli.worded",
-      "module": "CapdagCli.Ways",
-      "rust_path": "worded",
-      "lean_type": "Option Nat → List Nat → List Nat",
-      "source": "CapdagCli/Ways.lean:172:1"
     }
   ]
 }

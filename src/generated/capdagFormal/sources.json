@@ -36,6 +36,18 @@
     ]
   },
   {
+    "lean_name": "Array.pop",
+    "file": "<lean>/Init/Data/Array/Basic.lean",
+    "start": [
+      196,
+      1
+    ],
+    "end": [
+      207,
+      31
+    ]
+  },
+  {
     "lean_name": "Array.push",
     "file": "<lean>/Init/Prelude.lean",
     "start": [
@@ -4185,11 +4197,11 @@
     "lean_name": "CapDAG.Exec.planRank",
     "file": "CapDAG/Exec.lean",
     "start": [
-      1198,
+      1223,
       1
     ],
     "end": [
-      1201,
+      1226,
       30
     ]
   },
@@ -4323,6 +4335,18 @@
     "end": [
       645,
       50
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Exec.readsCloser",
+    "file": "CapDAG/Exec.lean",
+    "start": [
+      1198,
+      1
+    ],
+    "end": [
+      1203,
+      69
     ]
   },
   {
@@ -4600,6 +4624,894 @@
     "file": "CapDAG/Cap.lean",
     "start": null,
     "end": null
+  },
+  {
+    "lean_name": "CapDAG.Offer.Flow.step",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      155,
+      1
+    ],
+    "end": [
+      162,
+      25
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.Given.stands",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      129,
+      1
+    ],
+    "end": [
+      131,
+      74
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.Stands.both",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      111,
+      1
+    ],
+    "end": [
+      113,
+      64
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.Stands.given",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      36,
+      1
+    ],
+    "end": [
+      37,
+      46
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.Stands.isWhole",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      39,
+      1
+    ],
+    "end": [
+      40,
+      77
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.Step.joins",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      115,
+      1
+    ],
+    "end": [
+      118,
+      38
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.Step.keeps",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      133,
+      1
+    ],
+    "end": [
+      140,
+      18
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.Step.leaves",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      124,
+      1
+    ],
+    "end": [
+      127,
+      61
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.Step.merges",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      120,
+      1
+    ],
+    "end": [
+      122,
+      83
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.Strand.flow",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      164,
+      1
+    ],
+    "end": [
+      166,
+      63
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.Strand.results",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      168,
+      1
+    ],
+    "end": [
+      170,
+      45
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.Taken.leaves",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      102,
+      1
+    ],
+    "end": [
+      109,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.Takes.alone.elim",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      85,
+      3
+    ],
+    "end": [
+      86,
+      10
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.Takes.ctorElim",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      77,
+      1
+    ],
+    "end": [
+      87,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.Takes.ctorIdx",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Offer.Takes.inputs.elim",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      83,
+      3
+    ],
+    "end": [
+      84,
+      11
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.Takes.ofNat",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Offer.Takes.one.elim",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      79,
+      3
+    ],
+    "end": [
+      80,
+      8
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.Takes.parts.elim",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      81,
+      3
+    ],
+    "end": [
+      82,
+      10
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.Way.besideWhole",
+    "file": "CapDAG/Offer/Ways.lean",
+    "start": [
+      92,
+      1
+    ],
+    "end": [
+      94,
+      79
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.Way.detourOf",
+    "file": "CapDAG/Offer/Ways.lean",
+    "start": [
+      80,
+      1
+    ],
+    "end": [
+      85,
+      72
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.Way.work",
+    "file": "CapDAG/Offer/Ways.lean",
+    "start": [
+      87,
+      1
+    ],
+    "end": [
+      90,
+      97
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.arrange",
+    "file": "CapDAG/Offer/Ways.lean",
+    "start": [
+      147,
+      1
+    ],
+    "end": [
+      155,
+      33
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.besideWhole",
+    "file": "CapDAG/Offer/Ways.lean",
+    "start": [
+      125,
+      1
+    ],
+    "end": [
+      127,
+      83
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.describe",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      187,
+      1
+    ],
+    "end": [
+      199,
+      39
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.direct",
+    "file": "CapDAG/Offer/Ways.lean",
+    "start": [
+      129,
+      1
+    ],
+    "end": [
+      136,
+      50
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.endsInOne",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      176,
+      1
+    ],
+    "end": [
+      179,
+      15
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.firstOfKinds",
+    "file": "CapDAG/Offer/Ways.lean",
+    "start": [
+      105,
+      1
+    ],
+    "end": [
+      110,
+      54
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instDecidableEqFlow",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      153,
+      18
+    ],
+    "end": [
+      153,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instDecidableEqFlow.decEq",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      153,
+      18
+    ],
+    "end": [
+      153,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instDecidableEqGiven",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      54,
+      18
+    ],
+    "end": [
+      54,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instDecidableEqGiven.decEq",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      54,
+      18
+    ],
+    "end": [
+      54,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instDecidableEqStands",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      34,
+      18
+    ],
+    "end": [
+      34,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instDecidableEqStands.decEq",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      34,
+      18
+    ],
+    "end": [
+      34,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instDecidableEqStep",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      69,
+      18
+    ],
+    "end": [
+      69,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instDecidableEqStep.decEq",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      69,
+      18
+    ],
+    "end": [
+      69,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instDecidableEqStrand",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      75,
+      18
+    ],
+    "end": [
+      75,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instDecidableEqStrand.decEq",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      75,
+      18
+    ],
+    "end": [
+      75,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instDecidableEqTaken",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      48,
+      18
+    ],
+    "end": [
+      48,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instDecidableEqTaken.decEq",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      48,
+      18
+    ],
+    "end": [
+      48,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instDecidableEqTakes",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      87,
+      18
+    ],
+    "end": [
+      87,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instDecidableEqWay",
+    "file": "CapDAG/Offer/Ways.lean",
+    "start": [
+      72,
+      18
+    ],
+    "end": [
+      72,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instDecidableEqWay.decEq",
+    "file": "CapDAG/Offer/Ways.lean",
+    "start": [
+      72,
+      18
+    ],
+    "end": [
+      72,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instDecidableEqWays",
+    "file": "CapDAG/Offer/Ways.lean",
+    "start": [
+      119,
+      18
+    ],
+    "end": [
+      119,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instDecidableEqWays.decEq",
+    "file": "CapDAG/Offer/Ways.lean",
+    "start": [
+      119,
+      18
+    ],
+    "end": [
+      119,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instReprFlow",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      153,
+      12
+    ],
+    "end": [
+      153,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instReprFlow.repr",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      153,
+      12
+    ],
+    "end": [
+      153,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instReprGiven",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      54,
+      12
+    ],
+    "end": [
+      54,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instReprGiven.repr",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      54,
+      12
+    ],
+    "end": [
+      54,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instReprStands",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      34,
+      12
+    ],
+    "end": [
+      34,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instReprStands.repr",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      34,
+      12
+    ],
+    "end": [
+      34,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instReprStep",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      69,
+      12
+    ],
+    "end": [
+      69,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instReprStep.repr",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      69,
+      12
+    ],
+    "end": [
+      69,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instReprStrand",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      75,
+      12
+    ],
+    "end": [
+      75,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instReprStrand.repr",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      75,
+      12
+    ],
+    "end": [
+      75,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instReprTaken",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      48,
+      12
+    ],
+    "end": [
+      48,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instReprTaken.repr",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      48,
+      12
+    ],
+    "end": [
+      48,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instReprTakes",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      87,
+      12
+    ],
+    "end": [
+      87,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instReprTakes.repr",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      87,
+      12
+    ],
+    "end": [
+      87,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instReprWay",
+    "file": "CapDAG/Offer/Ways.lean",
+    "start": [
+      72,
+      12
+    ],
+    "end": [
+      72,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instReprWay.repr",
+    "file": "CapDAG/Offer/Ways.lean",
+    "start": [
+      72,
+      12
+    ],
+    "end": [
+      72,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instReprWays",
+    "file": "CapDAG/Offer/Ways.lean",
+    "start": [
+      119,
+      12
+    ],
+    "end": [
+      119,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.instReprWays.repr",
+    "file": "CapDAG/Offer/Ways.lean",
+    "start": [
+      119,
+      12
+    ],
+    "end": [
+      119,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.keepsAtEnd",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      181,
+      1
+    ],
+    "end": [
+      185,
+      15
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.leastWork",
+    "file": "CapDAG/Offer/Ways.lean",
+    "start": [
+      121,
+      1
+    ],
+    "end": [
+      123,
+      70
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.numbered",
+    "file": "CapDAG/Offer/Ways.lean",
+    "start": [
+      96,
+      1
+    ],
+    "end": [
+      99,
+      45
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.onlyMaking",
+    "file": "CapDAG/Offer/Ways.lean",
+    "start": [
+      142,
+      1
+    ],
+    "end": [
+      145,
+      14
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.passingLast",
+    "file": "CapDAG/Offer/Ways.lean",
+    "start": [
+      138,
+      1
+    ],
+    "end": [
+      140,
+      70
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.prefer",
+    "file": "CapDAG/Offer/Ways.lean",
+    "start": [
+      101,
+      1
+    ],
+    "end": [
+      103,
+      39
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.results",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      172,
+      1
+    ],
+    "end": [
+      174,
+      40
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.sharedEnd",
+    "file": "CapDAG/Offer/Ways.lean",
+    "start": [
+      157,
+      1
+    ],
+    "end": [
+      166,
+      20
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.standsAt",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      96,
+      1
+    ],
+    "end": [
+      100,
+      60
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.takesOf",
+    "file": "CapDAG/Offer/Flow.lean",
+    "start": [
+      89,
+      1
+    ],
+    "end": [
+      94,
+      14
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.within",
+    "file": "CapDAG/Offer/Ways.lean",
+    "start": [
+      74,
+      1
+    ],
+    "end": [
+      78,
+      77
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Offer.worded",
+    "file": "CapDAG/Offer/Ways.lean",
+    "start": [
+      168,
+      1
+    ],
+    "end": [
+      172,
+      102
+    ]
   },
   {
     "lean_name": "CapDAG.PathStep.cap.elim",
@@ -8496,6 +9408,18 @@
     ]
   },
   {
+    "lean_name": "List.beq",
+    "file": "<lean>/Init/Data/List/Basic.lean",
+    "start": [
+      126,
+      1
+    ],
+    "end": [
+      133,
+      26
+    ]
+  },
+  {
     "lean_name": "List.decidableBAll",
     "file": "<lean>/Init/Data/List/Basic.lean",
     "start": [
@@ -8661,6 +9585,30 @@
     "end": [
       326,
       23
+    ]
+  },
+  {
+    "lean_name": "List.getLast",
+    "file": "<lean>/Init/Data/List/Basic.lean",
+    "start": [
+      305,
+      1
+    ],
+    "end": [
+      315,
+      81
+    ]
+  },
+  {
+    "lean_name": "List.getLast?",
+    "file": "<lean>/Init/Data/List/Basic.lean",
+    "start": [
+      319,
+      1
+    ],
+    "end": [
+      332,
+      82
     ]
   },
   {
@@ -9543,6 +10491,18 @@
     "end": [
       231,
       23
+    ]
+  },
+  {
+    "lean_name": "TaggedUrn.Exec.equivalent",
+    "file": "<package:tagged_urn_formal>/TaggedUrn/Exec.lean",
+    "start": [
+      73,
+      1
+    ],
+    "end": [
+      73,
+      63
     ]
   },
   {

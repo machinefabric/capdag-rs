@@ -302,6 +302,45 @@ pub(crate) unsafe extern "C" fn l_List_deraseDupsBy_dloop_d__redArg(mut x_1: Obj
     }
 }
 
+// Lean: List.getLast._redArg
+// Compiled from: List.getLast
+// Source: <lean>/Init/Data/List/Basic.lean:305:1
+pub(crate) unsafe extern "C" fn l_List_dgetLast_d__redArg(mut x_1: Obj) -> Obj {
+    'tail: loop {
+        let x_2: Obj = rt::lean_ctor_get(x_1, 1);
+        match rt::lean_obj_tag(x_2) {
+            0 => {
+                let x_3: Obj = rt::lean_ctor_get(x_1, 0);
+                rt::lean_inc(x_3);
+                return x_3;
+            }
+            _ => {
+                let t_0: Obj = x_2;
+                x_1 = t_0;
+                continue 'tail;
+            }
+        }
+    }
+}
+
+// Lean: List.getLast?._redArg
+// Compiled from: List.getLast?
+// Source: <lean>/Init/Data/List/Basic.lean:319:1
+pub(crate) unsafe extern "C" fn l_List_dgetLast_x3f__d__redArg(x_1: Obj) -> Obj {
+    match rt::lean_obj_tag(x_1) {
+        0 => {
+            let x_2: Obj = rt::lean_box(0);
+            return x_2;
+        }
+        _ => {
+            let x_3: Obj = l_List_dgetLast_d__redArg(x_1);
+            let x_4: Obj = rt::lean_alloc_ctor(1, 1, 0);
+            rt::lean_ctor_set(x_4, 0, x_3);
+            return x_4;
+        }
+    }
+}
+
 // Lean: List.head?._redArg
 // Compiled from: List.head?
 // Source: <lean>/Init/Data/List/Basic.lean:371:1

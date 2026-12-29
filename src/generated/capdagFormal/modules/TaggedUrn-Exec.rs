@@ -60,6 +60,21 @@ pub(crate) unsafe extern "C" fn l_List_dmapTR_dloop_d__at___dTaggedUrn_dExec_dle
     }
 }
 
+// Lean: TaggedUrn.Exec.equivalent
+// Source: <package:tagged_urn_formal>/TaggedUrn/Exec.lean:73:1
+pub(crate) unsafe extern "C" fn l_TaggedUrn_dExec_dequivalent(x_1: Obj, x_2: Obj) -> u8 {
+    let x_3: u8 = l_TaggedUrn_dExec_drefines(x_1, x_2);
+    match x_3 {
+        0 => {
+            return x_3;
+        }
+        _ => {
+            let x_4: u8 = l_TaggedUrn_dExec_drefines(x_2, x_1);
+            return x_4;
+        }
+    }
+}
+
 // Lean: TaggedUrn.Exec.make
 // Source: <package:tagged_urn_formal>/TaggedUrn/Exec.lean:28:1
 pub(crate) unsafe extern "C" fn l_TaggedUrn_dExec_dmake(x_1: Obj, x_2: Obj) -> Obj {

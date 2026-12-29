@@ -612,7 +612,7 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dplanNear(x_1: Obj, x_2: Obj) -> 
 }
 
 // Lean: CapDAG.Exec.planRank
-// Source: CapDAG/Exec.lean:1198:1
+// Source: CapDAG/Exec.lean:1223:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dplanRank(x_1: u8, x_2: u8, x_3: Obj) -> Obj {
     let x_4: Obj = l_CapDAG_drankPlans(x_1, x_2, x_3);
     return x_4;
@@ -620,7 +620,7 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dplanRank(x_1: u8, x_2: u8, x_3: 
 
 // Lean: CapDAG.Exec.planRank._boxed
 // Compiled from: CapDAG.Exec.planRank
-// Source: CapDAG/Exec.lean:1198:1
+// Source: CapDAG/Exec.lean:1223:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dplanRank_d__boxed(x_1: Obj, x_2: Obj, x_3: Obj) -> Obj {
     let x_4: u8 = rt::lean_unbox(x_1) as u8;
     let x_5: u8 = rt::lean_unbox(x_2) as u8;
@@ -1043,6 +1043,50 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dExec_drankingKey(x_1: Obj, x_2: Obj) -
     return x_5;
 }
 
+// Lean: CapDAG.Exec.readsCloser
+// Source: CapDAG/Exec.lean:1198:1
+pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dreadsCloser(x_1: Obj, x_2: Obj) -> u8 {
+    let mut x_4: u8;
+    'b3: {
+        let x_6: Obj = l_List_dlengthTR_d__redArg(x_1);
+        let x_7: Obj = l_List_dlengthTR_d__redArg(x_2);
+        let x_8: u8 = l_Nat_ddecEq(x_6, x_7);
+        rt::lean_dec(x_7);
+        rt::lean_dec(x_6);
+        match x_8 {
+            0 => {
+                x_4 = x_8;
+                break 'b3;
+            }
+            _ => {
+                let x_9: u8 = l_List_dall_d__at___dCapDAG_dExec_dreadsCloser_dspec__3(x_2, x_1);
+                x_4 = x_9;
+                break 'b3;
+            }
+        }
+    }
+    match x_4 {
+        0 => {
+            return x_4;
+        }
+        _ => {
+            let x_5: u8 = l_List_dany_d__at___dCapDAG_dExec_dreadsCloser_dspec__1(x_2, x_4, x_1);
+            return x_5;
+        }
+    }
+}
+
+// Lean: CapDAG.Exec.readsCloser._boxed
+// Compiled from: CapDAG.Exec.readsCloser
+// Source: CapDAG/Exec.lean:1198:1
+pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dreadsCloser_d__boxed(x_1: Obj, x_2: Obj) -> Obj {
+    let x_3: u8 = l_CapDAG_dExec_dreadsCloser(x_1, x_2);
+    rt::lean_dec(x_2);
+    rt::lean_dec(x_1);
+    let x_4: Obj = rt::lean_box(x_3 as usize);
+    return x_4;
+}
+
 // Lean: CapDAG.Exec.routeAnswer
 // Source: CapDAG/Exec.lean:1016:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dExec_drouteAnswer(x_1: u8, x_2: Obj, x_3: Obj, x_4: Obj) -> Obj {
@@ -1453,6 +1497,48 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dExec_dwithinComplete_d__boxed(x_1: Obj
     return x_4;
 }
 
+// Lean: List.all._at_.CapDAG.Exec.readsCloser.spec_3
+// Compiled from: List.all
+// Source: <lean>/Init/Data/List/Basic.lean:1915:1
+pub(crate) unsafe extern "C" fn l_List_dall_d__at___dCapDAG_dExec_dreadsCloser_dspec__3(mut x_1: Obj, mut x_2: Obj) -> u8 {
+    'tail: loop {
+        match rt::lean_obj_tag(x_2) {
+            0 => {
+                let x_3: u8 = 1u8;
+                return x_3;
+            }
+            _ => {
+                let x_4: Obj = rt::lean_ctor_get(x_2, 0);
+                let x_5: Obj = rt::lean_ctor_get(x_2, 1);
+                let x_6: u8 = l_List_dany_d__at___dCapDAG_dExec_dreadsCloser_dspec__2(x_4, x_1);
+                match x_6 {
+                    0 => {
+                        return x_6;
+                    }
+                    _ => {
+                        let t_0: Obj = x_1;
+                        let t_1: Obj = x_5;
+                        x_1 = t_0;
+                        x_2 = t_1;
+                        continue 'tail;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Lean: List.all._at_.CapDAG.Exec.readsCloser.spec_3._boxed
+// Compiled from: List.all
+// Source: <lean>/Init/Data/List/Basic.lean:1915:1
+pub(crate) unsafe extern "C" fn l_List_dall_d__at___dCapDAG_dExec_dreadsCloser_dspec__3_d__boxed(x_1: Obj, x_2: Obj) -> Obj {
+    let x_3: u8 = l_List_dall_d__at___dCapDAG_dExec_dreadsCloser_dspec__3(x_1, x_2);
+    rt::lean_dec(x_2);
+    rt::lean_dec(x_1);
+    let x_4: Obj = rt::lean_box(x_3 as usize);
+    return x_4;
+}
+
 // Lean: List.all._at_._private.CapDAG.Exec.0.CapDAG.Exec.requiresWf.spec_0
 // Compiled from: List.all
 // Source: <lean>/Init/Data/List/Basic.lean:1915:1
@@ -1501,6 +1587,148 @@ pub(crate) unsafe extern "C" fn l_List_dall_d__at___d__private_dCapDAG_dExec_d0_
     rt::lean_dec_ref(x_1);
     let x_5: Obj = rt::lean_box(x_4 as usize);
     return x_5;
+}
+
+// Lean: List.any._at_.CapDAG.Exec.readsCloser.spec_0
+// Compiled from: List.any
+// Source: <lean>/Init/Data/List/Basic.lean:1894:1
+pub(crate) unsafe extern "C" fn l_List_dany_d__at___dCapDAG_dExec_dreadsCloser_dspec__0(mut x_1: Obj, mut x_2: Obj) -> u8 {
+    'tail: loop {
+        match rt::lean_obj_tag(x_2) {
+            0 => {
+                let x_3: u8 = 0u8;
+                return x_3;
+            }
+            _ => {
+                let x_4: Obj = rt::lean_ctor_get(x_2, 0);
+                let x_5: Obj = rt::lean_ctor_get(x_2, 1);
+                let x_6: u8 = l_TaggedUrn_dExec_dequivalent(x_1, x_4);
+                match x_6 {
+                    0 => {
+                        let t_0: Obj = x_1;
+                        let t_1: Obj = x_5;
+                        x_1 = t_0;
+                        x_2 = t_1;
+                        continue 'tail;
+                    }
+                    _ => {
+                        return x_6;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Lean: List.any._at_.CapDAG.Exec.readsCloser.spec_0._boxed
+// Compiled from: List.any
+// Source: <lean>/Init/Data/List/Basic.lean:1894:1
+pub(crate) unsafe extern "C" fn l_List_dany_d__at___dCapDAG_dExec_dreadsCloser_dspec__0_d__boxed(x_1: Obj, x_2: Obj) -> Obj {
+    let x_3: u8 = l_List_dany_d__at___dCapDAG_dExec_dreadsCloser_dspec__0(x_1, x_2);
+    rt::lean_dec(x_2);
+    rt::lean_dec_ref(x_1);
+    let x_4: Obj = rt::lean_box(x_3 as usize);
+    return x_4;
+}
+
+// Lean: List.any._at_.CapDAG.Exec.readsCloser.spec_1
+// Compiled from: List.any
+// Source: <lean>/Init/Data/List/Basic.lean:1894:1
+pub(crate) unsafe extern "C" fn l_List_dany_d__at___dCapDAG_dExec_dreadsCloser_dspec__1(mut x_1: Obj, mut x_2: u8, mut x_3: Obj) -> u8 {
+    'tail: loop {
+        match rt::lean_obj_tag(x_3) {
+            0 => {
+                let x_4: u8 = 0u8;
+                return x_4;
+            }
+            _ => {
+                let x_5: Obj = rt::lean_ctor_get(x_3, 0);
+                let x_6: Obj = rt::lean_ctor_get(x_3, 1);
+                let x_7: u8 = l_List_dany_d__at___dCapDAG_dExec_dreadsCloser_dspec__0(x_5, x_1);
+                match x_7 {
+                    0 => {
+                        match x_2 {
+                            0 => {
+                                let t_0: Obj = x_1;
+                                let t_1: u8 = x_2;
+                                let t_2: Obj = x_6;
+                                x_1 = t_0;
+                                x_2 = t_1;
+                                x_3 = t_2;
+                                continue 'tail;
+                            }
+                            _ => {
+                                return x_2;
+                            }
+                        }
+                    }
+                    _ => {
+                        let t_0: Obj = x_1;
+                        let t_1: u8 = x_2;
+                        let t_2: Obj = x_6;
+                        x_1 = t_0;
+                        x_2 = t_1;
+                        x_3 = t_2;
+                        continue 'tail;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Lean: List.any._at_.CapDAG.Exec.readsCloser.spec_1._boxed
+// Compiled from: List.any
+// Source: <lean>/Init/Data/List/Basic.lean:1894:1
+pub(crate) unsafe extern "C" fn l_List_dany_d__at___dCapDAG_dExec_dreadsCloser_dspec__1_d__boxed(x_1: Obj, x_2: Obj, x_3: Obj) -> Obj {
+    let x_4: u8 = rt::lean_unbox(x_2) as u8;
+    let x_5: u8 = l_List_dany_d__at___dCapDAG_dExec_dreadsCloser_dspec__1(x_1, x_4, x_3);
+    rt::lean_dec(x_3);
+    rt::lean_dec(x_1);
+    let x_6: Obj = rt::lean_box(x_5 as usize);
+    return x_6;
+}
+
+// Lean: List.any._at_.CapDAG.Exec.readsCloser.spec_2
+// Compiled from: List.any
+// Source: <lean>/Init/Data/List/Basic.lean:1894:1
+pub(crate) unsafe extern "C" fn l_List_dany_d__at___dCapDAG_dExec_dreadsCloser_dspec__2(mut x_1: Obj, mut x_2: Obj) -> u8 {
+    'tail: loop {
+        match rt::lean_obj_tag(x_2) {
+            0 => {
+                let x_3: u8 = 0u8;
+                return x_3;
+            }
+            _ => {
+                let x_4: Obj = rt::lean_ctor_get(x_2, 0);
+                let x_5: Obj = rt::lean_ctor_get(x_2, 1);
+                let x_6: u8 = l_TaggedUrn_dExec_drefines(x_1, x_4);
+                match x_6 {
+                    0 => {
+                        let t_0: Obj = x_1;
+                        let t_1: Obj = x_5;
+                        x_1 = t_0;
+                        x_2 = t_1;
+                        continue 'tail;
+                    }
+                    _ => {
+                        return x_6;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Lean: List.any._at_.CapDAG.Exec.readsCloser.spec_2._boxed
+// Compiled from: List.any
+// Source: <lean>/Init/Data/List/Basic.lean:1894:1
+pub(crate) unsafe extern "C" fn l_List_dany_d__at___dCapDAG_dExec_dreadsCloser_dspec__2_d__boxed(x_1: Obj, x_2: Obj) -> Obj {
+    let x_3: u8 = l_List_dany_d__at___dCapDAG_dExec_dreadsCloser_dspec__2(x_1, x_2);
+    rt::lean_dec(x_2);
+    rt::lean_dec_ref(x_1);
+    let x_4: Obj = rt::lean_box(x_3 as usize);
+    return x_4;
 }
 
 // Lean: List.any._at_.CapDAG.Exec.targetHoldsFile.spec_0

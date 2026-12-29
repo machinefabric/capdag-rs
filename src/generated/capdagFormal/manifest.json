@@ -681,6 +681,8 @@
     "CapDAG.Save",
     "CapDAG.PlanRank",
     "CapDAG.Exec",
+    "CapDAG.Offer.Ways",
+    "CapDAG.Offer.Flow",
     "CapDAG.Bifaci.Credit",
     "CapDAG.Bifaci.Flow",
     "CapDAG.Bifaci.Request",
@@ -697,7 +699,7 @@
     "Lean.Elab.Structure",
     "Lungo.Attr.Names"
   ],
-  "declarations": 3065,
+  "declarations": 3489,
   "exports": [
     {
       "lean_name": "CapDAG.Bifaci.Credit.Gate.acquire",
@@ -1187,7 +1189,7 @@
       "module": "CapDAG.Exec",
       "rust_path": "exec::plan_rank",
       "lean_type": "CapDAG.RankPolicy → CapDAG.Reading → List CapDAG.PlanCost → List Nat",
-      "source": "CapDAG/Exec.lean:1198:1"
+      "source": "CapDAG/Exec.lean:1223:1"
     },
     {
       "lean_name": "CapDAG.Exec.planRequestReading",
@@ -1265,6 +1267,13 @@
       "rust_path": "exec::ranking_key",
       "lean_type": "CapDAG.Exec.WfCap → CapDAG.Exec.WfCap → Nat × Nat",
       "source": "CapDAG/Exec.lean:643:1"
+    },
+    {
+      "lean_name": "CapDAG.Exec.readsCloser",
+      "module": "CapDAG.Exec",
+      "rust_path": "exec::reads_closer",
+      "lean_type": "List TaggedUrn.Exec.Wf → List TaggedUrn.Exec.Wf → Bool",
+      "source": "CapDAG/Exec.lean:1198:1"
     },
     {
       "lean_name": "CapDAG.Exec.routeAnswer",
@@ -1356,6 +1365,41 @@
       "rust_path": "exec::within_complete",
       "lean_type": "TaggedUrn.Exec.Wf → TaggedUrn.Exec.Wf → Bool",
       "source": "CapDAG/Exec.lean:211:1"
+    },
+    {
+      "lean_name": "CapDAG.Offer.arrange",
+      "module": "CapDAG.Offer.Ways",
+      "rust_path": "offer::arrange",
+      "lean_type": "Bool → List CapDAG.Offer.Way → CapDAG.Offer.Ways",
+      "source": "CapDAG/Offer/Ways.lean:147:1"
+    },
+    {
+      "lean_name": "CapDAG.Offer.describe",
+      "module": "CapDAG.Offer.Flow",
+      "rust_path": "offer::describe",
+      "lean_type": "Bool → Bool → Bool → List CapDAG.Offer.Strand → CapDAG.Offer.Way",
+      "source": "CapDAG/Offer/Flow.lean:187:1"
+    },
+    {
+      "lean_name": "CapDAG.Offer.results",
+      "module": "CapDAG.Offer.Flow",
+      "rust_path": "offer::results",
+      "lean_type": "Bool → List CapDAG.Offer.Strand → List CapDAG.Offer.Stands",
+      "source": "CapDAG/Offer/Flow.lean:172:1"
+    },
+    {
+      "lean_name": "CapDAG.Offer.sharedEnd",
+      "module": "CapDAG.Offer.Ways",
+      "rust_path": "offer::shared_end",
+      "lean_type": "List CapDAG.Offer.Way → Option Nat",
+      "source": "CapDAG/Offer/Ways.lean:157:1"
+    },
+    {
+      "lean_name": "CapDAG.Offer.worded",
+      "module": "CapDAG.Offer.Ways",
+      "rust_path": "offer::worded",
+      "lean_type": "Option Nat → List Nat → List Nat",
+      "source": "CapDAG/Offer/Ways.lean:168:1"
     },
     {
       "lean_name": "CapDAG.Registry.Held.replacedVersions",
