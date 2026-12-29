@@ -1,0 +1,42 @@
+{
+  "title": "A run that needs a cartridge installed for the capdag before brings it up to date and goes on",
+  "world": "outdated",
+  "args": [
+    "run",
+    "[(text, for=\"the team\") -> summarize-en -> summary]",
+    "notes.txt",
+    "-o",
+    "out"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "shown": [
+          "Updating ggufcartridge 2.6.0 for this capdag, to 2.7.1 · 970 MB",
+          "Updated and verified ggufcartridge; removed 2.6.0, for an earlier capdag: 962 MB freed",
+          "out/notes.summary.txt"
+        ]
+      }
+    },
+    "inline": {
+      "expect": {
+        "exit": 0,
+        "shown": [
+          "Updated and verified ggufcartridge; removed 2.6.0, for an earlier capdag: 962 MB freed"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "\"state\":\"started\"",
+          "\"updates\":\"2.6.0\"",
+          "\"removed\":[{\"bytes\":962000000,\"version\":\"2.6.0\"}]",
+          "\"type\":\"finished\""
+        ]
+      }
+    }
+  }
+}

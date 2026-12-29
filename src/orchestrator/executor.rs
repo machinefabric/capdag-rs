@@ -243,6 +243,12 @@ pub enum ExecutionError {
         reason: String,
     },
 
+    /// An installed cartridge was built for another fabric manifest than this
+    /// host reads, and its registry has no build for this one: there is nothing
+    /// to bring it up to date with, and what is installed stays as it is.
+    #[error("{reason}")]
+    CartridgeNotUpdated { reason: String, hint: String },
+
     /// A cartridge of the registry cannot be run with no network — the
     /// command is offline, or the registry cannot be reached — on what this
     /// machine last verified: it is not installed, or no manifest of the
@@ -440,6 +446,7 @@ impl ExecutionError {
             | ExecutionError::CartridgeNotChosen { .. }
             | ExecutionError::CartridgeRefused { .. }
             | ExecutionError::CartridgeOffline { .. }
+            | ExecutionError::CartridgeNotUpdated { .. }
             | ExecutionError::RegistryNotVerified { .. }
             | ExecutionError::CartridgeUnavailable { .. }
             | ExecutionError::FabricRegistryError(_) => AttributionClass::Environment,
@@ -460,6 +467,7 @@ impl ExecutionError {
             ExecutionError::CartridgeExecutionFailed { code, .. }
             | ExecutionError::LiveInputFailed { code, .. } => code.as_deref(),
             ExecutionError::CartridgeOffline { .. } => Some(crate::EngineCode::CartridgeOffline.as_str()),
+            ExecutionError::CartridgeNotUpdated { .. } => Some(crate::EngineCode::CartridgeRefused.as_str()),
             ExecutionError::RegistryNotVerified { .. } => {
                 Some(crate::EngineCode::CartridgeRegistryUnavailable.as_str())
             }
@@ -500,7 +508,7 @@ impl ExecutionError {
         match self {
             ExecutionError::StepFailed { source, .. } => source.failure_hint(),
             ExecutionError::CartridgeExecutionFailed { hint, .. } => hint.as_deref(),
-            ExecutionError::CartridgeOffline { hint, .. } => Some(hint),
+            ExecutionError::CartridgeOffline { hint, .. } | ExecutionError::CartridgeNotUpdated { hint, .. } => Some(hint),
             ExecutionError::RegistryNotVerified { state, .. } => state.remedy().hint(),
             _ => None,
         }
@@ -985,6 +993,26 @@ pub struct CartridgeManager {
     held: bool,
     /// What the run this manager installs for has asked of its downloads.
     downloads: Arc<Downloads>,
+    /// The installed versions this manager answered with, each held while it
+    /// lives, so no other host removes one a run of it uses.
+    holding: std::sync::Mutex<HashMap<PathBuf, fs::File>>,
+}
+
+/// What this host makes of a registry cartridge that is installed.
+enum Installed {
+    /// A version it runs.
+    Runs(InstalledCartridge),
+    /// Versions for other fabric manifests alone: this is the newest.
+    NeedsUpdate(Former),
+}
+
+/// The version of a cartridge that this host's own build is installed for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Former {
+    pub version: String,
+    /// Whether it is a newer host's: built for a later fabric manifest. It then
+    /// stays, beside this host's own.
+    pub for_newer_host: bool,
 }
 
 /// The downloads of a run, or of a command: ended together when a person stops
@@ -1021,6 +1049,12 @@ pub struct CartridgeDownload {
     /// How much there is of it: its binary and the libraries it loads.
     /// `None` when nothing says.
     pub of: Option<u64>,
+    /// The version installed for another fabric manifest that this download is
+    /// made for; `None` when the cartridge was not installed.
+    pub updates: Option<Former>,
+    /// The versions for earlier fabric manifests that were removed once this
+    /// one was installed. One a host still uses stays, for a later update.
+    pub removed: Vec<crate::cartridge_versions::RemovedVersion>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1240,6 +1274,7 @@ impl CartridgeManager {
             reach: Reach::Online,
             held: false,
             downloads: Arc::default(),
+            holding: std::sync::Mutex::default(),
         }
     }
 
@@ -1772,15 +1807,26 @@ impl CartridgeManager {
             )]),
             several => {
                 let mut installed = Vec::new();
+                let mut outdated = Vec::new();
                 for suggestion in several {
-                    if self.installed_path(&suggestion.cartridge_id).await?.is_some() {
-                        installed.push(CartridgeRef::Installed(
+                    match self.installed(&suggestion.cartridge_id).await? {
+                        Some(Installed::Runs(_)) => installed.push(CartridgeRef::Installed(
                             self.installed_cartridge(&suggestion.cartridge_id).await?,
-                        ));
+                        )),
+                        Some(Installed::NeedsUpdate(_)) => outdated.push(suggestion.cartridge_id.clone()),
+                        None => {}
                     }
                 }
+                // The person chose the one that is installed: it is brought up
+                // to date, and nothing is asked again.
+                if let ([], [only]) = (installed.as_slice(), outdated.as_slice()) {
+                    installed.push(CartridgeRef::Installed(self.installed_cartridge(only).await?));
+                }
                 if installed.is_empty() {
-                    let mut providers: Vec<String> = several.iter().map(|s| s.cartridge_id.clone()).collect();
+                    let mut providers: Vec<String> = match outdated.is_empty() {
+                        true => several.iter().map(|s| s.cartridge_id.clone()).collect(),
+                        false => outdated,
+                    };
                     providers.sort();
                     return Err(ExecutionError::CartridgeNotChosen { cap_urn: cap_urn.to_string(), providers });
                 }
@@ -1789,11 +1835,11 @@ impl CartridgeManager {
         }
     }
 
-    /// Cartridge `cartridge_id`'s installed version from this manager's
-    /// registry, or `None` when no version is installed.
+    /// What this host makes of cartridge `cartridge_id` as it is installed from
+    /// this manager's registry, or `None` when no version is.
     /// Nothing is verified, downloaded or replaced: what is installed is only
     /// looked at.
-    async fn installed_path(&self, cartridge_id: &str) -> Result<Option<InstalledCartridge>, ExecutionError> {
+    async fn installed(&self, cartridge_id: &str) -> Result<Option<Installed>, ExecutionError> {
         let (registry_url, charter) = self.registry_charter(cartridge_id).await?;
         let folder = crate::bifaci::charter::RegistryFolder::Chartered(charter);
         let name_dir = self
@@ -1815,11 +1861,24 @@ impl CartridgeManager {
     }
 
     /// The installed version of cartridge `cartridge_id` from this manager's
-    /// registry, installed first when none is. An installed version is
+    /// registry, installed first when none is, or when those there are built
+    /// for other fabric manifests alone: it is then brought up to date. It is held while
+    /// this manager lives, so no other host removes it from under a run.
+    pub async fn installed_cartridge(&self, cartridge_id: &str) -> Result<InstalledCartridge, ExecutionError> {
+        let installed = self.brought(cartridge_id).await?;
+        let mut holding = self.holding.lock().expect("the versions this manager holds");
+        if !holding.contains_key(&installed.version_dir) {
+            let held = crate::cartridge_versions::hold(&installed.version_dir)?;
+            holding.insert(installed.version_dir.clone(), held);
+        }
+        Ok(installed)
+    }
+
+    /// [`Self::installed_cartridge`], before it is held. An installed version is
     /// verified against the registry's signed manifest before it is
     /// answered; one that fails is removed and installed again. With no
     /// network, nothing is installed or removed ([`Self::installed_offline`]).
-    pub async fn installed_cartridge(&self, cartridge_id: &str) -> Result<InstalledCartridge, ExecutionError> {
+    async fn brought(&self, cartridge_id: &str) -> Result<InstalledCartridge, ExecutionError> {
         if self.without_network() {
             return self.installed_offline(cartridge_id).await;
         }
@@ -1837,10 +1896,14 @@ impl CartridgeManager {
             .join(format!("v{}", crate::CARTRIDGE_REGISTRY_VERSION))
             .join(self.channel.as_str())
             .join(cartridge_id);
+        let mut updates = None;
         if name_dir.is_dir() {
-            if let Some(installed) =
-                self.installed_version(cartridge_id, &name_dir, &folder, &registry_url)?
-            {
+            let there = self.installed_version(cartridge_id, &name_dir, &folder, &registry_url)?;
+            if let Some(Installed::NeedsUpdate(former)) = &there {
+                self.has_update(&registry_url, cartridge_id, former).await?;
+                updates = Some(former.clone());
+            }
+            if let Some(Installed::Runs(installed)) = there {
                 // Re-verify the installed binary against the registry's
                 // signed manifest on every use — a post-install tamper of
                 // the on-disk executable must never run. A FAILED
@@ -1882,7 +1945,35 @@ impl CartridgeManager {
             }
         }
 
-        self.downloads.unless_stopped(cartridge_id, self.download_cartridge(cartridge_id)).await
+        self.downloads.unless_stopped(cartridge_id, self.download_cartridge(cartridge_id, updates)).await
+    }
+
+    /// Refused when the registry holds no build of `cartridge_id` for this host,
+    /// which is installed as `former`: there is nothing to update it with.
+    async fn has_update(&self, registry_url: &str, cartridge_id: &str, former: &Former) -> Result<(), ExecutionError> {
+        let listed = self.cartridge_repo.get_cartridge(registry_url, self.channel, cartridge_id).await;
+        let held = listed.is_some_and(|info| {
+            info.resolve_for_host(
+                &detect_platform(),
+                self.fabric_manifest_version,
+                crate::bifaci::cartridge_repo::InstallFrom::Binary,
+            )
+            .resolved_version
+            .is_some()
+        });
+        if held {
+            return Ok(());
+        }
+        Err(ExecutionError::CartridgeNotUpdated {
+            reason: format!(
+                "{cartridge_id} {} was installed for {}, and {} has no version of it for this one yet; what is installed \
+                 was left as it is",
+                former.version,
+                if former.for_newer_host { "a newer capdag" } else { "an earlier capdag" },
+                registry_host(registry_url),
+            ),
+            hint: format!("once there is one: capdag cartridge install {cartridge_id}"),
+        })
     }
 
     /// The installed version of cartridge `cartridge_id`, with no network:
@@ -1907,9 +1998,22 @@ impl CartridgeManager {
                 self.why_not_asked()
             )));
         }
-        let installed = self.installed_path(cartridge_id).await?.ok_or_else(|| {
-            refused(format!("{cartridge_id} is not installed on this machine, and {}", self.why_not_asked()))
-        })?;
+        let installed = match self.installed(cartridge_id).await? {
+            Some(Installed::Runs(installed)) => installed,
+            Some(Installed::NeedsUpdate(former)) => {
+                return Err(refused(format!(
+                    "{cartridge_id} {} needs an update for this capdag, and {}",
+                    former.version,
+                    self.why_not_asked()
+                )))
+            }
+            None => {
+                return Err(refused(format!(
+                    "{cartridge_id} is not installed on this machine, and {}",
+                    self.why_not_asked()
+                )))
+            }
+        };
         let version = installed
             .version_dir
             .file_name()
@@ -1962,30 +2066,33 @@ impl CartridgeManager {
     /// through (the one `self.registry_url`'s charter names); the version's
     /// cartridge.json is read against it via the charter rule.
     ///
-    /// The installed version is the newest one, chosen and held to the rule
-    /// exactly as discovery holds it ([`crate::cartridge_discovery`]): a
-    /// version that the roster shows refused — stamped for another fabric
-    /// manifest, another channel, or unreadable — is refused here too, naming
-    /// it and why. It is not run, and it is not quietly installed over: the
-    /// person decides to replace it.
+    /// The installed version is the newest built for this host's own fabric
+    /// manifest, chosen and held to the rule exactly as discovery holds it
+    /// ([`crate::cartridge_discovery`]). Where there are versions for other
+    /// manifests alone, the cartridge needs an update. A version that the
+    /// roster shows refused for anything else — another channel, or unreadable —
+    /// is refused here too, naming it and why. It is not run, and it is not
+    /// quietly installed over: the person decides to replace it.
     fn installed_version(
         &self,
         cartridge_id: &str,
         name_dir: &Path,
         folder: &crate::bifaci::charter::RegistryFolder,
         registry_url: &str,
-    ) -> Result<Option<InstalledCartridge>, ExecutionError> {
-        use crate::cartridge_discovery::{admission, newest_version_dir, unreadable, AttachTerms};
+    ) -> Result<Option<Installed>, ExecutionError> {
+        use crate::cartridge_discovery::{admission, unreadable, AttachTerms};
+        use crate::cartridge_versions::{held_version, version_of, HeldVersion};
 
-        let mut version_dirs: Vec<PathBuf> = Vec::new();
-        for entry in fs::read_dir(name_dir)? {
-            let path = entry?.path();
-            if path.is_dir() {
-                version_dirs.push(path);
+        let version_dirs = version_dirs_in(name_dir)?;
+        let version_dir = match held_version(&version_dirs, folder, self.fabric_manifest_version) {
+            None => return Ok(None),
+            Some(HeldVersion::Runs(dir) | HeldVersion::Unreadable(dir)) => dir,
+            Some(HeldVersion::OtherManifest { version_dir, built_for }) => {
+                return Ok(Some(Installed::NeedsUpdate(Former {
+                    version: version_of(&version_dir),
+                    for_newer_host: built_for > self.fabric_manifest_version,
+                })))
             }
-        }
-        let Some(version_dir) = newest_version_dir(&version_dirs) else {
-            return Ok(None);
         };
         let refused = |reason: String| ExecutionError::CartridgeRefused {
             cartridge_id: cartridge_id.to_string(),
@@ -1993,7 +2100,7 @@ impl CartridgeManager {
             reason,
         };
 
-        let cj = crate::bifaci::cartridge_json::CartridgeJson::read_from_dir(version_dir, folder)
+        let cj = crate::bifaci::cartridge_json::CartridgeJson::read_from_dir(&version_dir, folder)
             .map_err(|e| refused(unreadable(&e, folder.slug()).message))?;
         // Nothing in a registry's folder was put there by a build, so a
         // cartridge there that says it was bundled is refused for that.
@@ -2016,10 +2123,62 @@ impl CartridgeManager {
                 cj.registry_url
             )));
         }
-        Ok(Some(InstalledCartridge {
-            entry_point: cj.resolve_entry_point(version_dir),
-            version_dir: version_dir.clone(),
-        }))
+        Ok(Some(Installed::Runs(InstalledCartridge { entry_point: cj.resolve_entry_point(&version_dir), version_dir })))
+    }
+
+    /// Remove the versions in `name_dir` that this host's own build, now
+    /// installed, replaces: those built for an earlier fabric manifest, that no
+    /// host uses. What was removed, and how much it gave back. One that cannot
+    /// be removed stays, and the next update takes it: the cartridge is up to
+    /// date either way.
+    fn remove_replaced(
+        &self,
+        name_dir: &Path,
+        folder: &crate::bifaci::charter::RegistryFolder,
+    ) -> Vec<crate::cartridge_versions::RemovedVersion> {
+        use crate::cartridge_versions::{remove_version, replaced_versions};
+        let there = match version_dirs_in(name_dir) {
+            Ok(there) => there,
+            Err(error) => {
+                tracing::warn!(folder = %name_dir.display(), %error, "the versions an update replaces could not be read");
+                return Vec::new();
+            }
+        };
+        replaced_versions(&there, folder, self.fabric_manifest_version)
+            .into_iter()
+            .filter_map(|dir| match remove_version(&self.cartridge_dir, &dir) {
+                Ok(removed) => removed,
+                Err(error) => {
+                    tracing::warn!(version = %dir.display(), %error, "a version an update replaces could not be removed");
+                    None
+                }
+            })
+            .collect()
+    }
+
+    /// Clear `version_dir` for this host's own build of the same version: a
+    /// registry may hold builds for two fabric manifests under one version. An
+    /// earlier host's is removed, as an update removes it; one that is in use, or
+    /// a newer host's, is not, and this host's own then has no place.
+    fn make_way(
+        &self,
+        version_dir: &Path,
+        folder: &crate::bifaci::charter::RegistryFolder,
+    ) -> Result<Option<crate::cartridge_versions::RemovedVersion>, ExecutionError> {
+        use crate::cartridge_versions::{remove_version, replaced_versions};
+        if !version_dir.exists() {
+            return Ok(None);
+        }
+        let there = version_dir.to_path_buf();
+        if !replaced_versions(std::slice::from_ref(&there), folder, self.fabric_manifest_version).is_empty() {
+            if let Some(removed) = remove_version(&self.cartridge_dir, version_dir)? {
+                return Ok(Some(removed));
+            }
+        }
+        Err(ExecutionError::CartridgeDownloadFailed(format!(
+            "{} is another capdag's, and an installed version is never written over while it is used",
+            version_dir.display()
+        )))
     }
 
     /// The build of a cartridge this host installs, and its signed
@@ -2171,7 +2330,15 @@ impl CartridgeManager {
     /// fails or is dropped leaves nothing, and no host ever sees part of a
     /// version, or a byte that was not verified. Installer packages are never a
     /// fallback.
-    async fn download_cartridge(&self, cartridge_id: &str) -> Result<InstalledCartridge, ExecutionError> {
+    ///
+    /// Where it brings the cartridge up to date (`updates`), the versions for
+    /// earlier fabric manifests are removed once this one is in its place, and
+    /// never before: a download that fails or is stopped leaves them.
+    async fn download_cartridge(
+        &self,
+        cartridge_id: &str,
+        updates: Option<Former>,
+    ) -> Result<InstalledCartridge, ExecutionError> {
         let registry_url = self.registry_url_required(cartridge_id)?.to_string();
         let release_keys = self.release_keys(&registry_url, cartridge_id).await?;
         let (resolved, artifacts) = self.registry_artifacts(&registry_url, cartridge_id).await?;
@@ -2191,6 +2358,8 @@ impl CartridgeManager {
                 state: DownloadState::Started,
                 bytes: 0,
                 of: Some(artifacts.iter().map(|artifact| artifact.size).sum()),
+                updates,
+                removed: Vec::new(),
             },
         };
         telling.is(DownloadState::Started);
@@ -2279,10 +2448,25 @@ impl CartridgeManager {
         fs::create_dir_all(&name_dir)?;
         let version_dir = name_dir.join(&resolved.version);
         let entry_point = version_dir.join(&binary.installed_as);
+        let folder = crate::bifaci::charter::RegistryFolder::Chartered(charter);
+        telling.at.removed.extend(self.make_way(&version_dir, &folder)?);
         staging.place(&version_dir)?;
+        telling.at.removed.extend(self.remove_replaced(&name_dir, &folder));
         telling.is(DownloadState::Installed);
         Ok(InstalledCartridge { version_dir, entry_point })
     }
+}
+
+/// The version directories of a cartridge's folder.
+fn version_dirs_in(name_dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut version_dirs: Vec<PathBuf> = Vec::new();
+    for entry in fs::read_dir(name_dir)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            version_dirs.push(path);
+        }
+    }
+    Ok(version_dirs)
 }
 
 /// The registry build a host installs: its version, and the fabric manifest

@@ -1,0 +1,58 @@
+{
+  "description": "The first run after an update of capdag: cartridges installed from the registry for the capdag before, one of them one of two that provide the same, a dev cartridge built for that capdag, and one that needs nothing",
+  "fabric": "capdag.json",
+  "cartridge_registry": "https://cartridges.capdag.com",
+  "bundled": [
+    {"id": "txtcartridge", "version": "1.18.3", "caps": ["save-as-txt"]}
+  ],
+  "refused": [
+    {"id": "ggufcartridge", "version": "2.6.0", "reason": "ggufcartridge 2.6.0 was installed for fabric manifest 23, and this host reads fabric manifest 24. It needs an update from its registry.", "outdated": true, "bytes": 962000000},
+    {"id": "pixelcartridge", "version": "0.3.0", "reason": "pixelcartridge 0.3.0 was installed for fabric manifest 23, and this host reads fabric manifest 24. It needs an update from its registry.", "outdated": true, "bytes": 12000000},
+    {"id": "notecartridge", "version": "0.1.0", "reason": "notecartridge 0.1.0 was installed for fabric manifest 23, and this host reads fabric manifest 24. Rebuild it with MFR_FABRIC_MANIFEST_VERSION=24 and install it again."}
+  ],
+  "store": [
+    {"id": "ggufcartridge", "version": "2.7.1", "caps": ["summarize-en", "ocr-gguf"], "bytes": 970000000, "install_ms": 300},
+    {"id": "imagecartridge", "version": "1.9.0", "caps": ["png2jpeg"], "bytes": 31000000, "install_ms": 100},
+    {"id": "pixelcartridge", "version": "0.4.0", "caps": ["png2jpeg"], "bytes": 14000000, "install_ms": 100}
+  ],
+  "files": {
+    "notes.txt": "Buy milk. Call the bank. Read the report.\n"
+  },
+  "runs": {
+    "summarize-en": {
+      "signals": [
+        {
+          "step": {
+            "step": "summarize-en",
+            "progress": 0.0
+          }
+        },
+        {
+          "wait": 400
+        },
+        {
+          "step": {
+            "step": "summarize-en",
+            "progress": 0.5
+          }
+        },
+        {
+          "wait": 400
+        },
+        {
+          "step": {
+            "step": "summarize-en",
+            "progress": 1.0
+          }
+        }
+      ],
+      "end": {
+        "completed": {
+          "outputs": {
+            "txt": "Three errands:\nbuy milk,\ncall the bank,\nread the report.\n"
+          }
+        }
+      }
+    }
+  }
+}

@@ -469,6 +469,9 @@ impl MachineFacts {
 #[derive(Debug, Clone, Default)]
 pub struct Needs {
     pub missing: Vec<(CapUrn, Vec<String>)>,
+    /// The cartridges that are installed and need an update for this capdag:
+    /// one that provides a missing cap is brought up to date for the run.
+    pub outdated: Vec<super::cartridge::Outdated>,
 }
 
 impl Needs {
@@ -1453,7 +1456,8 @@ impl<'a> World<'a> {
 
     /// What running machine `m` needs: each cap of it no bundled cartridge,
     /// `--dev-bin` binary, dev cartridge or installed cartridge provides, and
-    /// the registry's cartridges that do. Without the network
+    /// the registry's cartridges that do: those that are installed and need an
+    /// update, where there are any. Without the network
     /// (`--offline`), no registry is asked: a cartridge installed from one
     /// runs as the registry's manifest kept on this machine lists it, which
     /// the run verifies it against before it runs. A machine made for a device
@@ -1471,19 +1475,20 @@ impl<'a> World<'a> {
         let here = self.caps_here().await?;
         let missing_caps: Vec<CapUrn> =
             caps.into_iter().filter(|cap| !here.iter().any(|provided| provided.is_equivalent(cap))).collect();
-        if missing_caps.is_empty() || self.ctx.offline {
-            return Ok(Needs { missing: missing_caps.into_iter().map(|cap| (cap, Vec::new())).collect() });
+        if missing_caps.is_empty() {
+            return Ok(Needs::default());
         }
-        if self.ctx.host.cartridge_registry().is_none() {
-            return Ok(Needs { missing: missing_caps.into_iter().map(|cap| (cap, Vec::new())).collect() });
+        let outdated = super::cartridge::outdated(self.ctx).await?;
+        if self.ctx.offline || self.ctx.host.cartridge_registry().is_none() {
+            return Ok(Needs { missing: missing_caps.into_iter().map(|cap| (cap, Vec::new())).collect(), outdated });
         }
         let store = super::cartridge::manager(self.ctx).await?;
         let mut missing = Vec::with_capacity(missing_caps.len());
         for cap in missing_caps {
             let providers = store.providers_of(&cap.to_string()).await;
-            missing.push((cap, providers));
+            missing.push((cap, super::cartridge::chosen_before(providers, &outdated)));
         }
-        Ok(Needs { missing })
+        Ok(Needs { missing, outdated })
     }
 
     /// The sources planning plans from: files of one type are one sequence;

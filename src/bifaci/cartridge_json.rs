@@ -366,6 +366,13 @@ pub enum CartridgeJsonError {
 }
 
 impl CartridgeJson {
+    /// Where the cartridge in `version_dir` says it was installed from, with
+    /// nothing else of it judged; `None` when it says nothing that reads.
+    pub fn installed_from_in(version_dir: &Path) -> Option<CartridgeInstallSource> {
+        let contents = std::fs::read_to_string(version_dir.join(CARTRIDGE_JSON_FILENAME)).ok()?;
+        serde_json::from_str::<CartridgeJson>(&contents).ok()?.installed_from
+    }
+
     /// Read and validate a `cartridge.json` from a version directory.
     ///
     /// `folder` is the top-level folder the host reached the version

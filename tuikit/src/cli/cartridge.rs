@@ -96,6 +96,54 @@ pub async fn installed(ctx: &Ctx) -> CliResult<Vec<DiscoveredCartridge>> {
         .map_err(|e| ctx::host_failure("the installed cartridges could not be read", e, then_report("run the command again")))
 }
 
+/// A cartridge of this capdag's registry that is installed for another fabric
+/// manifest alone: a run that needs it brings it up to date first, as it
+/// downloads one that is missing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outdated {
+    pub id: String,
+    pub version: String,
+}
+
+/// What an outdated cartridge is said to need.
+pub const NEEDS_UPDATE: &str = "needs an update for this capdag";
+
+impl Outdated {
+    /// The line that brings it up to date.
+    pub fn update(&self, ctx: &Ctx) -> String {
+        super::offer(ctx, &["cartridge", "install", &self.id])
+    }
+}
+
+/// Whether `found` is outdated for this capdag. A copy from another registry is
+/// never used, so it needs nothing.
+fn as_outdated(ctx: &Ctx, found: &DiscoveredCartridge) -> Option<Outdated> {
+    match found {
+        DiscoveredCartridge::Incompatible { id, version, registry_url, .. }
+            if found.needs_update()
+                && installed_source(registry_url.as_deref(), ctx.host.cartridge_registry().as_deref())
+                    == CartridgeSource::Registry =>
+        {
+            Some(Outdated { id: id.clone(), version: version.clone() })
+        }
+        _ => None,
+    }
+}
+
+/// The outdated cartridges on this machine.
+pub async fn outdated(ctx: &Ctx) -> CliResult<Vec<Outdated>> {
+    Ok(installed(ctx).await?.iter().filter_map(|found| as_outdated(ctx, found)).collect())
+}
+
+/// Of the registry's cartridges that provide a capability, those a person has
+/// installed already and that need an update, where there are any: they chose
+/// them, and are not asked again among all.
+pub fn chosen_before(providers: Vec<String>, outdated: &[Outdated]) -> Vec<String> {
+    let here: Vec<String> =
+        providers.iter().filter(|id| outdated.iter().any(|old| &&old.id == id)).cloned().collect();
+    if here.is_empty() { providers } else { here }
+}
+
 /// What a bundled copy is said to be from, beside `dev` and the registries'
 /// folders.
 const BUNDLE: &str = "bundle";
@@ -236,7 +284,8 @@ async fn list(ctx: &Ctx) -> CliResult<Exit> {
         }
     }
     for found in installed(ctx).await? {
-        rows.push(match found {
+        let update = as_outdated(ctx, &found).map(|old| old.update(ctx));
+        let mut row = match found {
             DiscoveredCartridge::Directory { id, version, registry_url, cap_groups, version_dir, .. } => serde_json::json!({
                 "type": "cartridge",
                 "id": id,
@@ -251,12 +300,19 @@ async fn list(ctx: &Ctx) -> CliResult<Exit> {
                 "type": "cartridge",
                 "id": id,
                 "version": version,
-                "state": "refused",
+                "state": if update.is_some() { "outdated" } else { "refused" },
                 "from": ctx.host.cartridge_folder(&version_dir),
                 "dir": version_dir.display().to_string(),
-                "warnings": [error.message],
+                "warnings": match &update {
+                    Some(_) => Vec::new(),
+                    None => vec![error.message],
+                },
             }),
-        });
+        };
+        if let Some(update) = update {
+            row["update"] = serde_json::Value::String(update);
+        }
+        rows.push(row);
     }
     // What is said of each copy a run does not use, or uses only for what the
     // first copy of its cartridge lacks.
@@ -275,7 +331,7 @@ async fn list(ctx: &Ctx) -> CliResult<Exit> {
     }
     if ctx.term.json {
         for row in &mut rows {
-            if row["state"] != "refused" {
+            if row["state"] != "refused" && row["state"] != "outdated" {
                 let note = unused.iter().find(|(copy, _)| {
                     row["id"] == copy.id.as_str() && row["from"] == copy.from.as_str() && row["version"] == copy.version.as_str()
                 });
@@ -305,6 +361,10 @@ async fn list(ctx: &Ctx) -> CliResult<Exit> {
             row["version"].as_str().unwrap_or(""),
             match state {
                 "refused" => style.bad("refused"),
+                "outdated" => style.warning(&format!(
+                    "{NEEDS_UPDATE}: {}",
+                    row["update"].as_str().expect("an outdated cartridge has the line that updates it")
+                )),
                 other => other.to_string(),
             }
         );
@@ -555,7 +615,11 @@ fn install_failed(id: &str, error: capdag::ExecutionError) -> CliError {
         // person removes it: installing never overwrites one silently.
         Some((refused, dir)) => super::run::refused_cartridge(refused, dir, &error),
         None => {
-            let said = CliError::failed(format!("{id} could not be installed")).context(error.to_string());
+            let what = match &error {
+                capdag::ExecutionError::CartridgeNotUpdated { .. } => "brought up to date",
+                _ => "installed",
+            };
+            let said = CliError::failed(format!("{id} could not be {what}")).context(error.to_string());
             match error.failure_hint() {
                 Some(hint) => said.hint(hint),
                 None => said.hint(then_report(&format!(

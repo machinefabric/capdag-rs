@@ -1,0 +1,18 @@
+{
+  "title": "A capability whose cartridge needs an update says so, and names the one that was installed",
+  "world": "outdated",
+  "args": [
+    "info",
+    "png2jpeg"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "Provided by pixelcartridge 0.3.0, which needs an update for this capdag: the first run that needs it brings it up to date (or: capdag cartridge install pixelcartridge)."
+        ]
+      }
+    }
+  }
+}

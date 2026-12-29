@@ -54,6 +54,12 @@ impl Published {
 
     /// The registry whose [`ID`] is `binary`.
     async fn publishing(binary: Vec<u8>) -> Published {
+        Published::listing(&[(VERSION, crate::FABRIC_MANIFEST_VERSION)], binary).await
+    }
+
+    /// The registry whose [`ID`] has these versions, newest last, each `binary`
+    /// built for the fabric manifest beside it.
+    async fn listing(versions: &[(&str, u32)], binary: Vec<u8>) -> Published {
         let line = Line::current();
         let served: Arc<Mutex<HashMap<String, Vec<u8>>>> = Arc::new(Mutex::new(HashMap::new()));
         let down = Arc::new(AtomicBool::new(false));
@@ -89,7 +95,7 @@ impl Published {
             "issued_at": line.issued_at,
             "not_after": null,
         }));
-        let manifest = manifest(&line, &anchor, &format!("{}/bin", stub.anchor), &binary);
+        let manifest = manifest(&line, &anchor, &format!("{}/bin", stub.anchor), &binary, versions);
         let signature = line.sign(&manifest);
         {
             let mut table = served.lock().unwrap();
@@ -105,11 +111,16 @@ impl Published {
 
     /// A manager of this registry installing into `dir`, online.
     fn manager(&self, dir: &Path) -> CartridgeManager {
+        self.manager_at(dir, crate::FABRIC_MANIFEST_VERSION)
+    }
+
+    /// [`Self::manager`] of a capdag that reads fabric manifest `pin`.
+    fn manager_at(&self, dir: &Path, pin: u32) -> CartridgeManager {
         CartridgeManager::new(
             dir.to_path_buf(),
             Some(self.anchor.clone()),
             CartridgeChannel::Release,
-            crate::FABRIC_MANIFEST_VERSION,
+            pin,
             Vec::new(),
             Some(self.line.trust()),
             FABRIC.to_string(),
@@ -149,23 +160,24 @@ impl Published {
     }
 }
 
-/// The registry's manifest: [`ID`] at [`VERSION`], its binary at `binary_url`.
-fn manifest(line: &Line, anchor: &str, binary_url: &str, binary: &[u8]) -> Vec<u8> {
+/// The registry's manifest: [`ID`] at `versions`, newest last, each for the
+/// fabric manifest beside it, its binary at `binary_url`.
+fn manifest(line: &Line, anchor: &str, binary_url: &str, binary: &[u8], versions: &[(&str, u32)]) -> Vec<u8> {
     use sha2::{Digest, Sha256};
     let sha256 = format!("{:x}", Sha256::digest(binary));
-    let build = CartridgeBuild {
+    let build = |version: &str, built_for: u32| CartridgeBuild {
         platform: detect_platform(),
-        fabric_manifest_version: Some(crate::FABRIC_MANIFEST_VERSION),
+        fabric_manifest_version: Some(built_for),
         packages: Some(vec![CartridgeDistributionInfo {
-            name: format!("{ID}-{VERSION}.tar.gz"),
+            name: format!("{ID}-{version}.tar.gz"),
             sha256: sha256.clone(),
             size: binary.len() as u64,
             url: format!("{binary_url}.tar.gz"),
             format: Some("targz".to_string()),
         }]),
         binary: Some(CartridgeBinaryInfo {
-            name: format!("{ID}-{VERSION}.bin"),
-            sha256,
+            name: format!("{ID}-{version}.bin"),
+            sha256: sha256.clone(),
             size: binary.len() as u64,
             url: binary_url.to_string(),
             signature: line.release.minisign(binary),
@@ -182,17 +194,22 @@ fn manifest(line: &Line, anchor: &str, binary_url: &str, binary: &[u8]) -> Vec<u
         cap_groups: Vec::new(),
         categories: Vec::new(),
         tags: Vec::new(),
-        latest_version: VERSION.to_string(),
-        versions: HashMap::from([(
-            VERSION.to_string(),
-            CartridgeVersionData {
-                release_date: "2026-12-01".to_string(),
-                changelog: Vec::new(),
-                min_app_version: String::new(),
-                builds: vec![build],
-                notes_url: None,
-            },
-        )]),
+        latest_version: versions.last().expect("a version").0.to_string(),
+        versions: versions
+            .iter()
+            .map(|(version, built_for)| {
+                (
+                    version.to_string(),
+                    CartridgeVersionData {
+                        release_date: "2026-12-01".to_string(),
+                        changelog: Vec::new(),
+                        min_app_version: String::new(),
+                        builds: vec![build(version, *built_for)],
+                        notes_url: None,
+                    },
+                )
+            })
+            .collect(),
     };
     let registry = CartridgeRegistry {
         schema_version: crate::CARTRIDGE_REGISTRY_SCHEMA_VERSION.to_string(),
@@ -659,4 +676,241 @@ async fn test20284_a_large_cartridge_is_never_held_in_memory() {
         assert_eq!(std::fs::metadata(&path).unwrap().len(), SIZE as u64);
         assert!(raised < SIZE / 4, "{what} raised the memory held by {raised} bytes, for a file of {SIZE}");
     }
+}
+
+// =============================================================================
+// A cartridge installed for another fabric manifest
+// =============================================================================
+
+/// The fabric manifests of an earlier capdag, this one, and a later one.
+const EARLIER: u32 = NOW - 1;
+const NOW: u32 = crate::FABRIC_MANIFEST_VERSION;
+const LATER: u32 = NOW + 1;
+
+/// A registry with a build for each of them, the earliest the oldest version.
+async fn for_every_capdag() -> Published {
+    Published::listing(&[("1.0.0", EARLIER), ("1.1.0", NOW), ("1.2.0", LATER)], BINARY.to_vec()).await
+}
+
+/// A manager of a capdag at `pin`, synced, and what it is told of its downloads.
+async fn capdag_at(published: &Published, dir: &Path, pin: u32) -> (CartridgeManager, Arc<Mutex<Vec<CartridgeDownload>>>) {
+    let mut manager = published.manager_at(dir, pin);
+    manager.init().await.expect("the signed registry syncs");
+    let told: Arc<Mutex<Vec<CartridgeDownload>>> = Arc::default();
+    let heard = Arc::clone(&told);
+    manager.downloads().tell(move |news| {
+        if let DownloadNews::Cartridge(download) = news {
+            heard.lock().unwrap().push(download);
+        }
+    });
+    (manager, told)
+}
+
+/// [`ID`] installed by a capdag at `pin` that has ended.
+async fn installed_at(published: &Published, dir: &Path, pin: u32) {
+    let (manager, _) = capdag_at(published, dir, pin).await;
+    manager.get_cartridge_path(ID).await.expect("its own build installs");
+}
+
+/// The versions installed under `dir`, oldest first.
+fn versions_there(published: &Published, dir: &Path) -> Vec<String> {
+    let mut there: Vec<String> = std::fs::read_dir(published.version_dir(dir, "").as_path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    there.sort();
+    there
+}
+
+// TEST20287: a cartridge installed for an earlier capdag is brought up to date
+// where it is needed, with no removal first: this capdag's own build is
+// downloaded, verified and answered, the former one is removed once it is in its
+// place, and what is told says which version it updates and how much that freed.
+#[tokio::test]
+async fn test20287_a_cartridge_of_an_earlier_capdag_is_brought_up_to_date() {
+    let published = for_every_capdag().await;
+    let dir = tempfile::tempdir().unwrap();
+    installed_at(&published, dir.path(), EARLIER).await;
+    assert_eq!(versions_there(&published, dir.path()), ["1.0.0"]);
+
+    let (manager, told) = capdag_at(&published, dir.path(), NOW).await;
+    let path = manager.get_cartridge_path(ID).await.expect("it is brought up to date");
+    assert!(path.starts_with(published.version_dir(dir.path(), "1.1.0")), "{path:?}");
+    assert_eq!(versions_there(&published, dir.path()), ["1.1.0"], "the former build is gone");
+    let told = told.lock().unwrap();
+    let former = Some(Former { version: "1.0.0".into(), for_newer_host: false });
+    assert!(told.iter().all(|download| download.updates == former), "{told:?}");
+    let (done, before) = told.split_last().unwrap();
+    assert_eq!((done.state, done.version.as_str()), (DownloadState::Installed, "1.1.0"));
+    assert!(before.iter().all(|download| download.removed.is_empty()), "nothing is removed before: {before:?}");
+    let [removed] = done.removed.as_slice() else { panic!("{done:?}") };
+    assert_eq!(removed.version, "1.0.0");
+    assert!(removed.bytes > BINARY.len() as u64, "its record is counted too: {removed:?}");
+    assert!(staged(dir.path()).is_empty());
+    let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+    assert_eq!(left, [SLUG], "nothing but the registry's folder is left");
+}
+
+// TEST20288: an update that fails leaves the former build as it was, and so does
+// one there is nothing for: the registry has no build for this capdag, which is
+// said in plain words, with nothing downloaded.
+#[tokio::test]
+async fn test20288_an_update_that_cannot_be_made_leaves_the_former_build() {
+    let published = for_every_capdag().await;
+    let dir = tempfile::tempdir().unwrap();
+    installed_at(&published, dir.path(), EARLIER).await;
+    published.answer_binary_with(Answer::Hangup);
+    let (manager, _) = capdag_at(&published, dir.path(), NOW).await;
+    manager.get_cartridge_path(ID).await.expect_err("the download fails");
+    assert_eq!(versions_there(&published, dir.path()), ["1.0.0"]);
+
+    let behind = Published::listing(&[("1.0.0", EARLIER)], BINARY.to_vec()).await;
+    let dir = tempfile::tempdir().unwrap();
+    installed_at(&behind, dir.path(), EARLIER).await;
+    let (manager, told) = capdag_at(&behind, dir.path(), NOW).await;
+    let error = manager.get_cartridge_path(ID).await.expect_err("there is no build to update it with");
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "{ID} 1.0.0 was installed for an earlier capdag, and {} has no version of it for this one yet; what is \
+             installed was left as it is",
+            registry_host(&behind.anchor)
+        )
+    );
+    assert_eq!(error.failure_hint(), Some(format!("once there is one: capdag cartridge install {ID}").as_str()));
+    assert!(told.lock().unwrap().is_empty());
+    assert_eq!(versions_there(&behind, dir.path()), ["1.0.0"]);
+}
+
+// TEST20289: a build of a newer capdag is never taken from it: an older one
+// installs its own beside it, and from then on each runs its own and nothing is
+// downloaded or removed again.
+#[tokio::test]
+async fn test20289_two_capdags_do_not_take_a_cartridge_from_each_other() {
+    let published = for_every_capdag().await;
+    let dir = tempfile::tempdir().unwrap();
+    installed_at(&published, dir.path(), LATER).await;
+    let (manager, told) = capdag_at(&published, dir.path(), NOW).await;
+    manager.get_cartridge_path(ID).await.expect("this capdag installs its own");
+    assert_eq!(versions_there(&published, dir.path()), ["1.1.0", "1.2.0"]);
+    let last = told.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(last.updates, Some(Former { version: "1.2.0".into(), for_newer_host: true }));
+    assert!(last.removed.is_empty(), "{last:?}");
+    drop(manager);
+
+    for (pin, own) in [(LATER, "1.2.0"), (NOW, "1.1.0"), (LATER, "1.2.0")] {
+        let (manager, told) = capdag_at(&published, dir.path(), pin).await;
+        let path = manager.get_cartridge_path(ID).await.expect("its own build is there");
+        assert!(path.starts_with(published.version_dir(dir.path(), own)), "{path:?}");
+        assert!(told.lock().unwrap().is_empty(), "nothing is downloaded again");
+        assert_eq!(versions_there(&published, dir.path()), ["1.1.0", "1.2.0"]);
+    }
+}
+
+// TEST20290: a build an earlier capdag is using is not removed from under it:
+// one that a manager of it answered with, and one whose program runs, whoever
+// started it. A later update takes it.
+#[tokio::test]
+async fn test20290_a_build_in_use_stays_for_a_later_update() {
+    let published = for_every_capdag().await;
+    let dir = tempfile::tempdir().unwrap();
+    let (earlier, _) = capdag_at(&published, dir.path(), EARLIER).await;
+    earlier.get_cartridge_path(ID).await.expect("its own build installs");
+    let (manager, told) = capdag_at(&published, dir.path(), NOW).await;
+    manager.get_cartridge_path(ID).await.expect("it is brought up to date");
+    assert_eq!(versions_there(&published, dir.path()), ["1.0.0", "1.1.0"], "the one in use stays");
+    assert!(told.lock().unwrap().last().unwrap().removed.is_empty());
+    drop((earlier, manager));
+    let (later, _) = capdag_at(&published, dir.path(), LATER).await;
+    later.get_cartridge_path(ID).await.expect("it is brought up to date");
+    assert_eq!(versions_there(&published, dir.path()), ["1.2.0"], "a later update takes both");
+}
+
+// TEST20291: a version some program was started from is in use, with no lock
+// held on it: the capdags released before took none.
+#[cfg(unix)]
+#[test]
+fn test20291_a_version_whose_program_runs_is_in_use() {
+    use crate::cartridge_versions::{in_use, remove_version};
+    let root = tempfile::tempdir().unwrap();
+    let version = root.path().join("cart").join("1.0.0");
+    std::fs::create_dir_all(&version).unwrap();
+    std::fs::write(version.join("cartridge.json"), "{}").unwrap();
+    let program = version.join("cart");
+    let sleep = ["/bin/sleep", "/usr/bin/sleep"].iter().find(|path| Path::new(path).exists()).expect("this system has sleep");
+    std::fs::copy(sleep, &program).unwrap();
+    assert!(!in_use(&version));
+    // A system whose sleep is one program of many answers to its name only.
+    let mut running = {
+        use std::os::unix::process::CommandExt;
+        std::process::Command::new(&program).arg0("sleep").arg("60").spawn().expect("it starts")
+    };
+    let used = in_use(&version);
+    let kept = remove_version(root.path(), &version);
+    running.kill().unwrap();
+    running.wait().unwrap();
+    assert!(used, "a program runs from it");
+    assert_eq!(kept.unwrap(), None);
+    assert!(program.is_file());
+    let removed = remove_version(root.path(), &version).unwrap().expect("nobody uses it now");
+    assert_eq!(removed.version, "1.0.0");
+    assert!(!version.exists());
+}
+
+// TEST20292: offline, a cartridge installed for an earlier capdag is refused
+// saying it needs an update, with the command that makes it, and stays.
+#[tokio::test]
+async fn test20292_offline_a_cartridge_that_needs_an_update_says_so() {
+    let published = for_every_capdag().await;
+    let dir = tempfile::tempdir().unwrap();
+    installed_at(&published, dir.path(), EARLIER).await;
+    let manager = offline(&published, dir.path()).await;
+    let (reason, hint) = offline_reason(manager.get_cartridge_path(ID).await.unwrap_err());
+    assert_eq!(reason, format!("{ID} 1.0.0 needs an update for this capdag, and --offline was given"));
+    assert_eq!(hint, format!("drop --offline, or connect and run `capdag cartridge install {ID}`"));
+    assert_eq!(versions_there(&published, dir.path()), ["1.0.0"]);
+}
+
+// TEST20293: of several cartridges that provide a cap, the one installed for an
+// earlier capdag is the one the person chose: it is brought up to date, and which
+// to install is not asked. Where none is installed it is, naming all of them.
+#[tokio::test]
+async fn test20293_of_several_providers_the_installed_one_is_updated() {
+    const CAP: &str = r#"cap:in="media:enc=utf8";shout;out="media:enc=utf8""#;
+    let published = for_every_capdag().await;
+    let mut listed: serde_json::Value = serde_json::from_slice(&published.manifest).unwrap();
+    let cartridges = &mut listed["channels"]["release"]["cartridges"];
+    let mut cap = crate::Cap::new(CapUrn::from_string(CAP).unwrap(), "Shout".to_string(), vec!["shout".to_string()]);
+    cap.add_arg(crate::CapArg::new(
+        "media:enc=utf8",
+        "input",
+        true,
+        vec![crate::ArgSource::Stdin { stdin: "media:enc=utf8".to_string() }],
+    ));
+    cap.set_outputs(vec![crate::CapOutput::new("media:enc=utf8", "loud", "The text in capitals")]);
+    cartridges[ID]["cap_groups"] =
+        serde_json::to_value([crate::CapGroup { name: "shout".into(), caps: vec![cap], adapter_urns: Vec::new() }]).unwrap();
+    let mut other = cartridges[ID].clone();
+    other["name"] = "othercart".into();
+    cartridges["othercart"] = other;
+    let manifest = serde_json::to_vec(&listed).unwrap();
+    {
+        let path = format!("/cartridges/v{}/manifest", crate::CARTRIDGE_REGISTRY_VERSION);
+        let mut served = published.served.lock().unwrap();
+        served.insert(format!("{path}.sig"), published.line.sign(&manifest));
+        served.insert(path, manifest);
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let (manager, _) = capdag_at(&published, dir.path(), NOW).await;
+    let error = manager.find_cartridges(CAP).await.expect_err("which to install is the person's to say");
+    let ExecutionError::CartridgeNotChosen { providers, .. } = &error else { panic!("{error:?}") };
+    assert_eq!(providers, &["othercart", ID]);
+
+    installed_at(&published, dir.path(), EARLIER).await;
+    let (manager, told) = capdag_at(&published, dir.path(), NOW).await;
+    let found = manager.find_cartridges(CAP).await.expect("the installed one is brought up to date");
+    let [CartridgeRef::Installed(installed)] = found.as_slice() else { panic!("{found:?}") };
+    assert_eq!(installed.version_dir, published.version_dir(dir.path(), "1.1.0"));
+    assert!(told.lock().unwrap().iter().all(|download| download.cartridge == ID));
 }

@@ -1,0 +1,29 @@
+{
+  "title": "Offline, a run that needs a cartridge installed for the capdag before is refused with the one line to run",
+  "world": "outdated",
+  "args": [
+    "--offline",
+    "run",
+    "[(text, for=\"the team\") -> summarize-en -> summary]",
+    "notes.txt"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 2,
+        "shown": [
+          "ggufcartridge 2.6.0 is here, and needs an update for this capdag",
+          "connect, and its cartridge is downloaded: capdag run "
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 2,
+        "stdout": [
+          "ggufcartridge 2.6.0 is here, and needs an update for this capdag"
+        ]
+      }
+    }
+  }
+}

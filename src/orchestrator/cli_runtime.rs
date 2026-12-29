@@ -990,6 +990,16 @@ fn install_failed(id: &str, cap_urn: &str, error: &ExecutionError) -> PeerRefusa
             hint.clone(),
         );
     }
+    if let ExecutionError::CartridgeNotUpdated { reason, hint } = error {
+        return hinted(
+            refusal(
+                crate::EngineCode::CartridgeRefused.as_str(),
+                crate::failure::AttributionClass::Environment,
+                format!("{id} provides {cap_urn}, and {reason}"),
+            ),
+            hint.clone(),
+        );
+    }
     if let Some((refused, dir)) = error.refused_cartridge() {
         return hinted(
             refusal(

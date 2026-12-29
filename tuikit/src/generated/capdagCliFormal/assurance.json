@@ -387,7 +387,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "1044748f1f10edb08ffd29a66f47b231298b622e4d61090355e03aa519797ee5",
+      "fingerprint": "a2d7cbd7be96ce3aaf78c492265a18e89a2b5e5195721674d4585e17dbbe1ec5",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Cli.lean",
@@ -2362,7 +2362,7 @@
       },
       "assumptions": [],
       "package": "capdagCliFormal",
-      "fingerprint": "89924ca420dc15aacb3ea7785bccab0d3cfad66ff31abcf504b50f3e819f2065",
+      "fingerprint": "f74c28c33f1f051ebd0e5c477b3b6e73ec5e2bffa6ce89ca2045a2a32fc416c2",
       "source": {
         "package": "capdagCliFormal",
         "file": "CapdagCli/Laws/Line.lean",
@@ -4148,7 +4148,7 @@
         },
         "end": {
           "line": 649,
-          "column": 97
+          "column": 95
         }
       }
     },

@@ -163,6 +163,9 @@ enum Provider {
     Here(Copy),
     /// None bundled or installed, and the registry is not asked offline.
     NotLookedUpOffline,
+    /// The registry's cartridge that declares it, installed, and in need of an
+    /// update for this capdag: with the line that brings it up to date.
+    Outdated(super::cartridge::Outdated, String),
     /// The registry's cartridge that declares it, the likeliest of them.
     Registry(String),
     /// No cartridge in the registry declares it.
@@ -188,6 +191,12 @@ impl Provider {
             Provider::NotLookedUpOffline => {
                 "Provided by a cartridge that is not installed; it is not looked up offline.".to_string()
             }
+            Provider::Outdated(old, update) => format!(
+                "Provided by {} {}, which {}: the first run that needs it brings it up to date (or: {update}).",
+                old.id,
+                old.version,
+                super::cartridge::NEEDS_UPDATE
+            ),
             Provider::Registry(id) => format!(
                 "Provided by {id}, which is downloaded the first time a run needs it (or: capdag cartridge install {id})."
             ),
@@ -202,6 +211,7 @@ impl Provider {
 /// opened the first time a cap neither declares is looked up.
 struct Cartridges {
     copies: Vec<Copy>,
+    outdated: Vec<super::cartridge::Outdated>,
     store: tokio::sync::OnceCell<Result<Box<dyn super::host::CartridgeStore>, String>>,
 }
 
@@ -209,6 +219,7 @@ impl Cartridges {
     async fn read(ctx: &Ctx) -> CliResult<Self> {
         Ok(Cartridges {
             copies: super::cartridge::copies(ctx).await?,
+            outdated: super::cartridge::outdated(ctx).await?,
             store: tokio::sync::OnceCell::new(),
         })
     }
@@ -286,10 +297,16 @@ impl Cartridges {
             .get_or_init(|| async { super::cartridge::manager(ctx).await.map_err(|e| e.problem().to_string()) })
             .await;
         match store {
-            Ok(store) => match store.providers_of(&urn.to_string()).await.into_iter().next() {
-                Some(id) => Provider::Registry(id),
-                None => Provider::Nowhere,
-            },
+            Ok(store) => {
+                let providers = super::cartridge::chosen_before(store.providers_of(&urn.to_string()).await, &self.outdated);
+                match providers.into_iter().next() {
+                    Some(id) => match self.outdated.iter().find(|old| old.id == id) {
+                        Some(old) => Provider::Outdated(old.clone(), old.update(ctx)),
+                        None => Provider::Registry(id),
+                    },
+                    None => Provider::Nowhere,
+                }
+            }
             Err(problem) => Provider::Unknown(problem.clone()),
         }
     }

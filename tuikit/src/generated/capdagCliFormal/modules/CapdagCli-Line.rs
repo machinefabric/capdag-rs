@@ -2827,7 +2827,7 @@ pub(crate) unsafe fn l_CapdagCli_dRefusal_dsays_d__closed__30() -> Obj {
 // Source: CapdagCli/Line.lean:616:1
 static C_l_CapdagCli_dRefusal_dsays_d__closed__31: rt::LazyObj = rt::LazyObj::new();
 unsafe fn l_CapdagCli_dRefusal_dsays_d__closed__31__init() -> Obj {
-    let x_1: Obj = rt::lean_mk_string_unchecked(b"the run needs a cartridge that is not on this machine, and --offline was given", 78);
+    let x_1: Obj = rt::lean_mk_string_unchecked(b"the run needs a cartridge that has to be downloaded, and --offline was given", 76);
     return x_1;
 }
 #[inline]

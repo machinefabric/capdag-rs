@@ -4896,6 +4896,258 @@
     ]
   },
   {
+    "lean_name": "CapDAG.Registry.Held.InstalledVersion.builtFor.elim",
+    "file": "CapDAG/Registry/Held.lean",
+    "start": [
+      29,
+      3
+    ],
+    "end": [
+      30,
+      30
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.InstalledVersion.ctorElim",
+    "file": "CapDAG/Registry/Held.lean",
+    "start": [
+      27,
+      1
+    ],
+    "end": [
+      33,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.InstalledVersion.ctorIdx",
+    "file": "CapDAG/Registry/Held.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.InstalledVersion.earlier",
+    "file": "CapDAG/Registry/Held.lean",
+    "start": [
+      63,
+      1
+    ],
+    "end": [
+      66,
+      25
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.InstalledVersion.settles",
+    "file": "CapDAG/Registry/Held.lean",
+    "start": [
+      48,
+      1
+    ],
+    "end": [
+      52,
+      24
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.InstalledVersion.unreadable.elim",
+    "file": "CapDAG/Registry/Held.lean",
+    "start": [
+      31,
+      3
+    ],
+    "end": [
+      32,
+      15
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.TakenVersion.ctorElim",
+    "file": "CapDAG/Registry/Held.lean",
+    "start": [
+      35,
+      1
+    ],
+    "end": [
+      46,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.TakenVersion.ctorIdx",
+    "file": "CapDAG/Registry/Held.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.TakenVersion.nothing.elim",
+    "file": "CapDAG/Registry/Held.lean",
+    "start": [
+      44,
+      3
+    ],
+    "end": [
+      45,
+      12
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.TakenVersion.otherManifest.elim",
+    "file": "CapDAG/Registry/Held.lean",
+    "start": [
+      42,
+      3
+    ],
+    "end": [
+      43,
+      30
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.TakenVersion.runs.elim",
+    "file": "CapDAG/Registry/Held.lean",
+    "start": [
+      38,
+      3
+    ],
+    "end": [
+      39,
+      21
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.TakenVersion.unreadable.elim",
+    "file": "CapDAG/Registry/Held.lean",
+    "start": [
+      40,
+      3
+    ],
+    "end": [
+      41,
+      27
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.instDecidableEqInstalledVersion",
+    "file": "CapDAG/Registry/Held.lean",
+    "start": [
+      33,
+      18
+    ],
+    "end": [
+      33,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.instDecidableEqInstalledVersion.decEq",
+    "file": "CapDAG/Registry/Held.lean",
+    "start": [
+      33,
+      18
+    ],
+    "end": [
+      33,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.instDecidableEqTakenVersion",
+    "file": "CapDAG/Registry/Held.lean",
+    "start": [
+      46,
+      18
+    ],
+    "end": [
+      46,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.instDecidableEqTakenVersion.decEq",
+    "file": "CapDAG/Registry/Held.lean",
+    "start": [
+      46,
+      18
+    ],
+    "end": [
+      46,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.instReprInstalledVersion",
+    "file": "CapDAG/Registry/Held.lean",
+    "start": [
+      33,
+      12
+    ],
+    "end": [
+      33,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.instReprInstalledVersion.repr",
+    "file": "CapDAG/Registry/Held.lean",
+    "start": [
+      33,
+      12
+    ],
+    "end": [
+      33,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.instReprTakenVersion",
+    "file": "CapDAG/Registry/Held.lean",
+    "start": [
+      46,
+      12
+    ],
+    "end": [
+      46,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.instReprTakenVersion.repr",
+    "file": "CapDAG/Registry/Held.lean",
+    "start": [
+      46,
+      12
+    ],
+    "end": [
+      46,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.replacedVersions",
+    "file": "CapDAG/Registry/Held.lean",
+    "start": [
+      68,
+      1
+    ],
+    "end": [
+      70,
+      97
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.takeVersion",
+    "file": "CapDAG/Registry/Held.lean",
+    "start": [
+      54,
+      1
+    ],
+    "end": [
+      61,
+      68
+    ]
+  },
+  {
     "lean_name": "CapDAG.Registry.Install.Build.fits",
     "file": "CapDAG/Registry/Install.lean",
     "start": [
@@ -8361,6 +8613,18 @@
     "end": [
       1621,
       26
+    ]
+  },
+  {
+    "lean_name": "List.findIdx?.go",
+    "file": "<lean>/Init/Data/List/Basic.lean",
+    "start": [
+      1738,
+      3
+    ],
+    "end": [
+      1740,
+      54
     ]
   },
   {

@@ -558,6 +558,10 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
                 for (cap, _) in &needs.missing {
                     error = error.context(format!("{} is provided by no cartridge here", unnamed.name(names::cap_urn(&world.registry, &cap.to_string()), &cap.to_string())));
                 }
+                // What an outdated cartridge provides is not known offline.
+                for old in &needs.outdated {
+                    error = error.context(format!("{} {} is here, and {}", old.id, old.version, super::cartridge::NEEDS_UPDATE));
+                }
             }
             error.hint(next_step(&world.ctx.argv, &f::CliRefusal::Line { r: refusal.clone() }))
         }
@@ -1040,7 +1044,7 @@ mod tests {
     fn test20254_a_missing_cartridge_offline_gives_the_line_that_downloads_it() {
         assert_eq!(
             refused("capdag --offline run pages.machine report.pdf", f::CliRefusal::Line { r: f::Refusal::Offline }),
-            "error: the run needs a cartridge that is not on this machine, and --offline was given\n\
+            "error: the run needs a cartridge that has to be downloaded, and --offline was given\n\
              hint: connect, and its cartridge is downloaded: capdag run pages.machine report.pdf\n"
         );
     }

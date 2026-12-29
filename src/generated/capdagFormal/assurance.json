@@ -6200,6 +6200,136 @@
       }
     },
     {
+      "name": "CapDAG.Registry.Held.mem_replaced",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Registry.Held.replacedVersions"
+      ],
+      "specifications": [],
+      "statement": "∀ (versions : List CapDAG.Registry.Held.InstalledVersion) (pin i : Nat),\n  i ∈ CapDAG.Registry.Held.replacedVersions versions pin ↔\n    ∃ m, versions[i]? = some (CapDAG.Registry.Held.InstalledVersion.builtFor m) ∧ m < pin",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "9120d0a62ca246b65e3c382396054390a41f8e7f9284db2622d937274fb31bce",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Registry/Laws/Held.lean",
+        "start": {
+          "line": 75,
+          "column": 1
+        },
+        "end": {
+          "line": 89,
+          "column": 62
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Registry.Held.take_other",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Registry.Held.takeVersion"
+      ],
+      "specifications": [],
+      "statement": "∀ (versions : List CapDAG.Registry.Held.InstalledVersion) (pin i : Nat),\n  CapDAG.Registry.Held.takeVersion versions pin = CapDAG.Registry.Held.TakenVersion.otherManifest i →\n    i = 0 ∧\n      versions ≠ [] ∧\n        ∀ (v : CapDAG.Registry.Held.InstalledVersion),\n          v ∈ versions → ∃ m, v = CapDAG.Registry.Held.InstalledVersion.builtFor m ∧ m ≠ pin",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "19c254d90c4982cf58f3384ffdf821a6e5d3b3d6c1fda9fa7631f94d3df5e834",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Registry/Laws/Held.lean",
+        "start": {
+          "line": 36,
+          "column": 1
+        },
+        "end": {
+          "line": 54,
+          "column": 62
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Registry.Held.take_own",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Registry.Held.takeVersion"
+      ],
+      "specifications": [],
+      "statement": "∀ (versions : List CapDAG.Registry.Held.InstalledVersion) (pin : Nat),\n  CapDAG.Registry.Held.InstalledVersion.builtFor pin ∈ versions →\n    ¬CapDAG.Registry.Held.InstalledVersion.unreadable ∈ versions →\n      ∃ i, CapDAG.Registry.Held.takeVersion versions pin = CapDAG.Registry.Held.TakenVersion.runs i",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "aa41453ef1bb6cc16ef77aeacf3e3e68ecb06b17d6d645b858118ea74dfb1ae7",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Registry/Laws/Held.lean",
+        "start": {
+          "line": 56,
+          "column": 1
+        },
+        "end": {
+          "line": 73,
+          "column": 44
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Registry.Held.take_runs",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Registry.Held.takeVersion"
+      ],
+      "specifications": [],
+      "statement": "∀ (versions : List CapDAG.Registry.Held.InstalledVersion) (pin i : Nat),\n  CapDAG.Registry.Held.takeVersion versions pin = CapDAG.Registry.Held.TakenVersion.runs i →\n    versions[i]? = some (CapDAG.Registry.Held.InstalledVersion.builtFor pin) ∧\n      ∀ (j : Nat), j < i → versions[j]? ≠ some (CapDAG.Registry.Held.InstalledVersion.builtFor pin)",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "a8c9ed96952a9e227eb95a79dc064f5258f31ddd845ec6ff8b540cace79d75f7",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Registry/Laws/Held.lean",
+        "start": {
+          "line": 14,
+          "column": 1
+        },
+        "end": {
+          "line": 34,
+          "column": 27
+        }
+      }
+    },
+    {
       "name": "CapDAG.Registry.Install.manifestsFor_nodup",
       "relation": "lungo.law",
       "subjects": [
@@ -11799,6 +11929,81 @@
         "end": {
           "line": 217,
           "column": 49
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Registry.Held.replacedVersions",
+      "module": "CapDAG.Registry.Held",
+      "async": false,
+      "trust": {
+        "axioms": [
+          "propext"
+        ],
+        "depends_on_sorry": false,
+        "unsafe_dependencies": [],
+        "partial_dependencies": [],
+        "extern_dependencies": [
+          "lean_nat_add",
+          "lean_nat_dec_eq",
+          "lean_nat_dec_lt",
+          "lean_nat_sub"
+        ]
+      },
+      "claims": [
+        "CapDAG.Registry.Held.mem_replaced"
+      ],
+      "assumptions": [],
+      "facilities": [],
+      "roles": [],
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Registry/Held.lean",
+        "start": {
+          "line": 68,
+          "column": 1
+        },
+        "end": {
+          "line": 70,
+          "column": 97
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Registry.Held.takeVersion",
+      "module": "CapDAG.Registry.Held",
+      "async": false,
+      "trust": {
+        "axioms": [
+          "propext"
+        ],
+        "depends_on_sorry": false,
+        "unsafe_dependencies": [],
+        "partial_dependencies": [],
+        "extern_dependencies": [
+          "lean_nat_add",
+          "lean_nat_dec_eq",
+          "lean_nat_sub"
+        ]
+      },
+      "claims": [
+        "CapDAG.Registry.Held.take_other",
+        "CapDAG.Registry.Held.take_own",
+        "CapDAG.Registry.Held.take_runs"
+      ],
+      "assumptions": [],
+      "facilities": [],
+      "roles": [],
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Registry/Held.lean",
+        "start": {
+          "line": 54,
+          "column": 1
+        },
+        "end": {
+          "line": 61,
+          "column": 68
         }
       }
     },

@@ -177,6 +177,13 @@ pub struct RefusedCartridge {
     pub id: String,
     pub version: String,
     pub reason: String,
+    /// Whether it is the registry's, built for an earlier capdag's fabric: it
+    /// needs an update, and nothing else is wrong with it.
+    #[serde(default)]
+    pub outdated: bool,
+    /// How much of the disk it takes.
+    #[serde(default)]
+    pub bytes: u64,
 }
 
 /// What `capdag self update` finds: a release to update to, or a failure.

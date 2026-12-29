@@ -1,0 +1,31 @@
+{
+  "title": "The cartridges installed for the capdag before are listed as needing an update, with the line",
+  "world": "outdated",
+  "args": [
+    "cartridge",
+    "list"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "ggufcartridge",
+          "needs an update for this capdag: capdag cartridge install ggufcartridge",
+          "needs an update for this capdag: capdag cartridge install pixelcartridge",
+          "Rebuild it with MFR_FABRIC_MANIFEST_VERSION=24 and install it again."
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "\"state\":\"outdated\"",
+          "\"update\":\"capdag --json cartridge install ggufcartridge\"",
+          "\"state\":\"refused\""
+        ]
+      }
+    }
+  }
+}

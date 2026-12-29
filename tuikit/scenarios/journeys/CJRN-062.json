@@ -13,7 +13,7 @@
       "expect": {
         "exit": 2,
         "shown": [
-          "error: notes.txt: -o names a file: give a directory, or a path where one can be made"
+          "error: notes.txt: -o names a file that is already there: give a name nothing has, or a folder"
         ],
         "absent": [
           "disbind-pdf  done",

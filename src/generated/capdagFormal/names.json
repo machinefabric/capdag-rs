@@ -234,6 +234,18 @@
     "renamed": false
   },
   {
+    "lean_name": "CapDAG.Registry.Held.InstalledVersion",
+    "kind": "type",
+    "rust_path": "registry::held::InstalledVersion",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.TakenVersion",
+    "kind": "type",
+    "rust_path": "registry::held::TakenVersion",
+    "renamed": false
+  },
+  {
     "lean_name": "CapDAG.Registry.Install.Build",
     "kind": "type",
     "rust_path": "registry::install::Build",
@@ -891,6 +903,18 @@
     "lean_name": "CapDAG.Exec.withinComplete",
     "kind": "function",
     "rust_path": "exec::within_complete",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.replacedVersions",
+    "kind": "function",
+    "rust_path": "registry::held::replaced_versions",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.takeVersion",
+    "kind": "function",
+    "rust_path": "registry::held::take_version",
     "renamed": true
   },
   {
@@ -2091,6 +2115,66 @@
     "lean_name": "CapDAG.Reading.neither",
     "kind": "constructor",
     "rust_path": "Reading::Neither",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.InstalledVersion.builtFor",
+    "kind": "constructor",
+    "rust_path": "registry::held::InstalledVersion::BuiltFor",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.InstalledVersion.builtFor.manifest",
+    "kind": "field",
+    "rust_path": "registry::held::InstalledVersion::BuiltFor.manifest",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.InstalledVersion.unreadable",
+    "kind": "constructor",
+    "rust_path": "registry::held::InstalledVersion::Unreadable",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.TakenVersion.runs",
+    "kind": "constructor",
+    "rust_path": "registry::held::TakenVersion::Runs",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.TakenVersion.runs.at_",
+    "kind": "field",
+    "rust_path": "registry::held::TakenVersion::Runs.at",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.TakenVersion.unreadable",
+    "kind": "constructor",
+    "rust_path": "registry::held::TakenVersion::Unreadable",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.TakenVersion.unreadable.at_",
+    "kind": "field",
+    "rust_path": "registry::held::TakenVersion::Unreadable.at",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.TakenVersion.otherManifest",
+    "kind": "constructor",
+    "rust_path": "registry::held::TakenVersion::OtherManifest",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.TakenVersion.otherManifest.at_",
+    "kind": "field",
+    "rust_path": "registry::held::TakenVersion::OtherManifest.at",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Held.TakenVersion.nothing",
+    "kind": "constructor",
+    "rust_path": "registry::held::TakenVersion::Nothing",
     "renamed": true
   },
   {

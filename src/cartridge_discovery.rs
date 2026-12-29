@@ -25,6 +25,7 @@ use crate::bifaci::cartridge_repo::CartridgeChannel;
 use crate::bifaci::charter::RegistryFolder;
 use mg_srel::CharterTrust;
 use crate::bifaci::manifest::CapManifest;
+use crate::cartridge_versions::{held_version, HeldVersion};
 use crate::bifaci::relay_switch::{CartridgeAttachmentError, CartridgeAttachmentErrorKind};
 use crate::CapGroup;
 use std::path::{Path, PathBuf};
@@ -205,7 +206,7 @@ pub fn admission<'a>(cj: &CartridgeJson, terms: &AttachTerms<'a>) -> Result<Admi
         let remedy = if bundled {
             "The build that bundled it is inconsistent: its bundle holds a cartridge for another fabric manifest.".to_string()
         } else if cj.registry_url.is_some() {
-            "Remove it and install it again from its registry.".to_string()
+            "It needs an update from its registry.".to_string()
         } else {
             format!("Rebuild it with MFR_FABRIC_MANIFEST_VERSION={ours} and install it again.")
         };
@@ -279,9 +280,9 @@ pub fn unreadable(error: &crate::bifaci::cartridge_json::CartridgeJsonError, fol
 /// The newest of a cartridge's installed version directories, by their
 /// names, in the order the registry gives versions
 /// ([`crate::bifaci::cartridge_repo::compare_versions`]: dotted numbers
-/// compared as numbers, so `1.174.0` is newer than `1.99.0`). Every host
-/// attaches this one and only this one, so what a roster shows for a
-/// cartridge is what a run uses.
+/// compared as numbers, so `1.174.0` is newer than `1.99.0`). A host attaches
+/// this one of a dev cartridge's versions, whatever it was built for: what a
+/// developer installed last is what runs, or is refused by name.
 pub fn newest_version_dir(version_dirs: &[PathBuf]) -> Option<&PathBuf> {
     fn name(dir: &Path) -> String {
         dir.file_name().unwrap_or_default().to_string_lossy().into_owned()
@@ -289,6 +290,37 @@ pub fn newest_version_dir(version_dirs: &[PathBuf]) -> Option<&PathBuf> {
     version_dirs
         .iter()
         .max_by(|a, b| crate::bifaci::cartridge_repo::compare_versions(&name(a), &name(b)))
+}
+
+/// The one of a cartridge's version directories a host shows, and runs when it
+/// is admitted: in a registry's folder, the one [`held_version`] gives; in the
+/// dev folder, or one whose charter does not verify, the newest.
+fn shown_version_dir(version_dirs: &[PathBuf], folder: Option<&RegistryFolder>, pin: u32) -> Option<PathBuf> {
+    match folder {
+        Some(folder @ RegistryFolder::Chartered(_)) => held_version(version_dirs, folder, pin).map(|held| match held {
+            HeldVersion::Runs(dir) | HeldVersion::Unreadable(dir) => dir,
+            HeldVersion::OtherManifest { version_dir, .. } => version_dir,
+        }),
+        Some(RegistryFolder::Dev) | None => newest_version_dir(version_dirs).cloned(),
+    }
+}
+
+impl DiscoveredCartridge {
+    /// Whether this is a registry's cartridge that was built for another
+    /// fabric manifest than this host reads, and nothing else is wrong with
+    /// it: it is installed, and needs an update for this host. A dev cartridge
+    /// is its author's to build again, and a bundled one its build's fault.
+    pub fn needs_update(&self) -> bool {
+        match self {
+            DiscoveredCartridge::Incompatible { error, registry_url: Some(_), version_dir, .. }
+                if error.kind == CartridgeAttachmentErrorKind::FabricManifestVersionMismatch =>
+            {
+                CartridgeJson::installed_from_in(version_dir)
+                    != Some(crate::bifaci::cartridge_json::CartridgeInstallSource::Bundle)
+            }
+            _ => false,
+        }
+    }
 }
 
 /// Where a copy of a cartridge came from, as one host sees it: what decides
@@ -542,7 +574,10 @@ async fn scan_channel_root(
             continue;
         }
 
-        let version_dir = newest_version_dir(&version_dirs).expect("checked non-empty above");
+        // Of a registry's cartridge, the newest version built for this host's
+        // own fabric manifest, as a run takes it.
+        let version_dir = &shown_version_dir(&version_dirs, folder.as_ref().ok(), identity.fabric_manifest_version)
+            .expect("checked non-empty above");
 
         let path_derived_name = name_dir
             .file_name()
@@ -914,9 +949,69 @@ mod tests {
         assert_eq!(error.kind, CartridgeAttachmentErrorKind::FabricManifestVersionMismatch);
     }
 
+    // TEST7501: of a registry cartridge's versions a host takes the newest built for
+    // its own fabric manifest, whatever lies beside it, so hosts of two manifests
+    // share a folder; where all are for other manifests it shows the newest, as in
+    // need of an update.
+    #[tokio::test]
+    async fn test7501_a_host_takes_the_newest_version_of_its_own_manifest() {
+        async fn shown(manifests: &[(&str, u32)]) -> DiscoveredCartridge {
+            let root = tempdir().unwrap();
+            store_charter(root.path(), SLUG);
+            for (version, manifest) in manifests {
+                let json = registry_cartridge_json(ANCHOR, "nightly", *manifest)
+                    .replace(r#""version":"1.0.0""#, &format!(r#""version":"{version}""#));
+                install_fixture(root.path(), SLUG, "nightly", "cart", version, Some(&json), "cart");
+            }
+            let mut out = discover_cartridges(root.path(), &nightly_dev_identity()).await.unwrap();
+            assert_eq!(out.len(), 1, "{out:?}");
+            out.remove(0)
+        }
+        // The fixture is no cartridge that answers, so one that is taken gets as
+        // far as its probe.
+        let own = shown(&[("1.98.0", 1), ("1.99.0", 1), ("1.174.414", 2)]).await;
+        let DiscoveredCartridge::Incompatible { version, error, .. } = &own else { panic!("{own:?}") };
+        assert_eq!((version.as_str(), error.kind), ("1.99.0", CartridgeAttachmentErrorKind::HandshakeFailed));
+        assert!(!own.needs_update(), "a cartridge that fails is not one to update");
+        let other = shown(&[("1.99.0", 2), ("1.174.414", 3)]).await;
+        let DiscoveredCartridge::Incompatible { version, error, .. } = &other else { panic!("{other:?}") };
+        assert_eq!(
+            (version.as_str(), error.kind),
+            ("1.174.414", CartridgeAttachmentErrorKind::FabricManifestVersionMismatch)
+        );
+        assert!(error.message.ends_with("It needs an update from its registry."), "{}", error.message);
+        assert!(other.needs_update());
+    }
+
+    // TEST20286: only a registry's cartridge is said to need an update: a dev
+    // cartridge for another fabric manifest is its author's to build again, and one
+    // that says it was bundled is its build's fault.
+    #[tokio::test]
+    async fn test20286_only_a_registrys_cartridge_needs_an_update() {
+        let root = tempdir().unwrap();
+        store_charter(root.path(), SLUG);
+        let dev = r#"{"name":"cart","version":"1.0.0","channel":"nightly","registry_url":null,"entry":"cart","installed_at":"2024-01-01T00:00:00Z","fabric_manifest_version":2}"#;
+        install_fixture(root.path(), "dev", "nightly", "cart", "1.0.0", Some(dev), "cart");
+        let bundled = registry_cartridge_json(ANCHOR, "nightly", 2)
+            .replace(r#""entry":"#, r#""installed_from":"bundle","entry":"#);
+        install_fixture(root.path(), SLUG, "nightly", "cart", "1.0.0", Some(&bundled), "cart");
+        let out = discover_cartridges(root.path(), &nightly_dev_identity()).await.unwrap();
+        assert_eq!(out.len(), 2, "{out:?}");
+        for found in &out {
+            let DiscoveredCartridge::Incompatible { registry_url, error, .. } = found else { panic!("{found:?}") };
+            assert_eq!(error.kind, CartridgeAttachmentErrorKind::FabricManifestVersionMismatch);
+            assert!(!found.needs_update(), "{found:?}");
+            let own = match registry_url {
+                None => "Rebuild it with MFR_FABRIC_MANIFEST_VERSION=1 and install it again.",
+                Some(_) => "its bundle holds a cartridge for another fabric manifest.",
+            };
+            assert!(error.message.ends_with(own), "{}", error.message);
+        }
+    }
+
     // TEST1908: a cartridge stamped for another fabric manifest is refused
     // naming it, its version, its manifest and the host's, with the remedy
-    // that fits where it came from: a registry install is installed again, a
+    // that fits where it came from: a registry install needs an update, a
     // dev cartridge rebuilt, and a bundled one means the build is wrong.
     #[test]
     fn test1908_a_manifest_refusal_names_both_manifests_and_the_remedy() {
@@ -956,7 +1051,7 @@ mod tests {
         assert_eq!(
             installed.message,
             "imagecartridge 1.174.414 was installed for fabric manifest 12, and this host reads \
-             fabric manifest 13. Remove it and install it again from its registry."
+             fabric manifest 13. It needs an update from its registry."
         );
         // Provenance other than `bundle` carries no meaning: a registry_url
         // is what makes it a registry install.

@@ -839,21 +839,51 @@ fn download_line(download: &CartridgeDownload, style: &Style) -> String {
         (DownloadState::Started, _) => "waiting for it to come".to_string(),
         _ => format!("{} so far", size_said(download.bytes)),
     };
-    format!("{mark} downloading {}  {far}", download.cartridge)
+    let what = if updates(download).is_some() { "updating" } else { "downloading" };
+    format!("{mark} {what} {}  {far}", download.cartridge)
+}
+
+/// The former version a download brings a cartridge up to date from; none for a
+/// cartridge that was not here, or one a newer capdag keeps for itself.
+fn updates(download: &CartridgeDownload) -> Option<&str> {
+    download.updates.as_ref().filter(|former| !former.for_newer_host).map(|former| former.version.as_str())
 }
 
 /// What plain lines say of a download: its start, with its size where that is
-/// known, and its end; nothing between.
+/// known, and its end; nothing between. One that brings a cartridge up to date
+/// says so, and what of the former version was removed, with the room that gave.
 fn download_said(download: &CartridgeDownload, style: &Style) -> Option<String> {
     let CartridgeDownload { cartridge, version, state, of, .. } = download;
     match state {
         DownloadState::Started => {
             let size = of.map(|of| format!("{}{}", style.glyph(" · ", ", "), size_said(of))).unwrap_or_default();
-            Some(format!("Downloading {cartridge} {version}{size}"))
+            Some(match (updates(download), &download.updates) {
+                (Some(former), _) => format!("Updating {cartridge} {former} for this capdag, to {version}{size}"),
+                (None, Some(newer)) => format!(
+                    "Downloading {cartridge} {version} for this capdag{size}; {} is a newer capdag's, and stays",
+                    newer.version
+                ),
+                (None, None) => format!("Downloading {cartridge} {version}{size}"),
+            })
         }
         DownloadState::Coming | DownloadState::Checking => None,
-        DownloadState::Installed => Some(format!("Installed and verified {cartridge}")),
-        DownloadState::Dropped => Some(format!("{cartridge} was not installed: its download ended, and nothing of it was kept")),
+        DownloadState::Installed => Some(match updates(download) {
+            None => format!("Installed and verified {cartridge}"),
+            Some(former) if download.removed.is_empty() => {
+                format!("Updated and verified {cartridge}; {former} is still in use by another capdag, and stays")
+            }
+            Some(_) => format!(
+                "Updated and verified {cartridge}; removed {}, for an earlier capdag: {} freed",
+                download.removed.iter().map(|old| old.version.as_str()).collect::<Vec<_>>().join(", "),
+                size_said(download.removed.iter().map(|old| old.bytes).sum())
+            ),
+        }),
+        DownloadState::Dropped => Some(match updates(download) {
+            None => format!("{cartridge} was not installed: its download ended, and nothing of it was kept"),
+            Some(former) => {
+                format!("{cartridge} was not updated: its download ended, nothing of it was kept, and {former} is as it was")
+            }
+        }),
     }
 }
 
@@ -872,6 +902,10 @@ fn download_record(download: &CartridgeDownload) -> serde_json::Value {
         },
         "bytes": download.bytes,
         "of": download.of,
+        "updates": download.updates.as_ref().map(|former| &former.version),
+        "removed": download.removed.iter().map(|old| {
+            serde_json::json!({ "version": old.version, "bytes": old.bytes })
+        }).collect::<Vec<_>>(),
     })
 }
 
@@ -1109,14 +1143,17 @@ fn bar(fraction: f32, width: usize, style: &Style) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use capdag::cartridge_versions::RemovedVersion;
+    use capdag::orchestrator::executor::Former;
 
     fn download(state: DownloadState, bytes: u64, of: Option<u64>) -> CartridgeDownload {
-        CartridgeDownload { cartridge: "ggufcartridge".into(), version: "1.451.1462".into(), state, bytes, of }
+        CartridgeDownload { cartridge: "ggufcartridge".into(), version: "1.451.1462".into(), state, bytes, of, updates: None, removed: Vec::new() }
     }
 
     // TEST20246: a download says its name, its size and how far it is; of one
     // whose size is not known, only what has come. Plain lines say its start
-    // and its end, and nothing between.
+    // and its end, and nothing between; and of one that updates a cartridge,
+    // which version, and what became of it.
     #[test]
     fn test20246_a_download_says_how_far_it_is() {
         let style = Style::plain();
@@ -1134,6 +1171,26 @@ mod tests {
         assert_eq!(said(DownloadState::Checking, Some(9)), None);
         assert_eq!(said(DownloadState::Installed, Some(9)).unwrap(), "Installed and verified ggufcartridge");
         assert!(said(DownloadState::Dropped, Some(9)).unwrap().contains("nothing of it was kept"));
+
+        // One that brings a cartridge up to date says so from its start to its
+        // end, and what became of the former version.
+        let former = |for_newer_host| Some(Former { version: "1.440.0".into(), for_newer_host });
+        let updating = |state, updates, removed| {
+            download_said(&CartridgeDownload { updates, removed, ..download(state, 0, Some(962_000_000)) }, &style).unwrap()
+        };
+        assert_eq!(
+            updating(DownloadState::Started, former(false), Vec::new()),
+            "Updating ggufcartridge 1.440.0 for this capdag, to 1.451.1462 · 962 MB"
+        );
+        let gone = vec![RemovedVersion { version: "1.440.0".into(), bytes: 950_000_000 }];
+        assert_eq!(
+            updating(DownloadState::Installed, former(false), gone),
+            "Updated and verified ggufcartridge; removed 1.440.0, for an earlier capdag: 950 MB freed"
+        );
+        assert!(updating(DownloadState::Installed, former(false), Vec::new()).ends_with("1.440.0 is still in use by another capdag, and stays"));
+        assert!(updating(DownloadState::Dropped, former(false), Vec::new()).ends_with("1.440.0 is as it was"));
+        assert!(updating(DownloadState::Started, former(true), Vec::new()).ends_with("1.440.0 is a newer capdag's, and stays"));
+        assert_eq!(updating(DownloadState::Installed, former(true), Vec::new()), "Installed and verified ggufcartridge");
 
         let record = download_record(&download(DownloadState::Coming, 5, None));
         assert_eq!((&record["type"], &record["state"], &record["bytes"]), (&"download".into(), &"coming".into(), &5.into()));

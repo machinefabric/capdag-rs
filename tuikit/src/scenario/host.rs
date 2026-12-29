@@ -16,9 +16,10 @@ use capdag::bifaci::cartridge_repo::CartridgeChannel;
 use capdag::bifaci::live_feed::{StopInputsError, StopInputsOutcome};
 use capdag::bifaci::relay_switch::{CartridgeAttachmentError, CartridgeAttachmentErrorKind};
 use capdag::cartridge_discovery::DiscoveredCartridge;
+use capdag::cartridge_versions::RemovedVersion;
 use capdag::orchestrator::cli_session::{emit_strand, EmitTarget, PlannedStrand, StrandHandle, StrandReport};
 use capdag::orchestrator::executor::{
-    BundledProvider, CartridgeAdapterGroups, CartridgeDownload, DownloadNews, DownloadState, Downloads, HostableCartridge,
+    BundledProvider, CartridgeAdapterGroups, CartridgeDownload, DownloadNews, DownloadState, Downloads, Former, HostableCartridge,
 };
 use capdag::orchestrator::machine_plan::StrandPlan;
 use capdag::orchestrator::observe::{RunKey, RunObserver};
@@ -28,7 +29,7 @@ use capdag::planner::ExecutionNodeType;
 use capdag::{Cap, CapGroup, CapManifest, CapUrn, ExecutionError, FabricRegistry, FabricRegistryError, PipelineResult};
 
 use super::script::{self, Names, RunScript};
-use super::world::{DevProject, FabricSnapshot, UpdateScript, World, WorldCartridge};
+use super::world::{DevProject, FabricSnapshot, RefusedCartridge, UpdateScript, World, WorldCartridge};
 use crate::cli::host::{CartridgeStore, Host, HostError, RunHost, RunSetup, Update};
 
 /// A world, served as the engine.
@@ -170,6 +171,35 @@ impl ScenarioHost {
     fn installed(&self) -> Vec<&WorldCartridge> {
         let removed = self.removed.lock().expect("the removed cartridges' lock is poisoned");
         self.world.installed.iter().filter(|c| !removed.contains(&(c.id.clone(), self.folder(c)))).collect()
+    }
+
+    /// The registry's cartridges, whose downloads are told to `downloads`.
+    fn store(&self, downloads: Arc<Downloads>) -> ScenarioStore {
+        ScenarioStore {
+            outdated: self.world.refused.iter().filter(|old| old.outdated).cloned().collect(),
+            downloads,
+            cartridges: self
+                .world
+                .store
+                .iter()
+                .map(|cartridge| {
+                    let caps = cartridge.caps.iter().filter_map(|alias| self.fabric.cap(alias).map(|cap| cap.urn.clone())).collect();
+                    (cartridge.clone(), caps, self.cartridge_dir(&self.folder(cartridge), cartridge).join("cartridge"))
+                })
+                .collect(),
+            speed: self.speed,
+        }
+    }
+
+    /// The caps the cartridges on this machine provide a run.
+    fn provided(&self) -> Vec<CapUrn> {
+        self.world
+            .bundled
+            .iter()
+            .chain(self.installed())
+            .flat_map(|cartridge| self.cap_groups(cartridge))
+            .flat_map(|group| group.caps.into_iter().map(|cap| cap.urn))
+            .collect()
     }
 
     /// The script of a run of the caps `key` names.
@@ -332,7 +362,11 @@ impl Host for ScenarioHost {
                 registry_url: self.world.cartridge_registry.clone(),
                 version: refused.version.clone(),
                 error: CartridgeAttachmentError {
-                    kind: CartridgeAttachmentErrorKind::Incompatible,
+                    kind: if refused.outdated {
+                        CartridgeAttachmentErrorKind::FabricManifestVersionMismatch
+                    } else {
+                        CartridgeAttachmentErrorKind::Incompatible
+                    },
                     message: refused.reason.clone(),
                     detected_at_unix_seconds: 0,
                 },
@@ -342,19 +376,7 @@ impl Host for ScenarioHost {
     }
 
     async fn cartridge_store(&self) -> Result<Box<dyn CartridgeStore>, HostError> {
-        Ok(Box::new(ScenarioStore {
-            downloads: Arc::default(),
-            cartridges: self
-                .world
-                .store
-                .iter()
-                .map(|cartridge| {
-                    let caps = cartridge.caps.iter().filter_map(|alias| self.fabric.cap(alias).map(|cap| cap.urn.clone())).collect();
-                    (cartridge.clone(), caps, self.cartridge_dir(&self.folder(cartridge), cartridge).join("cartridge"))
-                })
-                .collect(),
-            speed: self.speed,
-        }))
+        Ok(Box::new(self.store(Arc::default())))
     }
 
     fn cartridge_folder(&self, version_dir: &Path) -> String {
@@ -502,8 +524,11 @@ impl Host for ScenarioHost {
                 self.name
             )));
         }
+        let downloads: Arc<Downloads> = Arc::default();
         Ok(Arc::new(ScenarioRuns {
-            downloads: Arc::default(),
+            store: Arc::new(self.store(downloads.clone())),
+            provided: self.provided(),
+            downloads,
             world: self.name.clone(),
             runs: self.world.runs.clone(),
             registry: setup.registry,
@@ -516,7 +541,33 @@ impl Host for ScenarioHost {
 struct ScenarioStore {
     downloads: Arc<Downloads>,
     cartridges: Vec<(WorldCartridge, Vec<CapUrn>, PathBuf)>,
+    /// Those installed for an earlier capdag, which an install updates.
+    outdated: Vec<RefusedCartridge>,
     speed: f64,
+}
+
+impl ScenarioStore {
+    /// Install, or bring up to date, the one cartridge that provides each cap of
+    /// `strand` that is not `provided`: one of several is asked for before a run.
+    async fn bring(&self, strand: &StrandPlan, provided: &[CapUrn]) -> Result<(), ExecutionError> {
+        let mut brought: Vec<String> = Vec::new();
+        for node in strand.plan.nodes.values() {
+            let ExecutionNodeType::Cap { cap_urn, .. } = &node.node_type else { continue };
+            let Ok(cap) = CapUrn::from_string(cap_urn) else { continue };
+            if provided.iter().any(|here| here.is_equivalent(&cap)) {
+                continue;
+            }
+            let all = self.providers_of(cap_urn).await;
+            let old: Vec<String> = all.iter().filter(|id| self.outdated.iter().any(|o| &&o.id == id)).cloned().collect();
+            if let [only] = if old.is_empty() { all.as_slice() } else { old.as_slice() } {
+                if !brought.contains(only) {
+                    self.install(only).await?;
+                    brought.push(only.clone());
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -564,6 +615,7 @@ impl CartridgeStore for ScenarioStore {
             .ok_or_else(|| ExecutionError::CartridgeDownloadFailed(format!("the registry has no cartridge {id}")))?;
         // Told as the engine tells a download: its start, how far it is in
         // ten parts, its check and its end.
+        let old = self.outdated.iter().find(|old| old.id == id);
         let told = |state: DownloadState, bytes: u64| {
             self.downloads.say(DownloadNews::Cartridge(CartridgeDownload {
                 cartridge: cartridge.id.clone(),
@@ -571,6 +623,12 @@ impl CartridgeStore for ScenarioStore {
                 state,
                 bytes,
                 of: (cartridge.bytes > 0).then_some(cartridge.bytes),
+                updates: old.map(|old| Former { version: old.version.clone(), for_newer_host: false }),
+                removed: old
+                    .filter(|_| state == DownloadState::Installed)
+                    .map(|old| RemovedVersion { version: old.version.clone(), bytes: old.bytes })
+                    .into_iter()
+                    .collect(),
             }))
         };
         told(DownloadState::Started, 0);
@@ -588,6 +646,10 @@ impl CartridgeStore for ScenarioStore {
 /// the caps it runs.
 struct ScenarioRuns {
     downloads: Arc<Downloads>,
+    /// What a run brings before its script plays, as the engine does: the
+    /// registry's cartridges, and the caps no cartridge has to be brought for.
+    store: Arc<ScenarioStore>,
+    provided: Vec<CapUrn>,
     world: String,
     runs: std::collections::BTreeMap<String, RunScript>,
     registry: Arc<FabricRegistry>,
@@ -670,7 +732,11 @@ impl RunHost for ScenarioRuns {
         let observer = observer.clone();
         let speed = self.speed;
         let registry = self.registry.clone();
+        let (store, provided) = (self.store.clone(), self.provided.clone());
         let task = tokio::spawn(async move {
+            if let Err(refused) = store.bring(&strand, &provided).await {
+                return (strand, Err(refused));
+            }
             // A cartridge refuses a request that gives a required argument
             // no value: so does the world, before it plays anything.
             if let Err(refused) = missing_argument(&registry, &strand, &given).await {

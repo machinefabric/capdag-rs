@@ -1,0 +1,28 @@
+{
+  "title": "Installing a cartridge installed for the capdag before needs no removal first",
+  "world": "outdated",
+  "args": [
+    "cartridge",
+    "install",
+    "ggufcartridge"
+  ],
+  "modes": {
+    "plain": {
+      "expect": {
+        "exit": 0,
+        "shown": [
+          "Updated and verified ggufcartridge; removed 2.6.0, for an earlier capdag: 962 MB freed"
+        ]
+      }
+    },
+    "json": {
+      "expect": {
+        "exit": 0,
+        "stdout": [
+          "\"updates\":\"2.6.0\"",
+          "\"state\":\"installed\""
+        ]
+      }
+    }
+  }
+}
