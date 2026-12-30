@@ -189,6 +189,9 @@ pub struct RefusedCartridge {
     /// needs an update, and nothing else is wrong with it.
     #[serde(default)]
     pub outdated: bool,
+    /// A dev cartridge (`capdag dev install`), not the registry's.
+    #[serde(default)]
+    pub dev: bool,
     /// How much of the disk it takes.
     #[serde(default)]
     pub bytes: u64,

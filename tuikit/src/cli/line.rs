@@ -481,6 +481,9 @@ pub struct Needs {
     /// The cartridges that are installed and need an update for this capdag:
     /// one that provides a missing cap is brought up to date for the run.
     pub outdated: Vec<super::cartridge::Outdated>,
+    /// The dev cartridges that are here and refused, each as it is said: one
+    /// may provide a missing cap ([`super::cartridge::refused_dev`]).
+    pub refused_dev: Vec<String>,
 }
 
 impl Needs {
@@ -1371,20 +1374,9 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    /// The dev cartridges the run is given: `--dev-bin`, and every dev
-    /// cartridge installed for the user that discovery admits, by its version
-    /// directory. A run takes a cap's cartridge from these before the bundle
-    /// and the registry, whether or not the fabric defines the cap.
+    /// The dev cartridges the run is given ([`super::cartridge::dev_binaries`]).
     pub async fn dev_binaries(&self) -> CliResult<Vec<PathBuf>> {
-        let mut binaries: Vec<PathBuf> = self.dev_bins.clone();
-        for found in super::cartridge::installed(self.ctx).await? {
-            if let capdag::cartridge_discovery::DiscoveredCartridge::Directory { registry_url: None, version_dir, .. } =
-                found
-            {
-                binaries.push(version_dir);
-            }
-        }
-        Ok(binaries)
+        super::cartridge::dev_binaries(self.ctx, &self.dev_bins).await
     }
 
     /// What is known of machine `m`, once it is.
@@ -1665,8 +1657,9 @@ impl<'a> World<'a> {
             return Ok(Needs::default());
         }
         let outdated = super::cartridge::outdated(self.ctx).await?;
+        let refused_dev = super::cartridge::refused_dev(self.ctx).await?;
         if self.ctx.offline || self.ctx.host.cartridge_registry().is_none() {
-            return Ok(Needs { missing: missing_caps.into_iter().map(|cap| (cap, Vec::new())).collect(), outdated });
+            return Ok(Needs { missing: missing_caps.into_iter().map(|cap| (cap, Vec::new())).collect(), outdated, refused_dev });
         }
         let store = super::cartridge::manager(self.ctx).await?;
         let mut missing = Vec::with_capacity(missing_caps.len());
@@ -1674,7 +1667,7 @@ impl<'a> World<'a> {
             let providers = store.providers_of(&cap.to_string()).await;
             missing.push((cap, super::cartridge::chosen_before(providers, &outdated)));
         }
-        Ok(Needs { missing, outdated })
+        Ok(Needs { missing, outdated, refused_dev })
     }
 
     /// The sources planning plans from: files of one type are one sequence;
@@ -1791,7 +1784,7 @@ impl<'a> World<'a> {
             _ => None,
         };
         let offered =
-            ways::offer(self.ctx, &self.registry, &here, store.as_deref(), &outcome.candidates, &nothing.made, inputs.len()).await?;
+            ways::offer(self.ctx, &self.registry, &here, &self.dev_binaries().await?, store.as_deref(), &outcome.candidates, &nothing.made, inputs.len()).await?;
         let described = offered.ways;
         let machines = described.iter().map(|way| self.tables.add_machine(MachineEntry::Inline(way.on_one_line()))).collect();
         Ok(PlanFacts {

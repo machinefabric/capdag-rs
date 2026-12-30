@@ -9,6 +9,7 @@ use super::ctx::Ctx;
 use super::error::{then_report, CliError, CliResult, Exit};
 use super::formal as f;
 use super::live::ProgressChoice;
+use super::cartridge::dev_binaries;
 use super::run::cap_value;
 use super::term::{emit_record, outln};
 
@@ -124,7 +125,7 @@ fn not_a_spec(ctx: &Ctx, spec: &str, verdict: &f::CliVerdict) -> CliError {
 /// lists them: HuggingFace's, the one kind of model repository.
 async fn downloaded(ctx: &Ctx) -> CliResult<Vec<serde_json::Value>> {
     let request = serde_json::json!({ "kind": "huggingface" });
-    let bytes = cap_value(ctx, "list-models", Some(request.to_string().into_bytes()), Vec::new(), None, None).await?;
+    let bytes = cap_value(ctx, "list-models", Some(request.to_string().into_bytes()), Vec::new(), &dev_binaries(ctx, &[]).await?, None, None).await?;
     let response = json("list-models", &bytes)?;
     response["models"]
         .as_array()
@@ -143,17 +144,18 @@ pub enum Held {
 
 /// Whether the model at `spec` is on this machine, and how much it is where it
 /// is not, as the cartridge that keeps the models says. `here` is every cap a
-/// cartridge on this machine provides: none is fetched to ask it. Offline only
-/// this machine is asked. What cannot be told stops nobody: the model is then
-/// one to be downloaded, of a size that is not known.
-pub async fn held(ctx: &Ctx, here: &[capdag::CapUrn], spec: &str) -> Held {
+/// cartridge on this machine provides, and `dev_binaries` the dev cartridges the
+/// run is given: none is fetched to ask it. Offline only this machine is asked.
+/// What cannot be told stops nobody: the model is then one to be downloaded, of
+/// a size that is not known.
+pub async fn held(ctx: &Ctx, here: &[capdag::CapUrn], dev_binaries: &[std::path::PathBuf], spec: &str) -> Held {
     use capdag::standard::caps::{model_availability_urn, model_path_urn};
     let cap = if ctx.offline { model_path_urn() } else { model_availability_urn() };
     if !here.iter().any(|provided| provided.is_dispatchable(&cap)) {
         return Held::Away(None);
     }
     let asked = |cap: String| async move {
-        let answer = cap_value(ctx, &cap, Some(spec.as_bytes().to_vec()), Vec::new(), None, None).await.ok()?;
+        let answer = cap_value(ctx, &cap, Some(spec.as_bytes().to_vec()), Vec::new(), dev_binaries, None, None).await.ok()?;
         serde_json::from_slice::<serde_json::Value>(&answer).ok()
     };
     let Some(answer) = asked(cap.to_string()).await else { return Held::Away(None) };
@@ -232,7 +234,7 @@ async fn search(ctx: &Ctx, query: String, limit: u32, pick: bool) -> CliResult<E
     } else {
         serde_json::json!({ "query": query, "limit": limit })
     };
-    let bytes = cap_value(ctx, "search-models", Some(request.to_string().into_bytes()), Vec::new(), None, None).await?;
+    let bytes = cap_value(ctx, "search-models", Some(request.to_string().into_bytes()), Vec::new(), &dev_binaries(ctx, &[]).await?, None, None).await?;
     let response = json("search-models", &bytes)?;
     let mut models = response["models"]
         .as_array()
@@ -325,7 +327,7 @@ async fn pull(ctx: &Ctx, spec: &str) -> CliResult<Exit> {
     // model spec.
     let pattern = (capdag::MEDIA_MEDIA_URN.to_string(), capdag::urn::media_urn::MEDIA_MODEL_SPEC.as_bytes().to_vec());
     let bytes =
-        cap_value(ctx, "model-download", Some(spec.as_bytes().to_vec()), vec![pattern], Some(ProgressChoice::Auto), Some(spec)).await?;
+        cap_value(ctx, "model-download", Some(spec.as_bytes().to_vec()), vec![pattern], &dev_binaries(ctx, &[]).await?, Some(ProgressChoice::Auto), Some(spec)).await?;
     let response = json("model-download", &bytes)?;
     if response["success"].as_bool() != Some(true) {
         // download-model ends a download that failed with a record saying
@@ -391,7 +393,7 @@ async fn remove(ctx: &Ctx, spec: &str) -> CliResult<Exit> {
             }
         }
     }
-    let bytes = cap_value(ctx, "model-delete", Some(spec.as_bytes().to_vec()), Vec::new(), None, None).await?;
+    let bytes = cap_value(ctx, "model-delete", Some(spec.as_bytes().to_vec()), Vec::new(), &dev_binaries(ctx, &[]).await?, None, None).await?;
     let response = json("model-delete", &bytes)?;
     if response["success"].as_bool() != Some(true) {
         return Err(CliError::failed(format!("'{spec}' was not removed"))

@@ -1036,12 +1036,15 @@ fn new_runtime(
 
 /// Run one cap on one value, with `args` given to its other arguments by
 /// their media URNs, and return what it gave: how the model commands drive
-/// the model cartridge's own caps. The run is shown as any run is.
+/// the model cartridge's own caps. The run is shown as any run is, and its
+/// cartridge is found as any run's is, `dev_binaries` first
+/// ([`super::cartridge::dev_binaries`]).
 pub async fn cap_value(
     ctx: &Ctx,
     alias: &str,
     input: Option<Vec<u8>>,
     args: Vec<(String, Vec<u8>)>,
+    dev_binaries: &[PathBuf],
     progress: Option<ProgressChoice>,
     downloads: Option<&str>,
 ) -> CliResult<Vec<u8>> {
@@ -1095,7 +1098,7 @@ pub async fn cap_value(
         slots: vec![slots],
         machine_name: alias.to_string(),
     };
-    let runtime = new_runtime(ctx, &registry, Vec::new(), None, PathBuf::from("."), capdag::MapFailurePolicy::Fail)?;
+    let runtime = new_runtime(ctx, &registry, dev_binaries.to_vec(), None, PathBuf::from("."), capdag::MapFailurePolicy::Fail)?;
     let settings = RunSettings { output: None, file: None, force: false };
     let mut value: Vec<u8> = Vec::new();
     match execute(ctx, &registry, &settings, progress, runtime, vec![run], true, Results::Into(&mut value)).await? {
@@ -1228,7 +1231,7 @@ async fn execute(
                     joining.push(async move { (handle.key, handle.task.await) });
                 }
                 Err((strand, error)) => {
-                    failures.push(explain(registry, &strand, &error, ctx.term.verbosity >= 1));
+                    failures.push(explained(ctx, registry, &strand, &error).await?);
                     let _ = watch.end_run(key, RunOutcome::Failed);
                     outcomes.push(RunOutcome::Failed);
                 }
@@ -1328,7 +1331,7 @@ async fn execute(
                             if let Err(e) = say_notes(ctx, registry, &mut shower, &report) {
                                 failures.push(e);
                             }
-                            if let Some(mut failure) = report_failure(registry, &strand, &report, ctx.term.verbosity >= 1) {
+                            if let Some(mut failure) = report_failure(ctx, registry, &strand, &report).await? {
                                 for line in delivered {
                                     failure = failure.with_context(line);
                                 }
@@ -1689,9 +1692,10 @@ fn say_notes(ctx: &Ctx, registry: &FabricRegistry, shower: &mut Shower, report: 
 }
 
 /// The failure a finished strand ended with, as an error a person can act on.
-fn report_failure(registry: &FabricRegistry, strand: &StrandPlan, report: &StrandReport, verbose: bool) -> Option<CliError> {
-    match report.failure.as_ref()? {
-        StrandFailure::Run(error) => Some(explain(registry, strand, error, verbose)),
+async fn report_failure(ctx: &Ctx, registry: &FabricRegistry, strand: &StrandPlan, report: &StrandReport) -> CliResult<Option<CliError>> {
+    let Some(failure) = &report.failure else { return Ok(None) };
+    Ok(match failure {
+        StrandFailure::Run(error) => Some(explained(ctx, registry, strand, error).await?),
         StrandFailure::Emit(refusal) => Some(
             CliError::failed("the run's results could not be written")
                 .context(refusal.reason.clone())
@@ -1701,7 +1705,7 @@ fn report_failure(registry: &FabricRegistry, strand: &StrandPlan, report: &Stran
                     "write them elsewhere: -o <dir>, a folder you may write to on a disk with room".to_string()
                 }),
         ),
-    }
+    })
 }
 
 /// Where what a command writes for stdout goes from a run.
@@ -1815,9 +1819,18 @@ fn deliver_unsaved(
     said
 }
 
+/// [`explain`], at the verbosity asked, with the dev cartridges that are here
+/// and refused where nothing provides a cap: one of them may be what does.
+async fn explained(ctx: &Ctx, registry: &FabricRegistry, strand: &StrandPlan, error: &ExecutionError) -> CliResult<CliError> {
+    let refused = if error.nothing_provides() { super::cartridge::refused_dev(ctx).await? } else { Vec::new() };
+    Ok(explain(registry, strand, error, &refused, ctx.term.verbosity >= 1))
+}
+
 /// A run's failure, named by the step's alias and what its cartridge said.
-/// With `verbose`, the URNs behind the names are said too.
-pub fn explain(registry: &FabricRegistry, strand: &StrandPlan, error: &ExecutionError, verbose: bool) -> CliError {
+/// With `verbose`, the URNs behind the names are said too. `refused_dev` is
+/// said in place of a failure that says no cartridge provides a cap: what a
+/// refused dev cartridge provides is not known.
+pub fn explain(registry: &FabricRegistry, strand: &StrandPlan, error: &ExecutionError, refused_dev: &[String], verbose: bool) -> CliError {
     if let Some((id, dir)) = error.refused_cartridge() {
         return refused_cartridge(id, dir, error);
     }
@@ -1846,6 +1859,17 @@ pub fn explain(registry: &FabricRegistry, strand: &StrandPlan, error: &Execution
     // missing — and otherwise the one its code points to. A step the person
     // cancelled has neither.
     let mut cli = match error.failure_hint().map(str::to_string).or(said.hint) {
+        _ if !refused_dev.is_empty() => {
+            let said = CliError::failed(match (&name, error.urns().first()) {
+                (None, Some(cap)) => {
+                    format!("no cartridge this capdag uses provides {}", unnamed.name(names::cap_urn(registry, cap), cap))
+                }
+                (who, _) => {
+                    format!("{} needs a capability no cartridge this capdag uses provides", who.as_deref().unwrap_or("the run"))
+                }
+            });
+            refused_dev.iter().fold(said, |said, refused| said.context(refused)).hint(super::cartridge::INSTALL_DEV_AGAIN)
+        }
         Some(hint) => CliError::failed(said.problem).context(reason).hint(hint),
         None => CliError::ended(Ended::Stopped, said.problem).with_context(reason),
     };
@@ -1994,13 +2018,13 @@ mod tests {
             hint: hint.map(str::to_string),
         };
 
-        let hinted = explain(&registry, &strand, &failure(Some("capdag cartridge install ggufcartridge")), false);
+        let hinted = explain(&registry, &strand, &failure(Some("capdag cartridge install ggufcartridge")), &[], false);
         assert_eq!(hinted.hint(), Some("capdag cartridge install ggufcartridge"));
         let shown = hinted.render(&super::super::term::Style::plain());
         assert!(shown.ends_with("\nhint: capdag cartridge install ggufcartridge\n"), "{shown}");
         assert!(shown.contains("ggufcartridge provides the inference cap"), "{shown}");
 
-        let plain = explain(&registry, &strand, &failure(None), false);
+        let plain = explain(&registry, &strand, &failure(None), &[], false);
         let hint = plain.hint().expect("CARTRIDGE_INSTALL_FAILED points somewhere");
         assert!(hint.starts_with("check the connection, then see which cartridge it is and install it: "), "{hint}");
     }
@@ -2030,7 +2054,7 @@ mod tests {
                 detail: "no concrete cap specializes 'disbind' for input 'media:enc=utf8;ext=txt'".to_string(),
             },
         ] {
-            let shown = explain(&registry, &strand, &error, false).render(&super::super::term::Style::plain());
+            let shown = explain(&registry, &strand, &error, &[], false).render(&super::super::term::Style::plain());
             assert!(shown.contains("disbind"), "{shown}");
             assert!(!shown.contains("cap:"), "{shown}");
         }

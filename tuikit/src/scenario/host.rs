@@ -191,12 +191,14 @@ impl ScenarioHost {
         }
     }
 
-    /// The caps the cartridges on this machine provide a run.
-    fn provided(&self) -> Vec<CapUrn> {
+    /// The caps the cartridges on this machine provide a run given the dev
+    /// cartridges in `dev_dirs`: one it was not given serves it nothing.
+    fn provided(&self, dev_dirs: &[PathBuf]) -> Vec<CapUrn> {
+        let installed = self.installed().into_iter().filter(|c| !c.dev || dev_dirs.contains(&self.cartridge_dir("dev", c)));
         self.world
             .bundled
             .iter()
-            .chain(self.installed())
+            .chain(installed)
             .flat_map(|cartridge| self.cap_groups(cartridge))
             .flat_map(|group| group.caps.into_iter().map(|cap| cap.urn))
             .collect()
@@ -357,10 +359,10 @@ impl Host for ScenarioHost {
             .collect();
         for refused in &self.world.refused {
             found.push(DiscoveredCartridge::Incompatible {
-                version_dir: self.root.join("installed").join(&refused.id).join(&refused.version),
+                version_dir: self.root.join(if refused.dev { "dev" } else { "installed" }).join(&refused.id).join(&refused.version),
                 id: refused.id.clone(),
                 channel: CartridgeChannel::Release,
-                registry_url: self.world.cartridge_registry.clone(),
+                registry_url: self.world.cartridge_registry.clone().filter(|_| !refused.dev),
                 version: refused.version.clone(),
                 error: CartridgeAttachmentError {
                     kind: if refused.outdated {
@@ -529,7 +531,7 @@ impl Host for ScenarioHost {
         let downloads: Arc<Downloads> = Arc::default();
         Ok(Arc::new(ScenarioRuns {
             store: Arc::new(self.store(downloads.clone())),
-            provided: self.provided(),
+            provided: self.provided(&setup.dev_binaries),
             downloads,
             world: self.name.clone(),
             runs: self.world.runs.clone(),
@@ -549,6 +551,17 @@ struct ScenarioStore {
 }
 
 impl ScenarioStore {
+    /// The first cap of `strand` neither `provided` nor any cartridge of the
+    /// registry provides.
+    fn unprovided(&self, strand: &StrandPlan, provided: &[CapUrn]) -> Option<String> {
+        strand.plan.nodes.values().find_map(|node| {
+            let ExecutionNodeType::Cap { cap_urn, .. } = &node.node_type else { return None };
+            let cap = CapUrn::from_string(cap_urn).ok()?;
+            let mut all = provided.iter().chain(self.cartridges.iter().flat_map(|(_, caps, _)| caps));
+            (!all.any(|one| one.is_equivalent(&cap))).then(|| cap_urn.clone())
+        })
+    }
+
     /// Install, or bring up to date, the one cartridge that provides each cap of
     /// `strand` that is not `provided`: one of several is asked for before a run.
     async fn bring(&self, strand: &StrandPlan, provided: &[CapUrn]) -> Result<(), ExecutionError> {
@@ -718,6 +731,9 @@ impl RunHost for ScenarioRuns {
             Ok(run) => run,
             Err(e) => return refused(strand, format!("the world '{}' cannot name a run of this plan: {e}", self.world)),
         };
+        if let Some(cap_urn) = self.store.unprovided(&strand, &self.provided) {
+            return Err((strand, ExecutionError::CartridgeNotFound { cap_urn }));
+        }
         let Some(script) = self.runs.get(&run).cloned() else {
             return refused(strand, format!("the world '{}' has no script for a run of {run}", self.world));
         };

@@ -554,6 +554,16 @@ impl ExecutionError {
         }
     }
 
+    /// Whether this says that nothing provides a cap: the step's own, or one
+    /// its cartridge asked for.
+    pub fn nothing_provides(&self) -> bool {
+        match self {
+            ExecutionError::StepFailed { source, .. } => source.nothing_provides(),
+            ExecutionError::CartridgeNotFound { .. } => true,
+            other => other.failure_code() == Some(crate::EngineCode::NoHandler.as_str()),
+        }
+    }
+
     /// Every URN this error's own text holds, a cap's or a type's: what a
     /// command that calls each by its short name writes the name in place of.
     /// What a cartridge said in its own words holds what it holds.

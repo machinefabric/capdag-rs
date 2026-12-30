@@ -582,6 +582,9 @@ fn line_refusal(world: &World<'_>, state: &RunState, refusal: &f::Refusal) -> Cl
                 for old in &needs.outdated {
                     error = error.context(format!("{} {} is here, and {}", old.id, old.version, super::cartridge::NEEDS_UPDATE));
                 }
+                for refused in &needs.refused_dev {
+                    error = error.context(refused);
+                }
             }
             error.hint(next_step(&world.ctx.argv, &f::CliRefusal::Line { r: refusal.clone() }))
         }
@@ -955,15 +958,23 @@ fn nothing(world: &World<'_>, state: &RunState, positionals: &[f::Positional], s
         }
         f::Stage::Provider => {
             let mut error = CliError::failed("the run needs a cartridge no registry provides");
-            if let Some(needs) = machine_of(world, state, positionals).and_then(|m| world.needs(m)) {
+            let needs = machine_of(world, state, positionals).and_then(|m| world.needs(m));
+            let refused_dev = needs.map(|needs| needs.refused_dev.as_slice()).unwrap_or_default();
+            if let Some(needs) = needs {
+                let by = if refused_dev.is_empty() { "no cartridge" } else { "no cartridge this capdag uses" };
                 for (cap, providers) in &needs.missing {
                     if providers.is_empty() {
-                        error = error.context(format!("{} is provided by no cartridge", unnamed.name(names::cap_urn(&world.registry, &cap.to_string()), &cap.to_string())));
+                        error = error.context(format!("{} is provided by {by}", unnamed.name(names::cap_urn(&world.registry, &cap.to_string()), &cap.to_string())));
                     }
                 }
             }
             if world.ctx.host.cartridge_registry().is_none() {
                 error = error.context("this capdag is a development build, bound to no cartridge registry");
+            }
+            if !refused_dev.is_empty() {
+                return unnamed.said_in(
+                    refused_dev.iter().fold(error, |error, refused| error.context(refused)).hint(super::cartridge::INSTALL_DEV_AGAIN),
+                );
             }
             error.hint("`capdag dev install <project>` installs a cartridge you build; --dev-bin runs one")
         }

@@ -8,7 +8,7 @@
   "refused": [
     {"id": "ggufcartridge", "version": "2.6.0", "reason": "ggufcartridge 2.6.0 was installed for fabric manifest 23, and this host reads fabric manifest 24. It needs an update from its registry.", "outdated": true, "bytes": 962000000},
     {"id": "pixelcartridge", "version": "0.3.0", "reason": "pixelcartridge 0.3.0 was installed for fabric manifest 23, and this host reads fabric manifest 24. It needs an update from its registry.", "outdated": true, "bytes": 12000000},
-    {"id": "notecartridge", "version": "0.1.0", "reason": "notecartridge 0.1.0 was installed for fabric manifest 23, and this host reads fabric manifest 24. Rebuild it with MFR_FABRIC_MANIFEST_VERSION=24 and install it again."}
+    {"id": "notecartridge", "version": "0.1.0", "reason": "notecartridge 0.1.0 was installed for fabric manifest 23, and this host reads fabric manifest 24. Rebuild it with MFR_FABRIC_MANIFEST_VERSION=24 and install it again.", "dev": true}
   ],
   "store": [
     {"id": "ggufcartridge", "version": "2.7.1", "caps": ["summarize-en", "ocr-gguf"], "bytes": 970000000, "install_ms": 300},

@@ -400,6 +400,7 @@ async fn need_of(store: Option<&dyn CartridgeStore>, cap: &Cap) -> Need {
 struct Models<'a> {
     ctx: &'a Ctx,
     here: &'a [capdag::CapUrn],
+    dev_binaries: &'a [std::path::PathBuf],
     store: Option<&'a dyn CartridgeStore>,
     known: Vec<(String, Download)>,
 }
@@ -429,7 +430,7 @@ impl Models<'_> {
             let cap = capdag::llm::protocol::inference_cap_for_model_spec(spec);
             self.cartridge_for(&capdag::CapUrn::from_string(cap).expect("the protocol's caps are cap URNs"), &mut needs).await;
         }
-        if let super::model::Held::Away(bytes) = super::model::held(self.ctx, self.here, spec).await {
+        if let super::model::Held::Away(bytes) = super::model::held(self.ctx, self.here, self.dev_binaries, spec).await {
             self.cartridge_for(&capdag::standard::caps::model_download_urn(), &mut needs).await;
             needs.add(What::Model(spec.to_string()), bytes);
         }
@@ -454,20 +455,22 @@ impl Models<'_> {
 }
 
 /// The planner's `candidates` as they are offered to make `made` of `inputs`
-/// inputs. `here` is every cap a cartridge on this machine provides; `store`
-/// the registry, when it could be read.
+/// inputs. `here` is every cap a cartridge on this machine provides;
+/// `dev_binaries` the dev cartridges the run is given; `store` the registry,
+/// when it could be read.
 #[allow(clippy::too_many_arguments)]
 pub async fn offer(
     ctx: &Ctx,
     registry: &Arc<FabricRegistry>,
     here: &[capdag::CapUrn],
+    dev_binaries: &[std::path::PathBuf],
     store: Option<&dyn CartridgeStore>,
     candidates: &[p::PlanCandidate],
     made: &str,
     inputs: usize,
 ) -> CliResult<Offered> {
     let mut ways = Ways::new(registry, inputs > 1).await.map_err(unread)?;
-    let mut models = Models { ctx, here, store, known: Vec::new() };
+    let mut models = Models { ctx, here, dev_binaries, store, known: Vec::new() };
     let mut found = Vec::with_capacity(candidates.len());
     for candidate in candidates {
         found.push(find(registry, here, store, &mut ways, &mut models, candidate, made, inputs).await?);
@@ -803,17 +806,17 @@ mod tests {
         let term = super::super::term::Term::decide(false, true, super::super::term::ColorChoice::Never, 0, false, false);
         let ctx = Ctx::new(term, true, Arc::new(host), Vec::new(), vec!["capdag".to_string()]);
         let said = |offered: &Offered| offered.ways.iter().map(Way::said).collect::<Vec<_>>();
-        let one = offer(&ctx, &registry, &here, None, &pdf, "txt", 1).await.expect("the ways are offered");
+        let one = offer(&ctx, &registry, &here, &[], None, &pdf, "txt", 1).await.expect("the ways are offered");
         assert_eq!(said(&one)[..one.first], ["extract, then join", "extract", "extract, then join, then summarize"], "{:?}", said(&one));
         assert_eq!(one.ways.len(), pdf.len(), "the rest are under more");
 
-        let two = offer(&ctx, &registry, &here, None, &pdf[..3], "txt", 2).await.expect("the ways are offered");
+        let two = offer(&ctx, &registry, &here, &[], None, &pdf[..3], "txt", 2).await.expect("the ways are offered");
         let gives: Vec<&str> = two.ways.iter().map(|way| way.gives.as_str()).collect();
         assert_eq!(gives, ["one txt for each file", "several txt for each file", "one txt for each file"]);
-        let all = offer(&ctx, &registry, &here, None, &[way(PDF, &[&extract, &join, &join])], "txt", 2).await.expect("it is offered");
+        let all = offer(&ctx, &registry, &here, &[], None, &[way(PDF, &[&extract, &join, &join])], "txt", 2).await.expect("it is offered");
         assert_eq!(all.ways[0].gives, "one txt from all of them");
 
-        let note = offer(&ctx, &registry, &here, None, &[way(TEXT, &[&summarize])], "txt", 1).await.expect("it is offered");
+        let note = offer(&ctx, &registry, &here, &[], None, &[way(TEXT, &[&summarize])], "txt", 1).await.expect("it is offered");
         assert_eq!((said(&note), note.first), (vec!["summarize".to_string()], 1));
     }
 }

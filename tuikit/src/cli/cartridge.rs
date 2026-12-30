@@ -19,6 +19,7 @@ use capdag::orchestrator::executor::HostableCartridge;
 use capdag::orchestrator::run_control::RunPhase;
 use capdag::CapUrn;
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 
 #[derive(Debug, clap::Subcommand)]
 pub enum Command {
@@ -94,6 +95,39 @@ pub async fn installed(ctx: &Ctx) -> CliResult<Vec<DiscoveredCartridge>> {
         .installed_cartridges()
         .await
         .map_err(|e| ctx::host_failure("the installed cartridges could not be read", e, then_report("run the command again")))
+}
+
+/// The dev cartridges a run is given: `named`, those its line names with
+/// `--dev-bin`, and every dev cartridge installed for the user that discovery
+/// admits, by its version directory. A cap's cartridge is taken from these
+/// before the bundle and the registry, whether or not the fabric defines the
+/// cap: by a run's steps, and by what capdag itself asks a cartridge.
+pub async fn dev_binaries(ctx: &Ctx, named: &[PathBuf]) -> CliResult<Vec<PathBuf>> {
+    let installed = installed(ctx).await?.into_iter().filter_map(|found| match found {
+        DiscoveredCartridge::Directory { registry_url: None, version_dir, .. } => Some(version_dir),
+        _ => None,
+    });
+    Ok(named.iter().cloned().chain(installed).collect())
+}
+
+/// The dev cartridges on this machine that discovery refuses, each as it is
+/// said where nothing else provides a capability: none is asked anything, not
+/// even what it provides, and it may be the one that does.
+pub async fn refused_dev(ctx: &Ctx) -> CliResult<Vec<String>> {
+    let refused = installed(ctx).await?.into_iter().filter_map(|found| match found {
+        DiscoveredCartridge::Incompatible { registry_url: None, id, version, error, .. } => {
+            Some(format!("{} is not used, and not asked what it provides: {}", dev_said(&id, &version), error.message))
+        }
+        _ => None,
+    });
+    Ok(refused.collect())
+}
+
+/// What a person who meets a dev cartridge that is refused does next.
+pub const INSTALL_DEV_AGAIN: &str = "put it right, then install it again: capdag dev install <project>";
+
+fn dev_said(id: &str, version: &str) -> String {
+    format!("{id} {version} (a dev cartridge)")
 }
 
 /// A cartridge of this capdag's registry that is installed for another fabric
@@ -172,7 +206,7 @@ impl Copy {
     /// How it is named beside another copy: its version, and where it is from.
     fn said(&self) -> String {
         match self.source {
-            CartridgeSource::Dev => format!("{} {} (a dev cartridge)", self.id, self.version),
+            CartridgeSource::Dev => dev_said(&self.id, &self.version),
             CartridgeSource::Bundle => format!("{} {} (bundled with capdag)", self.id, self.version),
             CartridgeSource::Registry | CartridgeSource::OtherRegistry => {
                 format!("{} {} (installed from {})", self.id, self.version, self.from)
@@ -554,7 +588,7 @@ fn provider_choices(alias: &str, providers: &[String]) -> Vec<Choice> {
 /// Download, verify and install cartridge `id` from the registry: answers
 /// its entry point. One Ctrl-C ends it at once, wherever it is, and leaves
 /// nothing of it.
-pub async fn install_cartridge(ctx: &Ctx, id: &str) -> CliResult<std::path::PathBuf> {
+pub async fn install_cartridge(ctx: &Ctx, id: &str) -> CliResult<PathBuf> {
     let store = manager(ctx).await?;
     let (told, mut downloads) = tokio::sync::mpsc::unbounded_channel();
     store.downloads().tell(move |news| {

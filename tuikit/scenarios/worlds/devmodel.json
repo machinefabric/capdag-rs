@@ -1,0 +1,90 @@
+{
+  "description": "A person who develops the model cartridge: it is installed with capdag dev and none is bundled, and a summary's cartridge and its model are still to be downloaded",
+  "fabric": "capdag.json",
+  "cartridge_registry": "https://cartridges.capdag.com",
+  "bundled": [
+    {
+      "id": "pdfcartridge",
+      "version": "1.42.0",
+      "caps": [
+        "disbind-pdf"
+      ]
+    },
+    {
+      "id": "txtcartridge",
+      "version": "1.18.3",
+      "caps": [
+        "save-as-txt"
+      ]
+    }
+  ],
+  "installed": [
+    {
+      "id": "modelcartridge",
+      "version": "3.3.0",
+      "caps": [
+        "list-models",
+        "model-download",
+        "model-available",
+        "resolve-model-filters"
+      ],
+      "dev": true
+    }
+  ],
+  "store": [
+    {
+      "id": "datacartridge",
+      "version": "1.9.0",
+      "caps": [
+        "summarize-en"
+      ],
+      "bytes": 24000000,
+      "install_ms": 100
+    },
+    {
+      "id": "ggufcartridge",
+      "version": "2.7.1",
+      "caps": [
+        "llm-inference-gguf",
+        "llm-inference-constrained-gguf"
+      ],
+      "bytes": 962000000,
+      "install_ms": 100
+    }
+  ],
+  "files": {
+    "report.pdf": "%PDF-1.7 a report of three pages\n"
+  },
+  "runs": {
+    "model-available": {
+      "signals": [],
+      "end": {
+        "completed": {
+          "outputs": {
+            "model-availability": "{\"model_spec\":\"hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf\",\"local_available\":false,\"remote_available\":true,\"local_path\":null,\"size_bytes\":null}"
+          }
+        }
+      }
+    },
+    "model-resolve-filters": {
+      "signals": [],
+      "end": {
+        "completed": {
+          "outputs": {
+            "model-filter-resolution": "{\"model_spec\":\"hf:unsloth/Qwen3-4B-Instruct-2507-GGUF?include=Qwen3-4B-Instruct-2507-Q4_K_M.gguf\",\"applied\":{\"include\":[\"Qwen3-4B-Instruct-2507-Q4_K_M.gguf\"],\"exclude\":[],\"mandatory_added\":[],\"model_type\":null,\"effective_files\":[\"Qwen3-4B-Instruct-2507-Q4_K_M.gguf\"],\"effective_file_sizes\":[2497281312],\"effective_bytes\":2497281312}}"
+          }
+        }
+      }
+    },
+    "list-models": {
+      "signals": [],
+      "end": {
+        "completed": {
+          "outputs": {
+            "model-list": "{\"models\":[{\"model_spec\":\"hf:acme/chat-GGUF?include=chat-Q4_K_M.gguf\",\"state\":\"Ready\",\"local_available\":true,\"remote_available\":true,\"size_bytes\":2497281312}]}"
+          }
+        }
+      }
+    }
+  }
+}
