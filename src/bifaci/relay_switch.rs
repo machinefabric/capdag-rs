@@ -6147,7 +6147,7 @@ mod tests {
     // TEST7194: the handshake's identity verification and the relay switch's
     // probe judge an echo alike: the nonce echoed as two CBOR byte strings (3
     // and 4 bytes) passes both, and a CBOR text "bifaci" fails both, naming
-    // "Expected bytes chunk".
+    // "Expected bytes chunk": the switch leaves the cartridge unattached.
     #[tokio::test]
     async fn test7194_identity_echo_judged_alike() {
         for (echo, passes) in [(Echo::SplitBytes, true), (Echo::Text, false)] {
@@ -6208,11 +6208,11 @@ mod tests {
                 hold_until_hangup(&mut reader).await;
             });
             let joined = RelaySwitch::new(wrap_with_test_ids(vec![engine_sock]), test_fabric_registry(), test_policy()).await;
-            match (passes, joined) {
-                (true, Ok(_)) => {}
-                (false, Err(e)) => assert!(e.to_string().contains("Expected bytes chunk"), "{e}"),
-                (_, Ok(_)) => panic!("the switch must refuse a text echo"),
-                (_, Err(e)) => panic!("the switch must take a split byte-string echo: {e}"),
+            let switch = joined.expect("the host joins, whatever its cartridge echoes");
+            match (passes, failure_of(&switch, "cart").await) {
+                (true, None) => {}
+                (false, Some(why)) => assert!(why.message.contains("Expected bytes chunk"), "{}", why.message),
+                (_, other) => panic!("the switch's probe: unexpected {other:?}"),
             }
             slave.abort();
         }
@@ -7922,7 +7922,9 @@ mod tests {
         assert_eq!(switch.policy(), HostPolicy::new(NetworkPolicy::Offline));
     }
 
-    // TEST488: RelaySwitch construction fails when master's identity verification fails
+    // TEST488: a host whose only cartridge fails its identity check joins with
+    // nothing attached: the cartridge is listed with why, and its cap is not
+    // routed.
     #[tokio::test]
     async fn test488_relay_switch_identity_verification_fails() {
         let (engine_sock, slave_sock) = UnixStream::pair().unwrap();
@@ -7990,31 +7992,27 @@ mod tests {
             hold_until_hangup(&mut reader).await;
         });
 
-        let result = RelaySwitch::new(
+        let switch = RelaySwitch::new(
             wrap_with_test_ids(vec![engine_sock]),
             test_fabric_registry(),
             test_policy(),
         )
-        .await;
-        assert!(
-            result.is_err(),
-            "construction must fail when identity verification fails"
-        );
-        let err = result.unwrap_err();
-        assert!(
-            err.to_string().contains("identity verification failed"),
-            "error must mention identity verification: {}",
-            err
-        );
+        .await
+        .expect("a host joins without its broken cartridge");
+        assert_eq!(switch.healthy_master_count().await, 1);
+        let why = failure_of(&switch, "broken-cartridge").await.expect("it is not attached");
+        assert_eq!(why.kind, CartridgeAttachmentErrorKind::IdentityRejected);
+        assert!(why.message.contains("identity verification broken"), "{}", why.message);
+        assert_eq!(switch.find_master_for_cap(&test_cap("cap:effect=none"), None).await, None);
     }
 
     // TEST0131: When a master initially advertises empty caps (so
     // `add_master` skips the identity probe) and later sends a
     // RelayNotify update with non-empty caps, the relay must run an
     // end-to-end identity probe before the new caps become routable.
-    // A master that fails to answer the runtime probe with the
-    // expected nonce echo must end up unhealthy with `last_error`
-    // populated, and its caps must NOT appear in the cap_table.
+    // A cartridge that fails to answer the runtime probe with the
+    // expected nonce echo must end up not attached, saying why, and
+    // its caps must NOT appear in the cap_table.
     //
     // This test guards the wire-protocol regression where the
     // RelayNotify-update path published caps without re-verifying
