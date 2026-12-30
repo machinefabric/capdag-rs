@@ -421,19 +421,30 @@ mod tests {
         assert_eq!(first.len(), silent.len());
         assert!(first.iter().all(|found| matches!(found, InstalledCartridge::Greeting { until_then: None, .. })));
 
-        // Placed last, it waits behind those not started yet.
         on_disk.place("good", "1.0.0", &on_disk.greets());
-        let found = tokio::time::timeout(GREETING_PATIENCE * 5, async {
-            while runs(&on_disk.look(&installed).await, "good").is_none() {
-                news.changed().await.unwrap();
+        let ends = Instant::now() + GREETING_PATIENCE * 5;
+        loop {
+            let looked = on_disk.look(&installed).await;
+            if runs(&looked, "good").is_some() {
+                break;
             }
-        });
-        found.await.expect("it waited for the silent ones");
+            let good: Vec<_> = looked.iter().filter(|found| format!("{found:?}").contains("/good/")).collect();
+            assert!(matches!(good[..], [InstalledCartridge::Greeting { .. }]), "it failed: {good:?}");
+            let came = tokio::time::timeout_at(ends, news.changed()).await;
+            came.unwrap_or_else(|_| panic!("it waited for the silent ones, started {} times", on_disk.starts("good"))).unwrap();
+        }
         // Those already waited for cost a later look nothing.
         let began = Instant::now();
         on_disk.look(&installed).await;
         assert!(began.elapsed() < GREETING_PATIENCE / 2, "{:?}", began.elapsed());
-        for name in silent.iter().map(String::as_str).chain(["good"]) {
+        // The disk's order says who comes first, so silent ones may be started
+        // after it.
+        let names: Vec<&str> = silent.iter().map(String::as_str).chain(["good"]).collect();
+        let ends = Instant::now() + GREETING_PATIENCE * 5;
+        while names.iter().any(|name| on_disk.starts(name) == 0) && Instant::now() < ends {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        for name in names {
             assert_eq!(on_disk.starts(name), 1, "{name}");
         }
     }
