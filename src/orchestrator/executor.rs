@@ -5618,6 +5618,7 @@ pub async fn discover_bundled_cartridges(
                 ..
             } => {
                 tracing::error!(
+                    target: crate::cartridge_discovery::BUNDLED_REFUSED,
                     cartridge = %id, version = %version, reason = %error.message,
                     "bundled cartridge rejected at discovery — not hosted"
                 );

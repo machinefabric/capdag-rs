@@ -66,3 +66,32 @@ fn test25087_a_refused_dev_cartridge_is_named_with_why() {
     assert_eq!(bare.code, Some(1), "{}", said(&bare));
     assert!(bare.shown.contains("no cartridge provides list-models"), "{}", said(&bare));
 }
+
+// TEST25090: a run another cartridge serves names a refused dev cartridge it
+// went on without once, as it ends, with what to do; -q leaves it out, and a
+// command that gives no cartridge work says nothing of it.
+#[test]
+fn test25090_a_run_names_the_refused_dev_cartridge_it_went_on_without_once() {
+    const RUN: &[&str] = &["run", "[(text, for=\"the team\") -> summarize-en -> summary]", "notes.txt", "-o", "out"];
+    let run = play("outdated", RUN);
+    assert_eq!(run.code, Some(0), "{}", said(&run));
+    assert_eq!(run.shown.matches("notecartridge").count(), 2, "its name, and in why: {}", said(&run));
+    assert!(
+        run.shown.ends_with(
+            "warning: notecartridge 0.1.0 (a dev cartridge) is not used, and not asked what it provides: \
+             notecartridge 0.1.0 was installed for fabric manifest 23, and this host reads fabric manifest 24. \
+             Rebuild it with MFR_FABRIC_MANIFEST_VERSION=24 and install it again.\n\
+             hint: put it right, then install it again: capdag dev install <project>\n"
+        ),
+        "{}",
+        said(&run)
+    );
+
+    let quiet = play("outdated", &[&["-q"], RUN].concat());
+    assert_eq!(quiet.code, Some(0), "{}", said(&quiet));
+    assert!(!quiet.shown.contains("notecartridge"), "{}", said(&quiet));
+
+    let info = play("outdated", &["info", "png2jpeg"]);
+    assert_eq!(info.code, Some(0), "{}", said(&info));
+    assert!(!info.shown.contains("notecartridge") && !info.stdout.contains("notecartridge"), "{}", said(&info));
+}

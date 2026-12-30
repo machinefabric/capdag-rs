@@ -458,6 +458,19 @@ async fn probe_within(
     Ok(manifest.cap_groups)
 }
 
+/// The target of everything a discovery logs. The same cartridges are read as
+/// often as a host needs them, and each reading logs what it finds again.
+pub const DISCOVERY: &str = "capdag::cartridge_discovery";
+
+/// The target of the error a discovery logs for each cartridge it refuses. The
+/// roster it returns holds the refusal too, so a host that says it to a person
+/// from the roster can leave this one out of what it shows them.
+pub const REFUSED: &str = "capdag::cartridge_discovery::refused";
+
+/// The target of the error logged for each bundled cartridge that is refused,
+/// which no roster holds.
+pub const BUNDLED_REFUSED: &str = "capdag::cartridge_discovery::bundled_refused";
+
 /// Discover every cartridge under `{cartridges_root}/{slug}/{channel}/`, where
 /// slug+channel come from `identity`. Each cartridge name directory's newest
 /// version is validated against `identity` and probed; the result is the full
@@ -599,7 +612,7 @@ async fn greet(version_dir: PathBuf, cj: CartridgeJson, limit: std::time::Durati
             bundle_sha256: None,
         },
         Err(e) => {
-            error!(cartridge = %version_dir.display(), error = %e, "Failed to probe cartridge entry point — surfacing as incompatible");
+            error!(target: REFUSED, cartridge = %version_dir.display(), error = %e, "Failed to probe cartridge entry point — surfacing as incompatible");
             DiscoveredCartridge::Incompatible {
                 version_dir,
                 id: cj.name,
@@ -696,7 +709,7 @@ fn scan_channel_root(
         let opened = match folder {
             Ok(opened) => opened,
             Err(reason) => {
-                error!(dir = %version_dir.display(), reason = %reason, "registry folder has no charter that verifies — surfacing as incompatible");
+                error!(target: REFUSED, dir = %version_dir.display(), reason = %reason, "registry folder has no charter that verifies — surfacing as incompatible");
                 scanned.push(Scanned::Classified(DiscoveredCartridge::Incompatible {
                     version_dir: version_dir.clone(),
                     id: path_derived_name.clone(),
@@ -718,7 +731,7 @@ fn scan_channel_root(
         let cj = match CartridgeJson::read_from_dir(version_dir, opened) {
             Ok(cj) => cj,
             Err(e) => {
-                error!(dir = %version_dir.display(), folder = %opened.slug(), error = %e, "cartridge.json invalid or mis-placed — surfacing as incompatible");
+                error!(target: REFUSED, dir = %version_dir.display(), folder = %opened.slug(), error = %e, "cartridge.json invalid or mis-placed — surfacing as incompatible");
                 scanned.push(Scanned::Classified(DiscoveredCartridge::Incompatible {
                     version_dir: version_dir.clone(),
                     id: path_derived_name.clone(),
@@ -746,7 +759,7 @@ fn scan_channel_root(
                 if found.needs_update() {
                     info!(cartridge = %version_dir.display(), name = %cj.name, version = %cj.version, reason = %refused.message, "cartridge needs an update for this host");
                 } else {
-                    error!(cartridge = %version_dir.display(), name = %cj.name, version = %cj.version, reason = %refused.message, "cartridge refused — surfacing as incompatible");
+                    error!(target: REFUSED, cartridge = %version_dir.display(), name = %cj.name, version = %cj.version, reason = %refused.message, "cartridge refused — surfacing as incompatible");
                 }
                 scanned.push(Scanned::Classified(found));
                 continue;

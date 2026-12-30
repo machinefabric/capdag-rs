@@ -2,7 +2,11 @@
 //! person: lines on stderr.
 //!
 //! The command installs the process's `tracing` subscriber. It shows warnings
-//! and errors; `-v` adds info and `-vv` debug; `-q` shows errors only. The
+//! and errors; `-v` adds info and `-vv` debug; `-q` shows errors only. An
+//! installed cartridge that is refused is said by the commands it matters to,
+//! from the roster, so the error logged for it is shown from `-v` on. What a
+//! reading of the cartridges logs is shown once a command, however often the
+//! command reads them. The
 //! host starts each cartridge at the level shown here
 //! (`capdag::bifaci::cartridge_log`), so a cartridge sends what is shown and
 //! no more.
@@ -17,9 +21,11 @@
 //! above the surface as it draws, or once the terminal is given back
 //! ([`release`]).
 
+use std::collections::BTreeSet;
 use std::io::Write;
 use std::sync::{Mutex, OnceLock};
 
+use capdag::cartridge_discovery::{DISCOVERY, REFUSED};
 use tracing::field::{Field, Visit};
 use tracing::{Event, Level, Metadata, Subscriber};
 use tracing_subscriber::filter::LevelFilter;
@@ -36,6 +42,8 @@ struct Shown {
     /// How many surfaces hold the terminal: lines are kept while any does.
     holders: usize,
     kept: Vec<String>,
+    /// What the command's readings of the cartridges logged, as it was shown.
+    discovered: BTreeSet<String>,
 }
 
 static SHOWN: Mutex<Shown> = Mutex::new(Shown {
@@ -43,6 +51,7 @@ static SHOWN: Mutex<Shown> = Mutex::new(Shown {
     style: Style::plain(),
     holders: 0,
     kept: Vec::new(),
+    discovered: BTreeSet::new(),
 });
 
 fn shown() -> std::sync::MutexGuard<'static, Shown> {
@@ -70,6 +79,7 @@ pub fn install(term: &Term) -> CliResult<()> {
         let mut shown = shown();
         shown.level = level_of(term.verbosity);
         shown.style = term.style;
+        shown.discovered.clear();
     }
     INSTALLED
         .get_or_init(|| {
@@ -113,12 +123,18 @@ pub fn release() {
     }
 }
 
+/// Whether an event is shown at `level`.
+fn is_shown(meta: &Metadata<'_>, level: LevelFilter) -> bool {
+    let needs = if meta.target() == REFUSED { Level::INFO } else { *meta.level() };
+    needs <= level
+}
+
 /// The filter: the level shown, read as each event comes.
 struct ShownLevel;
 
 impl<S> Filter<S> for ShownLevel {
     fn enabled(&self, meta: &Metadata<'_>, _: &Context<'_, S>) -> bool {
-        *meta.level() <= shown().level
+        is_shown(meta, shown().level)
     }
 
     fn callsite_enabled(&self, _: &'static Metadata<'static>) -> tracing::subscriber::Interest {
@@ -148,6 +164,9 @@ impl<S: Subscriber> Layer<S> for Lines {
             .to_string();
         let mut shown = shown();
         let text = line(*meta.level(), &who, &fields.text(), &shown.style);
+        if meta.target().starts_with(DISCOVERY) && !shown.discovered.insert(text.clone()) {
+            return;
+        }
         if shown.holders > 0 {
             shown.kept.push(text);
         } else {

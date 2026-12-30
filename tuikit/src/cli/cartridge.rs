@@ -101,9 +101,13 @@ pub async fn installed(ctx: &Ctx) -> CliResult<Vec<DiscoveredCartridge>> {
 /// `--dev-bin`, and every dev cartridge installed for the user that discovery
 /// admits, by its version directory. A cap's cartridge is taken from these
 /// before the bundle and the registry, whether or not the fabric defines the
-/// cap: by a run's steps, and by what capdag itself asks a cartridge.
+/// cap: by a run's steps, and by what capdag itself asks a cartridge. One that
+/// is refused is gone without, and said once the command ends
+/// ([`say_went_without`]).
 pub async fn dev_binaries(ctx: &Ctx, named: &[PathBuf]) -> CliResult<Vec<PathBuf>> {
-    let installed = installed(ctx).await?.into_iter().filter_map(|found| match found {
+    let found = installed(ctx).await?;
+    ctx.goes_without(found.iter().filter_map(refused_dev_said).collect());
+    let installed = found.into_iter().filter_map(|found| match found {
         DiscoveredCartridge::Directory { registry_url: None, version_dir, .. } => Some(version_dir),
         _ => None,
     });
@@ -114,13 +118,32 @@ pub async fn dev_binaries(ctx: &Ctx, named: &[PathBuf]) -> CliResult<Vec<PathBuf
 /// said where nothing else provides a capability: none is asked anything, not
 /// even what it provides, and it may be the one that does.
 pub async fn refused_dev(ctx: &Ctx) -> CliResult<Vec<String>> {
-    let refused = installed(ctx).await?.into_iter().filter_map(|found| match found {
+    Ok(installed(ctx).await?.iter().filter_map(refused_dev_said).collect())
+}
+
+/// How a dev cartridge that is refused is said; none for any other.
+fn refused_dev_said(found: &DiscoveredCartridge) -> Option<String> {
+    match found {
         DiscoveredCartridge::Incompatible { registry_url: None, id, version, error, .. } => {
-            Some(format!("{} is not used, and not asked what it provides: {}", dev_said(&id, &version), error.message))
+            Some(format!("{} is not used, and not asked what it provides: {}", dev_said(id, version), error.message))
         }
         _ => None,
-    });
-    Ok(refused.collect())
+    }
+}
+
+/// Say, as the command ends, each refused dev cartridge it went on without,
+/// and what to do: another cartridge may have served in its place. One the
+/// command's own `error` says is not said again; `-q` says none.
+pub fn say_went_without(ctx: &Ctx, error: Option<&CliError>) {
+    let unsaid = ctx.unsaid(error);
+    if unsaid.is_empty() || ctx.term.verbosity < 0 {
+        return;
+    }
+    let style = &ctx.term.style;
+    for refused in unsaid {
+        eprintln!("{} {refused}", style.warning("warning:"));
+    }
+    eprintln!("{} {INSTALL_DEV_AGAIN}", style.hint("hint:"));
 }
 
 /// What a person who meets a dev cartridge that is refused does next.

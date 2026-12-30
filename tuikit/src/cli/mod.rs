@@ -270,7 +270,9 @@ pub async fn run_command_line(argv: Vec<String>, host: std::sync::Arc<dyn Host>)
             let mut ctx = Ctx::new(term, cli.global.offline, host, cli.global.fabric.clone(), argv.clone());
             ctx.preparing = preparing;
             ctx.answers = answers(&cli.command);
-            dispatch(&ctx, cli.command).await
+            let outcome = dispatch(&ctx, cli.command).await;
+            cartridge::say_went_without(&ctx, outcome.as_ref().err());
+            outcome
         }
         Err(error) => Err(error),
     };

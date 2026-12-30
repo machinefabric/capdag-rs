@@ -35,6 +35,9 @@ pub struct Ctx {
     pub answers: bool,
     /// What answers a Ctrl-C until the command's runs do: of `capdag run`.
     pub preparing: Option<super::run::Preparing>,
+    /// The dev cartridges the command went on without, each as it is said:
+    /// they are refused.
+    went_without: std::sync::Mutex<std::collections::BTreeSet<String>>,
     registry: OnceCell<Arc<FabricRegistry>>,
     /// Whether the fabric is cached on this machine: known once the command
     /// passed its preflight ([`Ctx::preflight`]).
@@ -51,9 +54,23 @@ impl Ctx {
             argv,
             answers: false,
             preparing: None,
+            went_without: Default::default(),
             registry: OnceCell::new(),
             fabric_cached: std::sync::OnceLock::new(),
         }
+    }
+
+    /// The command goes on without `refused`, dev cartridges that are refused,
+    /// each as it is said.
+    pub fn goes_without(&self, refused: Vec<String>) {
+        self.went_without.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).extend(refused);
+    }
+
+    /// The dev cartridges the command went on without that `error`, which it
+    /// ended with, does not say.
+    pub fn unsaid(&self, error: Option<&CliError>) -> Vec<String> {
+        let went_without = self.went_without.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        went_without.iter().filter(|refused| !error.is_some_and(|error| error.context().contains(refused))).cloned().collect()
     }
 
     /// The flags every command takes, as the model knows them: the fabrics
