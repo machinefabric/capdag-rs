@@ -408,6 +408,12 @@ mod tests {
     // TEST25076: More silent installed cartridges than are greeted together hold no other back: one that greets is found by the news within a few seconds of the first look, which itself takes no longer than its patience, and each was started once
     #[tokio::test]
     async fn test25076_however_many_are_silent_the_next_is_greeted() {
+        // Placed at once, it takes the place of the first that is silent; a
+        // little later others have taken every place again.
+        tokio::join!(the_next_is_greeted(Duration::ZERO), the_next_is_greeted(Duration::from_millis(300)));
+    }
+
+    async fn the_next_is_greeted(placed_after: Duration) {
         let on_disk = Installed::new();
         let silent: Vec<String> = (0..GREETED_TOGETHER * 2).map(|n| format!("a-silent-{n}")).collect();
         for name in &silent {
@@ -421,6 +427,7 @@ mod tests {
         assert_eq!(first.len(), silent.len());
         assert!(first.iter().all(|found| matches!(found, InstalledCartridge::Greeting { until_then: None, .. })));
 
+        tokio::time::sleep(placed_after).await;
         on_disk.place("good", "1.0.0", &on_disk.greets());
         let ends = Instant::now() + GREETING_PATIENCE * 5;
         loop {
