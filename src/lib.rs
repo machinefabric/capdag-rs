@@ -49,6 +49,7 @@ pub mod formal {
     include!("generated/capdagFormal/capdagFormal.rs");
 }
 pub mod input_resolver;
+pub mod installed_cartridges;
 pub mod llm;
 pub mod machine;
 pub mod media;
@@ -245,6 +246,7 @@ pub use bifaci::charter::{fabric_of, find_registry_folder, CharterFetchError, Re
 pub use cartridge_discovery::{
     discover_cartridges, probe_cartridge_cap_groups, DiscoveredCartridge, DiscoveryIdentity,
 };
+pub use installed_cartridges::{InstalledCartridge, InstalledCartridges};
 
 // Relay exports
 pub use bifaci::host_runtime::HostProtocolStats;

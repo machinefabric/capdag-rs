@@ -2308,6 +2308,131 @@
       }
     },
     {
+      "name": "CapDAG.Bifaci.Greet.answered_stale",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Bifaci.Greet.Installed.answered"
+      ],
+      "specifications": [],
+      "statement": "∀ (together nth : Nat) (h : CapDAG.Bifaci.Greet.Installed),\n  CapDAG.Bifaci.Greet.Installed.awaited nth h = none → CapDAG.Bifaci.Greet.Installed.answered together nth h = h",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "920c395784bc6b788f4fdd5cefce6c9abc67b5b5988a5fc233cae6a04f4dfd61",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Laws/Greet.lean",
+        "start": {
+          "line": 299,
+          "column": 1
+        },
+        "end": {
+          "line": 304,
+          "column": 35
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Bifaci.Greet.answered_stands",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Bifaci.Greet.Installed.answered"
+      ],
+      "specifications": [],
+      "statement": "∀ (together nth : Nat) (h : CapDAG.Bifaci.Greet.Installed) (a : CapDAG.Bifaci.Greet.Asked),\n  CapDAG.Bifaci.Greet.Installed.awaited nth h = some a →\n    a.found.cartridge ∈ (CapDAG.Bifaci.Greet.Installed.answered together nth h).answers ∧\n      (∀ (cartridge : String),\n          cartridge ∈ h.answers → cartridge ∈ (CapDAG.Bifaci.Greet.Installed.answered together nth h).answers) ∧\n        ((CapDAG.Bifaci.Greet.Installed.answered together nth h).news = if a.owed = true then h.news + 1 else h.news) ∧\n          ∀ (b : CapDAG.Bifaci.Greet.Asked),\n            b ∈ (CapDAG.Bifaci.Greet.Installed.answered together nth h).asked →\n              b.nth = nth → b.stage = CapDAG.Bifaci.Greet.Stage.answered",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "1d343967d2831f702f72fff3bbbda5807888ea118bd011f409bc3e0e459afd9d",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Laws/Greet.lean",
+        "start": {
+          "line": 306,
+          "column": 1
+        },
+        "end": {
+          "line": 325,
+          "column": 12
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Bifaci.Greet.awaited_running",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Bifaci.Greet.Installed.awaited"
+      ],
+      "specifications": [],
+      "statement": "∀ (nth : Nat) (h : CapDAG.Bifaci.Greet.Installed) (a : CapDAG.Bifaci.Greet.Asked),\n  CapDAG.Bifaci.Greet.Installed.awaited nth h = some a → a ∈ h.running ∧ a.nth = nth",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "4d31a5e1ae7ed9377a8c5b87015363d4f0f3a31f3d6717f829908500d1fde5b7",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Laws/Greet.lean",
+        "start": {
+          "line": 292,
+          "column": 1
+        },
+        "end": {
+          "line": 297,
+          "column": 61
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Bifaci.Greet.goesBy_until",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Bifaci.Greet.Installed.goesBy"
+      ],
+      "specifications": [],
+      "statement": "∀ (h : CapDAG.Bifaci.Greet.Installed) (a : CapDAG.Bifaci.Greet.Asked),\n  a.stage ≠ CapDAG.Bifaci.Greet.Stage.answered →\n    (h.goesBy a = CapDAG.Bifaci.Greet.GoesBy.theLastAnswer ↔ a.found.cartridge ∈ h.answers) ∧\n      h.goesBy a ≠ CapDAG.Bifaci.Greet.GoesBy.itsAnswer",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "c25c3695885b06c05669ea1e0b5a6f6ce9f36fc72971c490f8c99c4b071cb75d",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Laws/Greet.lean",
+        "start": {
+          "line": 334,
+          "column": 1
+        },
+        "end": {
+          "line": 341,
+          "column": 21
+        }
+      }
+    },
+    {
       "name": "CapDAG.Bifaci.Greet.heard_leaves",
       "relation": "lungo.law",
       "subjects": [
@@ -2335,6 +2460,199 @@
         "end": {
           "line": 92,
           "column": 11
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Bifaci.Greet.late_goes_on",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Bifaci.Greet.Installed.late"
+      ],
+      "specifications": [],
+      "statement": "∀ (together nth : Nat) (h : CapDAG.Bifaci.Greet.Installed),\n  0 < together →\n    (∃ a, a ∈ h.asked ∧ a.stage = CapDAG.Bifaci.Greet.Stage.waits) →\n      (∀ (a : CapDAG.Bifaci.Greet.Asked), a ∈ h.asked → a.stage = CapDAG.Bifaci.Greet.Stage.started → a.nth = nth) →\n        ∃ a, a ∈ (CapDAG.Bifaci.Greet.Installed.late together nth h).asked ∧ a.stage = CapDAG.Bifaci.Greet.Stage.started",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "25d2a6d0e23624ad5d24128aa2afd090ba703114d0856d9db72a904b920b69e4",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Laws/Greet.lean",
+        "start": {
+          "line": 270,
+          "column": 1
+        },
+        "end": {
+          "line": 284,
+          "column": 15
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Bifaci.Greet.look_answers",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Bifaci.Greet.Installed.look"
+      ],
+      "specifications": [],
+      "statement": "∀ (together : Nat) (anew : Bool) (found : List CapDAG.Bifaci.Greet.Found) (h : CapDAG.Bifaci.Greet.Installed)\n  (cartridge : String),\n  cartridge ∈ (CapDAG.Bifaci.Greet.Installed.look together anew found h).answers ↔\n    cartridge ∈ h.answers ∧ ∃ f, f ∈ found ∧ f.cartridge = cartridge",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "11861a203813ffc3ebb94b56e89188e3a08d706f33f9c578fafa71ad4b0f3714",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Laws/Greet.lean",
+        "start": {
+          "line": 237,
+          "column": 1
+        },
+        "end": {
+          "line": 243,
+          "column": 24
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Bifaci.Greet.look_found",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Bifaci.Greet.Installed.look"
+      ],
+      "specifications": [],
+      "statement": "∀ (together : Nat) (anew : Bool) (found : List CapDAG.Bifaci.Greet.Found) (h : CapDAG.Bifaci.Greet.Installed),\n  List.map (fun x => x.found) (CapDAG.Bifaci.Greet.Installed.look together anew found h).asked = found",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "3db38fdbb6f3621cde0daeacdac831b2f6e51c08b4c9dea202ca0c7b64901ffc",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Laws/Greet.lean",
+        "start": {
+          "line": 177,
+          "column": 1
+        },
+        "end": {
+          "line": 189,
+          "column": 44
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Bifaci.Greet.look_greets",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Bifaci.Greet.Installed.look"
+      ],
+      "specifications": [],
+      "statement": "∀ (together : Nat) (anew : Bool) (found : List CapDAG.Bifaci.Greet.Found) (h : CapDAG.Bifaci.Greet.Installed)\n  (b : CapDAG.Bifaci.Greet.Asked),\n  b ∈ (CapDAG.Bifaci.Greet.Installed.look together anew found h).asked →\n    (∃ a,\n        a ∈ h.asked ∧\n          b.found = a.found ∧ b.nth = a.nth ∧ ¬(anew = true ∧ a.stage = CapDAG.Bifaci.Greet.Stage.answered)) ∨\n      h.count ≤ b.nth ∧ b.stage ≠ CapDAG.Bifaci.Greet.Stage.answered",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "35ff6b78b393285456ff3c6672b7a32910c99532aa9dbbc66aec8c7df04bffaf",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Laws/Greet.lean",
+        "start": {
+          "line": 223,
+          "column": 1
+        },
+        "end": {
+          "line": 235,
+          "column": 41
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Bifaci.Greet.look_keeps",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Bifaci.Greet.Installed.look"
+      ],
+      "specifications": [],
+      "statement": "∀ (together : Nat) (anew : Bool) (found : List CapDAG.Bifaci.Greet.Found) (h : CapDAG.Bifaci.Greet.Installed)\n  (a : CapDAG.Bifaci.Greet.Asked),\n  a ∈ h.asked →\n    (∀ (b : CapDAG.Bifaci.Greet.Asked), b ∈ h.asked → b.found = a.found → b = a) →\n      a.found ∈ found →\n        anew = false ∨ a.stage ≠ CapDAG.Bifaci.Greet.Stage.answered →\n          ∃ b,\n            b ∈ (CapDAG.Bifaci.Greet.Installed.look together anew found h).asked ∧\n              b.found = a.found ∧\n                b.nth = a.nth ∧\n                  (b.stage = a.stage ∨\n                    a.stage = CapDAG.Bifaci.Greet.Stage.waits ∧ b.stage = CapDAG.Bifaci.Greet.Stage.started)",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "d0e60734691d4926f2d89f7a2ca81cfca0ec0d73697090649988b31cb2608c2d",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Laws/Greet.lean",
+        "start": {
+          "line": 191,
+          "column": 1
+        },
+        "end": {
+          "line": 221,
+          "column": 35
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Bifaci.Greet.nothing_running",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Bifaci.Greet.Installed.nothing"
+      ],
+      "specifications": [],
+      "statement": "CapDAG.Bifaci.Greet.Installed.nothing.running = [] ∧ CapDAG.Bifaci.Greet.Installed.nothing.answers = []",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "b6ce156113fe5ad3ce3c56d5f1c0834dcd6d1503723b1ce9bb9f5a4feb37736a",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Laws/Greet.lean",
+        "start": {
+          "line": 172,
+          "column": 1
+        },
+        "end": {
+          "line": 175,
+          "column": 46
         }
       }
     },
@@ -2497,6 +2815,38 @@
       }
     },
     {
+      "name": "CapDAG.Bifaci.Greet.running_mem",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Bifaci.Greet.Installed.running"
+      ],
+      "specifications": [],
+      "statement": "∀ (h : CapDAG.Bifaci.Greet.Installed) (a : CapDAG.Bifaci.Greet.Asked),\n  a ∈ h.running ↔\n    a ∈ h.asked ∧ (a.stage = CapDAG.Bifaci.Greet.Stage.started ∨ a.stage = CapDAG.Bifaci.Greet.Stage.silent)",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "d4b85672cc5d6f709838e7a59328141113904c675f30863ccf233cee1b09d358",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Laws/Greet.lean",
+        "start": {
+          "line": 286,
+          "column": 1
+        },
+        "end": {
+          "line": 290,
+          "column": 27
+        }
+      }
+    },
+    {
       "name": "CapDAG.Bifaci.Greet.start_goes_on",
       "relation": "lungo.law",
       "subjects": [
@@ -2619,6 +2969,38 @@
         "end": {
           "line": 64,
           "column": 50
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Bifaci.Greet.told_owes",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Bifaci.Greet.Installed.told"
+      ],
+      "specifications": [],
+      "statement": "∀ (h : CapDAG.Bifaci.Greet.Installed) (a : CapDAG.Bifaci.Greet.Asked),\n  a ∈ h.told.asked → a.stage ≠ CapDAG.Bifaci.Greet.Stage.answered → a.owed = true",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "d0e073146aa1f65c1d3080169751e43e27b33de74daae3255558d779fa3097a9",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Laws/Greet.lean",
+        "start": {
+          "line": 327,
+          "column": 1
+        },
+        "end": {
+          "line": 332,
+          "column": 30
         }
       }
     },
@@ -10208,11 +10590,11 @@
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Greet.lean",
         "start": {
-          "line": 54,
+          "line": 63,
           "column": 1
         },
         "end": {
-          "line": 57,
+          "line": 66,
           "column": 54
         }
       }
@@ -10243,11 +10625,11 @@
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Greet.lean",
         "start": {
-          "line": 67,
+          "line": 76,
           "column": 1
         },
         "end": {
-          "line": 71,
+          "line": 80,
           "column": 42
         }
       }
@@ -10285,12 +10667,297 @@
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Greet.lean",
         "start": {
-          "line": 41,
+          "line": 50,
           "column": 1
         },
         "end": {
-          "line": 52,
+          "line": 61,
           "column": 72
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Bifaci.Greet.Installed.answered",
+      "module": "CapDAG.Bifaci.Greet",
+      "async": false,
+      "trust": {
+        "axioms": [
+          "propext"
+        ],
+        "depends_on_sorry": false,
+        "unsafe_dependencies": [],
+        "partial_dependencies": [],
+        "extern_dependencies": [
+          "lean_array_push",
+          "lean_array_to_list",
+          "lean_mk_empty_array_with_capacity",
+          "lean_nat_add",
+          "lean_nat_dec_eq",
+          "lean_nat_sub",
+          "lean_string_dec_eq"
+        ]
+      },
+      "claims": [
+        "CapDAG.Bifaci.Greet.answered_stale",
+        "CapDAG.Bifaci.Greet.answered_stands"
+      ],
+      "assumptions": [],
+      "facilities": [],
+      "roles": [],
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Greet.lean",
+        "start": {
+          "line": 169,
+          "column": 1
+        },
+        "end": {
+          "line": 179,
+          "column": 56
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Bifaci.Greet.Installed.awaited",
+      "module": "CapDAG.Bifaci.Greet",
+      "async": false,
+      "trust": {
+        "axioms": [],
+        "depends_on_sorry": false,
+        "unsafe_dependencies": [],
+        "partial_dependencies": [],
+        "extern_dependencies": [
+          "lean_nat_dec_eq"
+        ]
+      },
+      "claims": [
+        "CapDAG.Bifaci.Greet.awaited_running"
+      ],
+      "assumptions": [],
+      "facilities": [],
+      "roles": [],
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Greet.lean",
+        "start": {
+          "line": 165,
+          "column": 1
+        },
+        "end": {
+          "line": 167,
+          "column": 32
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Bifaci.Greet.Installed.goesBy",
+      "module": "CapDAG.Bifaci.Greet",
+      "async": false,
+      "trust": {
+        "axioms": [
+          "propext"
+        ],
+        "depends_on_sorry": false,
+        "unsafe_dependencies": [],
+        "partial_dependencies": [],
+        "extern_dependencies": [
+          "lean_nat_dec_eq",
+          "lean_string_dec_eq"
+        ]
+      },
+      "claims": [
+        "CapDAG.Bifaci.Greet.goesBy_until"
+      ],
+      "assumptions": [],
+      "facilities": [],
+      "roles": [],
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Greet.lean",
+        "start": {
+          "line": 196,
+          "column": 1
+        },
+        "end": {
+          "line": 199,
+          "column": 19
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Bifaci.Greet.Installed.late",
+      "module": "CapDAG.Bifaci.Greet",
+      "async": false,
+      "trust": {
+        "axioms": [
+          "propext"
+        ],
+        "depends_on_sorry": false,
+        "unsafe_dependencies": [],
+        "partial_dependencies": [],
+        "extern_dependencies": [
+          "lean_array_push",
+          "lean_array_to_list",
+          "lean_mk_empty_array_with_capacity",
+          "lean_nat_add",
+          "lean_nat_dec_eq",
+          "lean_nat_sub",
+          "lean_string_dec_eq"
+        ]
+      },
+      "claims": [
+        "CapDAG.Bifaci.Greet.late_goes_on"
+      ],
+      "assumptions": [],
+      "facilities": [],
+      "roles": [],
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Greet.lean",
+        "start": {
+          "line": 160,
+          "column": 1
+        },
+        "end": {
+          "line": 163,
+          "column": 50
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Bifaci.Greet.Installed.look",
+      "module": "CapDAG.Bifaci.Greet",
+      "async": false,
+      "trust": {
+        "axioms": [
+          "propext"
+        ],
+        "depends_on_sorry": false,
+        "unsafe_dependencies": [],
+        "partial_dependencies": [],
+        "extern_dependencies": [
+          "lean_array_push",
+          "lean_array_to_list",
+          "lean_mk_empty_array_with_capacity",
+          "lean_nat_add",
+          "lean_nat_dec_eq",
+          "lean_nat_sub",
+          "lean_string_dec_eq"
+        ]
+      },
+      "claims": [
+        "CapDAG.Bifaci.Greet.look_answers",
+        "CapDAG.Bifaci.Greet.look_found",
+        "CapDAG.Bifaci.Greet.look_greets",
+        "CapDAG.Bifaci.Greet.look_keeps"
+      ],
+      "assumptions": [],
+      "facilities": [],
+      "roles": [],
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Greet.lean",
+        "start": {
+          "line": 148,
+          "column": 1
+        },
+        "end": {
+          "line": 153,
+          "column": 64
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Bifaci.Greet.Installed.nothing",
+      "module": "CapDAG.Bifaci.Greet",
+      "async": false,
+      "trust": {
+        "axioms": [],
+        "depends_on_sorry": false,
+        "unsafe_dependencies": [],
+        "partial_dependencies": [],
+        "extern_dependencies": []
+      },
+      "claims": [
+        "CapDAG.Bifaci.Greet.nothing_running"
+      ],
+      "assumptions": [],
+      "facilities": [],
+      "roles": [],
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Greet.lean",
+        "start": {
+          "line": 125,
+          "column": 1
+        },
+        "end": {
+          "line": 125,
+          "column": 52
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Bifaci.Greet.Installed.running",
+      "module": "CapDAG.Bifaci.Greet",
+      "async": false,
+      "trust": {
+        "axioms": [],
+        "depends_on_sorry": false,
+        "unsafe_dependencies": [],
+        "partial_dependencies": [],
+        "extern_dependencies": [
+          "lean_nat_dec_eq"
+        ]
+      },
+      "claims": [
+        "CapDAG.Bifaci.Greet.running_mem"
+      ],
+      "assumptions": [],
+      "facilities": [],
+      "roles": [],
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Greet.lean",
+        "start": {
+          "line": 155,
+          "column": 1
+        },
+        "end": {
+          "line": 158,
+          "column": 65
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Bifaci.Greet.Installed.told",
+      "module": "CapDAG.Bifaci.Greet",
+      "async": false,
+      "trust": {
+        "axioms": [],
+        "depends_on_sorry": false,
+        "unsafe_dependencies": [],
+        "partial_dependencies": [],
+        "extern_dependencies": [
+          "lean_nat_dec_eq"
+        ]
+      },
+      "claims": [
+        "CapDAG.Bifaci.Greet.told_owes"
+      ],
+      "assumptions": [],
+      "facilities": [],
+      "roles": [],
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Greet.lean",
+        "start": {
+          "line": 181,
+          "column": 1
+        },
+        "end": {
+          "line": 183,
+          "column": 102
         }
       }
     },
@@ -10319,11 +10986,11 @@
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Greet.lean",
         "start": {
-          "line": 36,
+          "line": 45,
           "column": 1
         },
         "end": {
-          "line": 39,
+          "line": 48,
           "column": 65
         }
       }

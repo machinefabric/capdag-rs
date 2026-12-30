@@ -306,6 +306,12 @@ fn shown_version_dir(version_dirs: &[PathBuf], folder: Option<&RegistryFolder>, 
 }
 
 impl DiscoveredCartridge {
+    pub fn version_dir(&self) -> &Path {
+        match self {
+            DiscoveredCartridge::Directory { version_dir, .. } | DiscoveredCartridge::Incompatible { version_dir, .. } => version_dir,
+        }
+    }
+
     /// Whether this is a registry's cartridge that was built for another
     /// fabric manifest than this host reads, and nothing else is wrong with
     /// it: it is installed, and needs an update for this host. A dev cartridge
@@ -405,7 +411,9 @@ async fn probe_within(
     command
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
+        .stderr(std::process::Stdio::piped())
+        // Whoever stops waiting for its greeting stops it.
+        .kill_on_drop(true);
     let mut child = crate::bifaci::launch::spawn(command)
         .await
         .map_err(|e| anyhow::anyhow!("Failed to spawn cartridge {:?}: {}", path, e))?;
@@ -473,11 +481,11 @@ pub async fn discover_cartridges(
 }
 
 /// How many cartridges are greeted at the same time.
-const GREETED_TOGETHER: usize = 8;
+pub(crate) const GREETED_TOGETHER: usize = 8;
 
 /// A cartridge the scan came to: classified by what is on disk, or one that has
 /// to be started to say what it can do.
-enum Scanned {
+pub(crate) enum Scanned {
     Classified(DiscoveredCartridge),
     ToGreet { version_dir: PathBuf, cartridge: CartridgeJson },
 }
@@ -488,6 +496,37 @@ async fn discover_within(
     identity: &DiscoveryIdentity,
     limit: std::time::Duration,
 ) -> anyhow::Result<Vec<DiscoveredCartridge>> {
+    let scanned = scan(cartridges_root, identity)?;
+
+    // Greeted side by side, so that cartridges that never answer are waited for
+    // together and not one after another. The roster keeps the scan's order.
+    let places = std::sync::Arc::new(tokio::sync::Semaphore::new(GREETED_TOGETHER));
+    let mut greetings = Vec::with_capacity(scanned.len());
+    for found in scanned {
+        let places = places.clone();
+        greetings.push(match found {
+            Scanned::Classified(classified) => Greeting::Done(classified),
+            Scanned::ToGreet { version_dir, cartridge } => Greeting::Going(tokio::spawn(async move {
+                let _place = places.acquire_owned().await.expect("the places are never closed");
+                greet(version_dir, cartridge, limit).await
+            })),
+        });
+    }
+    let mut discovered = Vec::with_capacity(greetings.len());
+    for greeting in greetings {
+        discovered.push(match greeting {
+            Greeting::Done(classified) => classified,
+            Greeting::Going(task) => {
+                task.await.map_err(|e| anyhow::anyhow!("greeting a cartridge did not finish: {e}"))?
+            }
+        });
+    }
+    Ok(discovered)
+}
+
+/// Every cartridge on disk under `cartridges_root` that a host of `identity`
+/// has to do with, starting none.
+pub(crate) fn scan(cartridges_root: &Path, identity: &DiscoveryIdentity) -> anyhow::Result<Vec<Scanned>> {
     if !cartridges_root.is_dir() {
         return Ok(Vec::new());
     }
@@ -549,31 +588,7 @@ async fn discover_within(
         }
         scan_channel_root(&scan_root, &folder, identity, &mut scanned)?;
     }
-
-    // Greeted side by side, so that cartridges that never answer are waited for
-    // together and not one after another. The roster keeps the scan's order.
-    let places = std::sync::Arc::new(tokio::sync::Semaphore::new(GREETED_TOGETHER));
-    let mut greetings = Vec::with_capacity(scanned.len());
-    for found in scanned {
-        let places = places.clone();
-        greetings.push(match found {
-            Scanned::Classified(classified) => Greeting::Done(classified),
-            Scanned::ToGreet { version_dir, cartridge } => Greeting::Going(tokio::spawn(async move {
-                let _place = places.acquire_owned().await.expect("the places are never closed");
-                greet(version_dir, cartridge, limit).await
-            })),
-        });
-    }
-    let mut discovered = Vec::with_capacity(greetings.len());
-    for greeting in greetings {
-        discovered.push(match greeting {
-            Greeting::Done(classified) => classified,
-            Greeting::Going(task) => {
-                task.await.map_err(|e| anyhow::anyhow!("greeting a cartridge did not finish: {e}"))?
-            }
-        });
-    }
-    Ok(discovered)
+    Ok(scanned)
 }
 
 enum Greeting {
@@ -583,7 +598,7 @@ enum Greeting {
 
 /// Start the cartridge in `version_dir` for what it can do, and classify it by
 /// whether it says so.
-async fn greet(version_dir: PathBuf, cj: CartridgeJson, limit: std::time::Duration) -> DiscoveredCartridge {
+pub(crate) async fn greet(version_dir: PathBuf, cj: CartridgeJson, limit: std::time::Duration) -> DiscoveredCartridge {
     let entry_point = cj.resolve_entry_point(&version_dir);
     let interpreter = cj.interpreter_path();
     match probe_within(&entry_point, interpreter.as_deref(), limit).await {
@@ -777,7 +792,7 @@ fn scan_channel_root(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::fs;
     use tempfile::tempdir;
@@ -824,7 +839,7 @@ mod tests {
         mg_srel::store(&verified, &root.join(folder)).unwrap();
     }
 
-    fn nightly_dev_identity() -> DiscoveryIdentity {
+    pub(crate) fn nightly_dev_identity() -> DiscoveryIdentity {
         DiscoveryIdentity {
             channel: CartridgeChannel::Nightly,
             registry_url: None,
@@ -864,7 +879,7 @@ mod tests {
     /// where `discover_cartridges` scans. When `cartridge_json` is `Some`, also
     /// write it plus an executable `entry` binary so `read_from_dir` accepts the
     /// directory and discovery reaches its own identity checks.
-    fn install_fixture(
+    pub(crate) fn install_fixture(
         root: &Path,
         slug: &str,
         channel_folder: &str,
@@ -897,7 +912,7 @@ mod tests {
         }
     }
 
-    fn dev_cartridge_json(channel: &str, fabric_manifest_version: u32) -> String {
+    pub(crate) fn dev_cartridge_json(channel: &str, fabric_manifest_version: u32) -> String {
         format!(
             r#"{{"name":"cart","version":"1.0.0","channel":"{channel}","registry_url":null,"entry":"cart","installed_at":"2024-01-01T00:00:00Z","fabric_manifest_version":{fabric_manifest_version}}}"#
         )

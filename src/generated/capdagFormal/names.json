@@ -48,15 +48,45 @@
     "renamed": false
   },
   {
+    "lean_name": "CapDAG.Bifaci.Greet.Asked",
+    "kind": "type",
+    "rust_path": "bifaci::greet::Asked",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Found",
+    "kind": "type",
+    "rust_path": "bifaci::greet::Found",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.GoesBy",
+    "kind": "type",
+    "rust_path": "bifaci::greet::GoesBy",
+    "renamed": false
+  },
+  {
     "lean_name": "CapDAG.Bifaci.Greet.Greeting",
     "kind": "type",
     "rust_path": "bifaci::greet::Greeting",
     "renamed": false
   },
   {
+    "lean_name": "CapDAG.Bifaci.Greet.Installed",
+    "kind": "type",
+    "rust_path": "bifaci::greet::Installed",
+    "renamed": false
+  },
+  {
     "lean_name": "CapDAG.Bifaci.Greet.Recovery",
     "kind": "type",
     "rust_path": "bifaci::greet::Recovery",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Stage",
+    "kind": "type",
+    "rust_path": "bifaci::greet::Stage",
     "renamed": false
   },
   {
@@ -543,6 +573,54 @@
     "lean_name": "CapDAG.Bifaci.Greet.Greeting.start",
     "kind": "function",
     "rust_path": "bifaci::greet::greeting::start",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Installed.answered",
+    "kind": "function",
+    "rust_path": "bifaci::greet::installed::answered",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Installed.awaited",
+    "kind": "function",
+    "rust_path": "bifaci::greet::installed::awaited",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Installed.goesBy",
+    "kind": "function",
+    "rust_path": "bifaci::greet::installed::goes_by",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Installed.late",
+    "kind": "function",
+    "rust_path": "bifaci::greet::installed::late",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Installed.look",
+    "kind": "function",
+    "rust_path": "bifaci::greet::installed::look",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Installed.nothing",
+    "kind": "function",
+    "rust_path": "bifaci::greet::installed::nothing",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Installed.running",
+    "kind": "function",
+    "rust_path": "bifaci::greet::installed::running",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Installed.told",
+    "kind": "function",
+    "rust_path": "bifaci::greet::installed::told",
     "renamed": false
   },
   {
@@ -1404,6 +1482,78 @@
     "renamed": true
   },
   {
+    "lean_name": "CapDAG.Bifaci.Greet.Asked.mk",
+    "kind": "constructor",
+    "rust_path": "bifaci::greet::Asked",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Asked.found",
+    "kind": "field",
+    "rust_path": "bifaci::greet::Asked.found",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Asked.nth",
+    "kind": "field",
+    "rust_path": "bifaci::greet::Asked.nth",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Asked.stage",
+    "kind": "field",
+    "rust_path": "bifaci::greet::Asked.stage",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Asked.owed",
+    "kind": "field",
+    "rust_path": "bifaci::greet::Asked.owed",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Found.mk",
+    "kind": "constructor",
+    "rust_path": "bifaci::greet::Found",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Found.place",
+    "kind": "field",
+    "rust_path": "bifaci::greet::Found.place",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Found.cartridge",
+    "kind": "field",
+    "rust_path": "bifaci::greet::Found.cartridge",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Found.files",
+    "kind": "field",
+    "rust_path": "bifaci::greet::Found.files",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.GoesBy.itsAnswer",
+    "kind": "constructor",
+    "rust_path": "bifaci::greet::GoesBy::ItsAnswer",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.GoesBy.theLastAnswer",
+    "kind": "constructor",
+    "rust_path": "bifaci::greet::GoesBy::TheLastAnswer",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.GoesBy.nothingYet",
+    "kind": "constructor",
+    "rust_path": "bifaci::greet::GoesBy::NothingYet",
+    "renamed": true
+  },
+  {
     "lean_name": "CapDAG.Bifaci.Greet.Greeting.mk",
     "kind": "constructor",
     "rust_path": "bifaci::greet::Greeting",
@@ -1428,6 +1578,36 @@
     "renamed": false
   },
   {
+    "lean_name": "CapDAG.Bifaci.Greet.Installed.mk",
+    "kind": "constructor",
+    "rust_path": "bifaci::greet::Installed",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Installed.asked",
+    "kind": "field",
+    "rust_path": "bifaci::greet::Installed.asked",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Installed.count",
+    "kind": "field",
+    "rust_path": "bifaci::greet::Installed.count",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Installed.answers",
+    "kind": "field",
+    "rust_path": "bifaci::greet::Installed.answers",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Installed.news",
+    "kind": "field",
+    "rust_path": "bifaci::greet::Installed.news",
+    "renamed": false
+  },
+  {
     "lean_name": "CapDAG.Bifaci.Greet.Recovery.mk",
     "kind": "constructor",
     "rust_path": "bifaci::greet::Recovery",
@@ -1444,6 +1624,30 @@
     "kind": "field",
     "rust_path": "bifaci::greet::Recovery.suspects",
     "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Stage.waits",
+    "kind": "constructor",
+    "rust_path": "bifaci::greet::Stage::Waits",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Stage.started",
+    "kind": "constructor",
+    "rust_path": "bifaci::greet::Stage::Started",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Stage.silent",
+    "kind": "constructor",
+    "rust_path": "bifaci::greet::Stage::Silent",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Stage.answered",
+    "kind": "constructor",
+    "rust_path": "bifaci::greet::Stage::Answered",
+    "renamed": true
   },
   {
     "lean_name": "CapDAG.Bifaci.Hold.Arrival.keep",
