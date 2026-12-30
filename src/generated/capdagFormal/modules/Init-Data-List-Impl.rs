@@ -110,3 +110,52 @@ pub(crate) unsafe extern "C" fn l___private_dInit_dData_dArray_dBasic_d0_dArray_
     }
 }
 
+// Lean: _private.Init.Data.List.Impl.0.List.takeTR.go._redArg
+// Compiled from: _private.Init.Data.List.Impl.0.List.takeTR.go
+// Source: <lean>/Init/Data/List/Impl.lean:205:17
+pub(crate) unsafe extern "C" fn l___private_dInit_dData_dList_dImpl_d0_dList_dtakeTR_dgo_d__redArg(mut x_1: Obj, mut x_2: Obj, mut x_3: Obj, mut x_4: Obj) -> Obj {
+    'tail: loop {
+        match rt::lean_obj_tag(x_2) {
+            0 => {
+                rt::lean_dec_ref(x_4);
+                rt::lean_dec(x_3);
+                rt::lean_inc(x_1);
+                return x_1;
+            }
+            _ => {
+                let x_5: Obj = rt::lean_ctor_get(x_2, 0);
+                rt::lean_inc(x_5);
+                let x_6: Obj = rt::lean_ctor_get(x_2, 1);
+                rt::lean_inc(x_6);
+                rt::lean_dec_ref(x_2);
+                let x_7: Obj = rt::nat::lean_usize_to_nat(0);
+                let x_8: u8 = l_Nat_ddecEq(x_3, x_7);
+                match x_8 {
+                    1 => {
+                        rt::lean_dec(x_6);
+                        rt::lean_dec(x_5);
+                        rt::lean_dec(x_3);
+                        let x_9: Obj = l_Array_dtoList(rt::lean_box(0), x_4);
+                        return x_9;
+                    }
+                    _ => {
+                        let x_10: Obj = rt::nat::lean_usize_to_nat(1);
+                        let x_11: Obj = l_Nat_dsub(x_3, x_10);
+                        rt::lean_dec(x_3);
+                        let x_12: Obj = l_Array_dpush(rt::lean_box(0), x_4, x_5);
+                        let t_0: Obj = x_1;
+                        let t_1: Obj = x_6;
+                        let t_2: Obj = x_11;
+                        let t_3: Obj = x_12;
+                        x_1 = t_0;
+                        x_2 = t_1;
+                        x_3 = t_2;
+                        x_4 = t_3;
+                        continue 'tail;
+                    }
+                }
+            }
+        }
+    }
+}
+

@@ -1260,6 +1260,150 @@
     ]
   },
   {
+    "lean_name": "CapDAG.Bifaci.Greet.Greeting.heard",
+    "file": "CapDAG/Bifaci/Greet.lean",
+    "start": [
+      54,
+      1
+    ],
+    "end": [
+      57,
+      54
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Greeting.recover",
+    "file": "CapDAG/Bifaci/Greet.lean",
+    "start": [
+      67,
+      1
+    ],
+    "end": [
+      71,
+      42
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Greeting.start",
+    "file": "CapDAG/Bifaci/Greet.lean",
+    "start": [
+      41,
+      1
+    ],
+    "end": [
+      52,
+      72
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.instDecidableEqGreeting",
+    "file": "CapDAG/Bifaci/Greet.lean",
+    "start": [
+      34,
+      18
+    ],
+    "end": [
+      34,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.instDecidableEqGreeting.decEq",
+    "file": "CapDAG/Bifaci/Greet.lean",
+    "start": [
+      34,
+      18
+    ],
+    "end": [
+      34,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.instDecidableEqRecovery",
+    "file": "CapDAG/Bifaci/Greet.lean",
+    "start": [
+      65,
+      18
+    ],
+    "end": [
+      65,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.instDecidableEqRecovery.decEq",
+    "file": "CapDAG/Bifaci/Greet.lean",
+    "start": [
+      65,
+      18
+    ],
+    "end": [
+      65,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.instReprGreeting",
+    "file": "CapDAG/Bifaci/Greet.lean",
+    "start": [
+      34,
+      12
+    ],
+    "end": [
+      34,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.instReprGreeting.repr",
+    "file": "CapDAG/Bifaci/Greet.lean",
+    "start": [
+      34,
+      12
+    ],
+    "end": [
+      34,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.instReprRecovery",
+    "file": "CapDAG/Bifaci/Greet.lean",
+    "start": [
+      65,
+      12
+    ],
+    "end": [
+      65,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.instReprRecovery.repr",
+    "file": "CapDAG/Bifaci/Greet.lean",
+    "start": [
+      65,
+      12
+    ],
+    "end": [
+      65,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.ofFound",
+    "file": "CapDAG/Bifaci/Greet.lean",
+    "start": [
+      36,
+      1
+    ],
+    "end": [
+      39,
+      65
+    ]
+  },
+  {
     "lean_name": "CapDAG.Bifaci.Hold.Arrival.cancel.elim",
     "file": "CapDAG/Bifaci/Hold.lean",
     "start": [
@@ -12237,6 +12381,18 @@
     "end": [
       163,
       37
+    ]
+  },
+  {
+    "lean_name": "_private.Init.Data.List.Impl.0.List.takeTR.go",
+    "file": "<lean>/Init/Data/List/Impl.lean",
+    "start": [
+      205,
+      17
+    ],
+    "end": [
+      208,
+      44
     ]
   },
   {

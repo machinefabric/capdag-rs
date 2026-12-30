@@ -48,6 +48,18 @@
     "renamed": false
   },
   {
+    "lean_name": "CapDAG.Bifaci.Greet.Greeting",
+    "kind": "type",
+    "rust_path": "bifaci::greet::Greeting",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Recovery",
+    "kind": "type",
+    "rust_path": "bifaci::greet::Recovery",
+    "renamed": false
+  },
+  {
     "lean_name": "CapDAG.Bifaci.Hold.Arrival",
     "kind": "type",
     "rust_path": "bifaci::hold::Arrival",
@@ -513,6 +525,30 @@
     "lean_name": "CapDAG.Bifaci.Flow.gapDeadline",
     "kind": "function",
     "rust_path": "bifaci::flow::gap_deadline",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Greeting.heard",
+    "kind": "function",
+    "rust_path": "bifaci::greet::greeting::heard",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Greeting.recover",
+    "kind": "function",
+    "rust_path": "bifaci::greet::greeting::recover",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Greeting.start",
+    "kind": "function",
+    "rust_path": "bifaci::greet::greeting::start",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.ofFound",
+    "kind": "function",
+    "rust_path": "bifaci::greet::of_found",
     "renamed": true
   },
   {
@@ -1366,6 +1402,48 @@
     "kind": "field",
     "rust_path": "bifaci::flow::Reorder.waiting_since",
     "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Greeting.mk",
+    "kind": "constructor",
+    "rust_path": "bifaci::greet::Greeting",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Greeting.waiting",
+    "kind": "field",
+    "rust_path": "bifaci::greet::Greeting.waiting",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Greeting.alone",
+    "kind": "field",
+    "rust_path": "bifaci::greet::Greeting.alone",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Greeting.greeting",
+    "kind": "field",
+    "rust_path": "bifaci::greet::Greeting.greeting",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Recovery.mk",
+    "kind": "constructor",
+    "rust_path": "bifaci::greet::Recovery",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Recovery.quarantine",
+    "kind": "field",
+    "rust_path": "bifaci::greet::Recovery.quarantine",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Recovery.suspects",
+    "kind": "field",
+    "rust_path": "bifaci::greet::Recovery.suspects",
+    "renamed": false
   },
   {
     "lean_name": "CapDAG.Bifaci.Hold.Arrival.keep",

@@ -689,6 +689,7 @@
     "CapDAG.Bifaci.Pools",
     "CapDAG.Bifaci.Hold",
     "CapDAG.Bifaci.Ready",
+    "CapDAG.Bifaci.Greet",
     "CapDAG.Run.Control",
     "CapDAG.Run.Step",
     "CapDAG.Detect",
@@ -700,7 +701,7 @@
     "Lean.Elab.Structure",
     "Lungo.Attr.Names"
   ],
-  "declarations": 3593,
+  "declarations": 3658,
   "exports": [
     {
       "lean_name": "CapDAG.Bifaci.Credit.Gate.acquire",
@@ -841,6 +842,34 @@
       "rust_path": "bifaci::flow::gap_deadline",
       "lean_type": "Nat",
       "source": "CapDAG/Bifaci/Flow.lean:93:1"
+    },
+    {
+      "lean_name": "CapDAG.Bifaci.Greet.Greeting.heard",
+      "module": "CapDAG.Bifaci.Greet",
+      "rust_path": "bifaci::greet::greeting::heard",
+      "lean_type": "CapDAG.Bifaci.Greet.Greeting → String → CapDAG.Bifaci.Greet.Greeting",
+      "source": "CapDAG/Bifaci/Greet.lean:54:1"
+    },
+    {
+      "lean_name": "CapDAG.Bifaci.Greet.Greeting.recover",
+      "module": "CapDAG.Bifaci.Greet",
+      "rust_path": "bifaci::greet::greeting::recover",
+      "lean_type": "CapDAG.Bifaci.Greet.Greeting → CapDAG.Bifaci.Greet.Recovery",
+      "source": "CapDAG/Bifaci/Greet.lean:67:1"
+    },
+    {
+      "lean_name": "CapDAG.Bifaci.Greet.Greeting.start",
+      "module": "CapDAG.Bifaci.Greet",
+      "rust_path": "bifaci::greet::greeting::start",
+      "lean_type": "Nat → CapDAG.Bifaci.Greet.Greeting → CapDAG.Bifaci.Greet.Greeting",
+      "source": "CapDAG/Bifaci/Greet.lean:41:1"
+    },
+    {
+      "lean_name": "CapDAG.Bifaci.Greet.ofFound",
+      "module": "CapDAG.Bifaci.Greet",
+      "rust_path": "bifaci::greet::of_found",
+      "lean_type": "List String → List String → CapDAG.Bifaci.Greet.Greeting",
+      "source": "CapDAG/Bifaci/Greet.lean:36:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Hold.Held.initial",
