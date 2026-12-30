@@ -377,13 +377,24 @@ fn unix_seconds_now() -> i64 {
 /// Spawns the binary, performs the bifaci HELLO handshake, parses the manifest,
 /// returns its full `cap_groups` (caps + adapter_urns), then kills the process.
 /// A binary that fails to spawn, fails HELLO, or returns an unparseable manifest
-/// is an error — the caller surfaces it as `HandshakeFailed`.
+/// is an error — the caller surfaces it as `HandshakeFailed`. So is one that is
+/// alive and has not greeted within the time a host gives a start
+/// (`CARTRIDGE_START_TIMEOUT`): it is stopped.
 ///
 /// A script entry is started under `interpreter`, the one its install
 /// recorded ([`crate::CartridgeJson::interpreter`]).
 pub async fn probe_cartridge_cap_groups(
     path: &Path,
     interpreter: Option<&Path>,
+) -> anyhow::Result<Vec<CapGroup>> {
+    probe_within(path, interpreter, crate::bifaci::host_runtime::CARTRIDGE_START_TIMEOUT).await
+}
+
+/// [`probe_cartridge_cap_groups`], giving the cartridge `limit` to greet.
+async fn probe_within(
+    path: &Path,
+    interpreter: Option<&Path>,
+    limit: std::time::Duration,
 ) -> anyhow::Result<Vec<CapGroup>> {
     use crate::{handshake, FrameReader, FrameWriter};
     use tokio::io::{BufReader, BufWriter};
@@ -417,17 +428,20 @@ pub async fn probe_cartridge_cap_groups(
     let mut reader = FrameReader::new(BufReader::new(stdout));
     let mut writer = FrameWriter::new(BufWriter::new(stdin));
 
-    let result = match handshake(&mut reader, &mut writer).await {
+    let greeted = match tokio::time::timeout(limit, handshake(&mut reader, &mut writer)).await {
+        Ok(Ok(result)) => Ok(result),
+        Ok(Err(e)) => Err(format!("cartridge {:?} HELLO failed: {}", path, e)),
+        Err(_) => Err(format!(
+            "cartridge {:?} was started but did not greet its host within {} s, so it was stopped",
+            path,
+            limit.as_secs()
+        )),
+    };
+    let result = match greeted {
         Ok(result) => result,
-        Err(e) => {
+        Err(why) => {
             let _ = child.start_kill();
-            return Err(anyhow::anyhow!(
-                crate::bifaci::launch::with_stderr(
-                    format!("cartridge {:?} HELLO failed: {}", path, e),
-                    stderr,
-                )
-                .await
-            ));
+            return Err(anyhow::anyhow!(crate::bifaci::launch::with_stderr(why, stderr).await));
         }
     };
 
@@ -455,10 +469,29 @@ pub async fn discover_cartridges(
     cartridges_root: &Path,
     identity: &DiscoveryIdentity,
 ) -> anyhow::Result<Vec<DiscoveredCartridge>> {
-    let mut discovered: Vec<DiscoveredCartridge> = Vec::new();
+    discover_within(cartridges_root, identity, crate::bifaci::host_runtime::CARTRIDGE_START_TIMEOUT).await
+}
+
+/// How many cartridges are greeted at the same time.
+const GREETED_TOGETHER: usize = 8;
+
+/// A cartridge the scan came to: classified by what is on disk, or one that has
+/// to be started to say what it can do.
+enum Scanned {
+    Classified(DiscoveredCartridge),
+    ToGreet { version_dir: PathBuf, cartridge: CartridgeJson },
+}
+
+/// [`discover_cartridges`], giving each cartridge it starts `limit` to greet.
+async fn discover_within(
+    cartridges_root: &Path,
+    identity: &DiscoveryIdentity,
+    limit: std::time::Duration,
+) -> anyhow::Result<Vec<DiscoveredCartridge>> {
     if !cartridges_root.is_dir() {
-        return Ok(discovered);
+        return Ok(Vec::new());
     }
+    let mut scanned: Vec<Scanned> = Vec::new();
 
     // Scan EVERY registry folder present on disk — full macOS parity. The
     // host's baked `identity.registry_url` does NOT restrict which folders are
@@ -514,10 +547,73 @@ pub async fn discover_cartridges(
             // This slug has no subtree for the host's (version, channel) — skip.
             continue;
         }
-        scan_channel_root(&scan_root, &folder, identity, &mut discovered).await?;
+        scan_channel_root(&scan_root, &folder, identity, &mut scanned)?;
     }
 
+    // Greeted side by side, so that cartridges that never answer are waited for
+    // together and not one after another. The roster keeps the scan's order.
+    let places = std::sync::Arc::new(tokio::sync::Semaphore::new(GREETED_TOGETHER));
+    let mut greetings = Vec::with_capacity(scanned.len());
+    for found in scanned {
+        let places = places.clone();
+        greetings.push(match found {
+            Scanned::Classified(classified) => Greeting::Done(classified),
+            Scanned::ToGreet { version_dir, cartridge } => Greeting::Going(tokio::spawn(async move {
+                let _place = places.acquire_owned().await.expect("the places are never closed");
+                greet(version_dir, cartridge, limit).await
+            })),
+        });
+    }
+    let mut discovered = Vec::with_capacity(greetings.len());
+    for greeting in greetings {
+        discovered.push(match greeting {
+            Greeting::Done(classified) => classified,
+            Greeting::Going(task) => {
+                task.await.map_err(|e| anyhow::anyhow!("greeting a cartridge did not finish: {e}"))?
+            }
+        });
+    }
     Ok(discovered)
+}
+
+enum Greeting {
+    Done(DiscoveredCartridge),
+    Going(tokio::task::JoinHandle<DiscoveredCartridge>),
+}
+
+/// Start the cartridge in `version_dir` for what it can do, and classify it by
+/// whether it says so.
+async fn greet(version_dir: PathBuf, cj: CartridgeJson, limit: std::time::Duration) -> DiscoveredCartridge {
+    let entry_point = cj.resolve_entry_point(&version_dir);
+    let interpreter = cj.interpreter_path();
+    match probe_within(&entry_point, interpreter.as_deref(), limit).await {
+        Ok(cap_groups) => DiscoveredCartridge::Directory {
+            entry_point,
+            interpreter,
+            version_dir,
+            id: cj.name,
+            channel: cj.channel,
+            registry_url: cj.registry_url,
+            version: cj.version,
+            cap_groups,
+            bundle_sha256: None,
+        },
+        Err(e) => {
+            error!(cartridge = %version_dir.display(), error = %e, "Failed to probe cartridge entry point — surfacing as incompatible");
+            DiscoveredCartridge::Incompatible {
+                version_dir,
+                id: cj.name,
+                channel: cj.channel,
+                registry_url: cj.registry_url,
+                version: cj.version,
+                error: CartridgeAttachmentError {
+                    kind: CartridgeAttachmentErrorKind::HandshakeFailed,
+                    message: format!("HELLO handshake / cap discovery probe failed: {}", e),
+                    detected_at_unix_seconds: unix_seconds_now(),
+                },
+            }
+        }
+    }
 }
 
 /// Scan one `{slug}/{channel}/` root: classify each cartridge name directory's
@@ -525,12 +621,12 @@ pub async fn discover_cartridges(
 /// under. `folder` is that folder, opened through its charter — or why it
 /// could not be — passed to `read_from_dir` so the charter rule (folder's
 /// anchor ⇔ `registry_url`) is enforced per cartridge. Appends results to
-/// `discovered`.
-async fn scan_channel_root(
+/// `scanned`.
+fn scan_channel_root(
     scan_root: &Path,
     folder: &Result<RegistryFolder, String>,
     identity: &DiscoveryIdentity,
-    discovered: &mut Vec<DiscoveredCartridge>,
+    scanned: &mut Vec<Scanned>,
 ) -> anyhow::Result<()> {
     let name_entries = std::fs::read_dir(scan_root)
         .map_err(|e| anyhow::anyhow!("read_dir({}): {}", scan_root.display(), e))?;
@@ -601,7 +697,7 @@ async fn scan_channel_root(
             Ok(opened) => opened,
             Err(reason) => {
                 error!(dir = %version_dir.display(), reason = %reason, "registry folder has no charter that verifies — surfacing as incompatible");
-                discovered.push(DiscoveredCartridge::Incompatible {
+                scanned.push(Scanned::Classified(DiscoveredCartridge::Incompatible {
                     version_dir: version_dir.clone(),
                     id: path_derived_name.clone(),
                     channel: identity.channel,
@@ -615,7 +711,7 @@ async fn scan_channel_root(
                         ),
                         detected_at_unix_seconds: detected_at,
                     },
-                });
+                }));
                 continue;
             }
         };
@@ -623,14 +719,14 @@ async fn scan_channel_root(
             Ok(cj) => cj,
             Err(e) => {
                 error!(dir = %version_dir.display(), folder = %opened.slug(), error = %e, "cartridge.json invalid or mis-placed — surfacing as incompatible");
-                discovered.push(DiscoveredCartridge::Incompatible {
+                scanned.push(Scanned::Classified(DiscoveredCartridge::Incompatible {
                     version_dir: version_dir.clone(),
                     id: path_derived_name.clone(),
                     channel: identity.channel,
                     registry_url: identity.registry_url.clone(),
                     version: path_derived_version.clone(),
                     error: unreadable(&e, opened.slug()).at(detected_at),
-                });
+                }));
                 continue;
             }
         };
@@ -652,7 +748,7 @@ async fn scan_channel_root(
                 } else {
                     error!(cartridge = %version_dir.display(), name = %cj.name, version = %cj.version, reason = %refused.message, "cartridge refused — surfacing as incompatible");
                 }
-                discovered.push(found);
+                scanned.push(Scanned::Classified(found));
                 continue;
             }
             // A bundled cartridge is neither started nor hashed here: its
@@ -660,7 +756,7 @@ async fn scan_channel_root(
             // learn, and a host holds its bytes to the recorded hash when it
             // starts it, which is when they are about to run.
             Ok(Admission::Bundled(recorded)) => {
-                discovered.push(DiscoveredCartridge::Directory {
+                scanned.push(Scanned::Classified(DiscoveredCartridge::Directory {
                     entry_point: cj.resolve_entry_point(version_dir),
                     interpreter: cj.interpreter_path(),
                     version_dir: version_dir.clone(),
@@ -670,43 +766,10 @@ async fn scan_channel_root(
                     version: cj.version,
                     cap_groups: recorded.cap_groups.clone(),
                     bundle_sha256: Some(recorded.sha256.clone()),
-                });
+                }));
                 continue;
             }
-            Ok(Admission::Probe) => {}
-        }
-
-        let entry_point = cj.resolve_entry_point(version_dir);
-        let interpreter = cj.interpreter_path();
-        match probe_cartridge_cap_groups(&entry_point, interpreter.as_deref()).await {
-            Ok(cap_groups) => {
-                discovered.push(DiscoveredCartridge::Directory {
-                    entry_point,
-                    interpreter,
-                    version_dir: version_dir.clone(),
-                    id: cj.name,
-                    channel: cj.channel,
-                    registry_url: cj.registry_url,
-                    version: cj.version,
-                    cap_groups,
-                    bundle_sha256: None,
-                });
-            }
-            Err(e) => {
-                error!(cartridge = %version_dir.display(), error = %e, "Failed to probe cartridge entry point — surfacing as incompatible");
-                discovered.push(DiscoveredCartridge::Incompatible {
-                    version_dir: version_dir.clone(),
-                    id: cj.name,
-                    channel: cj.channel,
-                    registry_url: cj.registry_url,
-                    version: cj.version,
-                    error: CartridgeAttachmentError {
-                        kind: CartridgeAttachmentErrorKind::HandshakeFailed,
-                        message: format!("HELLO handshake / cap discovery probe failed: {}", e),
-                        detected_at_unix_seconds: detected_at,
-                    },
-                });
-            }
+            Ok(Admission::Probe) => scanned.push(Scanned::ToGreet { version_dir: version_dir.clone(), cartridge: cj }),
         }
     }
 
@@ -1490,5 +1553,40 @@ mod tests {
         assert_eq!(serving(&[OtherRegistry, Registry]), Some(1));
         assert_eq!(serving(&[OtherRegistry]), None);
         assert_eq!(serving(&[]), None);
+    }
+
+    // TEST25063: discovery ends with a cartridge that is alive and never greets:
+    // it is stopped at the limit and says so. Several are waited for together,
+    // not one after another, and the others are found all the same.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test25063_cartridges_that_never_greet_do_not_hold_discovery_up() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempdir().unwrap();
+        let json = dev_cartridge_json("nightly", 1);
+        let place = |name: &str, does: &str| {
+            let json = json.replace(r#""name":"cart""#, &format!(r#""name":"{name}""#));
+            install_fixture(root.path(), "dev", "nightly", name, "1.0.0", Some(&json), "cart");
+            let entry = root.path().join("dev").join(format!("v{}", crate::CARTRIDGE_REGISTRY_VERSION)).join("nightly").join(name).join("1.0.0").join("cart");
+            fs::write(&entry, format!("#!/bin/sh\n{does}\n")).unwrap();
+            fs::set_permissions(&entry, fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        let silent = ["silent-a", "silent-b", "silent-c", "silent-d"];
+        for name in silent {
+            place(name, "exec sleep 300");
+        }
+        place("ends", "exit 3");
+
+        let limit = std::time::Duration::from_secs(2);
+        let began = std::time::Instant::now();
+        let found = discover_within(root.path(), &nightly_dev_identity(), limit).await.unwrap();
+        assert!(began.elapsed() < limit * 3, "waited for together, not {:?}", began.elapsed());
+        assert_eq!(found.len(), 5);
+        for cartridge in &found {
+            let DiscoveredCartridge::Incompatible { id, error, .. } = cartridge else { panic!("none of them runs: {cartridge:?}") };
+            assert_eq!(error.kind, CartridgeAttachmentErrorKind::HandshakeFailed);
+            let stopped = error.message.contains("did not greet its host within 2 s, so it was stopped");
+            assert_eq!(stopped, silent.contains(&id.as_str()), "{id}: {}", error.message);
+        }
     }
 }

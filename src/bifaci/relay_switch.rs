@@ -758,24 +758,16 @@ impl RelayNotifyCapabilitiesPayload {
     /// deduplicated while preserving first-seen order. Computed view —
     /// not stored on the wire.
     pub fn cap_urns(&self) -> Vec<String> {
-        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-        let mut out: Vec<String> = Vec::new();
-        for cart in &self.installed_cartridges {
-            for urn in cart.cap_urns() {
-                if seen.insert(urn.clone()) {
-                    out.push(urn);
-                }
-            }
-        }
-        out
+        cap_urns_of(&self.installed_cartridges)
     }
 }
 
-/// The cartridge a master's identity probe is addressed to: the first of its
-/// attached cartridges, in attach order. Every cartridge serves identity, and
-/// a cartridge the host refused (twins of one identity among them) is not
-/// attached. `None` when the master has no attached cartridge: it is probed
-/// as a master advertising no caps is, which is not at all.
+/// The caps of `cartridges`, each once, in first-seen order.
+fn cap_urns_of(cartridges: &[InstalledCartridgeRecord]) -> Vec<String> {
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    cartridges.iter().flat_map(|cartridge| cartridge.cap_urns()).filter(|urn| seen.insert(urn.clone())).collect()
+}
+
 /// The caps each of `cartridges` declares, by its identity: those whose
 /// records carry cap groups.
 fn declared_caps(cartridges: &[InstalledCartridgeRecord]) -> HashMap<CartridgeAddress, Vec<crate::CapUrn>> {
@@ -789,11 +781,228 @@ fn declared_caps(cartridges: &[InstalledCartridgeRecord]) -> HashMap<CartridgeAd
         .collect()
 }
 
-fn identity_probe_target(cartridges: &[InstalledCartridgeRecord]) -> Option<CartridgeAddress> {
-    cartridges
-        .iter()
-        .find(|cartridge| cartridge.attachment_error.is_none())
-        .map(CartridgeAddress::of)
+/// What the identity check of one cartridge of a host came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Checked {
+    /// It echoed the nonce.
+    Passed,
+    /// It, or its host for it, answered otherwise.
+    Failed,
+    /// Nothing answered within [`IDENTITY_PROBE_TIMEOUT`].
+    Silent,
+}
+
+/// What a switch does next about whether a host is ready.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum HostReadiness {
+    /// Check this cartridge.
+    Check(CartridgeAddress),
+    Ready,
+    /// The host answered no check at all.
+    Unanswered,
+}
+
+/// Whether a host is ready, from the cartridges it holds and what the checks
+/// made of it so far came to.
+///
+/// One cartridge that echoes proves the host's whole path, so the host is
+/// ready with the first that passes. A cartridge that does not pass is no
+/// longer attached, and the next attached one is checked, in attach order. A
+/// host with none left to check is ready with nothing attached, as a host that
+/// never had one is: its cartridges are at fault, and each says why. Only a
+/// host that answered none of its checks is not ready.
+fn host_readiness(cartridges: &[InstalledCartridgeRecord], checked: &[Checked]) -> HostReadiness {
+    if checked.contains(&Checked::Passed) {
+        return HostReadiness::Ready;
+    }
+    if let Some(next) = cartridges.iter().find(|cartridge| cartridge.attachment_error.is_none()) {
+        return HostReadiness::Check(CartridgeAddress::of(next));
+    }
+    if !checked.is_empty() && checked.iter().all(|check| *check == Checked::Silent) {
+        return HostReadiness::Unanswered;
+    }
+    HostReadiness::Ready
+}
+
+/// Whether a host that says it holds `cartridges` has one to check.
+fn has_attached(cartridges: &[InstalledCartridgeRecord]) -> bool {
+    matches!(host_readiness(cartridges, &[]), HostReadiness::Check(_))
+}
+
+/// Why the identity check of a cartridge did not pass.
+#[derive(Debug)]
+enum CheckFailure {
+    /// The cartridge's: the host goes on.
+    Cartridge(Checked, String),
+    /// The connection's, or what the host says on it: the host cannot go on.
+    Host(String),
+}
+
+/// The cartridges of a master that did not pass the switch's identity check,
+/// with why. Their host may go on listing one as attached — it can start a
+/// cartridge that then answers no call — so each inventory the host sends is
+/// read with these over it, for as long as it lists them.
+#[derive(Debug, Default)]
+struct FailedChecks(HashMap<CartridgeAddress, CartridgeAttachmentError>);
+
+impl FailedChecks {
+    fn add(&mut self, cartridge: CartridgeAddress, why: &str) {
+        self.0.insert(
+            cartridge,
+            CartridgeAttachmentError {
+                kind: CartridgeAttachmentErrorKind::IdentityRejected,
+                message: why.to_string(),
+                detected_at_unix_seconds: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs() as i64)
+                    .unwrap_or(0),
+            },
+        );
+    }
+
+    /// Mark in `cartridges` those that failed: not attached, with no caps to
+    /// route to. The host's own reason for one stands. One the host no longer
+    /// lists is forgotten.
+    fn mark(&mut self, cartridges: &mut [InstalledCartridgeRecord]) {
+        self.0.retain(|failed, _| cartridges.iter().any(|cartridge| failed.names(cartridge)));
+        for cartridge in cartridges.iter_mut().filter(|cartridge| cartridge.attachment_error.is_none()) {
+            if let Some(error) = self.0.get(&CartridgeAddress::of(cartridge)) {
+                cartridge.attachment_error = Some(error.clone());
+                cartridge.cap_groups = Vec::new();
+            }
+        }
+    }
+}
+
+/// What a host has said of itself as its connection opens, and what the checks
+/// made on that connection found.
+struct Opening {
+    manifest: Vec<u8>,
+    payload: RelayNotifyCapabilitiesPayload,
+    limits: Limits,
+    declared: HashMap<CartridgeAddress, Vec<crate::CapUrn>>,
+    failed: FailedChecks,
+}
+
+impl Opening {
+    fn read(notify: &Frame) -> Result<Self, RelaySwitchError> {
+        let manifest =
+            notify.relay_notify_manifest().map_err(|e| RelaySwitchError::Protocol(e.to_string()))?.to_vec();
+        let payload = parse_relay_notify_payload(&manifest)?;
+        let limits = notify.relay_notify_limits().map_err(|e| RelaySwitchError::Protocol(e.to_string()))?;
+        let declared = declared_caps(&payload.installed_cartridges);
+        Ok(Self { manifest, payload, limits, declared, failed: FailedChecks::default() })
+    }
+
+    /// The host has said what it holds again.
+    fn update(&mut self, notify: &Frame) -> Result<(), RelaySwitchError> {
+        let Self { manifest, payload, limits, declared, .. } = Self::read(notify)?;
+        (self.manifest, self.payload, self.limits) = (manifest, payload, limits);
+        self.declared.extend(declared);
+        self.failed.mark(&mut self.payload.installed_cartridges);
+        Ok(())
+    }
+
+    /// Check the host's cartridges until it is known whether it is ready
+    /// ([`host_readiness`]). An error says why it is not.
+    async fn check_host(
+        &mut self,
+        reader: &mut FrameReader<BufReader<OwnedReadHalf>>,
+        writer: &mut FrameWriter<BufWriter<OwnedWriteHalf>>,
+        seq: &mut SeqAssigner,
+        xids: &AtomicU64,
+    ) -> Result<(), String> {
+        let mut checked = Vec::new();
+        let mut reasons = Vec::new();
+        loop {
+            let target = match host_readiness(&self.payload.installed_cartridges, &checked) {
+                HostReadiness::Ready => return Ok(()),
+                HostReadiness::Unanswered => return Err(reasons.join("; ")),
+                HostReadiness::Check(target) => target,
+            };
+            let xid = MessageId::Uint(xids.fetch_add(1, Ordering::SeqCst) + 1);
+            match self.check_cartridge(&target, reader, writer, seq, xid).await {
+                Ok(()) => checked.push(Checked::Passed),
+                Err(CheckFailure::Host(why)) => return Err(why),
+                Err(CheckFailure::Cartridge(check, why)) => {
+                    say_check_failed(&target, &why);
+                    self.failed.add(target, &why);
+                    self.failed.mark(&mut self.payload.installed_cartridges);
+                    checked.push(check);
+                    reasons.push(why);
+                }
+            }
+        }
+    }
+
+    /// Check that `target` answers a call made of it over this connection.
+    async fn check_cartridge(
+        &mut self,
+        target: &CartridgeAddress,
+        reader: &mut FrameReader<BufReader<OwnedReadHalf>>,
+        writer: &mut FrameWriter<BufWriter<OwnedWriteHalf>>,
+        seq: &mut SeqAssigner,
+        xid: MessageId,
+    ) -> Result<(), CheckFailure> {
+        let rid = MessageId::new_uuid();
+        for mut frame in addressed_identity_probe_frames(&rid, &xid, target) {
+            seq.assign(&mut frame);
+            writer
+                .write(&frame)
+                .await
+                .map_err(|e| CheckFailure::Host(format!("identity verification send failed: {e}")))?;
+        }
+        seq.remove(&FlowKey { rid: rid.clone(), xid: Some(xid) });
+
+        let deadline = tokio::time::Instant::now() + IDENTITY_PROBE_TIMEOUT;
+        let mut echo = IdentityEcho::default();
+        loop {
+            let frame = match tokio::time::timeout_at(deadline, reader.read()).await {
+                Err(_) => {
+                    return Err(CheckFailure::Cartridge(
+                        Checked::Silent,
+                        format!("identity verification timed out after {IDENTITY_PROBE_TIMEOUT:?}"),
+                    ))
+                }
+                Ok(Err(e)) => return Err(CheckFailure::Host(format!("identity verification read failed: {e}"))),
+                Ok(Ok(None)) => {
+                    return Err(CheckFailure::Host("connection closed during identity verification".to_string()))
+                }
+                Ok(Ok(Some(frame))) => frame,
+            };
+            // The host says again what it holds when a start it made for the
+            // check changed it, and says so before it answers the check.
+            if frame.frame_type == FrameType::RelayNotify {
+                self.update(&frame).map_err(|e| CheckFailure::Host(e.to_string()))?;
+                continue;
+            }
+            // What answers an earlier check, too late, says nothing of this one.
+            if frame.id != rid {
+                continue;
+            }
+            match echo.accept(&frame) {
+                Ok(Some(())) => return Ok(()),
+                Ok(None) => {}
+                Err(e) => {
+                    return Err(CheckFailure::Cartridge(
+                        Checked::Failed,
+                        format!("identity verification failed: {e}"),
+                    ))
+                }
+            }
+        }
+    }
+}
+
+/// A cartridge that did not pass its check, in the log; the inventory carries
+/// the same reason to who looks at the cartridges.
+fn say_check_failed(cartridge: &CartridgeAddress, why: &str) {
+    tracing::error!(
+        target: "relay_switch",
+        cartridge = %cartridge.id,
+        error = %why,
+        "[RelaySwitch] a cartridge did not pass its identity check and is not attached; its host goes on without it"
+    );
 }
 
 /// The identity probe's frames ([`identity_probe_frames`]), its REQ naming
@@ -879,6 +1088,8 @@ struct MasterConnection {
     /// record carries no cap groups): what lets a wait for a cap name the
     /// cartridge that would have served it.
     declared_caps: RwLock<HashMap<CartridgeAddress, Vec<crate::CapUrn>>>,
+    /// The cartridges that did not pass this switch's identity check.
+    failed_checks: Mutex<FailedChecks>,
     /// Reader task handle. `Mutex<Option<…>>` so reattach can swap
     /// it under a `read()` lock on the masters Vec — keeping the
     /// hot dispatch path unblocked during a registration. The
@@ -1399,17 +1610,8 @@ impl RelaySwitch {
                 )));
             }
 
-            let mut caps_payload = notify_frame
-                .relay_notify_manifest()
-                .map_err(|e| RelaySwitchError::Protocol(format!("master {}: {}", master_idx, e)))?
-                .to_vec();
-
-            let mut payload = parse_relay_notify_payload(&caps_payload)
-                .map_err(|e| notify_refused(&format!("master {master_idx}"), e))?;
-            let mut caps = payload.cap_urns();
-            let mut limits = notify_frame
-                .relay_notify_limits()
-                .map_err(|e| RelaySwitchError::Protocol(format!("master {}: {}", master_idx, e)))?;
+            let mut opening =
+                Opening::read(&notify_frame).map_err(|e| notify_refused(&format!("master {master_idx}"), e))?;
 
             // The policy goes first, before the identity probe or anything
             // routed: the host gives it to each cartridge it connects.
@@ -1419,76 +1621,13 @@ impl RelaySwitch {
 
             let mut seq_assigner = SeqAssigner::new();
 
-            // End-to-end identity verification, addressed to the first
-            // attached cartridge. A host with none attached has no handler
-            // chain to test and is not probed. The master still joins so its
-            // `installed_cartridges` attachment errors reach the engine.
-            if let Some(target) = identity_probe_target(&payload.installed_cartridges) {
-                let xid_val = xid_counter.fetch_add(1, Ordering::SeqCst) + 1;
-                let xid = MessageId::Uint(xid_val);
-
-                let req_id = MessageId::new_uuid();
-                for mut frame in addressed_identity_probe_frames(&req_id, &xid, &target) {
-                    seq_assigner.assign(&mut frame);
-                    socket_writer.write(&frame).await.map_err(|e| {
-                        RelaySwitchError::Protocol(format!(
-                            "master {}: identity verification send failed: {}",
-                            master_idx, e
-                        ))
-                    })?;
-                }
-                seq_assigner.remove(&FlowKey {
-                    rid: req_id.clone(),
-                    xid: Some(xid.clone()),
-                });
-
-                // Read the echo, judged as the handshake judges it.
-                let mut echo = IdentityEcho::default();
-                loop {
-                    let frame = socket_reader
-                        .read()
-                        .await
-                        .map_err(|e| {
-                            RelaySwitchError::Protocol(format!(
-                                "master {}: identity verification read failed: {}",
-                                master_idx, e
-                            ))
-                        })?
-                        .ok_or_else(|| {
-                            RelaySwitchError::Protocol(format!(
-                                "master {}: connection closed during identity verification",
-                                master_idx
-                            ))
-                        })?;
-                    if frame.frame_type == FrameType::RelayNotify {
-                        // CartridgeHostRuntime sends the full RelayNotify (with all caps)
-                        // through RelaySlave during identity verification. Update caps.
-                        caps_payload = frame
-                            .relay_notify_manifest()
-                            .map_err(|e| {
-                                RelaySwitchError::Protocol(format!("master {}: {}", master_idx, e))
-                            })?
-                            .to_vec();
-                        payload = parse_relay_notify_payload(&caps_payload)
-                            .map_err(|e| notify_refused(&format!("master {master_idx}"), e))?;
-                        caps = payload.cap_urns();
-                        limits = frame.relay_notify_limits().map_err(|e| {
-                            RelaySwitchError::Protocol(format!("master {}: {}", master_idx, e))
-                        })?;
-                        continue;
-                    }
-                    match echo.accept(&frame) {
-                        Ok(Some(())) => break,
-                        Ok(None) => {}
-                        Err(e) => {
-                            return Err(RelaySwitchError::Protocol(format!(
-                                "master {}: identity verification failed: {}",
-                                master_idx, e
-                            )))
-                        }
-                    }
-                }
-            }
+            // End-to-end identity verification: a cartridge of the host answers
+            // a call. A host with none attached has nothing to check; it joins
+            // so its `installed_cartridges` attachment errors reach the engine.
+            opening
+                .check_host(&mut socket_reader, &mut socket_writer, &mut seq_assigner, &xid_counter)
+                .await
+                .map_err(|why| RelaySwitchError::Protocol(format!("master {master_idx}: {why}")))?;
 
             // Stash reader for spawning after all masters are verified
             pending_readers.push((master_idx, socket_reader));
@@ -1497,12 +1636,13 @@ impl RelaySwitch {
                 id: slot_ids[master_idx].clone(),
                 socket_writer: Mutex::new(socket_writer),
                 seq_assigner: Mutex::new(seq_assigner),
-                manifest: RwLock::new(caps_payload),
-                limits: RwLock::new(limits),
-                caps: RwLock::new(caps),
-                declared_caps: RwLock::new(declared_caps(&payload.installed_cartridges)),
-                installed_cartridges: RwLock::new(payload.installed_cartridges),
-                host_protocol_stats: RwLock::new(payload.host_protocol_stats),
+                manifest: RwLock::new(opening.manifest),
+                limits: RwLock::new(opening.limits),
+                caps: RwLock::new(opening.payload.cap_urns()),
+                declared_caps: RwLock::new(opening.declared),
+                failed_checks: Mutex::new(opening.failed),
+                installed_cartridges: RwLock::new(opening.payload.installed_cartridges),
+                host_protocol_stats: RwLock::new(opening.payload.host_protocol_stats),
                 healthy: AtomicBool::new(true),
                 probe_pending: AtomicBool::new(false),
                 host_said: std::sync::Mutex::new(HostSaid::Nothing),
@@ -3014,13 +3154,54 @@ impl RelaySwitch {
     /// cartridge to one: `add_master` skipped the probe while none was
     /// attached, so the runtime path must not let the master start
     /// serving caps without proving its handler chain answers identity
-    /// end-to-end. The probe is addressed to the master's first attached
-    /// cartridge; a master whose cartridges were all detached again
-    /// before the probe ran has nothing to probe and nothing to route.
+    /// end-to-end. The master's cartridges are checked until it is known
+    /// whether it is ready ([`host_readiness`]), each that does not pass being
+    /// marked so in the master's inventory; a master whose cartridges were all
+    /// detached again before the probe ran has nothing to probe and nothing to
+    /// route.
     ///
     /// On success returns `Ok(())`. On failure returns a typed error
     /// string suitable for `MasterConnection.last_error`.
     async fn run_identity_probe_via_relay(&self, master_idx: usize) -> Result<(), String> {
+        let mut checked = Vec::new();
+        let mut reasons = Vec::new();
+        loop {
+            let readiness = {
+                let masters = self.masters.read().await;
+                let master = masters
+                    .get(master_idx)
+                    .ok_or_else(|| format!("identity probe: master index {master_idx} no longer exists"))?;
+                let cartridges = master.installed_cartridges.read().await;
+                host_readiness(&cartridges, &checked)
+            };
+            let target = match readiness {
+                HostReadiness::Ready => return Ok(()),
+                HostReadiness::Unanswered => return Err(reasons.join("; ")),
+                HostReadiness::Check(target) => target,
+            };
+            match self.probe_identity_of(master_idx, &target).await {
+                Ok(()) => checked.push(Checked::Passed),
+                Err(CheckFailure::Host(why)) => return Err(why),
+                Err(CheckFailure::Cartridge(check, why)) => {
+                    say_check_failed(&target, &why);
+                    if let Some(master) = self.masters.read().await.get(master_idx) {
+                        let mut failed = master.failed_checks.lock().await;
+                        let mut cartridges = master.installed_cartridges.write().await;
+                        failed.add(target, &why);
+                        failed.mark(&mut cartridges);
+                        *master.caps.write().await = cap_urns_of(&cartridges);
+                    }
+                    self.rebuild_capabilities().await;
+                    checked.push(check);
+                    reasons.push(why);
+                }
+            }
+        }
+    }
+
+    /// Check that the cartridge `target` of a registered master answers a call
+    /// made of it through the relay's own routing.
+    async fn probe_identity_of(&self, master_idx: usize, target: &CartridgeAddress) -> Result<(), CheckFailure> {
         use crate::standard::caps::CAP_IDENTITY;
         use std::time::Duration;
 
@@ -3033,18 +3214,6 @@ impl RelaySwitch {
         let rid = MessageId::new_uuid();
         let key = (xid.clone(), rid.clone());
 
-        let target = {
-            let masters = self.masters.read().await;
-            let master = masters
-                .get(master_idx)
-                .ok_or_else(|| format!("identity probe: master index {master_idx} no longer exists"))?;
-            let cartridges = master.installed_cartridges.read().await;
-            identity_probe_target(&cartridges)
-        };
-        let Some(target) = target else {
-            return Ok(());
-        };
-
         let (tx, mut rx) = mpsc::unbounded_channel::<Frame>();
         self.register_external(
             key.clone(),
@@ -3055,7 +3224,7 @@ impl RelaySwitch {
             None,
         )
         .await
-        .map_err(|e| format!("identity probe registration failed: {}", e))?;
+        .map_err(|e| CheckFailure::Host(format!("identity probe registration failed: {}", e)))?;
 
         // Inner async block that runs the probe round-trip. Wrapped
         // so the function tail can clean up the registered channel
@@ -3064,10 +3233,10 @@ impl RelaySwitch {
         let probe_outcome = async {
             // Send the probe frames. All five carry the same (xid, rid)
             // so the master returns its echo on the same flow.
-            for mut frame in addressed_identity_probe_frames(&rid, &xid, &target) {
+            for mut frame in addressed_identity_probe_frames(&rid, &xid, target) {
                 self.write_to_master_idx(master_idx, &mut frame)
                     .await
-                    .map_err(|e| format!("identity probe send failed: {}", e))?;
+                    .map_err(|e| CheckFailure::Host(format!("identity probe send failed: {}", e)))?;
             }
 
             // Drain the echo, judged as the handshake judges it.
@@ -3079,26 +3248,26 @@ impl RelaySwitch {
                     .checked_sub(elapsed)
                     .unwrap_or(Duration::ZERO);
                 if remaining.is_zero() {
-                    return Err(format!(
-                        "runtime identity probe timed out after {:?}",
-                        RUNTIME_PROBE_TIMEOUT
+                    return Err(CheckFailure::Cartridge(
+                        Checked::Silent,
+                        format!("runtime identity probe timed out after {RUNTIME_PROBE_TIMEOUT:?}"),
                     ));
                 }
                 let frame = match tokio::time::timeout(remaining, rx.recv()).await {
                     Ok(Some(f)) => f,
                     Ok(None) => {
-                        return Err("runtime identity probe channel closed before END".to_string());
+                        return Err(CheckFailure::Host("runtime identity probe channel closed before END".to_string()));
                     }
                     Err(_) => {
-                        return Err(format!(
-                            "runtime identity probe timed out after {:?}",
-                            RUNTIME_PROBE_TIMEOUT
+                        return Err(CheckFailure::Cartridge(
+                            Checked::Silent,
+                            format!("runtime identity probe timed out after {RUNTIME_PROBE_TIMEOUT:?}"),
                         ));
                     }
                 };
                 if echo
                     .accept(&frame)
-                    .map_err(|e| format!("identity verification failed: {e}"))?
+                    .map_err(|e| CheckFailure::Cartridge(Checked::Failed, format!("identity verification failed: {e}")))?
                     .is_some()
                 {
                     return Ok(());
@@ -3450,22 +3619,8 @@ impl RelaySwitch {
             )));
         }
 
-        let caps_payload = notify_frame
-            .relay_notify_manifest()
-            .map_err(|e| RelaySwitchError::Protocol(format!("new master {}: {}", master_idx, e)))?
-            .to_vec();
-
-        // Diagnostic — what did the master announce in its initial
-        // RelayNotify? This pins down whether an apparently-empty
-        // installed_cartridges aggregate downstream is because the
-        // master sent zero, or because we lost the data later.
-        let mut caps_payload = caps_payload;
-        let mut payload = parse_relay_notify_payload(&caps_payload)
-            .map_err(|e| notify_refused(&format!("new master {master_idx}"), e))?;
-        let mut caps = payload.cap_urns();
-        let mut limits = notify_frame
-            .relay_notify_limits()
-            .map_err(|e| RelaySwitchError::Protocol(format!("new master {}: {}", master_idx, e)))?;
+        let mut opening =
+            Opening::read(&notify_frame).map_err(|e| notify_refused(&format!("new master {master_idx}"), e))?;
 
         // The current policy goes first, before the identity probe or
         // anything routed. `set_policy` holds the add-master lock this call
@@ -3478,126 +3633,18 @@ impl RelaySwitch {
 
         let mut seq_assigner = SeqAssigner::new();
 
-        // End-to-end identity verification. The engine sends a
-        // `cap:effect=none` / CAP_IDENTITY REQ through the relay and expects the nonce
-        // echoed back via some cartridge on the host. This probe is only
-        // meaningful when the host advertises at least one cap — an empty
-        // cap set means "no cartridges attached successfully," so there is
-        // no handler chain to probe. The master still joins: its
-        // `installed_cartridges` carries attachment-error entries the UI
-        // needs to surface.
-        //
-        // The probe is wrapped in a hard timeout. Cold-starting the
-        // first cartridge that handles `cap:effect=none` (identity) — typically
-        // ~2-3s for a Rust binary, longer for Swift cartridges with
-        // sandbox-deferred init — used to silently extend
-        // `add_master` indefinitely, and during that window the
-        // master was invisible to `rebuild_capabilities` (it isn't
-        // pushed to `self.masters` until after identity returns). The
-        // engine's `installed_cartridges` aggregate stayed empty for
-        // the whole probe window, the gRPC bridge connected and saw
-        // 0 cartridges, and the Mac client's UI reported "no
-        // cartridges installed" until something else happened to
-        // trigger a rebuild. With the timeout, identity failure / hang
-        // surfaces as a hard error with a typed message — exposed,
-        // not hidden.
-        let mut identity_failure: Option<String> = None;
-        if let Some(target) = identity_probe_target(&payload.installed_cartridges) {
-            let probe_started_at = std::time::Instant::now();
-            let xid = MessageId::Uint(self.xid_counter.fetch_add(1, Ordering::SeqCst) + 1);
-
-            let req_id = MessageId::new_uuid();
-
-            // Wrap the probe so any failure is captured as a typed
-            // attachment-error message rather than aborting master
-            // registration. We still log the precise failure mode loudly
-            // — silent fallbacks hide the real problem — but the master
-            // still joins so its installed_cartridges are visible to the
-            // inventory aggregate.
-            let probe_result: Result<(), String> = async {
-                for mut frame in addressed_identity_probe_frames(&req_id, &xid, &target) {
-                    seq_assigner.assign(&mut frame);
-                    socket_writer
-                        .write(&frame)
-                        .await
-                        .map_err(|e| format!("identity send failed ({:?}): {}", frame.frame_type, e))?;
-                }
-                seq_assigner.remove(&FlowKey {
-                    rid: req_id.clone(),
-                    xid: Some(xid.clone()),
-                });
-
-                // Read the echo — bounded by the global probe timeout so a
-                // hung cold-start never blocks master registration — and
-                // judge it as the handshake judges it.
-                let mut echo = IdentityEcho::default();
-                loop {
-                    let elapsed = probe_started_at.elapsed();
-                    let remaining = IDENTITY_PROBE_TIMEOUT
-                        .checked_sub(elapsed)
-                        .unwrap_or(std::time::Duration::ZERO);
-                    if remaining.is_zero() {
-                        return Err(format!(
-                            "identity verification timed out after {:?} — host did not echo nonce within the probe window. Cartridge cold-start exceeded the timeout or the identity-handler cap is unresponsive.",
-                            IDENTITY_PROBE_TIMEOUT
-                        ));
-                    }
-                    let frame = match tokio::time::timeout(remaining, socket_reader.read()).await {
-                        Ok(read_result) => read_result
-                            .map_err(|e| format!("identity read failed: {}", e))?
-                            .ok_or_else(|| {
-                                "closed during identity verification".to_string()
-                            })?,
-                        Err(_) => {
-                            return Err(format!(
-                                "identity verification timed out after {:?} waiting for next frame.",
-                                IDENTITY_PROBE_TIMEOUT
-                            ));
-                        }
-                    };
-                    if frame.frame_type == FrameType::RelayNotify {
-                        caps_payload = frame
-                            .relay_notify_manifest()
-                            .map_err(|e| format!("RelayNotify: {}", e))?
-                            .to_vec();
-                        payload = parse_relay_notify_payload(&caps_payload)
-                            .map_err(|e| format!("RelayNotify reparse failed: {}", e))?;
-                        caps = payload.cap_urns();
-                        limits = frame
-                            .relay_notify_limits()
-                            .map_err(|e| format!("RelayNotify: {}", e))?;
-                        continue;
-                    }
-                    if echo
-                        .accept(&frame)
-                        .map_err(|e| format!("identity verification failed: {e}"))?
-                        .is_some()
-                    {
-                        return Ok(());
-                    }
-                }
-            }
-            .await;
-
-            match probe_result {
-                Ok(()) => {}
-                Err(detail) => {
-                    let elapsed_ms = probe_started_at.elapsed().as_millis() as u64;
-                    let detailed = format!(
-                        "new master {}: {} (after {} ms)",
-                        master_idx, detail, elapsed_ms
-                    );
-                    tracing::error!(
-                        target: "relay_switch",
-                        master_idx = master_idx,
-                        elapsed_ms = elapsed_ms,
-                        error = %detailed,
-                        "[RelaySwitch] add_master: identity verification FAILED — registering master as unhealthy so its installed_cartridges remain visible to the inventory aggregate"
-                    );
-                    identity_failure = Some(detailed);
-                }
-            }
-        }
+        // End-to-end identity verification: a cartridge of the host answers a
+        // call made through the relay. The host starts the cartridge for it,
+        // so each check has a limit ([`IDENTITY_PROBE_TIMEOUT`]), and one that
+        // does not pass leaves the host to the next. A host that is not ready
+        // joins all the same, unhealthy, with why: its `installed_cartridges`
+        // carry what a person is to be shown.
+        let check_started_at = std::time::Instant::now();
+        let identity_failure = opening
+            .check_host(&mut socket_reader, &mut socket_writer, &mut seq_assigner, &self.xid_counter)
+            .await
+            .err()
+            .map(|why| format!("new master {master_idx}: {why} (after {} ms)", check_started_at.elapsed().as_millis()));
 
         // Spawn reader task, on this connection's own retirement mark: a
         // reattached slot starts a connection that is not retired.
@@ -3605,6 +3652,7 @@ impl RelaySwitch {
         let reader_handle =
             spawn_master_reader(master_idx, socket_reader, self.frame_tx.clone(), retirement.clone());
 
+        let caps = opening.payload.cap_urns();
         let cap_count = caps.len();
         let healthy_at_register = identity_failure.is_none();
 
@@ -3646,12 +3694,13 @@ impl RelaySwitch {
                     id: id.clone(),
                     socket_writer: Mutex::new(socket_writer),
                     seq_assigner: Mutex::new(seq_assigner),
-                    manifest: RwLock::new(caps_payload),
-                    limits: RwLock::new(limits),
+                    manifest: RwLock::new(opening.manifest),
+                    limits: RwLock::new(opening.limits),
                     caps: RwLock::new(caps),
-                    declared_caps: RwLock::new(declared_caps(&payload.installed_cartridges)),
-                    installed_cartridges: RwLock::new(payload.installed_cartridges),
-                    host_protocol_stats: RwLock::new(payload.host_protocol_stats),
+                    declared_caps: RwLock::new(opening.declared),
+                    failed_checks: Mutex::new(opening.failed),
+                    installed_cartridges: RwLock::new(opening.payload.installed_cartridges),
+                    host_protocol_stats: RwLock::new(opening.payload.host_protocol_stats),
                     healthy: AtomicBool::new(healthy_at_register),
                     probe_pending: AtomicBool::new(false),
                     host_said: std::sync::Mutex::new(HostSaid::Nothing),
@@ -3683,12 +3732,13 @@ impl RelaySwitch {
                 }
                 *slot.socket_writer.lock().await = socket_writer;
                 *slot.seq_assigner.lock().await = seq_assigner;
-                *slot.manifest.write().await = caps_payload;
-                *slot.limits.write().await = limits;
+                *slot.manifest.write().await = opening.manifest;
+                *slot.limits.write().await = opening.limits;
                 *slot.caps.write().await = caps;
-                *slot.declared_caps.write().await = declared_caps(&payload.installed_cartridges);
-                *slot.installed_cartridges.write().await = payload.installed_cartridges;
-                *slot.host_protocol_stats.write().await = payload.host_protocol_stats;
+                *slot.declared_caps.write().await = opening.declared;
+                *slot.failed_checks.lock().await = opening.failed;
+                *slot.installed_cartridges.write().await = opening.payload.installed_cartridges;
+                *slot.host_protocol_stats.write().await = opening.payload.host_protocol_stats;
                 slot.healthy.store(healthy_at_register, Ordering::SeqCst);
                 slot.probe_pending.store(false, Ordering::SeqCst);
                 *slot.host_said.lock().expect("host_said is never poisoned") = HostSaid::Nothing;
@@ -4749,7 +4799,7 @@ impl RelaySwitch {
                     RelaySwitchError::Protocol(format!("master {}: {}", source_idx, e))
                 })?;
 
-                let payload = match parse_relay_notify_payload(caps_payload) {
+                let mut payload = match parse_relay_notify_payload(caps_payload) {
                     Ok(payload) => payload,
                     Err(malformed) => {
                         // A master whose manifest is malformed (a cap that is
@@ -4776,6 +4826,10 @@ impl RelaySwitch {
                         return Err(refused);
                     }
                 };
+                let declared = declared_caps(&payload.installed_cartridges);
+                if let Some(master) = self.masters.read().await.get(source_idx) {
+                    master.failed_checks.lock().await.mark(&mut payload.installed_cartridges);
+                }
                 let new_caps = payload.cap_urns();
                 self.configure_master_admission(source_idx, &payload.installed_cartridges)?;
 
@@ -4789,14 +4843,14 @@ impl RelaySwitch {
                 let probe_required = {
                     let masters = self.masters.read().await;
                     let prior_unattached = if let Some(master) = masters.get(source_idx) {
-                        identity_probe_target(&master.installed_cartridges.read().await).is_none()
+                        !has_attached(&master.installed_cartridges.read().await)
                     } else {
                         // No master at this index — drop the update
                         // silently, the master's reader will exit on
                         // its own.
                         return Ok(Some(frame));
                     };
-                    prior_unattached && identity_probe_target(&payload.installed_cartridges).is_some()
+                    prior_unattached && has_attached(&payload.installed_cartridges)
                 };
 
                 // Apply the update. We always write the new
@@ -4810,7 +4864,7 @@ impl RelaySwitch {
                     let masters = self.masters.read().await;
                     if let Some(master) = masters.get(source_idx) {
                         *master.caps.write().await = new_caps;
-                        master.declared_caps.write().await.extend(declared_caps(&payload.installed_cartridges));
+                        master.declared_caps.write().await.extend(declared);
                         *master.installed_cartridges.write().await = payload.installed_cartridges;
                         *master.host_protocol_stats.write().await = payload.host_protocol_stats;
                         *master.manifest.write().await = caps_payload.to_vec();
@@ -6477,12 +6531,13 @@ mod tests {
         master.abort();
     }
 
-    // TEST7424: a master's identity probe is addressed to its first attached
-    // cartridge in attach order. A cartridge its host refused — a twin of
-    // another artifact of one identity among them — is not attached and is
-    // passed over; a master with no attached cartridge is not probed.
+    // TEST7424: whether a host is ready, and which of its cartridges is checked
+    // next. The first attached one is, in attach order, past those the host
+    // refused (a twin of one identity among them); one that did not pass is not
+    // attached, and the next is checked. The host is ready with the first that
+    // passes, and with none left to check; it is not when it answered no check.
     #[test]
-    fn test7424_the_identity_probe_is_addressed_to_the_first_attached_cartridge() {
+    fn test7424_a_host_is_checked_by_its_attached_cartridges_in_turn() {
         fn record(id: &str, sha256: &str, refused: Option<CartridgeAttachmentErrorKind>) -> InstalledCartridgeRecord {
             let mut record: InstalledCartridgeRecord = serde_json::from_value(serde_json::json!({
                 "registry_url": null,
@@ -6504,17 +6559,35 @@ mod tests {
         let first = record("first", &"b".repeat(64), None);
         let second = record("second", &"c".repeat(64), None);
 
-        assert_eq!(
-            identity_probe_target(&[twin.clone(), twin.clone(), first.clone(), second.clone()]),
-            Some(CartridgeAddress::of(&first)),
-            "the first attached cartridge is probed, past the refused twins"
-        );
-        assert_eq!(
-            identity_probe_target(&[second.clone(), first]),
-            Some(CartridgeAddress::of(&second)),
-            "attach order decides, not the identity"
-        );
-        assert_eq!(identity_probe_target(&[twin.clone(), twin]), None, "nothing attached is probed");
+        let check = |cartridge: &InstalledCartridgeRecord| HostReadiness::Check(CartridgeAddress::of(cartridge));
+
+        let host = [twin.clone(), twin.clone(), first.clone(), second.clone()];
+        assert_eq!(host_readiness(&host, &[]), check(&first), "the first attached, past the refused twins");
+        assert_eq!(host_readiness(&[second.clone(), first.clone()], &[]), check(&second), "attach order decides, not the identity");
+        assert_eq!(host_readiness(&host, &[Checked::Passed]), HostReadiness::Ready, "one that passes is enough");
+        assert_eq!(host_readiness(&[twin.clone(), twin.clone()], &[]), HostReadiness::Ready, "nothing attached is not checked");
+
+        let mut failed = FailedChecks::default();
+        let mut host = host;
+        for outcome in [Checked::Failed, Checked::Silent] {
+            failed.add(CartridgeAddress::of(&first), "it answered wrongly");
+            failed.mark(&mut host);
+            assert_eq!(host_readiness(&host, &[outcome]), check(&second), "the next is checked, whatever the first came to");
+        }
+        assert_eq!(host[2].attachment_error.as_ref().unwrap().message, "it answered wrongly");
+        assert_eq!(host[0].attachment_error.as_ref().unwrap().message, "twin is refused", "the host's own reason stands");
+        failed.add(CartridgeAddress::of(&second), "it answered wrongly too");
+        failed.mark(&mut host);
+        assert_eq!(host_readiness(&host, &[Checked::Silent, Checked::Failed]), HostReadiness::Ready, "none is left, and the host answers");
+        assert_eq!(host_readiness(&host, &[Checked::Silent, Checked::Silent]), HostReadiness::Unanswered);
+
+        // The host goes on listing the first as attached, and no longer lists the second.
+        let mut again = [first.clone()];
+        failed.mark(&mut again);
+        assert!(again[0].attachment_error.is_some(), "it stays failed");
+        let mut back = [second];
+        failed.mark(&mut back);
+        assert!(back[0].attachment_error.is_none(), "one that was removed and comes back is checked anew");
     }
 
     // TEST7113: a capacity-one cartridge owns only the active body. If that
@@ -6687,8 +6760,8 @@ mod tests {
     /// relay must re-verify before routing). It then answers the runtime
     /// identity probe: if `succeed`, it echoes the probe's nonce back on the
     /// same flow (probe passes → master flips healthy → caps routable); if
-    /// `!succeed`, it replies ERR (probe fails → master stays unhealthy, caps
-    /// held back). Mirrors what a real CartridgeHost does when a cartridge
+    /// `!succeed`, it replies ERR (probe fails → the cartridge is not attached,
+    /// its caps held back). Mirrors what a real CartridgeHost does when a cartridge
     /// attaches AFTER the host first connected.
     async fn slave_deferred_identity(
         socket: UnixStream,
@@ -8023,7 +8096,7 @@ mod tests {
             // Read the identity REQ from the relay and respond with
             // an ERR — this models a cartridge whose identity
             // handler is broken. The runtime probe driver must
-            // observe the ERR and mark the master unhealthy.
+            // observe the ERR and take the cartridge as not attached.
             loop {
                 let frame = match reader.read().await {
                     Ok(Some(f)) => f,
@@ -8058,44 +8131,193 @@ mod tests {
         switch.start_background_pump();
 
         // Wait for the runtime probe driver to process the failure.
-        // The probe times out at 10s; we poll with a generous bound.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
-        let mut master_unhealthy = false;
-        while std::time::Instant::now() < deadline {
+        let mut failed = None;
+        while failed.is_none() && std::time::Instant::now() < deadline {
             let masters = switch.masters.read().await;
-            if let Some(master) = masters.first() {
-                if !master.healthy.load(Ordering::SeqCst)
-                    && master.last_error.read().await.is_some()
-                {
-                    master_unhealthy = true;
-                    break;
-                }
+            if !masters[0].probe_pending.load(Ordering::SeqCst) {
+                failed = masters[0].installed_cartridges.read().await.iter().find_map(|c| c.attachment_error.clone());
             }
             drop(masters);
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
-        assert!(
-            master_unhealthy,
-            "master must be marked unhealthy after the runtime identity probe fails"
-        );
+        let failed = failed.expect("the cartridge that failed the runtime identity probe is not attached");
+        assert_eq!(failed.kind, CartridgeAttachmentErrorKind::IdentityRejected);
+        assert!(failed.message.contains("[BROKEN] test cartridge"), "it says why: {}", failed.message);
+        assert_eq!(switch.healthy_master_count().await, 1, "its host answers, and has none left to check: it is ready");
 
-        // The master's caps must NOT appear in the cap_table — even
+        // The cartridge's caps must NOT appear in the cap_table — even
         // though the host advertised them, the failed probe means
-        // the relay refuses to route to this master.
+        // the relay refuses to route to it.
         let cap_table = switch.cap_table.read().await;
         assert!(
             !cap_table
                 .iter()
                 .any(|entry| entry.cap.is_equivalent(&test_cap("cap:in=\"media:void\";test;out=\"media:void\""))),
-            "unverified master's caps must be excluded from cap_table, got: {:?}",
+            "an unverified cartridge's caps must be excluded from cap_table, got: {:?}",
             *cap_table
         );
+    }
+
+    /// The RelayNotify payload of a host with the cartridges `ids`, in this
+    /// attach order, each serving identity and a cap of its own name.
+    fn notify_payload_of(ids: &[&str]) -> serde_json::Value {
+        let rows: Vec<serde_json::Value> = ids
+            .iter()
+            .map(|id| {
+                let mut one = one_cartridge_notify_payload(&serde_json::json!([CAP_IDENTITY, own_cap(id)]));
+                one["installed_cartridges"][0]["id"] = serde_json::json!(id);
+                one["installed_cartridges"][0].take()
+            })
+            .collect();
+        serde_json::json!({ "installed_cartridges": rows })
+    }
+
+    fn own_cap(id: &str) -> String {
+        format!("cap:in=\"media:void\";test-{id};out=\"media:void\"")
+    }
+
+    /// A connected host that answers each identity probe for the cartridge it
+    /// is addressed to: with an echo when `runs` holds it, and otherwise with
+    /// the ERR of a cartridge that is broken. It goes on listing every one as
+    /// attached. The ids it was asked for go to `asked`.
+    async fn answer_probes(
+        mut reader: FrameReader<BufReader<OwnedReadHalf>>,
+        mut writer: FrameWriter<BufWriter<OwnedWriteHalf>>,
+        runs: &'static [&'static str],
+        asked: mpsc::UnboundedSender<String>,
+    ) {
+        let mut value = Vec::new();
+        let mut call: Option<Frame> = None;
+        while let Ok(Some(frame)) = reader.read().await {
+            match frame.frame_type {
+                FrameType::Req => call = Some(frame),
+                FrameType::Chunk => value.extend(frame.payload.unwrap_or_default()),
+                FrameType::End => {
+                    let call = call.take().expect("a call ends after it began");
+                    let named = &call.meta.as_ref().expect("a call is addressed")[TARGET_CARTRIDGE_META];
+                    let id = CartridgeAddress::from_meta(named).unwrap().id;
+                    let echoed = std::mem::take(&mut value);
+                    let checksum = Frame::compute_checksum(&echoed);
+                    let frames = if runs.contains(&id.as_str()) {
+                        vec![
+                            Frame::stream_start(call.id.clone(), "echo".to_string(), "media:".to_string(), Some(false)),
+                            Frame::chunk(call.id.clone(), "echo".to_string(), 0, echoed, 0, checksum),
+                            Frame::stream_end(call.id.clone(), "echo".to_string(), 1),
+                            Frame::end(call.id.clone(), None),
+                        ]
+                    } else {
+                        vec![Frame::err(call.id.clone(), "BROKEN", crate::AttributionClass::Environment, &format!("{id} is broken"), None)]
+                    };
+                    let _ = asked.send(id);
+                    let mut seq = SeqAssigner::new();
+                    for mut frame in frames {
+                        frame.routing_id = call.routing_id.clone();
+                        seq.assign(&mut frame);
+                        writer.write(&frame).await.unwrap();
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Whether the switch reaches the cartridge `id`, by its own cap.
+    async fn serves(switch: &RelaySwitch, id: &str) -> bool {
+        switch.find_master_for_cap(&test_cap(&own_cap(id)), None).await.is_some()
+    }
+
+    async fn failure_of(switch: &RelaySwitch, id: &str) -> Option<CartridgeAttachmentError> {
+        let rows = switch.masters.read().await[0].installed_cartridges.read().await.clone();
+        rows.into_iter().find(|row| row.id == id).expect("the host lists it").attachment_error
+    }
+
+    // TEST25061: a cartridge that does not pass the check made of a host as it
+    // joins does not keep the host's others from running: the next attached one
+    // is checked, and the first that passes makes the host ready. Each that did
+    // not is listed with its reason and never routed to, also once the host has
+    // listed it as attached again.
+    #[tokio::test]
+    async fn test25061_a_host_is_ready_with_the_first_of_its_cartridges_that_runs() {
+        let switch = RelaySwitch::new(vec![], test_fabric_registry(), test_policy()).await.unwrap();
+        let (engine_sock, host_sock) = UnixStream::pair().unwrap();
+        let (asked, mut probed) = mpsc::unbounded_channel();
+        let held = notify_payload_of(&["one", "two", "three", "four"]);
+        let notify = Frame::relay_notify(&serde_json::to_vec(&held).unwrap(), &Limits::default());
+        let said = notify.clone();
+        tokio::spawn(async move {
+            let (read, write) = host_sock.into_split();
+            let mut reader = FrameReader::new(BufReader::new(read));
+            let mut writer = FrameWriter::new(BufWriter::new(write));
+            writer.write(&said).await.unwrap();
+            expect_policy(&mut reader).await;
+            answer_probes(reader, writer, &["three", "four"], asked).await;
+        });
+        switch.add_master("host", engine_sock).await.unwrap();
+
+        assert_eq!(switch.healthy_master_count().await, 1);
+        let mut order = Vec::new();
+        while let Ok(id) = probed.try_recv() {
+            order.push(id);
+        }
+        assert_eq!(order, ["one", "two", "three"], "in attach order, until one passes");
+        for again in [false, true] {
+            if again {
+                switch.handle_master_frame(0, notify.clone()).await.expect("the host says again what it holds");
+            }
+            for broken in ["one", "two"] {
+                let why = failure_of(&switch, broken).await.expect("it is not attached");
+                assert_eq!(why.kind, CartridgeAttachmentErrorKind::IdentityRejected);
+                assert!(why.message.contains(&format!("{broken} is broken")), "{}", why.message);
+                assert!(!serves(&switch, broken).await, "again: {again}");
+            }
+            for running in ["three", "four"] {
+                assert!(failure_of(&switch, running).await.is_none());
+                assert!(serves(&switch, running).await, "again: {again}");
+            }
+        }
+    }
+
+    // TEST25062: the same of a host whose cartridges come after it has joined,
+    // checked at run time.
+    #[tokio::test]
+    async fn test25062_a_running_host_is_ready_with_the_first_of_its_new_cartridges_that_runs() {
+        let switch = Arc::new(RelaySwitch::new(vec![], test_fabric_registry(), test_policy()).await.unwrap());
+        let (engine_sock, host_sock) = UnixStream::pair().unwrap();
+        let (asked, _probed) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            let (read, write) = host_sock.into_split();
+            let mut reader = FrameReader::new(BufReader::new(read));
+            let mut writer = FrameWriter::new(BufWriter::new(write));
+            let mut say = Vec::new();
+            for held in [&[][..], &["one", "two"][..]] {
+                say.push(Frame::relay_notify(&serde_json::to_vec(&notify_payload_of(held)).unwrap(), &Limits::default()));
+            }
+            writer.write(&say[0]).await.unwrap();
+            expect_policy(&mut reader).await;
+            writer.write(&say[1]).await.unwrap();
+            answer_probes(reader, writer, &["two"], asked).await;
+        });
+        switch.add_master("host", engine_sock).await.unwrap();
+        switch.start_background_pump();
+        switch.wait_for_host(0).await.unwrap();
+
+        let ten = std::time::Duration::from_secs(10);
+        assert_eq!(switch.wait_for_cap(&test_cap(&own_cap("two")), ten).await, Ok(0));
+        assert!(failure_of(&switch, "one").await.is_some());
+        match switch.wait_for_cap(&test_cap(&own_cap("one")), ten).await {
+            Err(NotReady::CartridgeFailed { cartridge, reason }) => {
+                assert_eq!(cartridge, "one");
+                assert!(reason.contains("one is broken"), "{reason}");
+            }
+            other => panic!("a wait for the broken one's cap says that it failed, not {other:?}"),
+        }
     }
 
     // TEST0135: the runtime identity probe SUCCESS path — a master that
     // advertises caps AFTER connecting (empty→non-empty) and then passes the
     // probe must flip healthy and its caps must become routable. This is the
-    // companion to test0131 (which covers probe FAILURE → stays unhealthy):
+    // companion to test0131 (which covers probe FAILURE → not attached):
     // together they pin both outcomes of the deferred-probe state machine.
     #[tokio::test]
     async fn test0135_runtime_identity_probe_success_makes_caps_routable() {
@@ -8564,7 +8786,7 @@ mod tests {
     }
 
     // TEST1897: the installed-cartridge INVENTORY is NOT health-filtered. A
-    // master held unhealthy by a failed runtime identity probe still has its
+    // master held unhealthy by its runtime identity probe still has its
     // cartridges visible in the aggregate inventory (so a transient master
     // flap does not make cartridges "disappear" from the engine's view),
     // even though its caps are excluded from ROUTING. This pins the
@@ -8575,14 +8797,15 @@ mod tests {
         let (engine_sock, slave_sock) = UnixStream::pair().unwrap();
 
         tokio::spawn(async move {
-            slave_deferred_identity(
+            slave_deferred_identity_after(
                 slave_sock,
                 &serde_json::json!([
                     "cap:effect=none",
                     "cap:in=\"media:void\";test;out=\"media:void\""
                 ]),
                 &Limits::default(),
-                false, // probe fails → master stays unhealthy
+                true,
+                std::time::Duration::from_secs(3600), // not answered here: the master stays unhealthy
             )
             .await;
         });
@@ -8598,8 +8821,7 @@ mod tests {
         );
         switch.start_background_pump();
 
-        // Wait for the probe driver to fail the probe and mark the master
-        // unhealthy.
+        // Wait for the master to be held unhealthy for its probe.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
         let mut unhealthy = false;
         while std::time::Instant::now() < deadline {
@@ -8616,7 +8838,7 @@ mod tests {
             }
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
-        assert!(unhealthy, "master must be unhealthy after the probe fails");
+        assert!(unhealthy, "a master is unhealthy until its probe is answered");
 
         // ROUTING: the unhealthy master's caps are excluded.
         assert_eq!(
