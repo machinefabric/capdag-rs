@@ -1263,11 +1263,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.GoesBy.ctorElim",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      185,
+      197,
       1
     ],
     "end": [
-      194,
+      206,
       29
     ]
   },
@@ -1281,11 +1281,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.GoesBy.itsAnswer.elim",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      187,
+      199,
       3
     ],
     "end": [
-      188,
+      200,
       14
     ]
   },
@@ -1293,11 +1293,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.GoesBy.nothingYet.elim",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      192,
+      204,
       3
     ],
     "end": [
-      193,
+      205,
       15
     ]
   },
@@ -1311,11 +1311,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.GoesBy.theLastAnswer.elim",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      189,
+      201,
       3
     ],
     "end": [
-      191,
+      203,
       18
     ]
   },
@@ -1323,23 +1323,35 @@
     "lean_name": "CapDAG.Bifaci.Greet.Greeting.heard",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      63,
+      75,
       1
     ],
     "end": [
-      66,
-      54
+      78,
+      92
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Greeting.late",
+    "file": "CapDAG/Bifaci/Greet.lean",
+    "start": [
+      69,
+      1
+    ],
+    "end": [
+      73,
+      9
     ]
   },
   {
     "lean_name": "CapDAG.Bifaci.Greet.Greeting.recover",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      76,
+      88,
       1
     ],
     "end": [
-      80,
+      92,
       42
     ]
   },
@@ -1347,23 +1359,23 @@
     "lean_name": "CapDAG.Bifaci.Greet.Greeting.start",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      50,
+      55,
       1
     ],
     "end": [
-      61,
-      72
+      67,
+      82
     ]
   },
   {
     "lean_name": "CapDAG.Bifaci.Greet.Installed.answered",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      169,
+      181,
       1
     ],
     "end": [
-      179,
+      191,
       56
     ]
   },
@@ -1371,11 +1383,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.Installed.awaited",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      165,
+      177,
       1
     ],
     "end": [
-      167,
+      179,
       32
     ]
   },
@@ -1383,11 +1395,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.Installed.goesBy",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      196,
+      208,
       1
     ],
     "end": [
-      199,
+      211,
       19
     ]
   },
@@ -1395,11 +1407,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.Installed.late",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      160,
+      172,
       1
     ],
     "end": [
-      163,
+      175,
       50
     ]
   },
@@ -1407,11 +1419,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.Installed.look",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      148,
+      160,
       1
     ],
     "end": [
-      153,
+      165,
       64
     ]
   },
@@ -1419,11 +1431,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.Installed.nothing",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      125,
+      137,
       1
     ],
     "end": [
-      125,
+      137,
       52
     ]
   },
@@ -1431,11 +1443,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.Installed.running",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      155,
+      167,
       1
     ],
     "end": [
-      158,
+      170,
       65
     ]
   },
@@ -1443,11 +1455,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.Installed.told",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      181,
+      193,
       1
     ],
     "end": [
-      183,
+      195,
       102
     ]
   },
@@ -1455,11 +1467,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.Stage.answered.elim",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      100,
+      112,
       3
     ],
     "end": [
-      101,
+      113,
       13
     ]
   },
@@ -1467,11 +1479,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.Stage.ctorElim",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      92,
+      104,
       1
     ],
     "end": [
-      102,
+      114,
       29
     ]
   },
@@ -1491,11 +1503,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.Stage.silent.elim",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      98,
+      110,
       3
     ],
     "end": [
-      99,
+      111,
       11
     ]
   },
@@ -1503,11 +1515,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.Stage.started.elim",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      96,
+      108,
       3
     ],
     "end": [
-      97,
+      109,
       12
     ]
   },
@@ -1515,11 +1527,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.Stage.waits.elim",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      94,
+      106,
       3
     ],
     "end": [
-      95,
+      107,
       10
     ]
   },
@@ -1527,11 +1539,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.instDecidableEqAsked",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      112,
+      124,
       18
     ],
     "end": [
-      112,
+      124,
       29
     ]
   },
@@ -1539,11 +1551,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.instDecidableEqAsked.decEq",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      112,
+      124,
       18
     ],
     "end": [
-      112,
+      124,
       29
     ]
   },
@@ -1551,11 +1563,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.instDecidableEqFound",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      90,
+      102,
       18
     ],
     "end": [
-      90,
+      102,
       29
     ]
   },
@@ -1563,11 +1575,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.instDecidableEqFound.decEq",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      90,
+      102,
       18
     ],
     "end": [
-      90,
+      102,
       29
     ]
   },
@@ -1575,11 +1587,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.instDecidableEqGoesBy",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      194,
+      206,
       18
     ],
     "end": [
-      194,
+      206,
       29
     ]
   },
@@ -1587,11 +1599,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.instDecidableEqGreeting",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      43,
+      48,
       18
     ],
     "end": [
-      43,
+      48,
       29
     ]
   },
@@ -1599,11 +1611,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.instDecidableEqGreeting.decEq",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      43,
+      48,
       18
     ],
     "end": [
-      43,
+      48,
       29
     ]
   },
@@ -1611,11 +1623,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.instDecidableEqInstalled",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      123,
+      135,
       18
     ],
     "end": [
-      123,
+      135,
       29
     ]
   },
@@ -1623,11 +1635,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.instDecidableEqInstalled.decEq",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      123,
+      135,
       18
     ],
     "end": [
-      123,
+      135,
       29
     ]
   },
@@ -1635,11 +1647,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.instDecidableEqRecovery",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      74,
+      86,
       18
     ],
     "end": [
-      74,
+      86,
       29
     ]
   },
@@ -1647,11 +1659,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.instDecidableEqRecovery.decEq",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      74,
+      86,
       18
     ],
     "end": [
-      74,
+      86,
       29
     ]
   },
@@ -1659,11 +1671,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.instDecidableEqStage",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      102,
+      114,
       18
     ],
     "end": [
-      102,
+      114,
       29
     ]
   },
@@ -1671,11 +1683,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.instReprAsked",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      112,
+      124,
       12
     ],
     "end": [
-      112,
+      124,
       16
     ]
   },
@@ -1683,11 +1695,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.instReprAsked.repr",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      112,
+      124,
       12
     ],
     "end": [
-      112,
+      124,
       16
     ]
   },
@@ -1695,11 +1707,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.instReprFound",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      90,
+      102,
       12
     ],
     "end": [
-      90,
+      102,
       16
     ]
   },
@@ -1707,11 +1719,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.instReprFound.repr",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      90,
+      102,
       12
     ],
     "end": [
-      90,
+      102,
       16
     ]
   },
@@ -1719,11 +1731,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.instReprGoesBy",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      194,
+      206,
       12
     ],
     "end": [
-      194,
+      206,
       16
     ]
   },
@@ -1731,11 +1743,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.instReprGoesBy.repr",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      194,
+      206,
       12
     ],
     "end": [
-      194,
+      206,
       16
     ]
   },
@@ -1743,11 +1755,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.instReprGreeting",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      43,
+      48,
       12
     ],
     "end": [
-      43,
+      48,
       16
     ]
   },
@@ -1755,11 +1767,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.instReprGreeting.repr",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      43,
+      48,
       12
     ],
     "end": [
-      43,
+      48,
       16
     ]
   },
@@ -1767,11 +1779,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.instReprInstalled",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      123,
+      135,
       12
     ],
     "end": [
-      123,
+      135,
       16
     ]
   },
@@ -1779,11 +1791,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.instReprInstalled.repr",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      123,
+      135,
       12
     ],
     "end": [
-      123,
+      135,
       16
     ]
   },
@@ -1791,11 +1803,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.instReprRecovery",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      74,
+      86,
       12
     ],
     "end": [
-      74,
+      86,
       16
     ]
   },
@@ -1803,11 +1815,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.instReprRecovery.repr",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      74,
+      86,
       12
     ],
     "end": [
-      74,
+      86,
       16
     ]
   },
@@ -1815,11 +1827,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.instReprStage",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      102,
+      114,
       12
     ],
     "end": [
-      102,
+      114,
       16
     ]
   },
@@ -1827,11 +1839,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.instReprStage.repr",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      102,
+      114,
       12
     ],
     "end": [
-      102,
+      114,
       16
     ]
   },
@@ -1839,23 +1851,23 @@
     "lean_name": "CapDAG.Bifaci.Greet.ofFound",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      45,
+      50,
       1
     ],
     "end": [
-      48,
-      65
+      53,
+      69
     ]
   },
   {
     "lean_name": "CapDAG.Bifaci.Greet.placesAt",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      127,
+      139,
       1
     ],
     "end": [
-      129,
+      141,
       55
     ]
   },
@@ -1863,11 +1875,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.startWaiting",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      131,
+      143,
       1
     ],
     "end": [
-      136,
+      148,
       104
     ]
   },
@@ -1875,11 +1887,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.stillAsked",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      138,
+      150,
       1
     ],
     "end": [
-      141,
+      153,
       74
     ]
   },
@@ -1887,11 +1899,11 @@
     "lean_name": "CapDAG.Bifaci.Greet.takeUp",
     "file": "CapDAG/Bifaci/Greet.lean",
     "start": [
-      143,
+      155,
       1
     ],
     "end": [
-      146,
+      158,
       104
     ]
   },

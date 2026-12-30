@@ -564,6 +564,12 @@
     "renamed": false
   },
   {
+    "lean_name": "CapDAG.Bifaci.Greet.Greeting.late",
+    "kind": "function",
+    "rust_path": "bifaci::greet::greeting::late",
+    "renamed": false
+  },
+  {
     "lean_name": "CapDAG.Bifaci.Greet.Greeting.recover",
     "kind": "function",
     "rust_path": "bifaci::greet::greeting::recover",
@@ -1575,6 +1581,12 @@
     "lean_name": "CapDAG.Bifaci.Greet.Greeting.greeting",
     "kind": "field",
     "rust_path": "bifaci::greet::Greeting.greeting",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Greet.Greeting.silent",
+    "kind": "field",
+    "rust_path": "bifaci::greet::Greeting.silent",
     "renamed": false
   },
   {

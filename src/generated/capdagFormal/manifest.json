@@ -701,7 +701,7 @@
     "Lean.Elab.Structure",
     "Lungo.Attr.Names"
   ],
-  "declarations": 3841,
+  "declarations": 3846,
   "exports": [
     {
       "lean_name": "CapDAG.Bifaci.Credit.Gate.acquire",
@@ -848,84 +848,91 @@
       "module": "CapDAG.Bifaci.Greet",
       "rust_path": "bifaci::greet::greeting::heard",
       "lean_type": "CapDAG.Bifaci.Greet.Greeting → String → CapDAG.Bifaci.Greet.Greeting",
-      "source": "CapDAG/Bifaci/Greet.lean:63:1"
+      "source": "CapDAG/Bifaci/Greet.lean:75:1"
+    },
+    {
+      "lean_name": "CapDAG.Bifaci.Greet.Greeting.late",
+      "module": "CapDAG.Bifaci.Greet",
+      "rust_path": "bifaci::greet::greeting::late",
+      "lean_type": "CapDAG.Bifaci.Greet.Greeting → String → CapDAG.Bifaci.Greet.Greeting",
+      "source": "CapDAG/Bifaci/Greet.lean:69:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Greet.Greeting.recover",
       "module": "CapDAG.Bifaci.Greet",
       "rust_path": "bifaci::greet::greeting::recover",
       "lean_type": "CapDAG.Bifaci.Greet.Greeting → CapDAG.Bifaci.Greet.Recovery",
-      "source": "CapDAG/Bifaci/Greet.lean:76:1"
+      "source": "CapDAG/Bifaci/Greet.lean:88:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Greet.Greeting.start",
       "module": "CapDAG.Bifaci.Greet",
       "rust_path": "bifaci::greet::greeting::start",
       "lean_type": "Nat → CapDAG.Bifaci.Greet.Greeting → CapDAG.Bifaci.Greet.Greeting",
-      "source": "CapDAG/Bifaci/Greet.lean:50:1"
+      "source": "CapDAG/Bifaci/Greet.lean:55:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Greet.Installed.answered",
       "module": "CapDAG.Bifaci.Greet",
       "rust_path": "bifaci::greet::installed::answered",
       "lean_type": "Nat → Nat → CapDAG.Bifaci.Greet.Installed → CapDAG.Bifaci.Greet.Installed",
-      "source": "CapDAG/Bifaci/Greet.lean:169:1"
+      "source": "CapDAG/Bifaci/Greet.lean:181:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Greet.Installed.awaited",
       "module": "CapDAG.Bifaci.Greet",
       "rust_path": "bifaci::greet::installed::awaited",
       "lean_type": "Nat → CapDAG.Bifaci.Greet.Installed → Option CapDAG.Bifaci.Greet.Asked",
-      "source": "CapDAG/Bifaci/Greet.lean:165:1"
+      "source": "CapDAG/Bifaci/Greet.lean:177:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Greet.Installed.goesBy",
       "module": "CapDAG.Bifaci.Greet",
       "rust_path": "bifaci::greet::installed::goes_by",
       "lean_type": "CapDAG.Bifaci.Greet.Installed → CapDAG.Bifaci.Greet.Asked → CapDAG.Bifaci.Greet.GoesBy",
-      "source": "CapDAG/Bifaci/Greet.lean:196:1"
+      "source": "CapDAG/Bifaci/Greet.lean:208:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Greet.Installed.late",
       "module": "CapDAG.Bifaci.Greet",
       "rust_path": "bifaci::greet::installed::late",
       "lean_type": "Nat → Nat → CapDAG.Bifaci.Greet.Installed → CapDAG.Bifaci.Greet.Installed",
-      "source": "CapDAG/Bifaci/Greet.lean:160:1"
+      "source": "CapDAG/Bifaci/Greet.lean:172:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Greet.Installed.look",
       "module": "CapDAG.Bifaci.Greet",
       "rust_path": "bifaci::greet::installed::look",
       "lean_type": "Nat → Bool → List CapDAG.Bifaci.Greet.Found → CapDAG.Bifaci.Greet.Installed → CapDAG.Bifaci.Greet.Installed",
-      "source": "CapDAG/Bifaci/Greet.lean:148:1"
+      "source": "CapDAG/Bifaci/Greet.lean:160:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Greet.Installed.nothing",
       "module": "CapDAG.Bifaci.Greet",
       "rust_path": "bifaci::greet::installed::nothing",
       "lean_type": "CapDAG.Bifaci.Greet.Installed",
-      "source": "CapDAG/Bifaci/Greet.lean:125:1"
+      "source": "CapDAG/Bifaci/Greet.lean:137:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Greet.Installed.running",
       "module": "CapDAG.Bifaci.Greet",
       "rust_path": "bifaci::greet::installed::running",
       "lean_type": "CapDAG.Bifaci.Greet.Installed → List CapDAG.Bifaci.Greet.Asked",
-      "source": "CapDAG/Bifaci/Greet.lean:155:1"
+      "source": "CapDAG/Bifaci/Greet.lean:167:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Greet.Installed.told",
       "module": "CapDAG.Bifaci.Greet",
       "rust_path": "bifaci::greet::installed::told",
       "lean_type": "CapDAG.Bifaci.Greet.Installed → CapDAG.Bifaci.Greet.Installed",
-      "source": "CapDAG/Bifaci/Greet.lean:181:1"
+      "source": "CapDAG/Bifaci/Greet.lean:193:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Greet.ofFound",
       "module": "CapDAG.Bifaci.Greet",
       "rust_path": "bifaci::greet::of_found",
       "lean_type": "List String → List String → CapDAG.Bifaci.Greet.Greeting",
-      "source": "CapDAG/Bifaci/Greet.lean:45:1"
+      "source": "CapDAG/Bifaci/Greet.lean:50:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Hold.Held.initial",
