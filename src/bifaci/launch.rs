@@ -333,46 +333,84 @@ pub const PROBE_STDERR_TAIL: usize = 4096;
 /// says what the cartridge said ([`with_stderr`]). The pipe is drained to its
 /// end, so a cartridge that writes a lot is never blocked on it; the task
 /// ends when the process does.
-pub fn drain_stderr_tail(
-    stderr: tokio::process::ChildStderr,
-) -> tokio::task::JoinHandle<Vec<u8>> {
-    tokio::spawn(async move {
+pub fn drain_stderr_tail(stderr: tokio::process::ChildStderr) -> StderrTail {
+    let bytes = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = bytes.clone();
+    let drain = tokio::spawn(async move {
         use tokio::io::AsyncReadExt;
         let mut stderr = stderr;
-        let mut tail: Vec<u8> = Vec::new();
         let mut buffer = [0u8; 4096];
         loop {
             match stderr.read(&mut buffer).await {
                 Ok(0) | Err(_) => break,
                 Ok(read) => {
+                    let mut tail = kept.lock().expect("a stderr tail's lock is never poisoned");
                     tail.extend_from_slice(&buffer[..read]);
-                    if tail.len() > PROBE_STDERR_TAIL {
-                        tail.drain(..tail.len() - PROBE_STDERR_TAIL);
-                    }
+                    let over = tail.len().saturating_sub(PROBE_STDERR_TAIL);
+                    tail.drain(..over);
                 }
             }
         }
-        tail
-    })
+    });
+    StderrTail { bytes, drain }
+}
+
+/// What [`drain_stderr_tail`] keeps.
+pub struct StderrTail {
+    bytes: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+    drain: tokio::task::JoinHandle<()>,
 }
 
 /// `message`, followed by what the cartridge wrote on stderr when it wrote
-/// anything. Waits for the drain to end — call it once the process has been
-/// stopped, or it waits for the process to end.
-pub async fn with_stderr(
-    message: String,
-    tail: tokio::task::JoinHandle<Vec<u8>>,
-) -> String {
-    match tail.await {
-        Ok(bytes) if bytes.iter().any(|byte| !byte.is_ascii_whitespace()) => {
-            format!(
-                "{message}\n--- cartridge stderr (last {} bytes) ---\n{}",
-                bytes.len(),
-                String::from_utf8_lossy(&bytes).trim_end()
-            )
+/// anything. Call it once the process has been stopped, whose end ends the
+/// stream. A descendant that still holds it keeps it open: the drain is given
+/// [`STDERR_DRAIN_GRACE`](crate::bifaci::host_runtime::STDERR_DRAIN_GRACE), and
+/// what was read by then is what is quoted.
+pub async fn with_stderr(message: String, mut tail: StderrTail) -> String {
+    if tokio::time::timeout(crate::bifaci::host_runtime::STDERR_DRAIN_GRACE, &mut tail.drain).await.is_err() {
+        tail.drain.abort();
+    }
+    let bytes = tail.bytes.lock().expect("a stderr tail's lock is never poisoned");
+    if bytes.iter().all(|byte| byte.is_ascii_whitespace()) {
+        return message;
+    }
+    format!(
+        "{message}\n--- cartridge stderr (last {} bytes) ---\n{}",
+        bytes.len(),
+        String::from_utf8_lossy(&bytes).trim_end()
+    )
+}
+
+/// Stops a cartridge started only to be asked who it is, with whatever it
+/// started itself, when dropped: its process group is its own ([`command`]).
+/// On Windows it stops nothing, and the cartridge alone is stopped.
+///
+/// Drop it before the process is waited for: until then its id is nobody
+/// else's. Declared after the `Child`, it is dropped before it.
+pub struct GroupStop {
+    #[cfg(unix)]
+    leader: Option<libc::pid_t>,
+}
+
+impl GroupStop {
+    pub fn of(child: &tokio::process::Child) -> Self {
+        #[cfg(windows)]
+        let _ = child;
+        Self {
+            #[cfg(unix)]
+            leader: child.id().map(|pid| pid as libc::pid_t),
         }
-        Ok(_) => message,
-        Err(join) => format!("{message}\n(its stderr could not be read: {join})"),
+    }
+}
+
+#[cfg(unix)]
+impl Drop for GroupStop {
+    fn drop(&mut self) {
+        if let Some(leader) = self.leader {
+            // SAFETY: a signal to the group this process made for its child,
+            // which has not been waited for. None left in it is no error here.
+            unsafe { libc::kill(-leader, libc::SIGKILL) };
+        }
     }
 }
 

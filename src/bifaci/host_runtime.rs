@@ -93,7 +93,7 @@ const EXIT_WAIT_LIMIT: Duration = Duration::from_secs(5);
 const STDERR_TAIL_LIMIT: usize = 2000;
 /// How long a death waits for the stderr drain to read the last lines the
 /// process wrote once it has ended.
-const STDERR_DRAIN_GRACE: Duration = Duration::from_millis(500);
+pub(crate) const STDERR_DRAIN_GRACE: Duration = Duration::from_millis(500);
 
 /// What a cartridge that has ended wrote on stderr, as a failure quotes it:
 /// `\nstderr:\n<tail>`, or nothing when it wrote nothing. Waits, at most

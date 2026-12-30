@@ -1581,6 +1581,7 @@ impl CartridgeManager {
 
         let stdin = child.stdin.take().unwrap();
         let stdout = child.stdout.take().unwrap();
+        let group = crate::bifaci::launch::GroupStop::of(&child);
         let stderr = crate::bifaci::launch::drain_stderr_tail(child.stderr.take().unwrap());
 
         let mut reader = FrameReader::new(stdout);
@@ -1589,6 +1590,7 @@ impl CartridgeManager {
         let result = match handshake(&mut reader, &mut writer).await {
             Ok(result) => result,
             Err(e) => {
+                drop(group);
                 let _ = child.kill().await;
                 return Err(ExecutionError::HostError(
                     crate::bifaci::launch::with_stderr(
@@ -1600,6 +1602,7 @@ impl CartridgeManager {
             }
         };
 
+        drop(group);
         let _ = child.kill().await;
         CapManifest::from_advertised(&result.manifest)
             .map_err(|e| ExecutionError::HostError(format!("Bad manifest: {}", e)))

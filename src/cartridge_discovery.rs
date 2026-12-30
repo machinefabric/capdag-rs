@@ -417,6 +417,8 @@ async fn probe_within(
     let mut child = crate::bifaci::launch::spawn(command)
         .await
         .map_err(|e| anyhow::anyhow!("Failed to spawn cartridge {:?}: {}", path, e))?;
+    // Whatever comes of it, the cartridge is stopped with what it started.
+    let group = crate::bifaci::launch::GroupStop::of(&child);
     let stderr = crate::bifaci::launch::drain_stderr_tail(
         child
             .stderr
@@ -448,6 +450,7 @@ async fn probe_within(
     let result = match greeted {
         Ok(result) => result,
         Err(why) => {
+            drop(group);
             let _ = child.start_kill();
             return Err(anyhow::anyhow!(crate::bifaci::launch::with_stderr(why, stderr).await));
         }
@@ -1602,6 +1605,40 @@ pub(crate) mod tests {
             assert_eq!(error.kind, CartridgeAttachmentErrorKind::HandshakeFailed);
             let stopped = error.message.contains("did not greet its host within 2 s, so it was stopped");
             assert_eq!(stopped, silent.contains(&id.as_str()), "{id}: {}", error.message);
+        }
+    }
+
+    // TEST25081: a cartridge that started a helper of its own, which holds its
+    // output open, is reported as soon as another is: one that answers wrongly
+    // at once, one that never answers at the limit, each with what it wrote.
+    // The helper is stopped with it.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test25081_a_broken_cartridges_helper_does_not_hold_its_report_back() {
+        use std::os::unix::fs::PermissionsExt;
+        let limit = std::time::Duration::from_secs(2);
+        for (says, at_most) in [("echo nonsense", limit), ("true", limit * 2)] {
+            let root = tempdir().unwrap();
+            let helper = root.path().join("helper");
+            install_fixture(root.path(), "dev", "nightly", "cart", "1.0.0", Some(&dev_cartridge_json("nightly", 1)), "cart");
+            let entry = root.path().join(format!("dev/v{}/nightly/cart/1.0.0/cart", crate::CARTRIDGE_REGISTRY_VERSION));
+            let does = format!("sleep 300 &\necho $! > '{}'\necho 'no model file' >&2\n{says}\nwait", helper.display());
+            fs::write(&entry, format!("#!/bin/sh\n{does}\n")).unwrap();
+            fs::set_permissions(&entry, fs::Permissions::from_mode(0o755)).unwrap();
+
+            let identity = nightly_dev_identity();
+            let found = tokio::time::timeout(at_most, discover_within(root.path(), &identity, limit)).await;
+            let found = found.unwrap_or_else(|_| panic!("{says}: its helper holds it back")).unwrap();
+            let [DiscoveredCartridge::Incompatible { error, .. }] = &found[..] else { panic!("it does not run: {found:?}") };
+            assert!(error.message.contains("no model file"), "{}", error.message);
+
+            let helper: i32 = fs::read_to_string(&helper).unwrap().trim().parse().unwrap();
+            let ends = std::time::Instant::now() + limit;
+            // SAFETY: signal 0 asks whether the process is there, and sends nothing.
+            while unsafe { libc::kill(helper, 0) } == 0 {
+                assert!(std::time::Instant::now() < ends, "{says}: its helper {helper} is left running");
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
         }
     }
 }
