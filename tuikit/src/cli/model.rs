@@ -173,6 +173,22 @@ pub fn short(spec: &str) -> &str {
     spec.strip_prefix("hf:").unwrap_or(spec).split('?').next().unwrap_or(spec)
 }
 
+/// The size `capdag model list` gives a model; of one whose download was
+/// stopped, how much is here for the next to go on from.
+fn size_listed(model: &serde_json::Value) -> Option<String> {
+    let gb = |bytes: u64| bytes as f64 / 1e9;
+    let size = model["size_bytes"].as_u64().or_else(|| model["total_bytes"].as_u64());
+    let here = model["downloaded_bytes"].as_u64().filter(|_| model["resume_available"].as_bool() == Some(true));
+    match (here, size) {
+        // Tenths of a GB say nothing of the first of what came.
+        (Some(here), Some(size)) if here < 1_000_000_000 => Some(format!("{} MB of {:.1} GB here", here / 1_000_000, gb(size))),
+        (Some(here), Some(size)) => Some(format!("{:.1} of {:.1} GB here", gb(here), gb(size))),
+        (Some(here), None) if here < 1_000_000_000 => Some(format!("{} MB here", here / 1_000_000)),
+        (Some(here), None) => Some(format!("{:.1} GB here", gb(here))),
+        (None, size) => size.map(|size| format!("{:.1} GB", gb(size))),
+    }
+}
+
 async fn list(ctx: &Ctx) -> CliResult<Exit> {
     if let Some(error) = super::ends(ctx, &ctx.decide(f::Command::ModelList, false)) {
         return Err(error);
@@ -193,7 +209,6 @@ async fn list(ctx: &Ctx) -> CliResult<Exit> {
     // downloaded again (its error is not retryable), only removed.
     let (mut repairable, mut no_model) = (false, false);
     for model in &models {
-        let size = model["size_bytes"].as_u64().or_else(|| model["total_bytes"].as_u64());
         let state = model["state"].as_str().map(str::to_string).unwrap_or_else(|| model["state"].to_string());
         // A model that is damaged, or whose download failed, says why on its
         // own line: which files fail their check, or what stopped the download.
@@ -210,7 +225,7 @@ async fn list(ctx: &Ctx) -> CliResult<Exit> {
             "{}  {}{}{}",
             ctx.term.style.name(model["model_spec"].as_str().unwrap_or("?")),
             if troubled { ctx.term.style.bad(&state) } else { state },
-            size.map(|b| format!("  {:.1} GB", b as f64 / 1e9)).unwrap_or_default(),
+            size_listed(model).map(|size| format!("  {size}")).unwrap_or_default(),
             reason.map(|r| format!("  {}", ctx.term.style.dim(r))).unwrap_or_default(),
         );
     }
@@ -335,7 +350,7 @@ async fn pull(ctx: &Ctx, spec: &str) -> CliResult<Exit> {
         // what a person can check, and a download run again resumes.
         return Err(CliError::failed(format!("'{spec}' was not downloaded"))
             .context(response["error"].as_str().unwrap_or("model-download gave no reason").to_string())
-            .hint("check the model spec and the connection, and run it again: the download begins again"));
+            .hint("check the model spec and the connection, and run it again: the download goes on from what came"));
     }
     if ctx.term.json {
         emit_record(&serde_json::json!({ "type": "model_downloaded", "spec": spec, "result": response }));
@@ -411,6 +426,21 @@ async fn remove(ctx: &Ctx, spec: &str) -> CliResult<Exit> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // TEST24988: a model whose download was stopped is listed with how much of
+    // it is here; any other with its size
+    #[test]
+    fn test24988_a_stopped_download_is_listed_with_what_is_here() {
+        let listed = |model: serde_json::Value| size_listed(&model);
+        let stopped = serde_json::json!({ "size_bytes": null, "total_bytes": 2_500_000_000u64,
+            "downloaded_bytes": 1_200_000_000u64, "resume_available": true });
+        assert_eq!(listed(stopped).as_deref(), Some("1.2 of 2.5 GB here"));
+        let begun = serde_json::json!({ "total_bytes": 386_404_960u64, "downloaded_bytes": 25_165_824u64, "resume_available": true });
+        assert_eq!(listed(begun).as_deref(), Some("25 MB of 0.4 GB here"));
+        let ready = serde_json::json!({ "size_bytes": 2_500_000_000u64, "downloaded_bytes": 2_500_000_000u64, "resume_available": false });
+        assert_eq!(listed(ready).as_deref(), Some("2.5 GB"));
+        assert_eq!(listed(serde_json::json!({ "downloaded_bytes": 0 })), None);
+    }
 
     // TEST20121: a spec is hf:<owner>/<repo>, optionally ?include=<file>; the
     // model refuses anything else before anything runs.

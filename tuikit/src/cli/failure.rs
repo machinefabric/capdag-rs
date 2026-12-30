@@ -163,7 +163,7 @@ fn model_said(code: ModelCode, step: Option<&str>) -> Said {
     match code {
         ModelCode::ModelDownloadFailed => said(
             format!("{who} could not download its model"),
-            "check the connection, and run it again: the download begins again".to_string(),
+            "check the connection, and run it again: the download goes on from what came".to_string(),
         ),
         ModelCode::ModelNotFound | ModelCode::ModelNotVisible => said(
             format!("{who} was given a model that could not be found"),
