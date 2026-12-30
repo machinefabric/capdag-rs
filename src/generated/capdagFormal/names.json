@@ -114,6 +114,18 @@
     "renamed": false
   },
   {
+    "lean_name": "CapDAG.Bifaci.Ready.Next",
+    "kind": "type",
+    "rust_path": "bifaci::ready::Next",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.Standing",
+    "kind": "type",
+    "rust_path": "bifaci::ready::Standing",
+    "renamed": false
+  },
+  {
     "lean_name": "CapDAG.Bifaci.Request.Disposition",
     "kind": "type",
     "rust_path": "bifaci::request::Disposition",
@@ -615,6 +627,12 @@
     "lean_name": "CapDAG.Bifaci.Pools.patience",
     "kind": "function",
     "rust_path": "bifaci::pools::patience",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.next",
+    "kind": "function",
+    "rust_path": "bifaci::ready::next",
     "renamed": false
   },
   {
@@ -1588,6 +1606,72 @@
     "kind": "field",
     "rust_path": "bifaci::pools::Waiter.chain",
     "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.Next.check",
+    "kind": "constructor",
+    "rust_path": "bifaci::ready::Next::Check",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.Next.check.places",
+    "kind": "field",
+    "rust_path": "bifaci::ready::Next::Check.places",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.Next.wait",
+    "kind": "constructor",
+    "rust_path": "bifaci::ready::Next::Wait",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.Next.ready",
+    "kind": "constructor",
+    "rust_path": "bifaci::ready::Next::Ready",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.Next.unanswered",
+    "kind": "constructor",
+    "rust_path": "bifaci::ready::Next::Unanswered",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.Standing.unasked",
+    "kind": "constructor",
+    "rust_path": "bifaci::ready::Standing::Unasked",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.Standing.asked",
+    "kind": "constructor",
+    "rust_path": "bifaci::ready::Standing::Asked",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.Standing.passed",
+    "kind": "constructor",
+    "rust_path": "bifaci::ready::Standing::Passed",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.Standing.failed",
+    "kind": "constructor",
+    "rust_path": "bifaci::ready::Standing::Failed",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.Standing.silent",
+    "kind": "constructor",
+    "rust_path": "bifaci::ready::Standing::Silent",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.Standing.refused",
+    "kind": "constructor",
+    "rust_path": "bifaci::ready::Standing::Refused",
+    "renamed": true
   },
   {
     "lean_name": "CapDAG.Bifaci.Request.Disposition.route",

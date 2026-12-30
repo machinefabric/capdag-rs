@@ -3507,6 +3507,228 @@
       }
     },
     {
+      "name": "CapDAG.Bifaci.Ready.next_check_unasked",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Bifaci.Ready.next"
+      ],
+      "specifications": [],
+      "statement": "∀ (spent : Bool) (host : List CapDAG.Bifaci.Ready.Standing) (places : List Nat),\n  CapDAG.Bifaci.Ready.next spent host = CapDAG.Bifaci.Ready.Next.check places →\n    ∀ (p : Nat), p ∈ places → host[p]? = some CapDAG.Bifaci.Ready.Standing.unasked",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "1f19d3cefdd6a29796ecb9be11090c6611aacf8b00b9417a622e1e9bd87247fe",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Laws/Ready.lean",
+        "start": {
+          "line": 39,
+          "column": 1
+        },
+        "end": {
+          "line": 60,
+          "column": 17
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Bifaci.Ready.next_passed",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Bifaci.Ready.next"
+      ],
+      "specifications": [],
+      "statement": "∀ (spent : Bool) (host : List CapDAG.Bifaci.Ready.Standing),\n  CapDAG.Bifaci.Ready.Standing.passed ∈ host → CapDAG.Bifaci.Ready.next spent host = CapDAG.Bifaci.Ready.Next.ready",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "058c029b09a6f1e4b37f24b3485a12badee07197c9416ca13f25efd561b3e85a",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Laws/Ready.lean",
+        "start": {
+          "line": 34,
+          "column": 1
+        },
+        "end": {
+          "line": 37,
+          "column": 50
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Bifaci.Ready.next_patient_asks_one",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Bifaci.Ready.next"
+      ],
+      "specifications": [],
+      "statement": "∀ (host : List CapDAG.Bifaci.Ready.Standing) (places : List Nat),\n  CapDAG.Bifaci.Ready.next false host = CapDAG.Bifaci.Ready.Next.check places →\n    places.length = 1 ∧ ¬CapDAG.Bifaci.Ready.Standing.asked ∈ host",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "08670eeb14c8e9f94356e11f2b749eb8b26b0a3cea2bd785255560115fa7d0a3",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Laws/Ready.lean",
+        "start": {
+          "line": 77,
+          "column": 1
+        },
+        "end": {
+          "line": 91,
+          "column": 31
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Bifaci.Ready.next_refused",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Bifaci.Ready.next"
+      ],
+      "specifications": [],
+      "statement": "∀ (spent : Bool) (host : List CapDAG.Bifaci.Ready.Standing),\n  (∀ (s : CapDAG.Bifaci.Ready.Standing), s ∈ host → s = CapDAG.Bifaci.Ready.Standing.refused) →\n    CapDAG.Bifaci.Ready.next spent host = CapDAG.Bifaci.Ready.Next.ready",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "7b85bf3cfbdee7e82da127d68193390c9cbad82cc653d46630a802222b6eab3c",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Laws/Ready.lean",
+        "start": {
+          "line": 142,
+          "column": 1
+        },
+        "end": {
+          "line": 152,
+          "column": 82
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Bifaci.Ready.next_spent_asks_all",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Bifaci.Ready.next"
+      ],
+      "specifications": [],
+      "statement": "∀ (host : List CapDAG.Bifaci.Ready.Standing),\n  ¬CapDAG.Bifaci.Ready.Standing.passed ∈ host →\n    ∀ (p : Nat),\n      host[p]? = some CapDAG.Bifaci.Ready.Standing.unasked →\n        ∃ places,\n          CapDAG.Bifaci.Ready.next true host = CapDAG.Bifaci.Ready.Next.check places ∧\n            ∀ (q : Nat), host[q]? = some CapDAG.Bifaci.Ready.Standing.unasked → q ∈ places",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "30ec7d54f3b61c5dd8ae55df6d1e11632e8ee6c1d728c63a14a608201fef85f4",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Laws/Ready.lean",
+        "start": {
+          "line": 62,
+          "column": 1
+        },
+        "end": {
+          "line": 75,
+          "column": 29
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Bifaci.Ready.next_unanswered",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Bifaci.Ready.next"
+      ],
+      "specifications": [],
+      "statement": "∀ (spent : Bool) (host : List CapDAG.Bifaci.Ready.Standing),\n  CapDAG.Bifaci.Ready.next spent host = CapDAG.Bifaci.Ready.Next.unanswered →\n    CapDAG.Bifaci.Ready.Standing.silent ∈ host ∧\n      ∀ (s : CapDAG.Bifaci.Ready.Standing),\n        s ∈ host → s = CapDAG.Bifaci.Ready.Standing.silent ∨ s = CapDAG.Bifaci.Ready.Standing.refused",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "e11da59470c11338076f91ad840727e35575f6f868c92748c59018aca5c1834b",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Laws/Ready.lean",
+        "start": {
+          "line": 110,
+          "column": 1
+        },
+        "end": {
+          "line": 140,
+          "column": 18
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Bifaci.Ready.next_wait_asked",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Bifaci.Ready.next"
+      ],
+      "specifications": [],
+      "statement": "∀ (spent : Bool) (host : List CapDAG.Bifaci.Ready.Standing),\n  CapDAG.Bifaci.Ready.next spent host = CapDAG.Bifaci.Ready.Next.wait → CapDAG.Bifaci.Ready.Standing.asked ∈ host",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "07d67c453a1273418503eaaf8dbb78ce16e4744d847c937754e1db9bc0efd44d",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Laws/Ready.lean",
+        "start": {
+          "line": 93,
+          "column": 1
+        },
+        "end": {
+          "line": 108,
+          "column": 31
+        }
+      }
+    },
+    {
       "name": "CapDAG.Bifaci.Request.check_prefix",
       "relation": "lungo.law",
       "subjects": [
@@ -10301,6 +10523,47 @@
         "end": {
           "line": 214,
           "column": 86
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Bifaci.Ready.next",
+      "module": "CapDAG.Bifaci.Ready",
+      "async": false,
+      "trust": {
+        "axioms": [
+          "propext"
+        ],
+        "depends_on_sorry": false,
+        "unsafe_dependencies": [],
+        "partial_dependencies": [],
+        "extern_dependencies": [
+          "lean_nat_add",
+          "lean_nat_dec_eq"
+        ]
+      },
+      "claims": [
+        "CapDAG.Bifaci.Ready.next_check_unasked",
+        "CapDAG.Bifaci.Ready.next_passed",
+        "CapDAG.Bifaci.Ready.next_patient_asks_one",
+        "CapDAG.Bifaci.Ready.next_refused",
+        "CapDAG.Bifaci.Ready.next_spent_asks_all",
+        "CapDAG.Bifaci.Ready.next_unanswered",
+        "CapDAG.Bifaci.Ready.next_wait_asked"
+      ],
+      "assumptions": [],
+      "facilities": [],
+      "roles": [],
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Ready.lean",
+        "start": {
+          "line": 56,
+          "column": 1
+        },
+        "end": {
+          "line": 68,
+          "column": 20
         }
       }
     },

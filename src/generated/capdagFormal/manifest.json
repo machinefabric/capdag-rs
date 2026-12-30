@@ -688,6 +688,7 @@
     "CapDAG.Bifaci.Request",
     "CapDAG.Bifaci.Pools",
     "CapDAG.Bifaci.Hold",
+    "CapDAG.Bifaci.Ready",
     "CapDAG.Run.Control",
     "CapDAG.Run.Step",
     "CapDAG.Detect",
@@ -699,7 +700,7 @@
     "Lean.Elab.Structure",
     "Lungo.Attr.Names"
   ],
-  "declarations": 3489,
+  "declarations": 3593,
   "exports": [
     {
       "lean_name": "CapDAG.Bifaci.Credit.Gate.acquire",
@@ -973,6 +974,13 @@
       "rust_path": "bifaci::pools::patience",
       "lean_type": "Option Nat → Nat → CapDAG.Bifaci.Pools.Patience",
       "source": "CapDAG/Bifaci/Pools.lean:207:1"
+    },
+    {
+      "lean_name": "CapDAG.Bifaci.Ready.next",
+      "module": "CapDAG.Bifaci.Ready",
+      "rust_path": "bifaci::ready::next",
+      "lean_type": "Bool → List CapDAG.Bifaci.Ready.Standing → CapDAG.Bifaci.Ready.Next",
+      "source": "CapDAG/Bifaci/Ready.lean:56:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Request.Emission.start",

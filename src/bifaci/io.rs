@@ -590,50 +590,71 @@ pub fn write_frame_sync<W: std::io::Write>(
     Ok(())
 }
 
+/// What has been read of the frame being read: its length prefix, then its
+/// payload.
+#[derive(Debug, Default)]
+struct PartialFrame {
+    prefix: [u8; 4],
+    prefix_read: usize,
+    /// As long as the frame says it is, once the prefix has been read.
+    payload: Option<Vec<u8>>,
+    payload_read: usize,
+}
+
 /// Read a length-prefixed CBOR frame from an async reader
 ///
-/// Returns Ok(None) on clean EOF, Err(UnexpectedEof) on partial read.
+/// Returns Ok(None) on clean EOF, Err(UnexpectedEof) on partial read. A read
+/// that is dropped before it ends loses the bytes it has taken: one with a
+/// time limit goes through a [`FrameReader`], which keeps them.
 pub async fn read_frame<R: AsyncRead + Unpin>(
     reader: &mut R,
     limits: &Limits,
 ) -> Result<Option<Frame>, CborError> {
-    // Read the 4-byte length prefix. The stream may end cleanly only before
-    // its first byte: a stream that ends inside it ended part way through a
-    // frame.
-    let mut len_buf = [0u8; 4];
-    let mut filled = 0;
-    while filled < len_buf.len() {
-        match reader.read(&mut len_buf[filled..]).await {
-            Ok(0) if filled == 0 => return Ok(None),
+    read_frame_from(reader, limits, &mut PartialFrame::default()).await
+}
+
+/// Read on from `partial` to the end of its frame. Everything read is in
+/// `partial` before the next wait, so a read that is dropped can be taken up
+/// again with it.
+async fn read_frame_from<R: AsyncRead + Unpin>(
+    reader: &mut R,
+    limits: &Limits,
+    partial: &mut PartialFrame,
+) -> Result<Option<Frame>, CborError> {
+    // The stream may end cleanly only before a frame's first byte: one that
+    // ends inside the length prefix ended part way through a frame.
+    while partial.prefix_read < partial.prefix.len() {
+        match reader.read(&mut partial.prefix[partial.prefix_read..]).await {
+            Ok(0) if partial.prefix_read == 0 => return Ok(None),
             Ok(0) => return Err(CborError::UnexpectedEof),
-            Ok(n) => filled += n,
+            Ok(n) => partial.prefix_read += n,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
             Err(e) => return Err(CborError::Io(e)),
         }
     }
 
-    let length = u32::from_be_bytes(len_buf) as usize;
-
-    // Validate length
-    if length > limits.max_frame || length > MAX_FRAME_HARD_LIMIT {
-        return Err(CborError::FrameTooLarge {
-            size: length,
-            max: limits.max_frame.min(MAX_FRAME_HARD_LIMIT),
-        });
+    if partial.payload.is_none() {
+        let length = u32::from_be_bytes(partial.prefix) as usize;
+        if length > limits.max_frame || length > MAX_FRAME_HARD_LIMIT {
+            return Err(CborError::FrameTooLarge {
+                size: length,
+                max: limits.max_frame.min(MAX_FRAME_HARD_LIMIT),
+            });
+        }
+        partial.payload = Some(vec![0u8; length]);
     }
-
-    // Read payload
-    let mut payload = vec![0u8; length];
-    if let Err(e) = reader.read_exact(&mut payload).await {
-        if e.kind() == io::ErrorKind::UnexpectedEof {
-            return Err(CborError::UnexpectedEof);
-        } else {
-            return Err(CborError::Io(e));
+    let payload = partial.payload.as_mut().expect("made above");
+    while partial.payload_read < payload.len() {
+        match reader.read(&mut payload[partial.payload_read..]).await {
+            Ok(0) => return Err(CborError::UnexpectedEof),
+            Ok(n) => partial.payload_read += n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(CborError::Io(e)),
         }
     }
 
-    let frame = decode_frame(&payload)?;
-    Ok(Some(frame))
+    let read = std::mem::take(partial);
+    decode_frame(&read.payload.expect("read above")).map(Some)
 }
 
 /// Handshake result including manifest (host side - receives cartridge's HELLO with manifest)
@@ -658,6 +679,7 @@ pub struct HandshakeResult {
 pub struct FrameReader<R: AsyncRead + Unpin> {
     reader: R,
     limits: Limits,
+    partial: PartialFrame,
 }
 
 impl<R: AsyncRead + Unpin> std::fmt::Debug for FrameReader<R> {
@@ -671,15 +693,12 @@ impl<R: AsyncRead + Unpin> std::fmt::Debug for FrameReader<R> {
 impl<R: AsyncRead + Unpin> FrameReader<R> {
     /// Create a new frame reader with default limits
     pub fn new(reader: R) -> Self {
-        Self {
-            reader,
-            limits: Limits::default(),
-        }
+        Self::with_limits(reader, Limits::default())
     }
 
     /// Create a new frame reader with specified limits
     pub fn with_limits(reader: R, limits: Limits) -> Self {
-        Self { reader, limits }
+        Self { reader, limits, partial: PartialFrame::default() }
     }
 
     /// Update limits (after handshake)
@@ -687,9 +706,10 @@ impl<R: AsyncRead + Unpin> FrameReader<R> {
         self.limits = limits;
     }
 
-    /// Read the next frame
+    /// Read the next frame. A read that is dropped before it ends, by a time
+    /// limit say, loses nothing: the next one goes on where it was.
     pub async fn read(&mut self) -> Result<Option<Frame>, CborError> {
-        read_frame(&mut self.reader, &self.limits).await
+        read_frame_from(&mut self.reader, &self.limits, &mut self.partial).await
     }
 
     /// Get the current limits
@@ -1109,6 +1129,35 @@ mod tests {
     use crate::bifaci::frame::CancelReason;
     use tokio::io::BufReader as TokioBufReader;
     use tokio::io::BufWriter as TokioBufWriter;
+
+    // TEST25070: a read that is dropped part way through a frame, by a time
+    // limit, loses nothing: the next read goes on where it was, wherever in the
+    // frame that is, and the frame after it is read whole.
+    #[tokio::test]
+    async fn test25070_a_dropped_read_loses_nothing_of_its_frame() {
+        use tokio::io::AsyncWriteExt;
+        let ids = [MessageId::Uint(7), MessageId::Uint(8)];
+        let mut bytes = Vec::new();
+        for id in &ids {
+            write_frame(&mut bytes, &Frame::end(id.clone(), None), &Limits::default()).await.unwrap();
+        }
+        let first = bytes.len() / 2;
+        for cut in 1..first {
+            let (mut to, from) = tokio::io::duplex(1024);
+            let mut reader = FrameReader::new(from);
+            to.write_all(&bytes[..cut]).await.unwrap();
+            let limit = std::time::Duration::from_millis(1);
+            tokio::time::timeout(limit, reader.read()).await.expect_err("the frame is not whole yet");
+            to.write_all(&bytes[cut..]).await.unwrap();
+            for id in &ids {
+                let read = tokio::time::timeout(std::time::Duration::from_secs(5), reader.read())
+                    .await
+                    .unwrap_or_else(|_| panic!("cut at {cut}: the frame never becomes whole"));
+                let frame = read.unwrap_or_else(|e| panic!("cut at {cut}: {e}")).expect("a frame");
+                assert_eq!(frame.id, *id, "cut at {cut}");
+            }
+        }
+    }
 
     // TEST12907: a Policy frame carries each of the three policies across the wire, and one
     // that does not say a policy — missing, not text, or a word no policy is named by — is

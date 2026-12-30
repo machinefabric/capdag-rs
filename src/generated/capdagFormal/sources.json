@@ -2442,6 +2442,276 @@
     ]
   },
   {
+    "lean_name": "CapDAG.Bifaci.Ready.Next.check.elim",
+    "file": "CapDAG/Bifaci/Ready.lean",
+    "start": [
+      42,
+      3
+    ],
+    "end": [
+      43,
+      30
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.Next.ctorElim",
+    "file": "CapDAG/Bifaci/Ready.lean",
+    "start": [
+      40,
+      1
+    ],
+    "end": [
+      49,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.Next.ctorIdx",
+    "file": "CapDAG/Bifaci/Ready.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.Next.ready.elim",
+    "file": "CapDAG/Bifaci/Ready.lean",
+    "start": [
+      46,
+      3
+    ],
+    "end": [
+      46,
+      10
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.Next.unanswered.elim",
+    "file": "CapDAG/Bifaci/Ready.lean",
+    "start": [
+      47,
+      3
+    ],
+    "end": [
+      48,
+      15
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.Next.wait.elim",
+    "file": "CapDAG/Bifaci/Ready.lean",
+    "start": [
+      44,
+      3
+    ],
+    "end": [
+      45,
+      9
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.Standing.asked.elim",
+    "file": "CapDAG/Bifaci/Ready.lean",
+    "start": [
+      28,
+      3
+    ],
+    "end": [
+      29,
+      10
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.Standing.ctorElim",
+    "file": "CapDAG/Bifaci/Ready.lean",
+    "start": [
+      24,
+      1
+    ],
+    "end": [
+      38,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.Standing.ctorIdx",
+    "file": "CapDAG/Bifaci/Ready.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.Standing.failed.elim",
+    "file": "CapDAG/Bifaci/Ready.lean",
+    "start": [
+      32,
+      3
+    ],
+    "end": [
+      33,
+      11
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.Standing.ofNat",
+    "file": "CapDAG/Bifaci/Ready.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.Standing.passed.elim",
+    "file": "CapDAG/Bifaci/Ready.lean",
+    "start": [
+      30,
+      3
+    ],
+    "end": [
+      31,
+      11
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.Standing.refused.elim",
+    "file": "CapDAG/Bifaci/Ready.lean",
+    "start": [
+      36,
+      3
+    ],
+    "end": [
+      37,
+      12
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.Standing.silent.elim",
+    "file": "CapDAG/Bifaci/Ready.lean",
+    "start": [
+      34,
+      3
+    ],
+    "end": [
+      35,
+      11
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.Standing.unasked.elim",
+    "file": "CapDAG/Bifaci/Ready.lean",
+    "start": [
+      26,
+      3
+    ],
+    "end": [
+      27,
+      12
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.instDecidableEqNext",
+    "file": "CapDAG/Bifaci/Ready.lean",
+    "start": [
+      49,
+      18
+    ],
+    "end": [
+      49,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.instDecidableEqNext.decEq",
+    "file": "CapDAG/Bifaci/Ready.lean",
+    "start": [
+      49,
+      18
+    ],
+    "end": [
+      49,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.instDecidableEqStanding",
+    "file": "CapDAG/Bifaci/Ready.lean",
+    "start": [
+      38,
+      18
+    ],
+    "end": [
+      38,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.instReprNext",
+    "file": "CapDAG/Bifaci/Ready.lean",
+    "start": [
+      49,
+      12
+    ],
+    "end": [
+      49,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.instReprNext.repr",
+    "file": "CapDAG/Bifaci/Ready.lean",
+    "start": [
+      49,
+      12
+    ],
+    "end": [
+      49,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.instReprStanding",
+    "file": "CapDAG/Bifaci/Ready.lean",
+    "start": [
+      38,
+      12
+    ],
+    "end": [
+      38,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.instReprStanding.repr",
+    "file": "CapDAG/Bifaci/Ready.lean",
+    "start": [
+      38,
+      12
+    ],
+    "end": [
+      38,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.next",
+    "file": "CapDAG/Bifaci/Ready.lean",
+    "start": [
+      56,
+      1
+    ],
+    "end": [
+      68,
+      20
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Ready.unaskedFrom",
+    "file": "CapDAG/Bifaci/Ready.lean",
+    "start": [
+      51,
+      1
+    ],
+    "end": [
+      54,
+      98
+    ]
+  },
+  {
     "lean_name": "CapDAG.Bifaci.Request.Disposition.ctorElim",
     "file": "CapDAG/Bifaci/Request.lean",
     "start": [
