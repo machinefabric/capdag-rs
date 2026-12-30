@@ -57,7 +57,7 @@ use crate::orchestrator::executor::{
 use crate::orchestrator::plan_converter::steps_to_resolved_graph;
 use crate::orchestrator::run_arguments::RunArgumentLedger;
 use crate::orchestrator::run_control::RunControl;
-use crate::orchestrator::stream_io::{PipelineProgressTracker, RunNote, RunNoteFn};
+use crate::orchestrator::stream_io::{ActivityBound, PipelineProgressTracker, RunNote, RunNoteFn};
 use crate::orchestrator::types::{ResolvedGraph, ResolvedStep, StepSource};
 use crate::planner::plan::MapRun;
 use crate::planner::plan_analysis::{derive_node_media_urn, derive_output_media_urn};
@@ -495,6 +495,14 @@ pub trait EngineRuntime: Send + Sync {
     /// number of seconds greater than 0, aborts the segment.
     async fn activity_timeout_secs(&self, graph: &ResolvedGraph) -> Result<u64, ExecutionError>;
 
+    /// What this runtime's runs download, which a step's silence is held
+    /// against: a run that waits for a download that moves has not stalled.
+    /// The CLI's; a runtime that downloads nothing itself keeps the default,
+    /// where nothing ever is.
+    fn run_downloads(&self) -> Arc<crate::orchestrator::executor::Downloads> {
+        Arc::default()
+    }
+
     /// Disk writer factory for persisted terminal sinks. `Some` for the engine (each
     /// persisted sink gets a writer bound to the run artifact dir); `None` for a
     /// runtime that keeps everything in memory. Default `None`.
@@ -598,7 +606,10 @@ pub trait EngineRuntime: Send + Sync {
     ) -> Result<SegmentOutput, ExecutionError> {
         use crate::orchestrator::executor::{run_dag_on_context, ExecutionContext};
 
-        let activity_timeout_secs = self.activity_timeout_secs(graph).await?;
+        let activity = ActivityBound {
+            timeout_secs: self.activity_timeout_secs(graph).await?,
+            downloads: self.run_downloads(),
+        };
 
         // Shared, long-lived switch (cartridges hosted + reused). The per-segment
         // context is lightweight: its own node_data, no cleanup handles — so dropping
@@ -720,7 +731,7 @@ pub trait EngineRuntime: Send + Sync {
             writer.as_deref(),
             body_coordinate,
             persist_sinks,
-            activity_timeout_secs,
+            &activity,
             observer,
             transient_root.as_deref(),
             Some(&on_transient),
@@ -2908,6 +2919,7 @@ impl Run {
             })
             .unwrap_or_else(|| Arc::new(PipelineProgressTracker::over_feeds(feeds)));
         let mut stall_warning_logged = false;
+        let downloads = self.runtime.run_downloads();
 
         // What every run of the body reads from outside the map: the same
         // values each time.
@@ -3224,12 +3236,13 @@ impl Run {
                     dispatched += 1;
                 }
                 _ = tokio::time::sleep(Duration::from_secs(5)) => {
-                    if stall_tracker.is_stalled() && !stall_warning_logged {
+                    if let Some(downloads) = stall_tracker.stalled(&downloads).filter(|_| !stall_warning_logged) {
                         self.note(RunNote::Stalled {
                             step_token_id: token_id.clone(),
                             cap_urn: None,
                             body_index: None,
                             seconds: PIPELINE_STALL_TIMEOUT_SECS,
+                            downloads,
                         });
                         stall_warning_logged = true;
                     }

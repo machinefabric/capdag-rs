@@ -152,8 +152,9 @@ pub enum NoteLine {
     /// (from 0) of `input`.
     FeedGap { input: String, item: usize, lost: u64 },
     /// A step with no activity for `seconds`, still waited for: `step` is its
-    /// row's name, or "machine".
-    Stalled { step: String, token: String, seconds: u64 },
+    /// row's name, or "machine". `downloads` are the cartridges and models
+    /// whose download stood still as long, if any is what it waits for.
+    Stalled { step: String, token: String, seconds: u64, downloads: Vec<String> },
     /// A call to an abstract cap ran `cap`, the one concrete cap that
     /// specializes `alias` for what it was sent; `cap_urn` is its URN.
     Narrowed { alias: String, cap: String, cap_urn: String, token: String },
@@ -541,7 +542,7 @@ impl Watch {
                     RunNote::FeedGap { input, item, lost, .. } => {
                         NoteLine::FeedGap { input: run.name_of_input(input)?, item: *item, lost: *lost }
                     }
-                    RunNote::Stalled { step_token_id, seconds, .. } => {
+                    RunNote::Stalled { step_token_id, seconds, downloads, .. } => {
                         let token = step_token_id.as_str().to_string();
                         let step = run
                             .rows
@@ -549,7 +550,7 @@ impl Watch {
                             .find(|row| row.token == token)
                             .map(|row| row.name.clone())
                             .unwrap_or_else(|| "machine".to_string());
-                        NoteLine::Stalled { step, token, seconds: *seconds }
+                        NoteLine::Stalled { step, token, seconds: *seconds, downloads: downloads.clone() }
                     }
                     RunNote::Narrowed { step_token_id, alias, cap, cap_urn, .. } => NoteLine::Narrowed {
                         alias: alias.clone(),
@@ -987,7 +988,7 @@ mod tests {
         };
         let stall = RunEvent {
             key,
-            signal: RunSignal::Note(RunNote::Stalled { step_token_id: token, cap_urn: None, body_index: None, seconds: 30 }),
+            signal: RunSignal::Note(RunNote::Stalled { step_token_id: token.clone(), cap_urn: None, body_index: None, seconds: 30, downloads: Vec::new() }),
         };
         assert_eq!(watch.apply(&gap).unwrap(), Changed { rows: Vec::new(), log: None, note: Some(0) });
         assert_eq!(watch.apply(&stall).unwrap(), Changed { rows: Vec::new(), log: None, note: Some(1) });
@@ -1001,7 +1002,28 @@ mod tests {
         );
         assert_eq!(
             super::super::live::note_record(key, &run.notes[1]),
-            serde_json::json!({"type": "stalled", "run": 0, "strand": 1, "step": "machine", "token": "step_map", "seconds": 30})
+            serde_json::json!({"type": "stalled", "run": 0, "strand": 1, "step": "machine", "token": "step_map", "seconds": 30, "downloads": []})
+        );
+        // A download that stood still as long is named as what does.
+        let waiting = |downloads: &[&str]| {
+            let mut watch = Watch::new(0);
+            watch.add_run(key, "in.txt".into(), &strand, &registry).unwrap();
+            let downloads = downloads.iter().map(|what| what.to_string()).collect();
+            let note = RunNote::Stalled { step_token_id: token.clone(), cap_urn: None, body_index: None, seconds: 120, downloads };
+            watch.apply(&RunEvent { key, signal: RunSignal::Note(note) }).unwrap();
+            let note = &watch.runs[&key].notes[0];
+            (super::super::live::note_line(note), super::super::live::note_record(key, note)["downloads"].clone())
+        };
+        assert_eq!(
+            waiting(&["ggufcartridge"]),
+            (
+                "machine: the download of ggufcartridge has stood still for 120s; still waiting\n".to_string(),
+                serde_json::json!(["ggufcartridge"])
+            )
+        );
+        assert_eq!(
+            waiting(&["a", "b", "hf:c/d"]).0,
+            "machine: the downloads of a, b and hf:c/d have stood still for 120s; still waiting\n"
         );
         // Neither is a failure: -q says neither.
         let mut quiet = Watch::new(-1);

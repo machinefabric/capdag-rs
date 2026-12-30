@@ -33,7 +33,7 @@ use crate::bifaci::live_feed::{bridge_feed, LiveFeedItem, LiveFeedSelector, Live
 use crate::machine::StepPolicy;
 use crate::orchestrator::execute_plan::{EngineRuntime, WriterResult};
 use crate::orchestrator::executor::{run_dag_on_context, ExecutionContext, RunCancel};
-use crate::orchestrator::stream_io::{IncrementalWriter, StreamIoError};
+use crate::orchestrator::stream_io::{ActivityBound, IncrementalWriter, StreamIoError};
 use crate::orchestrator::types::{ResolvedGraph, ResolvedStep, StepInput, StepSource};
 use crate::planner::StepToken;
 use crate::{Cap, ExecutionError};
@@ -118,7 +118,10 @@ async fn run_opening(
     sink: LiveFeedSink,
     cancel: RunCancel,
 ) -> Result<(), ExecutionError> {
-    let activity_timeout_secs = runtime.activity_timeout_secs(&graph).await?;
+    let activity = ActivityBound {
+        timeout_secs: runtime.activity_timeout_secs(&graph).await?,
+        downloads: runtime.run_downloads(),
+    };
     let switch = runtime.segment_switch(&graph).await?;
     let mut ctx = ExecutionContext::from_switch(switch).await?;
     // What the opening cap is sent is the live reference itself.
@@ -152,7 +155,7 @@ async fn run_opening(
         Some(&factory),
         None,
         &HashSet::from([FEED.to_string()]),
-        activity_timeout_secs,
+        &activity,
         runtime.flow_observer(),
         None,
         None,

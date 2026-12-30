@@ -40,6 +40,8 @@ struct Call {
     looked: bool,
     /// How far it is, once it is downloading.
     at: Option<f32>,
+    /// The progress it last said, which is said again while nothing comes.
+    said: Option<f32>,
 }
 
 impl Call {
@@ -100,6 +102,9 @@ impl PeerWatcher for ModelDownloads {
                 }
                 call.at = Some(call.at.unwrap_or(0.0).max(progress));
                 let model = call.model();
+                if call.said.replace(progress) != Some(progress) {
+                    self.downloads.moved(&model);
+                }
                 let furthest = calls.values().filter(|call| call.model() == model).filter_map(|call| call.at).fold(0.0, f32::max);
                 if progress >= furthest {
                     self.tell(model, ModelDownloadState::Coming, progress, message);
@@ -201,6 +206,39 @@ mod tests {
         says(&watch, 2, 0.25, "chat-Q4_K_M.gguf: 624 MB of 2.5 GB, 48 MB/s");
         end(&watch, 2);
         assert_eq!(told.lock().unwrap().last(), Some(&at(Dropped, 0.25, "")));
+    }
+
+    // TEST25084: a model's download moved when more of it came, whichever call
+    // it came for, and not when its cartridge says again where it is: it then
+    // stands still, until it ends.
+    #[test]
+    fn test25084_a_model_said_again_where_it_was_stands_still() {
+        const STILL: std::time::Duration = std::time::Duration::from_millis(300);
+        let (watch, told) = heard();
+        let start = std::time::Instant::now();
+        let after = || {
+            std::thread::sleep(STILL + STILL / 3);
+        };
+        let still = || watch.downloads.standing_still(start, STILL);
+        ask(&watch, 1, ASK);
+        ask(&watch, 2, ASK);
+        for n in [1, 2] {
+            says(&watch, n, 0.0, "Checking availability");
+        }
+        says(&watch, 1, 0.5, "chat-Q4_K_M.gguf: 1.2 GB of 2.5 GB, 48 MB/s");
+        after();
+        says(&watch, 1, 0.5, "chat-Q4_K_M.gguf: 1.2 GB of 2.5 GB, 31 MB/s");
+        assert_eq!(told.lock().unwrap().len(), 2, "it is told as its cartridge says it");
+        assert_eq!(still(), Some(vec![SPEC.to_string()]), "and nothing more of it came");
+        // The other call is behind it, and so is not told: it moves all the same.
+        says(&watch, 2, 0.25, "chat-Q4_K_M.gguf: 624 MB of 2.5 GB, 48 MB/s");
+        assert_eq!(told.lock().unwrap().len(), 2);
+        assert_eq!(still(), None);
+        end(&watch, 1);
+        end(&watch, 2);
+        assert_eq!(still(), None, "that it ended is news too");
+        after();
+        assert_eq!(still(), Some(Vec::new()), "nothing is being downloaded any more");
     }
 
     // TEST20319: a model that is here is not told of, nor is any other call;

@@ -18,7 +18,7 @@
 //!                                                             ←→ Cartridge C
 //! ```
 
-use super::stream_io::{PipelineLogFn, PipelineLogRecord, PipelineProgressTracker, RunNote, RunNoteFn, TerminalMeta};
+use super::stream_io::{ActivityBound, PipelineLogFn, PipelineLogRecord, PipelineProgressTracker, RunNote, RunNoteFn, TerminalMeta};
 use super::types::{ResolvedGraph, ResolvedStep, StepSource};
 use crate::{
     handshake, CapManifest, CapUrn, CartridgeHostRuntime, CartridgeRepo, FabricRegistry,
@@ -1025,6 +1025,17 @@ pub struct Downloads {
     told: std::sync::OnceLock<Box<dyn Fn(DownloadNews) + Send + Sync>>,
     /// The cartridge's download last said something of, and when.
     last: std::sync::Mutex<Option<(std::time::Instant, CartridgeDownload)>>,
+    /// What is being downloaded, cartridges and models, and when it moved.
+    underway: std::sync::Mutex<Underway>,
+}
+
+/// What a run is downloading.
+#[derive(Default)]
+struct Underway {
+    /// The cartridges by id and the models by spec, in the order they began.
+    what: Vec<String>,
+    /// When any download last moved on, began or ended.
+    moved: Option<std::time::Instant>,
 }
 
 /// What is said of what a run fetches before its steps can start.
@@ -1119,7 +1130,7 @@ impl Drop for Telling<'_> {
 
 impl Default for Downloads {
     fn default() -> Self {
-        Self { stopped: tokio::sync::watch::channel(false).0, told: std::sync::OnceLock::new(), last: std::sync::Mutex::new(None) }
+        Self { stopped: tokio::sync::watch::channel(false).0, told: std::sync::OnceLock::new(), last: std::sync::Mutex::new(None), underway: std::sync::Mutex::default() }
     }
 }
 
@@ -1134,6 +1145,16 @@ impl Downloads {
     pub fn say(&self, news: DownloadNews) {
         if let DownloadNews::Cartridge(download) = &news {
             *self.last.lock().expect("the last download") = Some((std::time::Instant::now(), download.clone()));
+        }
+        match &news {
+            DownloadNews::Cartridge(at) if matches!(at.state, DownloadState::Installed | DownloadState::Dropped) => {
+                self.ended(&at.cartridge)
+            }
+            DownloadNews::Cartridge(at) => self.moved(&at.cartridge),
+            DownloadNews::Model(at) if at.state != ModelDownloadState::Coming => self.ended(&at.model),
+            // A model's cartridge says where it is whether or not more of it
+            // came: that it moved is said apart ([`Self::moved`]).
+            DownloadNews::Model(_) | DownloadNews::List => {}
         }
         if let Some(told) = self.told.get() {
             told(news);
@@ -1156,6 +1177,31 @@ impl Downloads {
     /// When a cartridge's download last moved on.
     pub fn last_moved(&self) -> Option<std::time::Instant> {
         self.last.lock().expect("the last download").as_ref().map(|(at, _)| *at)
+    }
+
+    /// More came of `what`, a cartridge's id or a model's spec, which is being
+    /// downloaded.
+    pub(super) fn moved(&self, what: &str) {
+        let mut underway = self.underway.lock().expect("what is being downloaded");
+        underway.moved = Some(std::time::Instant::now());
+        if underway.what.iter().all(|other| other != what) {
+            underway.what.push(what.to_string());
+        }
+    }
+
+    fn ended(&self, what: &str) {
+        let mut underway = self.underway.lock().expect("what is being downloaded");
+        underway.moved = Some(std::time::Instant::now());
+        underway.what.retain(|other| other != what);
+    }
+
+    /// Whether nothing has moved for longer than `still`, neither what was last
+    /// active at `active` nor any download: then the downloads that stand
+    /// still, none when nothing is being downloaded.
+    pub(super) fn standing_still(&self, active: std::time::Instant, still: std::time::Duration) -> Option<Vec<String>> {
+        let underway = self.underway.lock().expect("what is being downloaded");
+        let last = underway.moved.map_or(active, |moved| moved.max(active));
+        (last.elapsed() > still).then(|| underway.what.clone())
     }
 
     /// Where the download of `cartridge` is, when it is the last that moved.
@@ -3386,7 +3432,7 @@ pub async fn run_dag_on_context(
     writer_factory: Option<&super::stream_io::SegmentWriterFactory>,
     body_coordinate: Option<super::execute_plan::ForEachBodyCoordinate>,
     persist_sinks: &HashSet<String>,
-    activity_timeout_secs: u64,
+    activity: &ActivityBound,
     observer: Option<&dyn super::stream_io::FlowObserver>,
     // Transient-artifact capture (engine only): root + publication hook.
     // Intermediate chain sinks are captured HERE, mid-run, the moment they
@@ -3618,7 +3664,7 @@ pub async fn run_dag_on_context(
             body_index,
             stall_tracker.clone(),
             &mut slots,
-            activity_timeout_secs,
+            activity,
             observer,
             cancel,
         )
@@ -4051,7 +4097,7 @@ async fn run_step_chain(
     body_index: Option<usize>,
     stall_tracker: Option<Arc<PipelineProgressTracker>>,
     slots: &mut [SinkSlot],
-    activity_timeout_secs: u64,
+    activity: &ActivityBound,
     observer: Option<&dyn super::stream_io::FlowObserver>,
     cancel: Option<&RunCancel>,
 ) -> Result<Vec<SinkResult>, ExecutionError> {
@@ -4280,6 +4326,7 @@ async fn run_step_chain(
         let fwd_note_fn = note_fn.cloned();
         let fwd_body_index = body_index;
         let fwd_stall_tracker = stall_tracker.clone();
+        let fwd_activity = activity.clone();
         let prev_rid = invocations[i].0.clone();
         let router_up = credit_routers[i].clone();
         let router_down = credit_routers[i + 1].clone();
@@ -4308,7 +4355,7 @@ async fn run_step_chain(
                 fwd_note_fn.as_ref(),
                 fwd_body_index,
                 fwd_stall_tracker,
-                activity_timeout_secs,
+                &fwd_activity,
             )
             .await;
             match result {
@@ -4415,7 +4462,7 @@ async fn run_step_chain(
         body_index,
         stall_tracker.as_ref(),
         &mut sinks,
-        activity_timeout_secs,
+        activity,
         Some(&terminal_plumbing),
         &mut last_input,
     );
@@ -4884,7 +4931,7 @@ async fn forward_frames(
     note_fn: Option<&RunNoteFn>,
     body_index: Option<usize>,
     stall_tracker: Option<Arc<PipelineProgressTracker>>,
-    activity_timeout_secs: u64,
+    activity: &ActivityBound,
 ) -> Result<(), ExecutionError> {
     use crate::bifaci::credit::CreditGate;
     use std::time::Duration;
@@ -4914,7 +4961,7 @@ async fn forward_frames(
     // and is owed back to it as grants.
     let mut stream_id_map: HashMap<String, (String, Arc<CreditGate>, crate::bifaci::credit::CreditWindow)> =
         HashMap::new();
-    let mut timer = super::stream_io::ActivityTimer::new(activity_timeout_secs);
+    let mut timer = super::stream_io::ActivityTimer::new(activity);
     let mut activity_warning_logged = false;
     // Said once, when the producer's main stream starts.
     let mut forwarded_label = Some(forwarded_label);
@@ -5120,7 +5167,7 @@ async fn forward_frames(
                             // wait (L8: stalls are observable, never silent).
                             loop {
                                 match tokio::time::timeout(
-                                    Duration::from_secs(activity_timeout_secs.max(1)),
+                                    Duration::from_secs(activity.timeout_secs.max(1)),
                                     gate.acquire(1),
                                 )
                                 .await
@@ -5146,7 +5193,7 @@ async fn forward_frames(
                                             "[pipeline] forwarder blocked on downstream credit for {}s — \
                                              the consumer is not consuming (or its grants are not arriving); \
                                              continuing to wait",
-                                            activity_timeout_secs.max(1)
+                                            activity.timeout_secs.max(1)
                                         );
                                     }
                                 }
@@ -5395,7 +5442,11 @@ async fn forward_frames(
                         .await?;
                     }
                 }
-                if timer.is_expired() && !activity_warning_logged {
+                // A download that moved since ends the quiet spell, as a
+                // frame does.
+                let stalled = timer.stalled();
+                activity_warning_logged &= stalled.is_some();
+                if let Some(downloads) = stalled.filter(|_| !activity_warning_logged) {
                     // Credit-state dump (L8): a silent pipelined stall is a
                     // starved credit edge somewhere in the per-hop loop; the
                     // per-stream gate balance and pending upstream grants
@@ -5425,14 +5476,15 @@ async fn forward_frames(
                             step_token_id: prev_step_token_id.clone(),
                             cap_urn: Some(prev_cap_urn.to_string()),
                             body_index,
-                            seconds: activity_timeout_secs,
+                            seconds: activity.timeout_secs,
+                            downloads,
                         });
                     }
                     tracing::debug!(
                         cap_urn = %prev_cap_urn,
                         credit_state = ?credit_state,
                         "[cap] No activity for {}s; continuing to wait for completion or cancel",
-                        activity_timeout_secs
+                        activity.timeout_secs
                     );
                     activity_warning_logged = true;
                 }
@@ -6837,4 +6889,4 @@ mod tests {
 
 #[cfg(test)]
 #[path = "offline_cartridges_tests.rs"]
-mod offline_cartridges_tests;
+pub(super) mod offline_cartridges_tests;

@@ -26,13 +26,13 @@ use crate::fabric::stub_registry::{Answer, StubRegistry};
 use crate::test_signing::Line;
 
 const FABRIC: &str = "https://fabric.example";
-const ID: &str = "testcart";
+pub(in crate::orchestrator) const ID: &str = "testcart";
 const VERSION: &str = "1.0.0";
 const SLUG: &str = "cartridges.test";
 
 /// A registry publishing [`ID`] at [`VERSION`] for this platform, signed by
 /// `line`, served until it is taken down.
-struct Published {
+pub(in crate::orchestrator) struct Published {
     line: Line,
     stub: StubRegistry,
     anchor: String,
@@ -60,6 +60,20 @@ impl Published {
     /// The registry whose [`ID`] has these versions, newest last, each `binary`
     /// built for the fabric manifest beside it.
     async fn listing(versions: &[(&str, u32)], binary: Vec<u8>) -> Published {
+        Published::declaring(versions, binary, Vec::new()).await
+    }
+
+    /// The registry whose [`ID`] provides `caps`, and whose binary, of `size`
+    /// bytes, never comes whole: its first byte does, and nothing after it.
+    pub(in crate::orchestrator) async fn never_coming(caps: Vec<crate::Cap>, size: usize) -> Published {
+        let group = crate::bifaci::cartridge_repo::tests::build_cap_group("provided", caps, vec![]);
+        let versions = [(VERSION, crate::FABRIC_MANIFEST_VERSION)];
+        let published = Published::declaring(&versions, vec![0; size], vec![group]).await;
+        published.answer_binary_with(Answer::Unending { says: size, gives: vec![0] });
+        published
+    }
+
+    async fn declaring(versions: &[(&str, u32)], binary: Vec<u8>, cap_groups: Vec<crate::CapGroup>) -> Published {
         let line = Line::current();
         let served: Arc<Mutex<HashMap<String, Vec<u8>>>> = Arc::new(Mutex::new(HashMap::new()));
         let down = Arc::new(AtomicBool::new(false));
@@ -95,7 +109,7 @@ impl Published {
             "issued_at": line.issued_at,
             "not_after": null,
         }));
-        let manifest = manifest(&line, &anchor, &format!("{}/bin", stub.anchor), &binary, versions);
+        let manifest = manifest(&line, &anchor, &format!("{}/bin", stub.anchor), &binary, versions, cap_groups);
         let signature = line.sign(&manifest);
         {
             let mut table = served.lock().unwrap();
@@ -110,7 +124,7 @@ impl Published {
     }
 
     /// A manager of this registry installing into `dir`, online.
-    fn manager(&self, dir: &Path) -> CartridgeManager {
+    pub(in crate::orchestrator) fn manager(&self, dir: &Path) -> CartridgeManager {
         self.manager_at(dir, crate::FABRIC_MANIFEST_VERSION)
     }
 
@@ -162,7 +176,7 @@ impl Published {
 
 /// The registry's manifest: [`ID`] at `versions`, newest last, each for the
 /// fabric manifest beside it, its binary at `binary_url`.
-fn manifest(line: &Line, anchor: &str, binary_url: &str, binary: &[u8], versions: &[(&str, u32)]) -> Vec<u8> {
+fn manifest(line: &Line, anchor: &str, binary_url: &str, binary: &[u8], versions: &[(&str, u32)], cap_groups: Vec<crate::CapGroup>) -> Vec<u8> {
     use sha2::{Digest, Sha256};
     let sha256 = format!("{:x}", Sha256::digest(binary));
     let build = |version: &str, built_for: u32| CartridgeBuild {
@@ -191,7 +205,7 @@ fn manifest(line: &Line, anchor: &str, binary_url: &str, binary: &[u8], versions
         page_url: String::new(),
         team_id: "TEAM".to_string(),
         min_app_version: String::new(),
-        cap_groups: Vec::new(),
+        cap_groups,
         categories: Vec::new(),
         tags: Vec::new(),
         latest_version: versions.last().expect("a version").0.to_string(),

@@ -117,7 +117,7 @@ pub use executor::{
 
 pub use stream_io::{
     collect_response, collect_terminal_output, decode_terminal_output, send_one_stream,
-    unwrap_cbor_value, ActivityTimer, CollectedOutput, CreditGrantFn, CreditPlumbing,
+    unwrap_cbor_value, ActivityBound, ActivityTimer, CollectedOutput, CreditGrantFn, CreditPlumbing,
     FlowObserver, IncrementalWriter, OutputSink, PipelineLogFn,
     PipelineLogRecord, PipelineProgressTracker, RunNote, RunNoteFn, SegmentWriterFactory,
     StreamIoError, TerminalItem, TerminalMeta, TerminalOutput, PIPELINE_STALL_TIMEOUT_SECS,

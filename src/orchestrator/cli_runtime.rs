@@ -412,6 +412,10 @@ impl EngineRuntime for CliRunScope {
         self.runtime.activity_timeout_secs(graph).await
     }
 
+    fn run_downloads(&self) -> Arc<Downloads> {
+        self.runtime.run_downloads()
+    }
+
     fn trace_sink(&self) -> Option<Arc<ProtocolTraceSink>> {
         self.runtime.trace_sink()
     }
@@ -763,6 +767,10 @@ impl EngineRuntime for CliRuntime {
 
     async fn activity_timeout_secs(&self, graph: &ResolvedGraph) -> Result<u64, ExecutionError> {
         segment_activity_timeout(graph)
+    }
+
+    fn run_downloads(&self) -> Arc<Downloads> {
+        self.sources.downloads.clone()
     }
 
     fn trace_sink(&self) -> Option<Arc<ProtocolTraceSink>> {
@@ -1164,6 +1172,60 @@ mod registry_refusal_tests {
         assert!(said(&downloads).message.ends_with("did not start within 100 s: it is kept"));
         assert_eq!(downloads.at("imagecartridge"), None);
     }
+
+    // TEST25085: a peer call whose hold expires is told of the download of the
+    // cartridge it waited for: the one the registry provides its cap with, how
+    // much there is of it, and the command that installs it. What the runtime
+    // downloads is what its runs hold a step's silence against.
+    #[tokio::test]
+    async fn test25085_an_expired_hold_asks_for_the_cartridge_it_waited_for() {
+        use crate::orchestrator::executor::offline_cartridges_tests::{Published, ID};
+        let cap = crate::bifaci::cartridge_repo::tests::build_cap(CAP, "Extract text", "extract-text");
+        let published = Published::never_coming(vec![cap], 3_000_000).await;
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = Arc::new(CliRuntime::new(
+            dir.path().to_path_buf(),
+            RegistryReach::NoRegistry,
+            CartridgeChannel::Release,
+            crate::FABRIC_MANIFEST_VERSION,
+            Vec::new(),
+            None,
+            Arc::new(FabricRegistry::new_for_test()),
+            None,
+            dir.path().to_path_buf(),
+        ));
+        // The test's registry is signed by a line of its own, which no build
+        // trusts: its manager is given to the host as made.
+        let mut manager = published.manager(dir.path()).with_downloads(runtime.downloads().clone());
+        manager.init().await.expect("the signed registry syncs");
+        {
+            let mut host = runtime.host.lock().await;
+            host.manager = Some(manager);
+            host.registry_synced = true;
+        }
+        let provider = CliPeerProvider { host: Arc::downgrade(&runtime.host), sources: runtime.sources.clone() };
+        let PeerProvision { ready, on_expiry } = provider.provision(CAP).await.expect("the registry provides it");
+        let bringing = tokio::spawn(ready);
+        tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            while runtime.downloads().at(ID).is_none() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("its download begins");
+
+        let expired = on_expiry();
+        bringing.abort();
+        assert_eq!(expired.code, crate::EngineCode::PeerProviderTimeout.as_str());
+        assert!(expired.message.starts_with(&format!("the download of {ID}, which provides ")), "{}", expired.message);
+        assert!(expired.message.contains(" of 3 MB. "), "{}", expired.message);
+        let hint = expired.hint.expect("what to do");
+        assert!(hint.contains(&format!("capdag cartridge install {ID};")), "{hint}");
+
+        let scope = runtime.scope(RunKey { run: 0, strand: 0 }, None);
+        assert!(Arc::ptr_eq(&scope.run_downloads(), runtime.downloads()));
+    }
+
     use crate::bifaci::registry_verdict::RegistryVerdictState;
 
     const CAP: &str = "cap:in=\"media:pdf\";extract-text;out=\"media:enc=utf8\"";

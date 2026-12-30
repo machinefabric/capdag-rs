@@ -13,7 +13,7 @@
 
 use crate::bifaci::frame::{Frame, FrameType, LogRecord, MessageId};
 use crate::bifaci::relay_switch::RelaySwitch;
-use crate::orchestrator::executor::CapProgressFn;
+use crate::orchestrator::executor::{CapProgressFn, Downloads};
 use crate::planner::StepToken;
 use crate::StreamMeta;
 use async_trait::async_trait;
@@ -618,6 +618,15 @@ impl ResponseAudit {
 /// it is a cancel.
 pub const PIPELINE_STALL_TIMEOUT_SECS: u64 = 120;
 
+/// When a step is said to have stalled: once nothing has come from it for
+/// `timeout_secs`, nor has any more of what its run is downloading. A step
+/// that waits for a cartridge or a model is silent while the download moves.
+#[derive(Clone)]
+pub struct ActivityBound {
+    pub timeout_secs: u64,
+    pub downloads: Arc<Downloads>,
+}
+
 /// Per-cap activity timer used by `collect_terminal_output`.
 ///
 /// Tracks time since the last activity frame from a cap. A "queued" LOG frame
@@ -627,15 +636,15 @@ pub const PIPELINE_STALL_TIMEOUT_SECS: u64 = 120;
 pub struct ActivityTimer {
     last_activity: Instant,
     paused: bool,
-    timeout: Duration,
+    bound: ActivityBound,
 }
 
 impl ActivityTimer {
-    pub fn new(timeout_secs: u64) -> Self {
+    pub fn new(bound: &ActivityBound) -> Self {
         Self {
             last_activity: Instant::now(),
             paused: false,
-            timeout: Duration::from_secs(timeout_secs),
+            bound: bound.clone(),
         }
     }
 
@@ -660,9 +669,14 @@ impl ActivityTimer {
         }
     }
 
-    /// Check if the timeout has been exceeded. Returns false when paused.
-    pub fn is_expired(&self) -> bool {
-        !self.paused && self.last_activity.elapsed() > self.timeout
+    /// Whether the timeout has been exceeded with nothing the run waits for
+    /// moving: then the downloads that stand still, by name. `None` when
+    /// paused.
+    pub fn stalled(&self) -> Option<Vec<String>> {
+        if self.paused {
+            return None;
+        }
+        self.bound.downloads.standing_still(self.last_activity, Duration::from_secs(self.bound.timeout_secs))
     }
 }
 
@@ -706,11 +720,12 @@ impl PipelineProgressTracker {
         self.unread.iter().for_each(|feed| feed.read());
     }
 
-    /// Check if the stall timeout has been exceeded.
-    pub fn is_stalled(&self) -> bool {
-        let last_ms = self.last_progress_ms.load(Ordering::Relaxed);
-        let now_ms = self.epoch.elapsed().as_millis() as u64;
-        now_ms.saturating_sub(last_ms) > PIPELINE_STALL_TIMEOUT_SECS * 1000
+    /// Whether the stall timeout has been exceeded with nothing of
+    /// `downloads`, the run's, moving either: then those that stand still, by
+    /// name.
+    pub fn stalled(&self, downloads: &Downloads) -> Option<Vec<String>> {
+        let last = self.epoch + Duration::from_millis(self.last_progress_ms.load(Ordering::Relaxed));
+        downloads.standing_still(last, Duration::from_secs(PIPELINE_STALL_TIMEOUT_SECS))
     }
 }
 
@@ -784,13 +799,16 @@ pub enum RunNote {
         item: usize,
         lost: u64,
     },
-    /// A step with no activity past its timeout, said once while the run
-    /// keeps waiting.
+    /// A step with no activity past its timeout, while nothing the run
+    /// downloads moved either: said once while the run keeps waiting.
+    /// `downloads` are the cartridges, by id, and the models, by spec, whose
+    /// download stands still.
     Stalled {
         step_token_id: StepToken,
         cap_urn: Option<String>,
         body_index: Option<usize>,
         seconds: u64,
+        downloads: Vec<String>,
     },
     /// A call to an abstract cap, and the one concrete cap that specializes
     /// it for what the call was sent, which ran: `<alias> → <cap>`.
@@ -2467,7 +2485,7 @@ pub async fn collect_response(
     body_index: Option<usize>,
     stall_tracker: Option<&Arc<PipelineProgressTracker>>,
     sinks: &mut [OutputSink<'_>],
-    activity_timeout_secs: u64,
+    activity: &ActivityBound,
     credit: Option<&CreditPlumbing>,
     runtime_input: &mut InputLabel,
 ) -> Result<Vec<CollectedOutput>, StreamIoError> {
@@ -2503,7 +2521,7 @@ pub async fn collect_response(
     // output window is replenished as we consume, so it can stream past the
     // initial window without stalling.
     let mut consumed = ConsumedStreams::default();
-    let mut timer = ActivityTimer::new(activity_timeout_secs);
+    let mut timer = ActivityTimer::new(activity);
     // Whether we've already emitted the per-cap activity-silence warning
     // for the current quiet window. We do NOT abort on activity timeout:
     // long-running terminal caps (vision/LLM inference, large transcription)
@@ -2847,7 +2865,11 @@ pub async fn collect_response(
                 // warning at the threshold so the log shows "no
                 // activity for Ns from cap X" without log-spam every
                 // 500 ms.
-                if timer.is_expired() && !activity_warning_logged {
+                // A download that moved since ends the quiet spell, as a
+                // frame does.
+                let stalled = timer.stalled();
+                activity_warning_logged &= stalled.is_some();
+                if let Some(downloads) = stalled.filter(|_| !activity_warning_logged) {
                     // Credit-state dump (L8): if the terminal cap is silent
                     // because it is credit-starved, the pending-grant
                     // counters (all flushed just above, so non-zero means
@@ -2866,7 +2888,8 @@ pub async fn collect_response(
                             step_token_id: step_token_id.clone(),
                             cap_urn: Some(cap_urn.to_string()),
                             body_index,
-                            seconds: activity_timeout_secs,
+                            seconds: activity.timeout_secs,
+                            downloads,
                         });
                     }
                     tracing::debug!(
@@ -2874,7 +2897,7 @@ pub async fn collect_response(
                         consumed_bytes,
                         pending_grants = ?pending,
                         "[cap] No activity for {}s; continuing to wait for completion or cancel",
-                        activity_timeout_secs
+                        activity.timeout_secs
                     );
                     activity_warning_logged = true;
                 }
@@ -2902,7 +2925,7 @@ pub async fn collect_terminal_output<'w>(
     stall_tracker: Option<&Arc<PipelineProgressTracker>>,
     writer: Option<&'w mut dyn IncrementalWriter>,
     spool: Option<&'w mut dyn IncrementalWriter>,
-    activity_timeout_secs: u64,
+    activity: &ActivityBound,
     credit: Option<&CreditPlumbing>,
     runtime_input: &crate::MediaUrn,
 ) -> Result<CollectedOutput, StreamIoError> {
@@ -2928,7 +2951,7 @@ pub async fn collect_terminal_output<'w>(
         body_index,
         stall_tracker,
         &mut sinks,
-        activity_timeout_secs,
+        activity,
         credit,
         &mut InputLabel::Known(runtime_input.clone()),
     )
@@ -3329,7 +3352,7 @@ mod tests {
             None,
             None,
             None,
-            5,
+            &within(5),
             Some(&plumbing),
             &declared_in(&regress_urn()),
         )
@@ -3473,7 +3496,7 @@ mod tests {
             None,
             None,
             None,
-            5,
+            &within(5),
             None,
             &declared_in(&regress_urn()),
         )
@@ -3555,7 +3578,7 @@ mod tests {
             None,
             None,
             sinks,
-            5,
+            &within(5),
             None,
             &mut InputLabel::Known(declared_in(&regress_urn())),
         )
@@ -3768,6 +3791,107 @@ mod tests {
         assert!(collected.is_empty());
     }
 
+    /// `timeout_secs` with nothing being downloaded.
+    fn within(timeout_secs: u64) -> ActivityBound {
+        ActivityBound { timeout_secs, downloads: Arc::default() }
+    }
+
+    // TEST25082: a step that waits for a cartridge being downloaded is not
+    // said to have no activity while the download moves, however long; once
+    // the download stands still past the timeout it is named, once each time.
+    #[tokio::test]
+    async fn test25082_a_wait_for_a_download_is_said_only_when_it_stands_still() {
+        use crate::orchestrator::executor::{CartridgeDownload, DownloadNews, DownloadState};
+        let rid = MessageId::new_uuid();
+        let (tx, rx) = mpsc::unbounded_channel();
+        let notes: Arc<Mutex<Vec<RunNote>>> = Arc::default();
+        let noted = Arc::clone(&notes);
+        let note_fn: RunNoteFn = Arc::new(move |note| noted.lock().unwrap().push(note));
+        let bound = within(1);
+        let downloads = Arc::clone(&bound.downloads);
+
+        let while_it_moved = {
+            let (rid, notes) = (rid.clone(), Arc::clone(&notes));
+            tokio::spawn(async move {
+                let more_came = |bytes| {
+                    downloads.say(DownloadNews::Cartridge(CartridgeDownload {
+                        cartridge: "ggufcartridge".to_string(),
+                        version: "2.7.1".to_string(),
+                        state: DownloadState::Coming,
+                        bytes,
+                        of: Some(962_000_000),
+                        updates: None,
+                        removed: Vec::new(),
+                    }))
+                };
+                // Two and a half activity timeouts of a download that moves.
+                for tenth in 1..=25 {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    more_came(tenth * 1_000_000);
+                }
+                let while_it_moved = notes.lock().unwrap().clone();
+                // As many of one that stands still, then more of it, and it
+                // stands still again.
+                tokio::time::sleep(Duration::from_millis(2500)).await;
+                more_came(30_000_000);
+                tokio::time::sleep(Duration::from_millis(2500)).await;
+                tx.send(stream_start(&rid)).unwrap();
+                tx.send(chunk(&rid, b"served")).unwrap();
+                tx.send(Frame::stream_end(rid.clone(), "out".to_string(), 1)).unwrap();
+                tx.send(Frame::end_ok(rid.clone(), None)).unwrap();
+                while_it_moved
+            })
+        };
+        let mut sinks = vec![buffered(0)];
+        collect_response(
+            rx,
+            None,
+            TEXT_CAP,
+            &contract(TEXT_CAP, SCALAR_CONTRACT),
+            &"step_test".parse().unwrap(),
+            None,
+            Some(&note_fn),
+            None,
+            None,
+            &mut sinks,
+            &bound,
+            None,
+            &mut InputLabel::Known(declared_in(TEXT_CAP)),
+        )
+        .await
+        .expect("the step is waited for");
+
+        assert_eq!(while_it_moved.await.unwrap(), [], "nothing is said beside a download that moves");
+        let stood_still = RunNote::Stalled {
+            step_token_id: "step_test".parse().unwrap(),
+            cap_urn: Some(TEXT_CAP.to_string()),
+            body_index: None,
+            seconds: 1,
+            downloads: vec!["ggufcartridge".to_string()],
+        };
+        assert_eq!(
+            *notes.lock().unwrap(),
+            [stood_still.clone(), stood_still],
+            "what stands still is named, once each time it does"
+        );
+    }
+
+    // TEST25083: a map none of whose runs has progressed past its timeout has
+    // stalled only when no download of the run moved either.
+    #[test]
+    fn test25083_a_map_has_not_stalled_while_a_download_moves() {
+        let quiet = Duration::from_secs(PIPELINE_STALL_TIMEOUT_SECS + 1);
+        let tracker = PipelineProgressTracker {
+            epoch: Instant::now().checked_sub(quiet).expect("this machine has run for two minutes"),
+            last_progress_ms: AtomicU64::new(0),
+            unread: Vec::new(),
+        };
+        let downloads = Downloads::default();
+        assert_eq!(tracker.stalled(&downloads), Some(Vec::new()), "nothing is being downloaded");
+        downloads.moved("ggufcartridge");
+        assert_eq!(tracker.stalled(&downloads), None);
+    }
+
     // TEST8057: a cap that goes silent for longer than its activity timeout is
     // said once to have stalled, as the run's own note and never as a log
     // record, and waited out: the collection is not failed, and what the cap
@@ -3808,7 +3932,7 @@ mod tests {
             None,
             None,
             &mut sinks,
-            1,
+            &within(1),
             None,
             &mut InputLabel::Known(declared_in(TEXT_CAP)),
         )
@@ -3831,6 +3955,7 @@ mod tests {
                 cap_urn: Some(TEXT_CAP.to_string()),
                 body_index: None,
                 seconds: 1,
+                downloads: Vec::new(),
             }],
             "one quiet spell is said once, however long it lasts"
         );
@@ -3893,7 +4018,7 @@ mod tests {
                 None,
                 None,
                 &mut out_sinks,
-                5,
+                &within(5),
                 None,
                 &mut InputLabel::Known(declared_in(&regress_urn())),
             )
@@ -4037,7 +4162,7 @@ mod tests {
             None,
             None,
             None,
-            5,
+            &within(5),
             None,
             &declared_in("cap:echo;effect=none"),
         )
@@ -4086,7 +4211,7 @@ mod tests {
                 None,
                 None,
                 None,
-                5,
+                &within(5),
                 None,
                 &declared_in("cap:echo;effect=none"),
             )
@@ -4145,7 +4270,7 @@ mod tests {
                 None,
                 None,
                 None,
-                5,
+                &within(5),
                 None,
                 &declared_in("cap:echo;effect=none"),
             )
@@ -4255,7 +4380,7 @@ mod tests {
             None,
             None,
             None,
-            5,
+            &within(5),
             None,
             &declared_in(TEXT_CAP),
         )
@@ -4388,7 +4513,7 @@ mod tests {
             None,
             None,
             Some(&mut spool as &mut dyn IncrementalWriter),
-            5,
+            &within(5),
             None,
             &declared_in(TEXT_RECORD_CAP),
         )
@@ -4427,7 +4552,7 @@ mod tests {
             None,
             None,
             None,
-            5,
+            &within(5),
             None,
             &declared_in(TEXT_CAP),
         )
@@ -4476,7 +4601,7 @@ mod tests {
             None,
             None,
             None,
-            5,
+            &within(5),
             None,
             &declared_in(TEXT_CAP),
         )
@@ -4524,7 +4649,7 @@ mod tests {
             None,
             None,
             None,
-            5,
+            &within(5),
             None,
             &declared_in(TEXT_CAP),
         )
@@ -4691,7 +4816,7 @@ mod tests {
             None,
             None,
             None,
-            5,
+            &within(5),
             None,
             &declared_in(TEXT_CAP),
         )

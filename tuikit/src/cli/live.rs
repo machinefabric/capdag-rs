@@ -564,7 +564,14 @@ pub fn note_line(note: &NoteLine) -> String {
         NoteLine::FeedGap { input, item, lost } => {
             format!("{input}: the live feed dropped {lost} item(s) before item {}\n", item + 1)
         }
-        NoteLine::Stalled { step, seconds, .. } => format!("{step}: no activity for {seconds}s; still waiting\n"),
+        NoteLine::Stalled { step, seconds, downloads, .. } => match downloads.as_slice() {
+            [] => format!("{step}: no activity for {seconds}s; still waiting\n"),
+            [one] => format!("{step}: the download of {one} has stood still for {seconds}s; still waiting\n"),
+            [first @ .., last] => format!(
+                "{step}: the downloads of {} and {last} have stood still for {seconds}s; still waiting\n",
+                first.join(", ")
+            ),
+        },
         NoteLine::Narrowed { alias, cap, .. } => format!("{alias} \u{2192} {cap}\n"),
     }
 }
@@ -580,9 +587,9 @@ pub fn note_record(key: RunKey, note: &NoteLine) -> serde_json::Value {
             "type": "feed_gap", "run": key.run, "strand": key.strand,
             "input": input, "item": item, "lost": lost,
         }),
-        NoteLine::Stalled { step, token, seconds } => serde_json::json!({
+        NoteLine::Stalled { step, token, seconds, downloads } => serde_json::json!({
             "type": "stalled", "run": key.run, "strand": key.strand,
-            "step": step, "token": token, "seconds": seconds,
+            "step": step, "token": token, "seconds": seconds, "downloads": downloads,
         }),
         NoteLine::Narrowed { alias, cap, cap_urn, token } => serde_json::json!({
             "type": "narrowed", "run": key.run, "strand": key.strand,

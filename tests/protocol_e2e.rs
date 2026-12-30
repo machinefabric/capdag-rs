@@ -224,7 +224,7 @@ impl OnContext {
                 None,
                 None,
                 &HashSet::new(),
-                120,
+                &capdag::ActivityBound { timeout_secs: 120, downloads: Default::default() },
                 None,
                 // Transient capture is engine-only: this protocol test runs
                 // the steps directly, with no run-artifact root and nothing
