@@ -3,8 +3,9 @@
 //!
 //! The palette is FabricLoomUIKit's own (`styles/foundations.scss`), both
 //! appearances, so a machine reads the same on the desktop and in a
-//! terminal: blue for what comes in, green for what goes out, amber for a
-//! warning, red for what is wrong. A terminal that does not draw 24-bit colour is given the nearest
+//! terminal: midnight navy or ice white, with an ice-blue accent; blue for
+//! what comes in, green for what goes out, yellow for a warning, red for what
+//! is wrong. A terminal that does not draw 24-bit colour is given the nearest
 //! of its 256; one told `NO_COLOR` is given none, and everything a colour says
 //! is also said by a glyph or a word.
 
@@ -82,7 +83,7 @@ impl GlyphSet {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rgb(pub u8, pub u8, pub u8);
 
-/// The uikit's tokens in one appearance.
+/// The uikit's tokens in one appearance: `ink_2` is its `--mf-ink-2`.
 #[derive(Debug, Clone, Copy)]
 struct Palette {
     canvas: Rgb,
@@ -107,47 +108,47 @@ struct Palette {
 }
 
 const DARK: Palette = Palette {
-    canvas: Rgb(0x14, 0x15, 0x13),
-    surface: Rgb(0x1b, 0x1c, 0x1a),
-    surface_raised: Rgb(0x20, 0x21, 0x1f),
-    surface_muted: Rgb(0x25, 0x26, 0x23),
-    ink: Rgb(0xf1, 0xf1, 0xec),
-    ink_2: Rgb(0xb8, 0xbb, 0xb2),
-    ink_3: Rgb(0x89, 0x8d, 0x83),
-    line: Rgb(0x31, 0x33, 0x2f),
-    line_strong: Rgb(0x41, 0x44, 0x3e),
-    accent: Rgb(0x9f, 0xbe, 0x88),
-    accent_soft: Rgb(0x27, 0x32, 0x22),
-    blue: Rgb(0x8e, 0xb4, 0xd8),
-    blue_soft: Rgb(0x20, 0x2e, 0x3a),
-    green: Rgb(0x8a, 0xc2, 0x9a),
-    green_soft: Rgb(0x20, 0x31, 0x27),
-    amber: Rgb(0xd5, 0xb5, 0x68),
-    amber_soft: Rgb(0x34, 0x2d, 0x1f),
-    red: Rgb(0xdf, 0x8f, 0x8c),
-    red_soft: Rgb(0x38, 0x25, 0x23),
+    canvas: Rgb(0x07, 0x10, 0x22),
+    surface: Rgb(0x0b, 0x18, 0x30),
+    surface_raised: Rgb(0x11, 0x21, 0x3d),
+    surface_muted: Rgb(0x15, 0x27, 0x47),
+    ink: Rgb(0xed, 0xf6, 0xff),
+    ink_2: Rgb(0xa9, 0xc0, 0xda),
+    ink_3: Rgb(0x86, 0xa0, 0xbd),
+    line: Rgb(0x21, 0x3a, 0x59),
+    line_strong: Rgb(0x35, 0x50, 0x6f),
+    accent: Rgb(0xa8, 0xe4, 0xff),
+    accent_soft: Rgb(0x14, 0x35, 0x53),
+    blue: Rgb(0xaa, 0xb6, 0xff),
+    blue_soft: Rgb(0x1f, 0x2a, 0x57),
+    green: Rgb(0x7f, 0xe3, 0xc4),
+    green_soft: Rgb(0x10, 0x34, 0x3a),
+    amber: Rgb(0xec, 0xdf, 0x7c),
+    amber_soft: Rgb(0x2f, 0x32, 0x22),
+    red: Rgb(0xff, 0xa9, 0xa0),
+    red_soft: Rgb(0x40, 0x20, 0x2f),
 };
 
 const LIGHT: Palette = Palette {
-    canvas: Rgb(0xf6, 0xf6, 0xf3),
-    surface: Rgb(0xff, 0xff, 0xff),
-    surface_raised: Rgb(0xff, 0xff, 0xff),
-    surface_muted: Rgb(0xf1, 0xf1, 0xed),
-    ink: Rgb(0x17, 0x18, 0x16),
-    ink_2: Rgb(0x4f, 0x51, 0x4c),
-    ink_3: Rgb(0x7d, 0x80, 0x78),
-    line: Rgb(0xde, 0xdf, 0xd9),
-    line_strong: Rgb(0xc9, 0xcb, 0xc3),
-    accent: Rgb(0x44, 0x5d, 0x36),
-    accent_soft: Rgb(0xe8, 0xef, 0xe3),
-    blue: Rgb(0x41, 0x68, 0x8f),
-    blue_soft: Rgb(0xe8, 0xf0, 0xf7),
-    green: Rgb(0x38, 0x73, 0x4b),
-    green_soft: Rgb(0xe4, 0xf2, 0xe8),
-    amber: Rgb(0x83, 0x62, 0x23),
-    amber_soft: Rgb(0xf5, 0xed, 0xda),
-    red: Rgb(0x9a, 0x3f, 0x3f),
-    red_soft: Rgb(0xf8, 0xe6, 0xe4),
+    canvas: Rgb(0xee, 0xf4, 0xfa),
+    surface: Rgb(0xf8, 0xfb, 0xfe),
+    surface_raised: Rgb(0xf8, 0xfb, 0xfe),
+    surface_muted: Rgb(0xe6, 0xee, 0xf7),
+    ink: Rgb(0x0a, 0x1b, 0x36),
+    ink_2: Rgb(0x46, 0x60, 0x7f),
+    ink_3: Rgb(0x58, 0x71, 0x90),
+    line: Rgb(0xcb, 0xd9, 0xe8),
+    line_strong: Rgb(0x9d, 0xb1, 0xc8),
+    accent: Rgb(0x0b, 0x5a, 0x9c),
+    accent_soft: Rgb(0xd5, 0xe6, 0xf5),
+    blue: Rgb(0x4a, 0x4f, 0xb8),
+    blue_soft: Rgb(0xe4, 0xe5, 0xf8),
+    green: Rgb(0x0b, 0x6b, 0x57),
+    green_soft: Rgb(0xd6, 0xee, 0xe7),
+    amber: Rgb(0x6f, 0x58, 0x00),
+    amber_soft: Rgb(0xf3, 0xec, 0xc8),
+    red: Rgb(0xb0, 0x28, 0x1f),
+    red_soft: Rgb(0xf7, 0xdf, 0xdd),
 };
 
 /// What a mark or a line means, which decides its colour.
@@ -291,35 +292,51 @@ impl Theme {
     }
 }
 
-/// The xterm 256-colour index closest to `rgb`: the 6×6×6 cube or the
-/// 24-step grey ramp, whichever is nearer.
+/// The xterm 256-colour index that looks closest to `rgb`: of the 6×6×6 cube
+/// and the 24-step grey ramp. Closest to the eye (OKLab) and not channel by channel,
+/// by which a steel blue is given a teal and a green a cyan. The sixteen
+/// colours before them are left out, since a terminal draws those as its user
+/// set them.
 pub fn nearest_xterm_256(rgb: Rgb) -> u8 {
+    let wanted = oklab(rgb);
+    let distance = |index: u8| -> f64 {
+        let given = oklab(xterm_256(index));
+        (0..3).map(|i| (given[i] - wanted[i]).powi(2)).sum()
+    };
+    (16..=255).min_by(|&a, &b| distance(a).total_cmp(&distance(b))).expect("240 colours")
+}
+
+/// A colour's channels in linear light, 0 to 1.
+fn linear(rgb: Rgb) -> [f64; 3] {
+    [rgb.0, rgb.1, rgb.2].map(|v| {
+        let v = f64::from(v) / 255.0;
+        if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    })
+}
+
+/// A colour as the eye tells colours apart: lightness, green to red, blue to
+/// yellow (<https://bottosson.github.io/posts/oklab/>).
+fn oklab(rgb: Rgb) -> [f64; 3] {
+    let [r, g, b] = linear(rgb);
+    let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
+    let m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b).cbrt();
+    let s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b).cbrt();
+    [
+        0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+        1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+        0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+    ]
+}
+
+/// The colour xterm draws for `index`, from 16 on.
+fn xterm_256(index: u8) -> Rgb {
     const LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
-    let nearest_level = |v: u8| -> usize {
-        LEVELS
-            .iter()
-            .enumerate()
-            .min_by_key(|(_, level)| (**level as i32 - v as i32).abs())
-            .map(|(index, _)| index)
-            .expect("six levels")
-    };
-    let (r, g, b) = (nearest_level(rgb.0), nearest_level(rgb.1), nearest_level(rgb.2));
-    let cube = (LEVELS[r], LEVELS[g], LEVELS[b]);
-    let cube_index = 16 + 36 * r + 6 * g + b;
-    let grey_avg = (rgb.0 as u32 + rgb.1 as u32 + rgb.2 as u32) / 3;
-    let grey_step = ((grey_avg as i32 - 8).max(0) / 10).min(23) as u8;
-    let grey = 8 + 10 * grey_step;
-    let distance = |c: (u8, u8, u8)| -> i32 {
-        let dr = c.0 as i32 - rgb.0 as i32;
-        let dg = c.1 as i32 - rgb.1 as i32;
-        let db = c.2 as i32 - rgb.2 as i32;
-        dr * dr + dg * dg + db * db
-    };
-    if distance((grey, grey, grey)) < distance(cube) {
-        232 + grey_step
-    } else {
-        cube_index as u8
+    if index >= 232 {
+        let grey = 8 + 10 * (index - 232);
+        return Rgb(grey, grey, grey);
     }
+    let cube = usize::from(index - 16);
+    Rgb(LEVELS[cube / 36], LEVELS[cube / 6 % 6], LEVELS[cube % 6])
 }
 
 /// What kind of thing a medium is — the uikit's classifier
@@ -583,19 +600,87 @@ mod tests {
         }
     }
 
-    // TEST13022: the 256-colour fallback finds the palette's greys on the
-    // grey ramp and its hues in the cube, never black for a light colour.
+    // TEST13022: a terminal of 256 colours is given the one that looks nearest.
+    // The dark grounds, each a step nearer the eye, stay steps apart; quiet text
+    // stays blue, success green and a warning yellow; and a colour the terminal
+    // has is itself.
     #[test]
     fn test13022_indexed_colour_is_the_nearest_xterm_entry() {
-        // The dark canvas is a near-black grey: the grey ramp, dark end.
-        let canvas = nearest_xterm_256(Rgb(0x14, 0x15, 0x13));
-        assert!((232..=235).contains(&canvas), "canvas -> {canvas}");
-        // Pure primaries land on the cube's corners.
-        assert_eq!(nearest_xterm_256(Rgb(255, 0, 0)), 196);
-        assert_eq!(nearest_xterm_256(Rgb(0, 0, 255)), 21);
-        // The dark palette's blue is a light blue, nowhere near black.
-        let blue = nearest_xterm_256(Rgb(0x8e, 0xb4, 0xd8));
-        assert!(blue >= 16 && blue < 232, "a hue stays in the cube: {blue}");
-        assert_ne!(blue, 16);
+        for index in [16, 21, 110, 196, 232, 255] {
+            assert_eq!(xterm_256(nearest_xterm_256(xterm_256(index))), xterm_256(index));
+        }
+        let grounds = [DARK.canvas, DARK.surface, DARK.surface_raised].map(nearest_xterm_256);
+        assert!(grounds.windows(2).all(|pair| pair[0] < pair[1]), "the dark grounds are steps apart: {grounds:?}");
+        let given = |c: Rgb| xterm_256(nearest_xterm_256(c));
+        for quiet in [DARK.ink_2, DARK.ink_3, LIGHT.ink_2, LIGHT.ink_3] {
+            let Rgb(r, g, b) = given(quiet);
+            assert!(b > g && g >= r, "{quiet:?} is still blue: {:?}", given(quiet));
+        }
+        let Rgb(r, g, b) = given(DARK.green);
+        assert!(g > b && g > r, "success is green, not the accent's blue: {:?}", given(DARK.green));
+        for warning in [DARK.amber, LIGHT.amber] {
+            let Rgb(r, g, b) = given(warning);
+            assert!(r > b && g > b, "{warning:?} is still yellow: {:?}", given(warning));
+        }
+    }
+
+    /// How far apart two colours are in light, as WCAG measures it: 1 to 21.
+    fn contrast(a: Rgb, b: Rgb) -> f64 {
+        let luminance = |c: Rgb| {
+            let [r, g, b] = linear(c);
+            0.2126 * r + 0.7152 * g + 0.0722 * b
+        };
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    // TEST13023: what is written can be read, in both appearances and at both
+    // depths: every tone text is set in stands at least 3 to 1 off every ground
+    // it is drawn on, and the titles 7 to 1.
+    #[test]
+    fn test13023_every_tone_is_read_on_every_ground() {
+        const TONES: [Tone; 9] = [
+            Tone::Ink,
+            Tone::Secondary,
+            Tone::Muted,
+            Tone::Source,
+            Tone::Target,
+            Tone::Accent,
+            Tone::Warning,
+            Tone::Success,
+            Tone::Danger,
+        ];
+        let drawn = |color: Option<Color>| match color.expect("a colour") {
+            Color::Rgb(r, g, b) => Rgb(r, g, b),
+            Color::Indexed(index) => xterm_256(index),
+            other => panic!("{other:?} is neither depth's"),
+        };
+        for appearance in [Appearance::Light, Appearance::Dark] {
+            for depth in [ColorDepth::TrueColor, ColorDepth::Indexed] {
+                let theme = Theme::new(appearance, depth, GlyphSet::Unicode);
+                for tone in TONES {
+                    let text = drawn(theme.fg(tone).fg);
+                    for ground in [theme.canvas(), theme.surface(false), theme.surface(true), theme.chrome(), theme.soft(tone)] {
+                        let apart = contrast(text, drawn(ground.bg));
+                        let least = if tone == Tone::Ink { 7.0 } else { 3.0 };
+                        assert!(apart >= least, "{appearance:?} {depth:?} {tone:?} on {:?}: {apart:.2}", ground.bg);
+                    }
+                }
+            }
+        }
+    }
+
+    // TEST13024: a theme draws in its own appearance: each has the canvas, the
+    // ink and the accent of its palette, and none of the other's.
+    #[test]
+    fn test13024_each_appearance_draws_its_own_palette() {
+        let rgb = |c: Rgb| Some(Color::Rgb(c.0, c.1, c.2));
+        for (appearance, own, other) in [(Appearance::Light, LIGHT, DARK), (Appearance::Dark, DARK, LIGHT)] {
+            let theme = Theme::new(appearance, ColorDepth::TrueColor, GlyphSet::Unicode);
+            assert_eq!(theme.canvas().bg, rgb(own.canvas));
+            assert_eq!(theme.chrome().fg, rgb(own.ink));
+            assert_eq!(theme.fg(Tone::Accent).fg, rgb(own.accent));
+            assert_ne!(theme.canvas().bg, rgb(other.canvas));
+        }
     }
 }
