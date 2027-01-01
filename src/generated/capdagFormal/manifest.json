@@ -709,63 +709,63 @@
       "module": "CapDAG.Bifaci.Announce",
       "rust_path": "bifaci::announce::host_view::host_announced",
       "lean_type": "CapDAG.Bifaci.Announce.HostView → List String → CapDAG.Bifaci.Announce.HostStep",
-      "source": "CapDAG/Bifaci/Announce.lean:92:1"
+      "source": "CapDAG/Bifaci/Announce.lean:94:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Announce.HostView.hostAnswered",
       "module": "CapDAG.Bifaci.Announce",
       "rust_path": "bifaci::announce::host_view::host_answered",
       "lean_type": "CapDAG.Bifaci.Announce.HostView → String → Bool → CapDAG.Bifaci.Announce.HostStep",
-      "source": "CapDAG/Bifaci/Announce.lean:102:1"
+      "source": "CapDAG/Bifaci/Announce.lean:106:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Announce.HostView.hostMalformed",
       "module": "CapDAG.Bifaci.Announce",
       "rust_path": "bifaci::announce::host_view::host_malformed",
       "lean_type": "CapDAG.Bifaci.Announce.HostView → CapDAG.Bifaci.Announce.HostView",
-      "source": "CapDAG/Bifaci/Announce.lean:99:1"
+      "source": "CapDAG/Bifaci/Announce.lean:103:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Announce.HostView.hostOpened",
       "module": "CapDAG.Bifaci.Announce",
       "rust_path": "bifaci::announce::host_view::host_opened",
       "lean_type": "CapDAG.Bifaci.Announce.HostView",
-      "source": "CapDAG/Bifaci/Announce.lean:54:1"
+      "source": "CapDAG/Bifaci/Announce.lean:55:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Announce.HostView.hostReady",
       "module": "CapDAG.Bifaci.Announce",
       "rust_path": "bifaci::announce::host_view::host_ready",
       "lean_type": "CapDAG.Bifaci.Announce.HostView → Bool",
-      "source": "CapDAG/Bifaci/Announce.lean:118:1"
+      "source": "CapDAG/Bifaci/Announce.lean:122:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Announce.HostView.hostRoutes",
       "module": "CapDAG.Bifaci.Announce",
       "rust_path": "bifaci::announce::host_view::host_routes",
       "lean_type": "CapDAG.Bifaci.Announce.HostView → List String",
-      "source": "CapDAG/Bifaci/Announce.lean:121:1"
+      "source": "CapDAG/Bifaci/Announce.lean:125:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Announce.HostView.hostSilent",
       "module": "CapDAG.Bifaci.Announce",
       "rust_path": "bifaci::announce::host_view::host_silent",
       "lean_type": "CapDAG.Bifaci.Announce.HostView → Bool",
-      "source": "CapDAG/Bifaci/Announce.lean:124:1"
+      "source": "CapDAG/Bifaci/Announce.lean:128:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Announce.HostView.hostTick",
       "module": "CapDAG.Bifaci.Announce",
       "rust_path": "bifaci::announce::host_view::host_tick",
       "lean_type": "CapDAG.Bifaci.Announce.HostView → CapDAG.Bifaci.Announce.HostStep",
-      "source": "CapDAG/Bifaci/Announce.lean:111:1"
+      "source": "CapDAG/Bifaci/Announce.lean:115:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Announce.provesHost",
       "module": "CapDAG.Bifaci.Announce",
       "rust_path": "bifaci::announce::proves_host",
       "lean_type": "String → Bool",
-      "source": "CapDAG/Bifaci/Announce.lean:63:1"
+      "source": "CapDAG/Bifaci/Announce.lean:64:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Credit.Gate.acquire",

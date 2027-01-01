@@ -225,11 +225,11 @@
     "lean_name": "CapDAG.Bifaci.Announce.HostView.askNext",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      81,
+      83,
       1
     ],
     "end": [
-      87,
+      89,
       17
     ]
   },
@@ -237,11 +237,11 @@
     "lean_name": "CapDAG.Bifaci.Announce.HostView.askUnlessWaiting",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      89,
+      91,
       1
     ],
     "end": [
-      90,
+      92,
       102
     ]
   },
@@ -249,23 +249,23 @@
     "lean_name": "CapDAG.Bifaci.Announce.HostView.hostAnnounced",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      92,
+      94,
       1
     ],
     "end": [
-      97,
-      71
+      101,
+      83
     ]
   },
   {
     "lean_name": "CapDAG.Bifaci.Announce.HostView.hostAnswered",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      102,
+      106,
       1
     ],
     "end": [
-      109,
+      113,
       17
     ]
   },
@@ -273,11 +273,11 @@
     "lean_name": "CapDAG.Bifaci.Announce.HostView.hostMalformed",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      99,
+      103,
       1
     ],
     "end": [
-      100,
+      104,
       99
     ]
   },
@@ -285,11 +285,11 @@
     "lean_name": "CapDAG.Bifaci.Announce.HostView.hostOpened",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      54,
+      55,
       1
     ],
     "end": [
-      55,
+      56,
       61
     ]
   },
@@ -297,11 +297,11 @@
     "lean_name": "CapDAG.Bifaci.Announce.HostView.hostReady",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      118,
+      122,
       1
     ],
     "end": [
-      119,
+      123,
       97
     ]
   },
@@ -309,11 +309,11 @@
     "lean_name": "CapDAG.Bifaci.Announce.HostView.hostRoutes",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      121,
+      125,
       1
     ],
     "end": [
-      122,
+      126,
       95
     ]
   },
@@ -321,11 +321,11 @@
     "lean_name": "CapDAG.Bifaci.Announce.HostView.hostSilent",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      124,
+      128,
       1
     ],
     "end": [
-      126,
+      130,
       93
     ]
   },
@@ -333,11 +333,11 @@
     "lean_name": "CapDAG.Bifaci.Announce.HostView.hostTick",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      111,
+      115,
       1
     ],
     "end": [
-      116,
+      120,
       85
     ]
   },
@@ -345,11 +345,11 @@
     "lean_name": "CapDAG.Bifaci.Announce.HostView.unasked",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      72,
+      73,
       1
     ],
     "end": [
-      73,
+      74,
       95
     ]
   },
@@ -357,11 +357,11 @@
     "lean_name": "CapDAG.Bifaci.Announce.HostView.unheard",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      78,
+      80,
       1
     ],
     "end": [
-      79,
+      81,
       95
     ]
   },
@@ -369,23 +369,23 @@
     "lean_name": "CapDAG.Bifaci.Announce.HostView.waiting",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      75,
+      76,
       1
     ],
     "end": [
-      76,
-      69
+      78,
+      67
     ]
   },
   {
     "lean_name": "CapDAG.Bifaci.Announce.HostView.wasAsked",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      70,
+      71,
       1
     ],
     "end": [
-      70,
+      71,
       107
     ]
   },
@@ -393,11 +393,11 @@
     "lean_name": "CapDAG.Bifaci.Announce.instDecidableEqHostQuestion",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      40,
+      41,
       18
     ],
     "end": [
-      40,
+      41,
       29
     ]
   },
@@ -405,11 +405,11 @@
     "lean_name": "CapDAG.Bifaci.Announce.instDecidableEqHostQuestion.decEq",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      40,
+      41,
       18
     ],
     "end": [
-      40,
+      41,
       29
     ]
   },
@@ -417,11 +417,11 @@
     "lean_name": "CapDAG.Bifaci.Announce.instDecidableEqHostStep",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      61,
+      62,
       18
     ],
     "end": [
-      61,
+      62,
       29
     ]
   },
@@ -429,11 +429,11 @@
     "lean_name": "CapDAG.Bifaci.Announce.instDecidableEqHostStep.decEq",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      61,
+      62,
       18
     ],
     "end": [
-      61,
+      62,
       29
     ]
   },
@@ -441,11 +441,11 @@
     "lean_name": "CapDAG.Bifaci.Announce.instDecidableEqHostView",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      52,
+      53,
       18
     ],
     "end": [
-      52,
+      53,
       29
     ]
   },
@@ -453,11 +453,11 @@
     "lean_name": "CapDAG.Bifaci.Announce.instDecidableEqHostView.decEq",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      52,
+      53,
       18
     ],
     "end": [
-      52,
+      53,
       29
     ]
   },
@@ -465,11 +465,11 @@
     "lean_name": "CapDAG.Bifaci.Announce.instReprHostQuestion",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      40,
+      41,
       12
     ],
     "end": [
-      40,
+      41,
       16
     ]
   },
@@ -477,11 +477,11 @@
     "lean_name": "CapDAG.Bifaci.Announce.instReprHostQuestion.repr",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      40,
+      41,
       12
     ],
     "end": [
-      40,
+      41,
       16
     ]
   },
@@ -489,11 +489,11 @@
     "lean_name": "CapDAG.Bifaci.Announce.instReprHostStep",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      61,
+      62,
       12
     ],
     "end": [
-      61,
+      62,
       16
     ]
   },
@@ -501,11 +501,11 @@
     "lean_name": "CapDAG.Bifaci.Announce.instReprHostStep.repr",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      61,
+      62,
       12
     ],
     "end": [
-      61,
+      62,
       16
     ]
   },
@@ -513,11 +513,11 @@
     "lean_name": "CapDAG.Bifaci.Announce.instReprHostView",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      52,
+      53,
       12
     ],
     "end": [
-      52,
+      53,
       16
     ]
   },
@@ -525,11 +525,11 @@
     "lean_name": "CapDAG.Bifaci.Announce.instReprHostView.repr",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      52,
+      53,
       12
     ],
     "end": [
-      52,
+      53,
       16
     ]
   },
@@ -537,11 +537,11 @@
     "lean_name": "CapDAG.Bifaci.Announce.provesHost",
     "file": "CapDAG/Bifaci/Announce.lean",
     "start": [
-      63,
+      64,
       1
     ],
     "end": [
-      68,
+      69,
       61
     ]
   },

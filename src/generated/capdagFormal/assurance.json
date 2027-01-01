@@ -1214,7 +1214,7 @@
       },
       "assumptions": [],
       "package": "capdagFormal",
-      "fingerprint": "a96dbf15034f158957e6049b0a7e5ae1a9c70bbd9e8084cadddc018696410c1c",
+      "fingerprint": "ee070859091416dccdc78647ab1b46eb2f41ec0f3521fbe0ecaa2edf3ee4b373",
       "source": {
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Laws/Announce.lean",
@@ -1225,6 +1225,39 @@
         "end": {
           "line": 72,
           "column": 8
+        }
+      }
+    },
+    {
+      "name": "CapDAG.Bifaci.Announce.answer_outlives_its_cartridge",
+      "relation": "lungo.law",
+      "subjects": [
+        "CapDAG.Bifaci.Announce.HostView.hostAnnounced"
+      ],
+      "specifications": [],
+      "statement": "∀ (v : CapDAG.Bifaci.Announce.HostView) (attached : List String) (c : String),\n  { cartridge := c, opened := true } ∈ v.asked →\n    ((v.hostAnnounced attached).view.hostAnswered c true).view.hostReady = true",
+      "status": "proved",
+      "evidence_trust": {
+        "axioms": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "depends_on_sorry": false
+      },
+      "assumptions": [],
+      "package": "capdagFormal",
+      "fingerprint": "f698fa85d2d8d5bfef1a22506de6ee422220819ccbca872ea86dc5c777dce0f0",
+      "source": {
+        "package": "capdagFormal",
+        "file": "CapDAG/Bifaci/Laws/Announce.lean",
+        "start": {
+          "line": 96,
+          "column": 1
+        },
+        "end": {
+          "line": 106,
+          "column": 89
         }
       }
     },
@@ -1247,16 +1280,16 @@
       },
       "assumptions": [],
       "package": "capdagFormal",
-      "fingerprint": "44cd4b0b6b45109b50ceae3f81f0c5db86420dd8706cf674b0a33ad37d5e9d8c",
+      "fingerprint": "7f1c2f0ac355b14a9d3841be4e790d3bd6d9b44e49f541e92b295f02f30d48ca",
       "source": {
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Laws/Announce.lean",
         "start": {
-          "line": 151,
+          "line": 174,
           "column": 1
         },
         "end": {
-          "line": 167,
+          "line": 190,
           "column": 15
         }
       }
@@ -1279,16 +1312,16 @@
       },
       "assumptions": [],
       "package": "capdagFormal",
-      "fingerprint": "7e736a253b9919c80ef615733391d7c5003c6710b6460e563f51946005502041",
+      "fingerprint": "e5ac0617ded5b3c7542162cd9eaaf16403fb601584f3101ab7a41ee0e5d3494c",
       "source": {
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Laws/Announce.lean",
         "start": {
-          "line": 94,
+          "line": 117,
           "column": 1
         },
         "end": {
-          "line": 101,
+          "line": 124,
           "column": 49
         }
       }
@@ -1310,7 +1343,7 @@
       },
       "assumptions": [],
       "package": "capdagFormal",
-      "fingerprint": "4ed7ce127a0c92691eef35dc7a5c8268faa566afe446d0a1b3dace3506eacf11",
+      "fingerprint": "66c507957987d0f99029696e387cc251e8be9559047ee14c36d328e8b6b3eb47",
       "source": {
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Laws/Announce.lean",
@@ -1339,7 +1372,7 @@
       },
       "assumptions": [],
       "package": "capdagFormal",
-      "fingerprint": "1eedb50551a09f2dd766f13c1e4ba5386e1c0f097adcd47d00a99ed35f416084",
+      "fingerprint": "ecfc385b7394bfe56c3cf408f8a8d8ec3077d21bfa708df16709a799d26b3d92",
       "source": {
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Laws/Announce.lean",
@@ -1370,7 +1403,7 @@
       },
       "assumptions": [],
       "package": "capdagFormal",
-      "fingerprint": "ca3bcda49768def22862acabdb856261e90b7d83358430b4c5fb3ae6538eaf3b",
+      "fingerprint": "1a4185212c28d86f94beb1f4986d3beec5895484eb76827c82b3b9abb4635e43",
       "source": {
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Laws/Announce.lean",
@@ -1406,11 +1439,11 @@
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Laws/Announce.lean",
         "start": {
-          "line": 194,
+          "line": 217,
           "column": 1
         },
         "end": {
-          "line": 197,
+          "line": 220,
           "column": 73
         }
       }
@@ -1433,16 +1466,16 @@
       },
       "assumptions": [],
       "package": "capdagFormal",
-      "fingerprint": "96da583f9219760b13506ceec2de23ce376ded7c1e7d93d9bc969c396093e1cb",
+      "fingerprint": "fdb63e5a5cd2e4e673c03a4c4cd4eb68faee138d3c969b7bff435c17810d5240",
       "source": {
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Laws/Announce.lean",
         "start": {
-          "line": 169,
+          "line": 192,
           "column": 1
         },
         "end": {
-          "line": 186,
+          "line": 209,
           "column": 63
         }
       }
@@ -1469,11 +1502,11 @@
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Laws/Announce.lean",
         "start": {
-          "line": 188,
+          "line": 211,
           "column": 1
         },
         "end": {
-          "line": 192,
+          "line": 215,
           "column": 77
         }
       }
@@ -1496,16 +1529,16 @@
       },
       "assumptions": [],
       "package": "capdagFormal",
-      "fingerprint": "0e3f60f758428c5f4401370f75194881be640499de955746136f3da3edc4b9f1",
+      "fingerprint": "632e385684fb7ebfab2ea5929e94ce3ab7f41876a96f2fd33fb66b177c47a437",
       "source": {
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Laws/Announce.lean",
         "start": {
-          "line": 85,
+          "line": 108,
           "column": 1
         },
         "end": {
-          "line": 92,
+          "line": 115,
           "column": 51
         }
       }
@@ -1529,7 +1562,7 @@
       },
       "assumptions": [],
       "package": "capdagFormal",
-      "fingerprint": "ec1a695eaab78733709004ff38a24b51b552cd89fb86c9802686d46c2431e9f0",
+      "fingerprint": "5248f2e0eed297335fc449be477cffea1221d17a3e39fd69caf4199df348148e",
       "source": {
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Laws/Announce.lean",
@@ -1565,11 +1598,11 @@
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Laws/Announce.lean",
         "start": {
-          "line": 199,
+          "line": 222,
           "column": 1
         },
         "end": {
-          "line": 204,
+          "line": 227,
           "column": 30
         }
       }
@@ -1591,7 +1624,7 @@
       },
       "assumptions": [],
       "package": "capdagFormal",
-      "fingerprint": "85a3f163cb0af606baec5a5361e1def8e24ef61a51a3e79c75686c25d19cf6af",
+      "fingerprint": "b4732380876cb5985a3951e4231be4692d2b41de2b1cbba72924effee5a137ca",
       "source": {
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Laws/Announce.lean",
@@ -1652,16 +1685,16 @@
       },
       "assumptions": [],
       "package": "capdagFormal",
-      "fingerprint": "091449a987b53cd95c10011c4174d69e11efee39dcbb1eb8569a13d05ac666a2",
+      "fingerprint": "c8fc063c825f22952bf8cc907af3d82c2c4956ce289e9942f8c4cb6e241daf6c",
       "source": {
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Laws/Announce.lean",
         "start": {
-          "line": 206,
+          "line": 229,
           "column": 1
         },
         "end": {
-          "line": 216,
+          "line": 239,
           "column": 19
         }
       }
@@ -1683,16 +1716,16 @@
       },
       "assumptions": [],
       "package": "capdagFormal",
-      "fingerprint": "dfc768a53420beebebea32dded4057a00dc76999c835f445757c1bfdcccefb04",
+      "fingerprint": "a777d3f1498abeb313f032abebaaac2d07bb4a34f4c366a768f61ade7484d4ad",
       "source": {
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Laws/Announce.lean",
         "start": {
-          "line": 116,
+          "line": 139,
           "column": 1
         },
         "end": {
-          "line": 121,
+          "line": 144,
           "column": 51
         }
       }
@@ -10150,6 +10183,7 @@
         ]
       },
       "claims": [
+        "CapDAG.Bifaci.Announce.answer_outlives_its_cartridge",
         "CapDAG.Bifaci.Announce.heard_is_not_asked",
         "CapDAG.Bifaci.Announce.heard_stays",
         "CapDAG.Bifaci.Announce.last_word_stands",
@@ -10162,12 +10196,12 @@
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Announce.lean",
         "start": {
-          "line": 92,
+          "line": 94,
           "column": 1
         },
         "end": {
-          "line": 97,
-          "column": 71
+          "line": 101,
+          "column": 83
         }
       }
     },
@@ -10195,11 +10229,11 @@
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Announce.lean",
         "start": {
-          "line": 102,
+          "line": 106,
           "column": 1
         },
         "end": {
-          "line": 109,
+          "line": 113,
           "column": 17
         }
       }
@@ -10225,11 +10259,11 @@
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Announce.lean",
         "start": {
-          "line": 99,
+          "line": 103,
           "column": 1
         },
         "end": {
-          "line": 100,
+          "line": 104,
           "column": 99
         }
       }
@@ -10255,11 +10289,11 @@
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Announce.lean",
         "start": {
-          "line": 54,
+          "line": 55,
           "column": 1
         },
         "end": {
-          "line": 55,
+          "line": 56,
           "column": 61
         }
       }
@@ -10285,11 +10319,11 @@
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Announce.lean",
         "start": {
-          "line": 118,
+          "line": 122,
           "column": 1
         },
         "end": {
-          "line": 119,
+          "line": 123,
           "column": 97
         }
       }
@@ -10316,11 +10350,11 @@
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Announce.lean",
         "start": {
-          "line": 121,
+          "line": 125,
           "column": 1
         },
         "end": {
-          "line": 122,
+          "line": 126,
           "column": 95
         }
       }
@@ -10348,11 +10382,11 @@
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Announce.lean",
         "start": {
-          "line": 124,
+          "line": 128,
           "column": 1
         },
         "end": {
-          "line": 126,
+          "line": 130,
           "column": 93
         }
       }
@@ -10382,11 +10416,11 @@
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Announce.lean",
         "start": {
-          "line": 111,
+          "line": 115,
           "column": 1
         },
         "end": {
-          "line": 116,
+          "line": 120,
           "column": 85
         }
       }
@@ -10414,11 +10448,11 @@
         "package": "capdagFormal",
         "file": "CapDAG/Bifaci/Announce.lean",
         "start": {
-          "line": 63,
+          "line": 64,
           "column": 1
         },
         "end": {
-          "line": 68,
+          "line": 69,
           "column": 61
         }
       }
