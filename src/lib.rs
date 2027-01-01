@@ -33,6 +33,7 @@ pub mod cap;
 pub(crate) mod cache_file;
 pub mod capture;
 pub mod cartridge_discovery;
+pub mod cartridge_greetings;
 pub mod cartridge_versions;
 pub mod cartridge_registry_version;
 pub mod dev;
@@ -243,9 +244,10 @@ pub use bifaci::charter::{fabric_of, find_registry_folder, CharterFetchError, Re
 
 // Shared cartridge discovery (engine + unifloom-daemon)
 pub use cartridge_discovery::{
-    discover_cartridges, probe_cartridge_cap_groups, DiscoveredCartridge, DiscoveryIdentity,
-    DiscoveryPolicy, FoundCartridge, Greetings, Listing, OpenPolicy,
+    arrived, discover_cartridges, look, probe_cartridge_cap_groups, DiscoveredCartridge, DiscoveryIdentity,
+    DiscoveryPolicy, Former, FoundCartridge, Greeter, Listing, Look, OpenPolicy, Picture,
 };
+pub use cartridge_greetings::{Greeted, GreetingKey, Greetings};
 
 // Relay exports
 pub use bifaci::host_runtime::HostProtocolStats;

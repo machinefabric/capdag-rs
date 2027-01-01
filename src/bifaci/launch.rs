@@ -322,57 +322,181 @@ fn host_job() -> std::io::Result<usize> {
 /// it, where a crash or a refusal says why.
 pub const PROBE_STDERR_TAIL: usize = 4096;
 
-/// Drain a started cartridge's stderr and keep its last
-/// [`PROBE_STDERR_TAIL`] bytes, for a start that only asks the cartridge who
-/// it is (its manifest) and stops it again.
+/// How often a killed cartridge's process is asked whether it has exited, and
+/// how long it is asked for.
+pub(crate) const REAP_POLL: std::time::Duration = std::time::Duration::from_millis(20);
+const REAP_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// How long the last lines a cartridge wrote on stderr are waited for once its
+/// process has ended. Its end ends the stream, unless a process it started
+/// still holds it; what was read by then is what there is.
+pub(crate) const STDERR_DRAIN_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// Kill a cartridge's process and collect its exit — by ASKING for it.
+///
+/// `Child::kill().await` sends the signal and then waits to be TOLD the process
+/// has gone: on unix that telling is SIGCHLD. Every kill in this file is made
+/// from inside the host's one event loop, so a telling that does not come
+/// parks the loop — no frame routed, no heartbeat sent, nothing failed, for
+/// every cartridge the host has. That is what a wedged cartridge did to the
+/// engine: the frozen process was killed, was a zombie under the engine for as
+/// long as anyone looked, and the request it had been serving was never
+/// failed; once, the loop came back six minutes later, when some other child
+/// exited and its SIGCHLD stood in for the one that had not come.
+///
+/// A killed process cannot refuse to die, and whether it has is a question the
+/// kernel answers at once (`try_wait`). So it is asked, a few times a second,
+/// and the loop never depends on being told. A process that has still not
+/// exited after `REAP_LIMIT` is one the kernel cannot end; that is said, and
+/// the loop goes on — the `Child` is dropped by its owner and reaped whenever
+/// it does go.
+///
+/// What the cartridge itself started goes with it, on Unix: it is in the
+/// cartridge's process group, which nothing else is in ([`command`]), and a
+/// wrapper that is killed alone leaves the program it started running, with the
+/// wrapper's pipes in its hands. On Windows such a process goes on until this
+/// one ends ([`spawn`]), and nothing here waits for it.
+pub async fn kill_and_reap(child: &mut tokio::process::Child) {
+    let pid = child.id();
+    // A process not collected yet keeps its id, so the group of that id is its
+    // own, if it leads one at all.
+    #[cfg(unix)]
+    if let Some(group) = pid.and_then(|pid| libc::pid_t::try_from(pid).ok()) {
+        // SAFETY: killpg touches no memory of this process.
+        if unsafe { libc::killpg(group, libc::SIGKILL) } == -1 {
+            let error = std::io::Error::last_os_error();
+            tracing::debug!(target: "host_runtime", ?pid, %error, "a cartridge's process group could not be signalled");
+        }
+    }
+    if let Err(error) = child.start_kill() {
+        // Already gone and already collected is the ordinary way for this to
+        // fail; `try_wait` below says which it was.
+        tracing::debug!(target: "host_runtime", ?pid, %error, "a cartridge process could not be signalled");
+    }
+    let asked_from = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return,
+            Ok(None) => {}
+            Err(error) => {
+                tracing::error!(target: "host_runtime", ?pid, %error, "a killed cartridge process cannot be asked whether it has exited");
+                return;
+            }
+        }
+        if asked_from.elapsed() >= REAP_LIMIT {
+            tracing::error!(
+                target: "host_runtime",
+                ?pid,
+                "a cartridge process was killed and has not exited after {}s — going on without it",
+                REAP_LIMIT.as_secs()
+            );
+            return;
+        }
+        tokio::time::sleep(REAP_POLL).await;
+    }
+}
+
+/// The last [`PROBE_STDERR_TAIL`] bytes a cartridge writes on stderr, read as it
+/// writes them.
+struct StderrTail {
+    kept: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+    drain: tokio::task::JoinHandle<()>,
+}
+
+impl StderrTail {
+    /// Drain `stderr` to its end, so that a cartridge that writes a lot is never
+    /// blocked on it, and keep the end of it.
+    fn of(mut stderr: tokio::process::ChildStderr) -> Self {
+        let kept: std::sync::Arc<std::sync::Mutex<Vec<u8>>> = Default::default();
+        let keeps = kept.clone();
+        let drain = tokio::spawn(async move {
+            use tokio::io::AsyncReadExt;
+            let mut buffer = [0u8; 4096];
+            while let Ok(read) = stderr.read(&mut buffer).await {
+                if read == 0 {
+                    return;
+                }
+                let mut tail = keeps.lock().expect("a stderr tail is never poisoned");
+                tail.extend_from_slice(&buffer[..read]);
+                let over = tail.len().saturating_sub(PROBE_STDERR_TAIL);
+                tail.drain(..over);
+            }
+        });
+        Self { kept, drain }
+    }
+
+    /// `message`, followed by what the cartridge, which has ended, wrote on
+    /// stderr when it wrote anything. Waits [`STDERR_DRAIN_GRACE`] at most.
+    async fn quoted(mut self, message: String) -> String {
+        let _ = tokio::time::timeout(STDERR_DRAIN_GRACE, &mut self.drain).await;
+        self.drain.abort();
+        let tail = std::mem::take(&mut *self.kept.lock().expect("a stderr tail is never poisoned"));
+        if tail.iter().all(u8::is_ascii_whitespace) {
+            return message;
+        }
+        format!(
+            "{message}\n--- cartridge stderr (last {} bytes) ---\n{}",
+            tail.len(),
+            String::from_utf8_lossy(&tail).trim_end()
+        )
+    }
+}
+
+/// Why a cartridge that was started only to be asked who it is did not say. Which
+/// cartridge it was is its caller's to say: the same bytes may be installed in
+/// several places.
+#[derive(Debug, thiserror::Error)]
+pub enum NotGreeted {
+    #[error("it could not be started: {0}")]
+    NotStarted(std::io::Error),
+    /// It was started, and why it did not greet, with what it wrote on stderr.
+    #[error("{0}")]
+    Failed(String),
+    /// The same, of one that said nothing in the time it had.
+    #[error("{0}")]
+    Late(String),
+}
+
+/// Start a cartridge, take its greeting, and stop it again: the manifest it
+/// greets with. It has `limit` to greet, and no end of this waits for the
+/// cartridge: whatever it does, or leaves running, this returns.
 ///
 /// Such a start never lets the cartridge write on the caller's own stderr:
 /// whoever ran the command owns that stream — a terminal interface drawing
 /// on it, a pipe being parsed — and a cartridge's start-up chatter has no
-/// place in it. What it wrote is not thrown away either: a probe that fails
-/// says what the cartridge said ([`with_stderr`]). The pipe is drained to its
-/// end, so a cartridge that writes a lot is never blocked on it; the task
-/// ends when the process does.
-pub fn drain_stderr_tail(
-    stderr: tokio::process::ChildStderr,
-) -> tokio::task::JoinHandle<Vec<u8>> {
-    tokio::spawn(async move {
-        use tokio::io::AsyncReadExt;
-        let mut stderr = stderr;
-        let mut tail: Vec<u8> = Vec::new();
-        let mut buffer = [0u8; 4096];
-        loop {
-            match stderr.read(&mut buffer).await {
-                Ok(0) | Err(_) => break,
-                Ok(read) => {
-                    tail.extend_from_slice(&buffer[..read]);
-                    if tail.len() > PROBE_STDERR_TAIL {
-                        tail.drain(..tail.len() - PROBE_STDERR_TAIL);
-                    }
-                }
-            }
-        }
-        tail
-    })
-}
+/// place in it. What it wrote is quoted when it does not greet.
+pub async fn greeted_manifest(
+    path: &Path,
+    interpreter: Option<&Path>,
+    limit: std::time::Duration,
+) -> Result<Vec<u8>, NotGreeted> {
+    use crate::{handshake, FrameReader, FrameWriter};
+    use tokio::io::{BufReader, BufWriter};
 
-/// `message`, followed by what the cartridge wrote on stderr when it wrote
-/// anything. Waits for the drain to end — call it once the process has been
-/// stopped, or it waits for the process to end.
-pub async fn with_stderr(
-    message: String,
-    tail: tokio::task::JoinHandle<Vec<u8>>,
-) -> String {
-    match tail.await {
-        Ok(bytes) if bytes.iter().any(|byte| !byte.is_ascii_whitespace()) => {
-            format!(
-                "{message}\n--- cartridge stderr (last {} bytes) ---\n{}",
-                bytes.len(),
-                String::from_utf8_lossy(&bytes).trim_end()
-            )
+    // Through the launcher, because a dev cartridge's entry may be a script
+    // and Windows cannot execute one.
+    let mut command = tokio_command(path, interpreter);
+    command
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    let mut child = spawn(command).await.map_err(NotGreeted::NotStarted)?;
+    let stderr = StderrTail::of(child.stderr.take().expect("its stderr is a pipe"));
+    let mut reader = FrameReader::new(BufReader::new(child.stdout.take().expect("its stdout is a pipe")));
+    let mut writer = FrameWriter::new(BufWriter::new(child.stdin.take().expect("its stdin is a pipe")));
+
+    let greeted = tokio::time::timeout(limit, handshake(&mut reader, &mut writer)).await;
+    // It has said who it is, or will not: there is no clean exit to wait for.
+    kill_and_reap(&mut child).await;
+    match greeted {
+        Ok(Ok(result)) => Ok(result.manifest),
+        Ok(Err(e)) => Err(NotGreeted::Failed(stderr.quoted(format!("HELLO failed: {e}")).await)),
+        Err(_) => {
+            let waited = limit.as_secs_f64().round();
+            let why = format!("it was started but did not greet its host within {waited} s, so it was stopped");
+            Err(NotGreeted::Late(stderr.quoted(why).await))
         }
-        Ok(_) => message,
-        Err(join) => format!("{message}\n(its stderr could not be read: {join})"),
     }
 }
 
@@ -380,6 +504,41 @@ pub async fn with_stderr(
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    // TEST25132: a cartridge that fails its greeting and leaves a program running
+    // that holds its stderr and its stdout is done with at once, with what it
+    // wrote; and the program it started ends with it. The same when it greets too
+    // late.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test25132_what_a_cartridge_leaves_running_holds_no_greeting_open() {
+        use std::os::unix::fs::PermissionsExt;
+        let limit = std::time::Duration::from_secs(2);
+        for (does, why) in [
+            ("echo this is no greeting", "HELLO failed"),
+            ("wait", "was started but did not greet its host within 2 s"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let (entry, child) = (dir.path().join("cart"), dir.path().join("child"));
+            let script = format!("#!/bin/sh\nsleep 300 &\necho $! > '{}'\necho a library is missing >&2\n{does}\n", child.display());
+            std::fs::write(&entry, script).unwrap();
+            std::fs::set_permissions(&entry, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+            let began = std::time::Instant::now();
+            let greeted = tokio::time::timeout(limit * 5, greeted_manifest(&entry, None, limit)).await;
+            let said = greeted.expect("it is done with").expect_err("it does not greet").to_string();
+            assert!(began.elapsed() < limit * 2, "{:?}", began.elapsed());
+            assert!(said.contains(why) && said.contains("a library is missing"), "{said}");
+
+            let left: libc::pid_t = std::fs::read_to_string(&child).unwrap().trim().parse().unwrap();
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            // SAFETY: signal 0 only asks whether the process is there.
+            while unsafe { libc::kill(left, 0) } == 0 {
+                assert!(std::time::Instant::now() < end, "what it started still runs");
+                tokio::time::sleep(REAP_POLL).await;
+            }
+        }
+    }
 
     /// TEST7162: a script cartridge is started through its interpreter.
     #[test]

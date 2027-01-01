@@ -142,6 +142,22 @@ impl Ctx {
         .await
     }
 
+    /// Wait for `found`, the cartridges on this machine, which starts those that
+    /// were never used, to see what they can do: said when it takes a while.
+    pub async fn starting<T>(&self, found: impl std::future::Future<Output = T>) -> T {
+        const WHAT: &str = "the cartridges that were never used, to see what they can do";
+        said_after(WAIT_SAID_AFTER, found, || {
+            let record = serde_json::json!({ "type": "starting", "what": WHAT });
+            match self.term.json {
+                true if self.answers => eprintln!("{record}"),
+                true => super::term::emit_record(&record),
+                false if self.term.verbosity >= 0 => eprintln!("Starting {WHAT}…"),
+                false => {}
+            }
+        })
+        .await
+    }
+
     /// The fabric registry, opened on first use.
     pub async fn registry(&self) -> CliResult<Arc<FabricRegistry>> {
         self.registry

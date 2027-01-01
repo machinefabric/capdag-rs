@@ -144,7 +144,10 @@ pub trait Host: Send + Sync {
 
     /// The cartridges installed in the per-user cartridge folder (from the
     /// registry, and dev cartridges), and those discovery refused.
-    async fn installed_cartridges(&self) -> Result<Vec<DiscoveredCartridge>, HostError>;
+    /// A cartridge that has never greeted is started once, to say what it can do,
+    /// and one that did not greet is not started for it again, unless
+    /// `try_again`.
+    async fn installed_cartridges(&self, try_again: bool) -> Result<Vec<DiscoveredCartridge>, HostError>;
 
     /// The cartridge registry's store, its manifest synced and verified.
     async fn cartridge_store(&self) -> Result<Box<dyn CartridgeStore>, HostError>;

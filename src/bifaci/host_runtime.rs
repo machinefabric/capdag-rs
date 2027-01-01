@@ -25,6 +25,7 @@
 //! - RelayNotify/RelayState: fatal error (cartridges must never send these)
 //! - Everything else: forwarded to relay (pass-through)
 
+use crate::bifaci::launch::{kill_and_reap, REAP_POLL, STDERR_DRAIN_GRACE};
 use crate::bifaci::frame::{
     CancelReason, FlowKey, Frame, FrameType, Limits, MessageId, SeqAssigner,
 };
@@ -72,11 +73,6 @@ const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(10);
 /// any of them gives up.
 pub const CARTRIDGE_START_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// How often a killed cartridge's process is asked whether it has exited, and
-/// how long it is asked for.
-const REAP_POLL: Duration = Duration::from_millis(20);
-const REAP_LIMIT: Duration = Duration::from_secs(10);
-
 /// How long a cartridge whose output has ended, and that the host did not
 /// end, is given to exit before the host takes it to be still running.
 ///
@@ -91,9 +87,6 @@ const EXIT_WAIT_LIMIT: Duration = Duration::from_secs(5);
 /// How much of a cartridge's stderr its death report quotes: the end of it,
 /// where a crash says why.
 const STDERR_TAIL_LIMIT: usize = 2000;
-/// How long a death waits for the stderr drain to read the last lines the
-/// process wrote once it has ended.
-const STDERR_DRAIN_GRACE: Duration = Duration::from_millis(500);
 
 /// What a cartridge that has ended wrote on stderr, as a failure quotes it:
 /// `\nstderr:\n<tail>`, or nothing when it wrote nothing. Waits, at most
@@ -130,54 +123,6 @@ fn keep_stderr_tail(tail: &std::sync::Mutex<String>, line: &str) {
             cut += 1;
         }
         tail.drain(..cut);
-    }
-}
-
-/// Kill a cartridge's process and collect its exit — by ASKING for it.
-///
-/// `Child::kill().await` sends the signal and then waits to be TOLD the process
-/// has gone: on unix that telling is SIGCHLD. Every kill in this file is made
-/// from inside the host's one event loop, so a telling that does not come
-/// parks the loop — no frame routed, no heartbeat sent, nothing failed, for
-/// every cartridge the host has. That is what a wedged cartridge did to the
-/// engine: the frozen process was killed, was a zombie under the engine for as
-/// long as anyone looked, and the request it had been serving was never
-/// failed; once, the loop came back six minutes later, when some other child
-/// exited and its SIGCHLD stood in for the one that had not come.
-///
-/// A killed process cannot refuse to die, and whether it has is a question the
-/// kernel answers at once (`try_wait`). So it is asked, a few times a second,
-/// and the loop never depends on being told. A process that has still not
-/// exited after `REAP_LIMIT` is one the kernel cannot end; that is said, and
-/// the loop goes on — the `Child` is dropped by its owner and reaped whenever
-/// it does go.
-async fn kill_and_reap(child: &mut tokio::process::Child) {
-    let pid = child.id();
-    if let Err(error) = child.start_kill() {
-        // Already gone and already collected is the ordinary way for this to
-        // fail; `try_wait` below says which it was.
-        tracing::debug!(target: "host_runtime", ?pid, %error, "a cartridge process could not be signalled");
-    }
-    let asked_from = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => return,
-            Ok(None) => {}
-            Err(error) => {
-                tracing::error!(target: "host_runtime", ?pid, %error, "a killed cartridge process cannot be asked whether it has exited");
-                return;
-            }
-        }
-        if asked_from.elapsed() >= REAP_LIMIT {
-            tracing::error!(
-                target: "host_runtime",
-                ?pid,
-                "a cartridge process was killed and has not exited after {}s — going on without it",
-                REAP_LIMIT.as_secs()
-            );
-            return;
-        }
-        tokio::time::sleep(REAP_POLL).await;
     }
 }
 
@@ -418,6 +363,8 @@ pub struct CartridgeProcessInfo {
     pub pid: u32,
     /// Binary name (e.g. "ggufcartridge", "modelcartridge").
     pub name: String,
+    /// The installed cartridge it is the process of, by its full identity.
+    pub cartridge: Option<crate::bifaci::relay_switch::CartridgeAddress>,
     /// Whether the cartridge is currently running and responsive.
     pub running: bool,
     /// Cap URN strings this cartridge handles.
@@ -477,6 +424,10 @@ pub struct RegisteredDirSpec {
     /// It is a bundled cartridge, whose directory is held to `sha256` each
     /// time it is started.
     pub bundled: bool,
+    /// Its folder no longer holds these bytes, as an update is taking its place:
+    /// it serves while its process runs, and is not started
+    /// ([`crate::DiscoveredCartridge::Directory`]'s `replaced`).
+    pub replaced: bool,
 }
 
 /// What one discovery found, whole: everything installed, each attached or
@@ -509,6 +460,7 @@ impl Roster {
                     cap_groups,
                     sha256,
                     bundled,
+                    replaced,
                 } => roster.attached.push(RegisteredDirSpec {
                     entry_point,
                     interpreter,
@@ -520,6 +472,7 @@ impl Roster {
                     cap_groups,
                     sha256,
                     bundled,
+                    replaced,
                 }),
                 Incompatible { version_dir: _, id, channel, registry_url, version, sha256, declared_caps, error } => {
                     roster.refused.push(InstalledCartridgeRecord {
@@ -841,6 +794,8 @@ struct ManagedCartridge {
     /// identity carries, which its build recorded, each time it is started,
     /// and one that was changed is refused there.
     bundled: bool,
+    /// Its folder no longer holds its bytes ([`RegisteredDirSpec::replaced`]).
+    replaced: bool,
     /// Child process handle (None for attached cartridges).
     process: Option<tokio::process::Child>,
     /// Channel to write frames to this cartridge's stdin.
@@ -962,6 +917,7 @@ impl ManagedCartridge {
             interpreter: None,
             cartridge_dir: None,
             bundled: false,
+            replaced: false,
             process: None,
             writer_tx: None,
             manifest: Vec::new(),
@@ -1006,6 +962,7 @@ impl ManagedCartridge {
             cap_groups,
             sha256,
             bundled,
+            replaced,
         } = spec;
         let installed_identity = Some(InstalledCartridgeRecord {
             registry_url,
@@ -1023,6 +980,7 @@ impl ManagedCartridge {
             interpreter,
             cartridge_dir: Some(cartridge_dir),
             bundled,
+            replaced,
             ..Self::taken_up(installed_identity, cap_groups)
         }
     }
@@ -1158,7 +1116,8 @@ fn refusal_code(kind: CartridgeAttachmentErrorKind) -> &'static str {
         CartridgeAttachmentErrorKind::HandshakeFailed
         | CartridgeAttachmentErrorKind::ManifestInvalid
         | CartridgeAttachmentErrorKind::Incompatible
-        | CartridgeAttachmentErrorKind::EntryPointMissing => crate::EngineCode::CartridgeUnavailable.as_str(),
+        | CartridgeAttachmentErrorKind::EntryPointMissing
+        | CartridgeAttachmentErrorKind::AwaitsGreeting => crate::EngineCode::CartridgeUnavailable.as_str(),
         _ => crate::EngineCode::CartridgeRefused.as_str(),
     }
 }
@@ -2421,6 +2380,14 @@ impl CartridgeHostRuntime {
                         }
                     };
                 };
+                // One that an update is taking the place of has no files to start
+                // from: what is in its folder now is another cartridge.
+                let cartridge = &self.cartridges[idx];
+                if cartridge.replaced && cartridge.attached() && !cartridge.running() && cartridge.starting.is_none() {
+                    let (id, version) = (&target.id, &target.version);
+                    let message = format!("{id} {version} is being replaced by an update. Try again in a moment.");
+                    return self.refuse_call(key, crate::EngineCode::CartridgeUnavailable.as_str(), &message, outbound_tx);
+                }
                 match self.step(idx, model::HostedEvent::Call) {
                     model::HostedAct::Deliver => self.deliver_call(idx, frame, outbound_tx),
                     model::HostedAct::Keep => {
@@ -3461,6 +3428,7 @@ impl CartridgeHostRuntime {
                 cartridge.path = spec.entry_point;
                 cartridge.interpreter = spec.interpreter;
                 cartridge.bundled = spec.bundled;
+                cartridge.replaced = spec.replaced;
                 if !cartridge.running() {
                     cartridge.cap_groups = spec.cap_groups;
                 }
@@ -3581,6 +3549,7 @@ impl CartridgeHostRuntime {
                             .unwrap_or_default()
                             .to_string_lossy()
                             .into_owned(),
+                        cartridge: cartridge.installed_identity.as_ref().map(crate::bifaci::relay_switch::CartridgeAddress::of),
                         running: cartridge.running(),
                         caps: cartridge
                             .cap_groups
@@ -4353,6 +4322,7 @@ mod tests {
             cap_groups: cap_groups.to_vec(),
             sha256: crate::bifaci::cartridge_json::hash_cartridge_directory(version_dir).expect("the directory is read"),
             bundled: false,
+            replaced: false,
         }
     }
 
@@ -8936,6 +8906,34 @@ mod tests {
         assert!(runtime.cartridges[0].running(), "and goes on");
         let next = runtime.cartridges[0].start_spec();
         assert_eq!((next.path, next.interpreter), (entry, Some(PathBuf::from("/venv/bin/python"))));
+    }
+
+    // TEST25258: nothing is started from a folder that holds other files. A
+    // cartridge an update is taking the place of serves while its process runs; a
+    // call that would start it is refused, and says to try again.
+    #[tokio::test]
+    async fn test25258_nothing_is_started_from_a_folder_that_holds_other_files() {
+        let (mut runtime, spec, _dir) = played_host();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let replaced = || Roster { attached: vec![RegisteredDirSpec { replaced: true, ..spec.clone() }], refused: vec![] };
+        let (process, mut given) = played_process();
+        runtime.cartridges[0].hosted = running_with(0);
+        runtime.take_process(0, *process).unwrap();
+        runtime.sync_registered_roster(replaced(), &tx);
+        runtime.handle_relay_frame(call_to(&runtime, 0, 1), &tx).await.unwrap();
+        assert!(refusals(&sent(&mut rx)).is_empty());
+        while given.recv().await.expect("its process runs").frame_type != FrameType::Req {}
+
+        let (mut runtime, ..) = {
+            let (mut runtime, _, dir) = played_host();
+            runtime.sync_registered_roster(replaced(), &tx);
+            (runtime, dir)
+        };
+        sent(&mut rx);
+        runtime.handle_relay_frame(call_to(&runtime, 0, 2), &tx).await.unwrap();
+        assert!(runtime.cartridges[0].starting.is_none(), "nothing was started");
+        let words = "played 1.0.0 is being replaced by an update. Try again in a moment.";
+        assert_eq!(refusals(&sent(&mut rx)), [(MessageId::Uint(2), "CARTRIDGE_UNAVAILABLE".to_string(), words.to_string())]);
     }
 
     // TEST25161: a call the host refuses has ended: the frames that still come of

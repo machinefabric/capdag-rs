@@ -1557,51 +1557,23 @@ impl CartridgeManager {
         bin_path: &Path,
         interpreter: Option<&Path>,
     ) -> Result<CapManifest, ExecutionError> {
-        // Through the launcher, like every other start of a cartridge: a dev
-        // cartridge's entry may be a script, and Windows cannot execute one —
-        // this was the one start that still named the entry as the program,
-        // and a Python dev cartridge failed here with "%1 is not a valid Win32
-        // application". See `bifaci::launch`.
-        let mut command = crate::bifaci::launch::tokio_command(bin_path, interpreter);
-        command
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped());
-        let mut child = crate::bifaci::launch::spawn(command)
-            .await
-            .map_err(|e| ExecutionError::CartridgeExecutionFailed {
+        use crate::bifaci::launch::{greeted_manifest, NotGreeted};
+        let limit = crate::bifaci::host_runtime::CARTRIDGE_START_TIMEOUT;
+        let manifest = greeted_manifest(bin_path, interpreter, limit).await.map_err(|error| match error {
+            NotGreeted::NotStarted(_) => ExecutionError::CartridgeExecutionFailed {
                 cap_urn: "manifest-discovery".to_string(),
                 code: None,
                 // An unspawnable cartridge binary is a deployment problem.
                 class: crate::failure::AttributionClass::Environment,
-                details: format!("Failed to spawn cartridge: {}", e),
+                details: format!("cartridge {bin_path:?}: {error}"),
                 arg_urn: None,
                 hint: None,
-            })?;
-
-        let stdin = child.stdin.take().unwrap();
-        let stdout = child.stdout.take().unwrap();
-        let stderr = crate::bifaci::launch::drain_stderr_tail(child.stderr.take().unwrap());
-
-        let mut reader = FrameReader::new(stdout);
-        let mut writer = FrameWriter::new(stdin);
-
-        let result = match handshake(&mut reader, &mut writer).await {
-            Ok(result) => result,
-            Err(e) => {
-                let _ = child.kill().await;
-                return Err(ExecutionError::HostError(
-                    crate::bifaci::launch::with_stderr(
-                        format!("Handshake with '{}' failed: {:?}", bin_path.display(), e),
-                        stderr,
-                    )
-                    .await,
-                ));
+            },
+            NotGreeted::Failed(_) | NotGreeted::Late(_) => {
+                ExecutionError::HostError(format!("cartridge {bin_path:?}: {error}"))
             }
-        };
-
-        let _ = child.kill().await;
-        CapManifest::from_advertised(&result.manifest)
+        })?;
+        CapManifest::from_advertised(&manifest)
             .map_err(|e| ExecutionError::HostError(format!("Bad manifest: {}", e)))
     }
 
@@ -3070,6 +3042,7 @@ impl ExecutionContext {
                         cap_groups: cap_groups.clone(),
                         sha256: recorded.clone(),
                         bundled: true,
+                        replaced: false,
                     }),
                     None => host.register_cartridge(
                         path,
@@ -5530,7 +5503,7 @@ pub async fn discover_bundled_cartridges(
         bundled_cartridges_dir,
         &identity,
         &crate::cartridge_discovery::OpenPolicy,
-        &crate::cartridge_discovery::Greetings::default(),
+        &crate::Greetings::default(),
     )
             .await
             .map_err(|e| {

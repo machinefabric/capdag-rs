@@ -10,7 +10,7 @@ use capdag_tuikit::cli::host::{CartridgeStore, Host, HostError, RunHost, RunSetu
 use capdag::bifaci::cartridge_repo::CartridgeChannel;
 use capdag::bifaci::live_feed::{StopInputsError, StopInputsOutcome};
 use capdag::cartridge_discovery::{
-    discover_cartridges, DiscoveredCartridge, DiscoveryIdentity, Greetings, OpenPolicy,
+    discover_cartridges, DiscoveredCartridge, DiscoveryIdentity, OpenPolicy,
 };
 use capdag::fabric::registry::{FabricRegistry, FabricRegistryError, RegistryConfig};
 use capdag::input_resolver::{CartridgeAdapterInvoker, RelaySwitchAdapterInvoker};
@@ -316,7 +316,7 @@ impl Host for EngineHost {
         .await
     }
 
-    async fn installed_cartridges(&self) -> Result<Vec<DiscoveredCartridge>, HostError> {
+    async fn installed_cartridges(&self, try_again: bool) -> Result<Vec<DiscoveredCartridge>, HostError> {
         let identity = DiscoveryIdentity {
             channel: BUILD_CHANNEL,
             registry_url: self.cartridge_registry.clone(),
@@ -332,9 +332,13 @@ impl Host for EngineHost {
                  can vouch for a cartridge that says it was bundled",
             ),
         };
-        discover_cartridges(&self.user_cartridge_dir()?, &identity, &OpenPolicy, &Greetings::default())
-            .await
-            .map_err(HostError::engine)
+        let root = self.user_cartridge_dir()?;
+        let kept = root.parent().expect("the cartridges are in a folder of capdag's").to_path_buf();
+        let greetings = capdag::Greetings::kept_in(&kept);
+        if try_again {
+            greetings.forget_failures();
+        }
+        discover_cartridges(&root, &identity, &OpenPolicy, &greetings).await.map_err(HostError::engine)
     }
 
     async fn cartridge_store(&self) -> Result<Box<dyn CartridgeStore>, HostError> {

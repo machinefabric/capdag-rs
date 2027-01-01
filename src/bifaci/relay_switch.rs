@@ -227,6 +227,10 @@ pub enum CartridgeAttachmentErrorKind {
     /// entitlement) and pushed to the host as a verdict map; a sandboxed host
     /// cannot fetch registries directly.
     RegistryUnverified,
+    /// Held back, and nothing is wrong with it: its host is starting it for the
+    /// first time, to see what it can do. It is attached, or refused, as soon as
+    /// it has greeted or has not.
+    AwaitsGreeting,
     /// The cartridge was built against a different fabric registry
     /// manifest version than this engine is pinned to. Both engine
     /// and cartridge bake their fabric manifest version at build
@@ -461,6 +465,10 @@ impl TryFrom<AnnouncedRecord> for InstalledCartridgeRecord {
         })
     }
 }
+
+/// How long a host that has connected is given to announce. It does so at once,
+/// whether or not it has looked at what is installed.
+const HOST_OPENING_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// How long a cartridge's answer to the identity probe is waited for once it
 /// is running.
@@ -941,10 +949,7 @@ impl HostWatch {
         if self.ready() {
             self.unanswered.clear();
         }
-        // A host with nothing attached is ready, and time still counts for what
-        // was asked of it before.
-        let nothing_asked = self.ready() && self.view.asked.is_empty();
-        if !self.connected || self.view.unreadable || nothing_asked {
+        if !(self.connected && model::host_view::host_timed(self.view.clone())) {
             self.tick_at = None;
         } else if self.tick_at.is_none() {
             self.tick_at = Some(tokio::time::Instant::now() + HOST_TICK);
@@ -1203,14 +1208,22 @@ impl MasterRetirement {
 /// Spawn the task that reads a master's frames into the switch's inbound
 /// channel until its connection ends. The end of a retired connection is
 /// expected and said at debug; any other end is the master dying.
+///
+/// It reads nothing before `opened`: what the host sends after its opening is
+/// taken after the opening is, by a slot that holds the connection. An `opened`
+/// that is dropped is a join that did not come about, and nothing is read.
 fn spawn_master_reader(
     master_idx: usize,
     connection: u64,
     mut reader: FrameReader<BufReader<OwnedReadHalf>>,
     tx: mpsc::UnboundedSender<Inbound>,
     retirement: MasterRetirement,
+    opened: tokio::sync::oneshot::Receiver<()>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
+        if opened.await.is_err() {
+            return;
+        }
         loop {
             match reader.read().await {
                 Ok(Some(frame)) => {
@@ -1462,6 +1475,9 @@ pub struct RelaySwitch {
     /// Routing: every cap of every attached cartridge of every healthy
     /// master, in attach order ([`RouteEntry`]).
     cap_table: RwLock<Vec<RouteEntry>>,
+    /// Held while what follows from the hosts is built anew, from reading them to
+    /// writing it, so that what is written last was read last.
+    deriving: Mutex<()>,
     /// Unified per-request state (L7): routing, origin, peer markers,
     /// cancel-cascade children, external response channel, per-stream flow
     /// stats, and the rid→xid index — one entry, one registration, one
@@ -1662,6 +1678,7 @@ impl RelaySwitch {
             inventory_tx,
             aggregate_capabilities_tx,
             negotiated_limits: RwLock::new(Limits::default()),
+            deriving: Mutex::new(()),
             frame_rx: Mutex::new(frame_rx),
             frame_tx,
             xid_counter: AtomicU64::new(0),
@@ -1893,7 +1910,7 @@ impl RelaySwitch {
 
     /// What came of `question`.
     async fn host_answered(&self, question: &HostQuestion, answer: Result<(), String>) {
-        let (ready, next) = {
+        let next = {
             let masters = self.masters.read().await;
             let Some(master) = masters.get(question.master_idx) else { return };
             let mut watch = master.watch();
@@ -1922,15 +1939,10 @@ impl RelaySwitch {
                     "[RelaySwitch] a host answers through none of its cartridges; it is asked again"
                 );
             }
-            (watch.ready() != was_ready, next)
+            next
         };
         self.put_question(next);
-        if ready {
-            self.rebuild_cap_table().await;
-            self.rebuild_limits().await;
-        }
-        // Why a host is not ready is part of the inventory.
-        self.rebuild_capabilities().await;
+        self.rebuild_derived().await;
     }
 
     /// Get the negotiated limits (minimum across all masters).
@@ -3320,12 +3332,70 @@ impl RelaySwitch {
         }
     }
 
+    /// The slot a host named `id` joins: the one it had, whose connection is gone,
+    /// or none yet. An error when that slot is still attached.
+    async fn slot_for(&self, id: &str) -> Result<Option<usize>, RelaySwitchError> {
+        let masters = self.masters.read().await;
+        let Some((idx, master)) = masters.iter().enumerate().find(|(_, master)| master.id == id) else {
+            return Ok(None);
+        };
+        let attached = match master.reader_handle.lock().await.as_ref() {
+            None => false,
+            Some(handle) => !handle.is_finished(),
+        };
+        if attached {
+            let state = if master.ready() { "ready" } else { "attached, not yet ready" };
+            return Err(RelaySwitchError::Protocol(format!(
+                "add_master: id '{}' is already attached to a {} slot at index {} — \
+                 cardinality violation (each id may only be attached once at a time)",
+                id, state, idx
+            )));
+        }
+        Ok(Some(idx))
+    }
+
     pub async fn add_master(
         &self,
         id: impl Into<String>,
         socket: UnixStream,
     ) -> Result<usize, RelaySwitchError> {
         let id: String = id.into();
+
+        // One that is attached already is refused before anything is read of it.
+        self.slot_for(&id).await?;
+
+        let (read_half, write_half) = socket.into_split();
+        let mut socket_reader = FrameReader::new(BufReader::new(read_half));
+        let mut socket_writer = FrameWriter::new(BufWriter::new(write_half));
+
+        // A host announces as its connection opens. One that says nothing is
+        // waited for with nothing held up by it: not another host's join, nor a
+        // change of the policy.
+        let notify_frame = tokio::time::timeout(HOST_OPENING_LIMIT, socket_reader.read())
+            .await
+            .map_err(|_| {
+                let waited = HOST_OPENING_LIMIT.as_secs();
+                RelaySwitchError::Protocol(format!("new master '{id}': announced nothing within {waited} s"))
+            })?
+            .map_err(|e| RelaySwitchError::Cbor(format!("new master '{id}': {e}")))?
+            .ok_or_else(|| RelaySwitchError::Protocol(format!("new master '{id}': closed before RelayNotify")))?;
+
+        if notify_frame.frame_type != FrameType::RelayNotify {
+            return Err(RelaySwitchError::Protocol(format!(
+                "new master '{id}': expected RelayNotify, got {:?}",
+                notify_frame.frame_type
+            )));
+        }
+
+        // A frame that is no announcement, or lacks a limit, is no opening. An
+        // announcement that cannot be read lets its host join all the same, not
+        // ready and with why, as it stands when a later one cannot be.
+        for lacking in [notify_frame.relay_notify_manifest().err(), notify_frame.relay_notify_limits().err()] {
+            if let Some(lacking) = lacking {
+                return Err(RelaySwitchError::Protocol(format!("new master '{id}': {lacking}")));
+            }
+        }
+        let opening = Announcement::read(&notify_frame);
 
         // Serialise add_master across the whole RelaySwitch.
         //
@@ -3338,11 +3408,8 @@ impl RelaySwitch {
         // append's index choice (or a reattach's id-lookup) cannot
         // be undermined by another in-flight registration.
         //
-        // The mutex covers I/O too (the RelayNotify read) on
-        // purpose: it needs to see a stable view
-        // of `self.masters` for the reattach branch, and the lock
-        // is per-RelaySwitch so contention is bounded by the
-        // (small) number of cardinality slots.
+        // The opening has been read before it is taken, so no host that says
+        // nothing holds it.
         let _add_master_guard = self.add_master_lock.lock().await;
 
         // Each engine cardinality slot is wired up with a
@@ -3368,29 +3435,7 @@ impl RelaySwitch {
         // - No existing slot with that id → append a fresh slot at
         //   `masters.len()`. The index is committed atomically at
         //   the bottom of the function once the I/O has succeeded.
-        let existing_slot: Option<usize> = {
-            let masters = self.masters.read().await;
-            let mut found = None;
-            for (idx, master) in masters.iter().enumerate() {
-                if master.id == id {
-                    let attached = match master.reader_handle.lock().await.as_ref() {
-                        None => false,
-                        Some(handle) => !handle.is_finished(),
-                    };
-                    if attached {
-                        let state = if master.ready() { "ready" } else { "attached, not yet ready" };
-                        return Err(RelaySwitchError::Protocol(format!(
-                            "add_master: id '{}' is already attached to a {} slot at index {} — \
-                             cardinality violation (each id may only be attached once at a time)",
-                            id, state, idx
-                        )));
-                    }
-                    found = Some(idx);
-                    break;
-                }
-            }
-            found
-        };
+        let existing_slot = self.slot_for(&id).await?;
 
         // Final slot index. For the append case this is the current
         // length under the add_master mutex (no concurrent appender
@@ -3401,39 +3446,6 @@ impl RelaySwitch {
             Some(idx) => idx,
             None => self.masters.read().await.len(),
         };
-
-        let (read_half, write_half) = socket.into_split();
-        let mut socket_reader = FrameReader::new(BufReader::new(read_half));
-        let mut socket_writer = FrameWriter::new(BufWriter::new(write_half));
-
-        // Read RelayNotify
-        let notify_frame = socket_reader
-            .read()
-            .await
-            .map_err(|e| RelaySwitchError::Cbor(format!("new master {}: {}", master_idx, e)))?
-            .ok_or_else(|| {
-                RelaySwitchError::Protocol(format!(
-                    "new master {}: closed before RelayNotify",
-                    master_idx
-                ))
-            })?;
-
-        if notify_frame.frame_type != FrameType::RelayNotify {
-            return Err(RelaySwitchError::Protocol(format!(
-                "new master {}: expected RelayNotify, got {:?}",
-                master_idx, notify_frame.frame_type
-            )));
-        }
-
-        // A frame that is no announcement, or lacks a limit, is no opening. An
-        // announcement that cannot be read lets its host join all the same, not
-        // ready and with why, as it stands when a later one cannot be.
-        for lacking in [notify_frame.relay_notify_manifest().err(), notify_frame.relay_notify_limits().err()] {
-            if let Some(lacking) = lacking {
-                return Err(RelaySwitchError::Protocol(format!("new master {master_idx}: {lacking}")));
-            }
-        }
-        let opening = Announcement::read(&notify_frame);
 
         // The current policy goes first, before anything asked or
         // routed. `set_policy` holds the add-master lock this call
@@ -3454,8 +3466,9 @@ impl RelaySwitch {
         // reattached slot starts a connection that is not retired.
         let connection = self.connections.fetch_add(1, Ordering::SeqCst) + 1;
         let retirement = MasterRetirement::default();
+        let (opening_taken, opened) = tokio::sync::oneshot::channel();
         let reader_handle =
-            spawn_master_reader(master_idx, connection, socket_reader, self.frame_tx.clone(), retirement.clone());
+            spawn_master_reader(master_idx, connection, socket_reader, self.frame_tx.clone(), retirement.clone(), opened);
         let watch = HostWatch::opened(master_idx, connection);
 
         // Commit the connection state into the slot.
@@ -3551,6 +3564,7 @@ impl RelaySwitch {
         if let Err(refused) = self.take_announcement(master_idx, opening).await {
             error!(master_idx, error = %refused, "[RelaySwitch] a host joined with an announcement that cannot be read");
         }
+        let _ = opening_taken.send(());
         info!(master_idx, appending = existing_slot.is_none(), "[RelaySwitch] a host is connected");
 
         Ok(master_idx)
@@ -4613,9 +4627,7 @@ impl RelaySwitch {
                 }
             }
         };
-        self.rebuild_cap_table().await;
-        self.rebuild_capabilities().await;
-        self.rebuild_limits().await;
+        self.rebuild_derived().await;
         refused.map_or(Ok(()), Err)
     }
 
@@ -4794,9 +4806,7 @@ impl RelaySwitch {
         }
 
         // Rebuild tables
-        self.rebuild_cap_table().await;
-        self.rebuild_capabilities().await;
-        self.rebuild_limits().await;
+        self.rebuild_derived().await;
 
         // Log remaining healthy masters
         let (healthy_count, total_count) = {
@@ -4828,6 +4838,15 @@ impl RelaySwitch {
     // =========================================================================
     // TABLE MANAGEMENT
     // =========================================================================
+
+    /// Build anew what follows from the hosts: where calls go, the capabilities
+    /// and the inventory, and the limits.
+    async fn rebuild_derived(&self) {
+        let _one_at_a_time = self.deriving.lock().await;
+        self.rebuild_cap_table().await;
+        self.rebuild_capabilities().await;
+        self.rebuild_limits().await;
+    }
 
     /// Rebuild cap_table: one entry per cap of every cartridge calls go to
     /// (`hostRoutes`: what the last announcement of a ready host attaches), in the order the
@@ -8210,6 +8229,84 @@ mod tests {
         assert!(serves(&switch, "one").await);
     }
 
+    // TEST25133: of two announcements a host sends one behind the other as it
+    // joins, the later one stands, in a slot of its own and in one it had before.
+    // The join is held where it has read the opening and not yet taken the
+    // connection in, which is when a switch that read on would lose the second.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test25133_the_last_word_of_a_joining_host_stands() {
+        let switch = Arc::new(RelaySwitch::new(vec![], test_fabric_registry(), test_policy()).await.unwrap());
+        switch.start_background_pump();
+        let join = |id: &'static str| {
+            let switch = switch.clone();
+            async move {
+                let (engine_sock, host_sock) = UnixStream::pair().unwrap();
+                let (read, write) = host_sock.into_split();
+                let mut writer = FrameWriter::new(BufWriter::new(write));
+                for held in ["one", "two"] {
+                    let said = serde_json::to_vec(&announcement_of(&[held])).unwrap();
+                    writer.write(&Frame::relay_notify(&said, &Limits::default())).await.unwrap();
+                }
+                switch.add_master(id, engine_sock).await.expect("the host joins");
+                (read, writer)
+            }
+        };
+        let holds = |id: &'static str| {
+            let switch = switch.clone();
+            async move {
+                let inventory = switch.subscribe_inventory().borrow().clone();
+                let host = inventory.hosts.iter().find(|host| host.id == id).expect("it has joined");
+                host.cartridges.iter().map(|record| record.id.clone()).collect::<Vec<_>>()
+            }
+        };
+        let stands = |id: &'static str| {
+            let holds = &holds;
+            async move {
+                let end = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+                while holds(id).await != ["two"] {
+                    assert!(tokio::time::Instant::now() < end, "the first word stands: {:?}", holds(id).await);
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                }
+            }
+        };
+        let connection = join("host").await;
+        stands("host").await;
+        drop(connection);
+        while !switch.slot_accepts_attach("host").await {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        let again = {
+            let masters = switch.masters.read().await;
+            let _held = masters[0].socket_writer.lock().await;
+            let again = tokio::spawn(join("host"));
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            again
+        };
+        let _connection = again.await.unwrap();
+        stands("host").await;
+    }
+
+    // TEST25134: a host that connects and says nothing holds up neither a change
+    // of the policy nor the join of another host.
+    #[tokio::test]
+    async fn test25134_a_host_that_says_nothing_holds_nothing_up() {
+        let switch = Arc::new(RelaySwitch::new(vec![], test_fabric_registry(), test_policy()).await.unwrap());
+        switch.start_background_pump();
+        let (engine_sock, _silent) = UnixStream::pair().unwrap();
+        let joining = tokio::spawn({
+            let switch = switch.clone();
+            async move { switch.add_master("silent", engine_sock).await }
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let others = async {
+            switch.set_policy(crate::bifaci::policy::HostPolicy::new(crate::NetworkPolicy::Offline)).await.unwrap();
+            PlayedHost::connect(&switch, &["one"], |_| Plays::Echo).await
+        };
+        let _sound = tokio::time::timeout(std::time::Duration::from_secs(5), others).await.expect("nothing waits for it");
+        assert!(!joining.is_finished());
+        joining.abort();
+    }
+
     // TEST25124: the calls of a host that has become not ready are ended when its
     // connection ends, like those of a ready one.
     #[tokio::test]
@@ -8286,7 +8383,7 @@ mod tests {
             scripts += 1;
             let connection = switch.connections.fetch_add(1, Ordering::SeqCst) + 1;
             *switch.masters.read().await[0].watch() = HostWatch::opened(0, connection);
-            switch.rebuild_cap_table().await;
+            switch.rebuild_derived().await;
             let mut asked: HashMap<String, HostQuestion> = HashMap::new();
             for (index, (op, step)) in
                 row["ops"].as_array().unwrap().iter().zip(row["steps"].as_array().unwrap()).enumerate()
@@ -8333,10 +8430,10 @@ mod tests {
                         asked.insert(question.cartridge.id.clone(), question);
                     }
                 }
-                let (ready, silent) = {
+                let (ready, silent, timed) = {
                     let masters = switch.masters.read().await;
                     let watch = masters[0].watch();
-                    (watch.ready(), model::host_view::host_silent(watch.view.clone()))
+                    (watch.ready(), model::host_view::host_silent(watch.view.clone()), watch.tick_at.is_some())
                 };
                 let mut routes = Vec::new();
                 for id in ids {
@@ -8344,7 +8441,7 @@ mod tests {
                         routes.push(id);
                     }
                 }
-                let came = serde_json::json!({ "ask": ask, "ready": ready, "silent": silent, "routes": routes });
+                let came = serde_json::json!({ "ask": ask, "ready": ready, "silent": silent, "timed": timed, "routes": routes });
                 let mut should = step.clone();
                 let mut sorted: Vec<String> = serde_json::from_value(should["routes"].take()).unwrap();
                 sorted.sort();

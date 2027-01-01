@@ -336,7 +336,7 @@ impl Host for ScenarioHost {
             .collect())
     }
 
-    async fn installed_cartridges(&self) -> Result<Vec<DiscoveredCartridge>, HostError> {
+    async fn installed_cartridges(&self, _try_again: bool) -> Result<Vec<DiscoveredCartridge>, HostError> {
         let mut found: Vec<DiscoveredCartridge> = self
             .installed()
             .into_iter()
@@ -353,6 +353,7 @@ impl Host for ScenarioHost {
                     cap_groups: self.cap_groups(cartridge),
                     sha256: String::new(),
                     bundled: false,
+                    replaced: false,
                 }
             })
             .collect();

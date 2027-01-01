@@ -13,6 +13,7 @@ use super::host::CartridgeStore;
 use super::live::{Key, ProgressChoice, Shower};
 use super::names;
 use super::term::{emit_record, outln};
+use capdag::{CartridgeAttachmentError, CartridgeAttachmentErrorKind};
 use capdag::bifaci::registry_verdict::registry_host;
 use capdag::cartridge_discovery::{installed_source, serving, CartridgeSource, DiscoveredCartridge};
 use capdag::orchestrator::executor::HostableCartridge;
@@ -90,8 +91,13 @@ pub async fn bundled_providers(ctx: &Ctx, cap: &CapUrn) -> CliResult<Vec<capdag:
 
 /// The cartridges installed under the per-user root (registry and dev).
 pub async fn installed(ctx: &Ctx) -> CliResult<Vec<DiscoveredCartridge>> {
-    ctx.host
-        .installed_cartridges()
+    found(ctx, false).await
+}
+
+/// [`installed`]; with `try_again`, those that did not greet when they were
+/// started for it are started again.
+async fn found(ctx: &Ctx, try_again: bool) -> CliResult<Vec<DiscoveredCartridge>> {
+    ctx.starting(ctx.host.installed_cartridges(try_again))
         .await
         .map_err(|e| ctx::host_failure("the installed cartridges could not be read", e, then_report("run the command again")))
 }
@@ -264,6 +270,18 @@ fn registry_unreadable(error: super::host::HostError) -> CliError {
     ctx::host_failure("the cartridge registry could not be read", error, "check the connection, then run the command again")
 }
 
+/// Why a cartridge is not used, as a person is told it. Every kind but these is
+/// said by its message alone; what a cartridge did when it was started is said
+/// plainly first, and its host's own words are the details.
+fn refusal_said(error: &CartridgeAttachmentError) -> String {
+    let plainly = match error.kind {
+        CartridgeAttachmentErrorKind::HandshakeFailed => "It did not answer when it was started.",
+        CartridgeAttachmentErrorKind::IdentityRejected => "It did not pass the check capdag makes when it starts a cartridge.",
+        _ => return error.message.clone(),
+    };
+    format!("{plainly} `capdag cartridge list` tries it again. {}", error.message)
+}
+
 async fn list(ctx: &Ctx) -> CliResult<Exit> {
     if let Some(error) = super::ends(ctx, &ctx.decide(f::Command::CartridgeList, false)) {
         return Err(error);
@@ -283,7 +301,7 @@ async fn list(ctx: &Ctx) -> CliResult<Exit> {
             }));
         }
     }
-    for found in installed(ctx).await? {
+    for found in found(ctx, true).await? {
         let update = as_outdated(ctx, &found).map(|old| old.update(ctx));
         let mut row = match found {
             DiscoveredCartridge::Directory { id, version, registry_url, cap_groups, version_dir, .. } => serde_json::json!({
@@ -305,7 +323,7 @@ async fn list(ctx: &Ctx) -> CliResult<Exit> {
                 "dir": version_dir.display().to_string(),
                 "warnings": match &update {
                     Some(_) => Vec::new(),
-                    None => vec![error.message],
+                    None => vec![refusal_said(&error)],
                 },
             }),
         };
