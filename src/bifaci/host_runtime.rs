@@ -2048,7 +2048,7 @@ impl CartridgeHostRuntime {
     /// Attach a pre-connected cartridge (already running, e.g., pre-spawned or in tests).
     ///
     /// Performs HELLO handshake immediately. On success, the cartridge is ready for requests.
-    /// On HELLO failure, returns error (permanent — the binary is broken).
+    /// On HELLO failure, returns error: it is not attached.
     pub async fn attach_cartridge<R, W>(
         &mut self,
         cartridge_read: R,
@@ -4025,7 +4025,7 @@ async fn start_process(spec: StartSpec) -> Result<StartedProcess, StartFailure> 
     // A bundled cartridge is held to the hash its build recorded each time
     // it is started: discovery took its caps from the signed manifest and
     // read none of its bytes, so this is where a changed bundle is caught,
-    // just before the bytes run. A refusal is permanent for this host.
+    // just before the bytes run. A refusal lasts until the host looks again.
     if let Some(BundledContent { name, version, version_dir, sha256: recorded }) = spec.bundled {
         let verdict = tokio::task::spawn_blocking(move || {
             crate::bifaci::bundle_manifest::verify_content(&name, &version, &version_dir, &recorded)
@@ -4115,7 +4115,7 @@ async fn start_process(spec: StartSpec) -> Result<StartedProcess, StartFailure> 
     let handshake_result = match hs_outcome {
         Ok(Ok(result)) => result,
         Ok(Err(e)) => {
-            // HELLO failure = permanent removal. Binary is broken. A
+            // It is refused until its host looks again. A
             // process whose output ended is asked how it ended, so a
             // cartridge that died while starting is said to have.
             let ended = match wait_for_exit(&mut child, EXIT_WAIT_LIMIT).await {
@@ -4185,7 +4185,7 @@ async fn start_process(spec: StartSpec) -> Result<StartedProcess, StartFailure> 
         Ok(Ok(())) => {}
         Ok(Err(e)) => {
             let msg = format!(
-                "Cartridge '{}' identity verification failed: {} — permanently removed",
+                "Cartridge '{}' identity verification failed: {}",
                 spec.path.display(),
                 e
             );
@@ -7809,7 +7809,7 @@ mod tests {
         );
     }
 
-    // TEST7089: A cartridge whose HELLO permanently failed stays IN the inventory advertisement carrying a handshake_failed attachment error and no cap groups — failure is named, never silently absent; a roster-retired cartridge disappears entirely.
+    // TEST7089: A cartridge whose HELLO failed is refused until its host looks again, and stays in the inventory advertisement carrying a handshake_failed attachment error and no cap groups — failure is named, never silently absent; a roster-retired cartridge disappears entirely.
     #[tokio::test]
     async fn test7089_hello_failed_stays_in_inventory_with_error() {
         let dir = tempfile::tempdir().unwrap();
@@ -7829,7 +7829,7 @@ mod tests {
         assert_eq!(records.len(), 1);
         assert!(records[0].attachment_error.is_none());
 
-        // HELLO permanently fails (e.g. a binary of another protocol version rejected by the
+        // HELLO fails (e.g. a binary of another protocol version rejected by the
         // version check): the record STAYS, carrying the failure — the UI
         // must always be able to name why a cartridge is not serving.
         refuse_at_start(&mut runtime, 0);
@@ -8870,6 +8870,48 @@ mod tests {
         let frames = sent(&mut rx);
         assert!(frames.iter().any(|frame| frame.frame_type == FrameType::End), "its answer went out");
         assert!(refusals(&frames).is_empty(), "{frames:?}");
+    }
+
+    // TEST25169: when a running cartridge is stopped because it may no longer be
+    // used, disabled or with its time to finish over, each call it served and each
+    // it had made itself ends, and is told what became of the cartridge.
+    #[tokio::test]
+    async fn test25169_the_calls_of_a_stopped_cartridge_are_told_why_they_end() {
+        for disabled in [true, false] {
+            let (mut runtime, spec, _dir) = played_host();
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let (process, _given) = played_process();
+            runtime.cartridges[0].hosted = running_with(0);
+            runtime.take_process(0, *process).unwrap();
+            runtime.handle_relay_frame(call_to(&runtime, 0, 1), &tx).await.unwrap();
+            let own = Frame::req(MessageId::Uint(50), CAP_IDENTITY, vec![], "application/cbor");
+            runtime.handle_cartridge_frame(0, own, &tx).unwrap();
+            sent(&mut rx);
+
+            let refused = if disabled { vec![refused_as(&spec, CartridgeAttachmentErrorKind::Disabled)] } else { vec![] };
+            runtime.sync_registered_roster(Roster { attached: vec![], refused }, &tx);
+            let words = if disabled {
+                "was stopped: played is Disabled"
+            } else {
+                runtime.stop_due(&tx).await.unwrap();
+                assert!(runtime.cartridges[0].running(), "one that is removed has time to finish");
+                assert!(refusals(&sent(&mut rx)).is_empty());
+                let long_ago = Instant::now().checked_sub(RETIRE_DRAIN_TIMEOUT).expect("the machine has been up for longer");
+                runtime.cartridges[0].draining_since = Some(long_ago);
+                runtime.expire_draining();
+                "retired: it is no longer in the host's desired roster."
+            };
+            runtime.stop_due(&tx).await.unwrap();
+            assert!(!runtime.cartridges[0].running());
+            let ended: Vec<Frame> = sent(&mut rx).into_iter().filter(|frame| frame.frame_type == FrameType::Err).collect();
+            for call in [1, 50] {
+                let told: Vec<&Frame> = ended.iter().filter(|frame| frame.id == MessageId::Uint(call)).collect();
+                assert_eq!(told.len(), 1, "the call {call} ends once: {ended:?}");
+                assert_eq!(told[0].error_code(), Some("CARTRIDGE_RETIRED"));
+                assert_eq!(told[0].attribution_class(), Ok(crate::failure::AttributionClass::Environment));
+                assert!(told[0].error_message().is_some_and(|message| message.ends_with(words)), "{told:?}");
+            }
+        }
     }
 
     // TEST25168: the same bytes installed again under another interpreter are the

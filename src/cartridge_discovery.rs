@@ -763,6 +763,9 @@ async fn discover_within(
         }
         scan_channel_root(&scan_root, &folder, identity, &mut scanned)?;
     }
+    // In the order of their folders, which a file system lists in any: a host
+    // announces them in the order they are found, and is asked in that order.
+    scanned.sort_by(|left, right| left.version_dir.cmp(&right.version_dir));
 
     // Each one's hash, which is part of what it is. A bundled cartridge's is the
     // one its build recorded.
@@ -2377,6 +2380,27 @@ mod tests {
             let found = discovered(root.path(), &nightly_dev_identity()).await.unwrap();
             assert_eq!(shown(found), ("1.1.0".to_string(), CartridgeAttachmentErrorKind::ManifestInvalid), "{slug}");
         }
+    }
+
+    // TEST25130: what is found is in the order of its folders, whatever order they
+    // were made in or the file system lists them in.
+    #[tokio::test]
+    async fn test25130_what_is_found_is_in_the_order_of_its_folders() {
+        let root = tempdir().unwrap();
+        let mut names: Vec<String> = (0..12).map(|n| format!("cart{:02}", n * 7 % 12)).collect();
+        for name in &names {
+            install_fixture(root.path(), "dev", "nightly", name, "1.0.0", Some("{"), "cart");
+        }
+        let found = discovered(root.path(), &nightly_dev_identity()).await.unwrap();
+        let found: Vec<String> = found
+            .into_iter()
+            .map(|cartridge| match cartridge {
+                DiscoveredCartridge::Incompatible { id, .. } => id,
+                other => panic!("none has a record: {other:?}"),
+            })
+            .collect();
+        names.sort();
+        assert_eq!(found, names);
     }
 
     // TEST25155: discovery decides of a cartridge as the proved model does, for

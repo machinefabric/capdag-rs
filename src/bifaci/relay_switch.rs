@@ -100,8 +100,6 @@ pub enum RelaySwitchError {
     #[error("Protocol violation: {0}")]
     Protocol(String),
 
-    #[error("All masters are unhealthy")]
-    AllMastersUnhealthy,
 
     /// The cartridge that would serve this request is not available: it left
     /// its host's inventory and did not come back within the admission grace
@@ -148,7 +146,7 @@ pub struct MasterHealthStatus {
     pub cap_count: usize,
     /// Time when this master was connected (seconds since connection)
     pub connected_seconds: u64,
-    /// Last error that caused unhealthy state (if any)
+    /// Why the host is not ready, once there is a reason
     pub last_error: Option<String>,
 }
 
@@ -1622,8 +1620,7 @@ impl RelaySwitch {
         // would be created with the same id; the first reconnect
         // would reattach to whichever slot is found first by the
         // linear scan in `add_master`, leaving the other slot
-        // stuck unhealthy forever — the exact bug class we are
-        // closing.
+        // never ready.
         {
             let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
             for (id, _) in &sockets {
@@ -2114,7 +2111,7 @@ impl RelaySwitch {
     /// - Whether the master is healthy
     /// - Number of capabilities it provides
     /// - How long it has been connected
-    /// - Last error message if unhealthy
+    /// - Why it is not ready, once there is a reason
     pub async fn get_master_health(&self) -> Vec<MasterHealthStatus> {
         let masters = self.masters.read().await;
         let mut result = Vec::with_capacity(masters.len());
@@ -2170,8 +2167,8 @@ impl RelaySwitch {
     /// this BEFORE dialling: `add_master` can only learn the answer
     /// after consuming a fresh socket, and a socket dialled into a slot
     /// that is still attached is a duplicate connection the host side
-    /// has to refuse. A slot that is merely UNHEALTHY (identity probe
-    /// pending or failed) with a live reader is still attached: its
+    /// has to refuse. A slot whose host is not ready (it has not
+    /// answered yet) and whose reader lives is still attached: its
     /// socket is open and will deliver EOF when the host really goes.
     pub async fn slot_accepts_attach(&self, id: &str) -> bool {
         let masters = self.masters.read().await;
@@ -5036,8 +5033,8 @@ impl RelaySwitch {
 
 impl Drop for RelaySwitch {
     fn drop(&mut self) {
-        // Signal both background tasks (frame pump + identity probe
-        // driver) to exit on their next iteration. The tasks hold
+        // Signal both background tasks (the frame pump and the
+        // questions to the hosts) to exit on their next iteration. The tasks hold
         // `Weak<Self>` so they also drop out when the last Arc goes
         // away, but setting the flag lets them exit before their
         // next blocking call returns.
@@ -7712,7 +7709,7 @@ mod tests {
             let mut writer = FrameWriter::new(BufWriter::new(write_half));
 
             // Initial RelayNotify — empty installed_cartridges so
-            // `add_master` skips the synchronous identity probe.
+            // there is nobody to ask.
             let initial = serde_json::json!({ "discovered": true, "installed_cartridges": [] });
             writer
                 .write(&Frame::relay_notify(
@@ -7724,9 +7721,8 @@ mod tests {
             expect_policy(&mut reader).await;
 
             // Send a runtime RelayNotify update with a real cartridge
-            // declaring CAP_IDENTITY plus another cap. The relay's
-            // RelayNotify-update branch should detect the empty →
-            // non-empty transition and queue a runtime identity probe.
+            // declaring CAP_IDENTITY plus another cap. The host is
+            // asked through it.
             let updated = serde_json::json!({
                 "discovered": true, "installed_cartridges": [
                     {
@@ -7777,8 +7773,8 @@ mod tests {
 
             // Read the identity REQ from the relay and respond with
             // an ERR — this models a cartridge whose identity
-            // handler is broken. The runtime probe driver must
-            // observe the ERR and take it as no answer of the host.
+            // handler is broken. The switch must
+            // see the ERR and take it as no answer of the host.
             loop {
                 let frame = match reader.read().await {
                     Ok(Some(f)) => f,
@@ -8390,9 +8386,8 @@ mod tests {
             .expect("RelaySwitch construction must succeed for empty-cap initial notify");
         switch.start_background_pump();
 
-        // Poll until the probe driver completes the round-trip: the
-        // post-init advertised cap becomes routable only AFTER the probe
-        // passes (it is held back while the master is unhealthy).
+        // The cap that is announced after the join becomes routable only once
+        // the host has answered.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
         let mut routable = false;
         while std::time::Instant::now() < deadline {
