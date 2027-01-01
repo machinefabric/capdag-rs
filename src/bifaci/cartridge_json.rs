@@ -531,6 +531,7 @@ impl CartridgeJson {
 /// Walks all files in the directory recursively, sorts them by relative path,
 /// then hashes each file's relative path (UTF-8 bytes) followed by its contents.
 /// This produces a stable identity hash regardless of filesystem ordering.
+/// Files are read in pieces: none is held in memory whole, however large.
 ///
 /// Symbolic links are followed (their targets are hashed, not the links).
 /// `cartridge.json` itself is excluded from the hash — it contains install-time
@@ -545,8 +546,7 @@ pub fn hash_cartridge_directory(dir: &Path) -> Result<String, std::io::Error> {
     let mut hasher = Sha256::new();
     for (relative_path, full_path) in &files {
         hasher.update(relative_path.as_bytes());
-        let contents = std::fs::read(full_path)?;
-        hasher.update(&contents);
+        std::io::copy(&mut std::fs::File::open(full_path)?, &mut hasher)?;
     }
 
     Ok(format!("{:x}", hasher.finalize()))
