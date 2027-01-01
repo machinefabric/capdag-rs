@@ -1770,6 +1770,12 @@
     "renamed": true
   },
   {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.endKept",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedAct::EndKept",
+    "renamed": true
+  },
+  {
     "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.refuseKept",
     "kind": "constructor",
     "rust_path": "bifaci::hosted::HostedAct::RefuseKept",
@@ -1803,6 +1809,12 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.ended",
     "kind": "constructor",
     "rust_path": "bifaci::hosted::HostedEvent::Ended",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.keptCancelled",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedEvent::KeptCancelled",
     "renamed": true
   },
   {
