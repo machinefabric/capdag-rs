@@ -55,7 +55,7 @@
 
 use crate::bifaci::frame::{CancelReason, FlowKey, Frame, FrameType, Limits, MessageId, SeqAssigner};
 use crate::bifaci::io::{identity_probe_frames, CborError, FrameReader, FrameWriter, IdentityEcho};
-use crate::bifaci::local_socket::{OwnedReadHalf, OwnedWriteHalf, UnixStream};
+use crate::bifaci::local_socket::UnixStream;
 use crate::bifaci::peer_hold::{
     Arrived, Holds, PeerHoldBound, PeerProvider, PeerRefusal, Released, Settlement,
 };
@@ -69,7 +69,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
-use tokio::io::{BufReader, BufWriter};
+use tokio::io::{AsyncRead, AsyncWrite, BufReader, BufWriter};
 use tokio::sync::{mpsc, Mutex, RwLock};
 use tracing::{debug, error, info, warn};
 
@@ -469,6 +469,12 @@ impl TryFrom<AnnouncedRecord> for InstalledCartridgeRecord {
 /// How long a host that has connected is given to announce. It does so at once,
 /// whether or not it has looked at what is installed.
 const HOST_OPENING_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// What a host sends, read to its end: the host hung up.
+type ToSwitch = Box<dyn AsyncRead + Send + Unpin>;
+
+/// What is sent to a host, which reads its end once this is dropped.
+type FromSwitch = Box<dyn AsyncWrite + Send + Unpin>;
 
 /// How long a cartridge's answer to the identity probe is waited for once it
 /// is running.
@@ -1132,7 +1138,7 @@ struct MasterConnection {
     id: String,
     /// Writer for frames to slave (Mutex for concurrent access).
     /// Replaced wholesale on reattach.
-    socket_writer: Mutex<FrameWriter<BufWriter<OwnedWriteHalf>>>,
+    socket_writer: Mutex<FrameWriter<BufWriter<FromSwitch>>>,
     /// Seq assigner for frames written to this master.
     /// Reset on reattach (sequence numbering restarts per session).
     seq_assigner: Mutex<SeqAssigner>,
@@ -1215,7 +1221,7 @@ impl MasterRetirement {
 fn spawn_master_reader(
     master_idx: usize,
     connection: u64,
-    mut reader: FrameReader<BufReader<OwnedReadHalf>>,
+    mut reader: FrameReader<BufReader<ToSwitch>>,
     tx: mpsc::UnboundedSender<Inbound>,
     retirement: MasterRetirement,
     opened: tokio::sync::oneshot::Receiver<()>,
@@ -3359,14 +3365,18 @@ impl RelaySwitch {
         id: impl Into<String>,
         socket: UnixStream,
     ) -> Result<usize, RelaySwitchError> {
-        let id: String = id.into();
+        let (from_host, to_host) = socket.into_split();
+        self.join_host(id.into(), Box::new(from_host), Box::new(to_host)).await
+    }
 
+    /// [`add_master`](Self::add_master) by the two directions of the connection,
+    /// whatever carries them.
+    async fn join_host(&self, id: String, from_host: ToSwitch, to_host: FromSwitch) -> Result<usize, RelaySwitchError> {
         // One that is attached already is refused before anything is read of it.
         self.slot_for(&id).await?;
 
-        let (read_half, write_half) = socket.into_split();
-        let mut socket_reader = FrameReader::new(BufReader::new(read_half));
-        let mut socket_writer = FrameWriter::new(BufWriter::new(write_half));
+        let mut socket_reader = FrameReader::new(BufReader::new(from_host));
+        let mut socket_writer = FrameWriter::new(BufWriter::new(to_host));
 
         // A host announces as its connection opens. One that says nothing is
         // waited for with nothing held up by it: not another host's join, nor a
@@ -7907,7 +7917,9 @@ mod tests {
     }
 
     /// A host a test plays: it announces what it is told to, and answers each
-    /// question as the test says of the cartridge asked.
+    /// question as the test says of the cartridge asked. It talks to the switch
+    /// through memory and no socket: a paused clock runs on to the next timer
+    /// whenever every task waits, and would do so while a socket carries a frame.
     struct PlayedHost {
         switch: Arc<RelaySwitch>,
         say: mpsc::UnboundedSender<serde_json::Value>,
@@ -7929,11 +7941,12 @@ mod tests {
             held: &[&str],
             plays: impl Fn(&str) -> Plays + Send + 'static,
         ) -> (mpsc::UnboundedSender<serde_json::Value>, mpsc::UnboundedReceiver<String>) {
-            let (engine_sock, host_sock) = UnixStream::pair().unwrap();
+            // A pipe for each direction: dropping the end written to ends the other.
+            let (write, from_host) = tokio::io::duplex(64 * 1024);
+            let (to_host, read) = tokio::io::duplex(64 * 1024);
             let (say, mut said) = mpsc::unbounded_channel::<serde_json::Value>();
             let (asked_tx, asked) = mpsc::unbounded_channel();
             say.send(announcement_of(held)).unwrap();
-            let (read, write) = host_sock.into_split();
             let (out, mut going) = mpsc::unbounded_channel::<Frame>();
             tokio::spawn(async move {
                 let mut writer = FrameWriter::new(BufWriter::new(write));
@@ -8003,7 +8016,7 @@ mod tests {
                     }
                 }
             });
-            switch.add_master("host", engine_sock).await.expect("the host joins");
+            switch.join_host("host".to_string(), Box::new(from_host), Box::new(to_host)).await.expect("the host joins");
             (say, asked)
         }
 
