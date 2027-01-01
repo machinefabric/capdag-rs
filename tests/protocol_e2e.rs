@@ -505,7 +505,7 @@ async fn test7061_negotiated_initial_credit_is_min_of_proposals() {
     let slave = RelaySlave::new(BufReader::new(int_read), BufWriter::new(int_write));
     let (ext_read, ext_write) = slave_ext_sock.into_split();
     let slave_task = tokio::spawn(async move {
-        let caps_json = serde_json::to_vec(&RelayNotifyCapabilitiesPayload::new(Vec::new()))
+        let caps_json = serde_json::to_vec(&RelayNotifyCapabilitiesPayload::new(false, Vec::new()))
             .expect("serialize empty caps payload");
         let low_limits = Limits {
             initial_credit: 8,

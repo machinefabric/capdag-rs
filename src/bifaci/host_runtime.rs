@@ -31,8 +31,7 @@ use crate::bifaci::frame::{
 use crate::bifaci::io::{handshake, verify_identity, CborError, FrameReader, FrameWriter};
 use crate::bifaci::request_state::Disposition;
 use crate::bifaci::relay_switch::{
-    CartridgeAttachmentError, CartridgeAttachmentErrorKind, CartridgeLifecycle,
-    CartridgeRuntimeStats, InstalledCartridgeRecord, RelayNotifyCapabilitiesPayload,
+    CartridgeAttachmentError, CartridgeAttachmentErrorKind, CartridgeRuntimeStats, InstalledCartridgeRecord, RelayNotifyCapabilitiesPayload,
 };
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -457,9 +456,7 @@ pub enum ShutdownReason {
     RosterRetired,
 }
 
-/// A directory-registered cartridge in a roster sync. Mirrors the parameters of
-/// [`CartridgeHostRuntime::register_cartridge_dir`] so a caller can describe the
-/// full desired registered-dir set without reaching into runtime internals.
+/// A cartridge a host attaches by its version directory.
 #[derive(Debug, Clone)]
 pub struct RegisteredDirSpec {
     pub entry_point: PathBuf,
@@ -473,10 +470,73 @@ pub struct RegisteredDirSpec {
     pub registry_url: Option<String>,
     pub version: String,
     pub cap_groups: Vec<crate::bifaci::manifest::CapGroup>,
-    /// For a bundled cartridge, the directory hash its build's signed bundle
-    /// manifest records ([`crate::DiscoveredCartridge::Directory`]'s
-    /// `bundle_sha256`); `None` for an installed or dev one.
-    pub bundle_sha256: Option<String>,
+    /// The SHA-256 of the directory, part of the cartridge's identity: the
+    /// same version with other bytes is another cartridge.
+    pub sha256: String,
+    /// It is a bundled cartridge, whose directory is held to `sha256` each
+    /// time it is started.
+    pub bundled: bool,
+}
+
+/// What one discovery found, whole: everything installed, each attached or
+/// with why it is not. A host takes it in place of the one before
+/// ([`CartridgeHostRuntime::take_roster`], [`CartridgeProcessHandle::sync_roster`]).
+#[derive(Debug, Clone, Default)]
+pub struct Roster {
+    /// The cartridges the host attaches, started when they are called.
+    pub attached: Vec<RegisteredDirSpec>,
+    /// The record of each one refused or held back, with its
+    /// `attachment_error`: never started, and announced with why.
+    pub refused: Vec<InstalledCartridgeRecord>,
+}
+
+impl Roster {
+    /// The roster of what a discovery found.
+    pub fn of(discovered: Vec<crate::DiscoveredCartridge>) -> Self {
+        use crate::DiscoveredCartridge::{Directory, Incompatible};
+        let mut roster = Self::default();
+        for cartridge in discovered {
+            match cartridge {
+                Directory {
+                    entry_point,
+                    interpreter,
+                    version_dir,
+                    id,
+                    channel,
+                    registry_url,
+                    version,
+                    cap_groups,
+                    sha256,
+                    bundled,
+                } => roster.attached.push(RegisteredDirSpec {
+                    entry_point,
+                    interpreter,
+                    version_dir,
+                    id,
+                    channel,
+                    registry_url,
+                    version,
+                    cap_groups,
+                    sha256,
+                    bundled,
+                }),
+                Incompatible { version_dir: _, id, channel, registry_url, version, sha256, declared_caps, error } => {
+                    roster.refused.push(InstalledCartridgeRecord {
+                        registry_url,
+                        channel,
+                        id,
+                        version,
+                        sha256,
+                        cap_groups: Vec::new(),
+                        attachment_error: Some(error),
+                        declared_caps,
+                        runtime_stats: None,
+                    })
+                }
+            }
+        }
+        roster
+    }
 }
 
 /// Commands that can be sent to the host runtime from external code.
@@ -485,25 +545,11 @@ pub enum HostCommand {
     /// `shutdown_reason = Some(OomKill)` before killing, so death handling
     /// sends ERR frames with "OOM_KILLED" for all pending requests.
     KillCartridge { pid: u32 },
-    /// Replace the live discovery picture — BOTH halves — with a freshly
-    /// discovered one and re-publish RelayNotify, so the engine sees added,
-    /// removed and newly-attachable cartridges without reconnecting. This is
-    /// the equivalent of the macOS XPC service's `host.syncDiscoveryOutcomes(...)`
-    /// after a rescan (e.g. a registry verdict flipped a held cartridge to
-    /// Listed), and it carries the same two kinds in one message for the same
-    /// reason: a rejected install must be able to become an attachable one.
-    ///
-    /// `cartridges` are the attachable specs — running cartridges no longer in
-    /// the set are killed; survivors keep their live process and stats.
-    /// `static_records` REPLACES the rejected-install set that rides every
-    /// advertisement (see [`CartridgeHostRuntime::set_static_inventory_records`]).
-    /// Passing them separately, with only the first refreshed, leaves a stale
-    /// rejection advertised forever over a cartridge that has since become
-    /// attachable — the two halves move together or not at all.
-    SyncRoster {
-        cartridges: Vec<RegisteredDirSpec>,
-        static_records: Vec<InstalledCartridgeRecord>,
-    },
+    /// Take `roster` in place of the one before, and announce it: the engine
+    /// sees added, removed and newly attachable cartridges without
+    /// reconnecting. Running cartridges no longer attached finish their calls
+    /// and are stopped; those still attached keep their process.
+    SyncRoster(Roster),
     /// Deliver operator `configured` values for one cartridge's pools (the
     /// heartbeat is the config channel — see `bifaci::pools` and
     /// [`CartridgeHostRuntime::apply_desired_capacities`]). The reply
@@ -531,24 +577,12 @@ impl CartridgeProcessHandle {
         self.snapshot.read().unwrap().clone()
     }
 
-    /// Replace the live discovery picture — attachable specs AND the
-    /// rejected-install records that ride every advertisement (see
-    /// [`HostCommand::SyncRoster`]). Both halves come from one discovery pass,
-    /// so a cartridge that moves between them is corrected rather than
-    /// duplicated.
+    /// Give the running host a new roster, in place of the one before
+    /// ([`HostCommand::SyncRoster`]).
     ///
     /// Returns `Err(())` if the host's run loop has exited.
-    pub fn sync_roster(
-        &self,
-        cartridges: Vec<RegisteredDirSpec>,
-        static_records: Vec<InstalledCartridgeRecord>,
-    ) -> Result<(), ()> {
-        self.command_tx
-            .send(HostCommand::SyncRoster {
-                cartridges,
-                static_records,
-            })
-            .map_err(|_| ())
+    pub fn sync_roster(&self, roster: Roster) -> Result<(), ()> {
+        self.command_tx.send(HostCommand::SyncRoster(roster)).map_err(|_| ())
     }
 
     /// Request that the host kill a specific cartridge process by PID.
@@ -757,10 +791,10 @@ struct ManagedCartridge {
     /// When set, identity hashing uses the full directory tree.
     /// When None, this is a legacy probe-based registration (cartridges path).
     cartridge_dir: Option<PathBuf>,
-    /// For a bundled cartridge, the directory hash its build's signed bundle
-    /// manifest records. The directory is held to it each time the cartridge
-    /// is started, and a cartridge that was changed is refused there.
-    bundle_sha256: Option<String>,
+    /// It is a bundled cartridge: its directory is held to the hash its
+    /// identity carries, which its build recorded, each time it is started,
+    /// and one that was changed is refused there.
+    bundled: bool,
     /// Child process handle (None for attached cartridges).
     process: Option<tokio::process::Child>,
     /// Channel to write frames to this cartridge's stdin.
@@ -877,7 +911,7 @@ impl ManagedCartridge {
             path,
             interpreter,
             cartridge_dir: None,
-            bundle_sha256: None,
+            bundled: false,
             process: None,
             writer_tx: None,
             manifest: Vec::new(),
@@ -908,111 +942,37 @@ impl ManagedCartridge {
         }
     }
 
-    /// Create a registered cartridge from a version directory containing cartridge.json.
-    /// Identity is computed from the directory tree hash.
-    ///
-    /// A directory-registered cartridge always has a resolvable identity.
-    /// If the directory turns out to be unhashable at construction time,
-    /// we pre-record an attachment failure so the upstream aggregate
-    /// reports the real reason instead of silently dropping the cartridge.
-    ///
-    /// `registry_url` is sourced from the `cartridge.json:registry_url`
-    /// the host already validated (three-place rule). `None` ⇔ dev
-    /// install; `Some(url)` ⇔ the cartridge was placed under
-    /// `slug_for(url)`. Pass-through; this constructor never derives
-    /// it from the path.
-    fn new_registered_dir(
-        entry_point: PathBuf,
-        interpreter: Option<PathBuf>,
-        cartridge_dir: PathBuf,
-        id: String,
-        channel: crate::bifaci::cartridge_repo::CartridgeChannel,
-        registry_url: Option<String>,
-        version: String,
-        cap_groups: Vec<crate::bifaci::manifest::CapGroup>,
-        bundle_sha256: Option<String>,
-    ) -> Self {
-        // A bundled cartridge's identity is the hash its build recorded; its
-        // directory is held to it when the cartridge is started, not here.
-        let identity_sha256 = match &bundle_sha256 {
-            Some(recorded) => Ok(recorded.clone()),
-            None => crate::bifaci::cartridge_json::hash_cartridge_directory(&cartridge_dir),
-        };
-        let (installed_identity, hello_failed) =
-            match identity_sha256 {
-                Ok(sha256) => (
-                    Some(InstalledCartridgeRecord {
-                        registry_url: registry_url.clone(),
-                        id,
-                        channel,
-                        version,
-                        sha256,
-                        cap_groups: Vec::new(),
-                        attachment_error: None,
-                        runtime_stats: None,
-                        // Engine-bundled / engine-spawned external
-                        // cartridges are operational by construction:
-                        // the engine walked its own `bundled-cartridges/`
-                        // tree, validated the install context, and
-                        // probed the cartridge synchronously before
-                        // calling this constructor. There is no
-                        // separate "still inspecting / verifying"
-                        // phase to model on this path — the work
-                        // already happened. The XPC-cartridge path
-                        // (macfloom) is the one that transitions
-                        // through `Discovered` → `Inspecting` →
-                        // `Verifying` → `Operational` because its
-                        // hashing + verifier round-trips are
-                        // user-visible.
-                        lifecycle: CartridgeLifecycle::Operational,
-                    }),
-                    false,
-                ),
-                Err(e) => {
-                    let detected_at = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_secs() as i64)
-                        .unwrap_or(0);
-                    let err = CartridgeAttachmentError {
-                        kind: CartridgeAttachmentErrorKind::EntryPointMissing,
-                        message: format!(
-                            "Cartridge directory not hashable at '{}': {}",
-                            cartridge_dir.display(),
-                            e
-                        ),
-                        detected_at_unix_seconds: detected_at,
-                    };
-                    tracing::error!(
-                        dir = %cartridge_dir.display(),
-                        error = %e,
-                        "Cartridge directory not hashable — recording attachment failure"
-                    );
-                    (
-                        Some(InstalledCartridgeRecord {
-                            registry_url: registry_url.clone(),
-                            id,
-                            channel,
-                            version,
-                            sha256: String::new(),
-                            cap_groups: Vec::new(),
-                            attachment_error: Some(err),
-                            runtime_stats: None,
-                            // attachment_error is Some, so
-                            // lifecycle is irrelevant per the
-                            // mutual-exclusivity contract; default
-                            // to Discovered (the safe sentinel)
-                            // rather than asserting Operational.
-                            lifecycle: CartridgeLifecycle::Discovered,
-                        }),
-                        true,
-                    )
-                }
-            };
+    /// Create a registered cartridge from a version directory. Its identity,
+    /// the directory's hash with it, is what discovery found.
+    fn new_registered_dir(spec: RegisteredDirSpec) -> Self {
+        let RegisteredDirSpec {
+            entry_point,
+            interpreter,
+            version_dir: cartridge_dir,
+            id,
+            channel,
+            registry_url,
+            version,
+            cap_groups,
+            sha256,
+            bundled,
+        } = spec;
+        let installed_identity = Some(InstalledCartridgeRecord {
+            registry_url,
+            id,
+            channel,
+            version,
+            sha256,
+            cap_groups: Vec::new(),
+            attachment_error: None,
+            declared_caps: Vec::new(),
+            runtime_stats: None,
+        });
         Self {
             path: entry_point,
             interpreter,
             cartridge_dir: Some(cartridge_dir),
-            bundle_sha256,
+            bundled,
             process: None,
             writer_tx: None,
             manifest: Vec::new(),
@@ -1025,7 +985,7 @@ impl ManagedCartridge {
             pending_desired: crate::bifaci::pools::DesiredCapacities::new(),
             reader_handle: None,
             writer_handle: None,
-            hello_failed,
+            hello_failed: false,
             removed: false,
             pending_heartbeats: HashMap::new(),
             stderr_drain: None,
@@ -1054,7 +1014,7 @@ impl ManagedCartridge {
             path: PathBuf::new(),
             interpreter: None,
             cartridge_dir: None,
-            bundle_sha256: None,
+            bundled: false,
             process: None,
             writer_tx: None,
             manifest,
@@ -1204,8 +1164,8 @@ fn installed_cartridge_record_from_binary(
         sha256,
         cap_groups: Vec::new(),
         attachment_error: None,
+        declared_caps: Vec::new(),
         runtime_stats: None,
-        lifecycle: CartridgeLifecycle::Discovered,
     })
 }
 
@@ -1237,8 +1197,7 @@ fn installed_cartridge_record_from_manifest(manifest: &[u8]) -> Option<Installed
         sha256,
         cap_groups: Vec::new(),
         attachment_error: None,
-        // Attached ⇒ HELLO + identity verification already succeeded.
-        lifecycle: CartridgeLifecycle::Operational,
+        declared_caps: Vec::new(),
         runtime_stats: None,
     })
 }
@@ -1347,13 +1306,13 @@ pub struct CartridgeHostRuntime {
     /// END later arrives, the entry is released immediately instead of being
     /// marked body-done.
     incoming_response_done: HashSet<(MessageId, MessageId)>,
-    /// Inventory records the host does NOT manage as processes — discovery
-    /// outcomes like incompatible installs (verdict-rejected, wrong manifest
-    /// version, quarantined). Merged into EVERY capabilities advertisement so
-    /// a host-originated RelayNotify can never erase them from the engine's
-    /// inventory. Failure visibility is a hard requirement: a cartridge that
-    /// exists on disk always appears in the inventory, healthy or not.
-    static_inventory_records: Vec<InstalledCartridgeRecord>,
+    /// The cartridges the last roster refuses or holds back, each with why.
+    /// They are in every announcement, and a call addressed to one is told why.
+    refused: Vec<InstalledCartridgeRecord>,
+    /// Whether what is installed has been looked at: false only for a host
+    /// that joined before its first discovery ended
+    /// ([`CartridgeHostRuntime::awaiting_discovery`]).
+    discovered: bool,
 }
 
 /// The host runtime's protocol observability snapshot (L8): per-reason drop
@@ -1406,15 +1365,29 @@ impl CartridgeHostRuntime {
     /// traffic briefly stays above the watermark.
     pub(crate) const ROUTING_TABLE_GC_EVICTION_FRACTION: f64 = 0.25;
 
-    /// Provide inventory records for cartridges this host does NOT manage as
-    /// processes — discovery outcomes such as incompatible installs, carrying
-    /// their `attachment_error`. They are merged into every capabilities
-    /// advertisement (initial and republished), so the engine's inventory —
-    /// and therefore the UI — always shows every on-disk cartridge with its
-    /// status. Silence on failure is a bug; this is the mechanism that
-    /// prevents it.
-    pub fn set_static_inventory_records(&mut self, records: Vec<InstalledCartridgeRecord>) {
-        self.static_inventory_records = records;
+    /// A host whose cartridges are still being looked for: it announces nothing
+    /// installed and `discovered: false`, until it is given its roster.
+    pub fn awaiting_discovery() -> Self {
+        let mut host = Self::new();
+        host.discovered = false;
+        host
+    }
+
+    /// Give a host that is not running yet what discovery found.
+    /// [`CartridgeProcessHandle::sync_roster`] gives it to a running one.
+    pub fn take_roster(&mut self, roster: Roster) {
+        for spec in roster.attached {
+            self.register_cartridge_dir(spec);
+        }
+        self.refused = roster.refused;
+        self.discovered = true;
+    }
+
+    /// What the host announces: everything it knows to be installed, each
+    /// attached or with why it is not.
+    pub fn announcement(&self) -> RelayNotifyCapabilitiesPayload {
+        RelayNotifyCapabilitiesPayload::new(self.discovered, self.aggregate_installed_cartridges())
+            .with_host_protocol_stats(self.protocol_stats())
     }
 
     /// Protocol observability snapshot (L8): drop counters, routing-table
@@ -1633,7 +1606,8 @@ impl CartridgeHostRuntime {
             incoming_body_done: HashSet::new(),
             incoming_response_done: HashSet::new(),
             recent_released_rids: VecDeque::new(),
-            static_inventory_records: Vec::new(),
+            refused: Vec::new(),
+            discovered: true,
             routing_touch_seq: 0,
             routing_gc_runs_total: 0,
             routing_gc_evicted_total: 0,
@@ -1737,27 +1711,25 @@ impl CartridgeHostRuntime {
     /// shut down, as a retired cartridge is. A cartridge whose twin has gone
     /// is attached again. Run after every change to the cartridges.
     fn refuse_duplicates(&mut self) {
-        let addresses: Vec<Option<crate::bifaci::relay_switch::CartridgeAddress>> = self
+        let (held, addresses): (Vec<usize>, Vec<crate::bifaci::relay_switch::CartridgeAddress>) = self
             .cartridges
             .iter()
-            .map(|c| match c.removed {
-                true => None,
-                false => c.installed_identity.as_ref().map(crate::bifaci::relay_switch::CartridgeAddress::of),
+            .enumerate()
+            .filter(|(_, cartridge)| !cartridge.removed)
+            .filter_map(|(idx, cartridge)| {
+                let identity = cartridge.installed_identity.as_ref()?;
+                Some((idx, crate::bifaci::relay_switch::CartridgeAddress::of(identity)))
             })
-            .collect();
-        for idx in 0..self.cartridges.len() {
-            let Some(address) = &addresses[idx] else {
-                continue;
-            };
-            let twins: Vec<usize> = addresses
-                .iter()
-                .enumerate()
-                .filter(|(_, other)| other.as_ref() == Some(address))
-                .map(|(twin, _)| twin)
+            .unzip();
+        let twins: HashMap<usize, String> =
+            crate::cartridge_discovery::twins(&addresses, |at| self.cartridge_location(held[at]))
+                .into_iter()
+                .map(|(at, message)| (held[at], message))
                 .collect();
-            if twins.len() == 1 {
-                if self.cartridges[idx].is_duplicate() {
-                    let cartridge = &mut self.cartridges[idx];
+        for idx in held {
+            let cartridge = &mut self.cartridges[idx];
+            let Some(message) = twins.get(&idx) else {
+                if cartridge.is_duplicate() {
                     if let Some(identity) = cartridge.installed_identity.as_mut() {
                         identity.attachment_error = None;
                     }
@@ -1765,24 +1737,15 @@ impl CartridgeHostRuntime {
                     cartridge.retiring_since = None;
                 }
                 continue;
-            }
-            let places: Vec<String> = twins.iter().map(|twin| self.cartridge_location(*twin)).collect();
-            let message = format!(
-                "cartridge {address} is on this host {} times ({}): a call is addressed to a cartridge \
-                 by its identity, so none of them is attached; remove all but one",
-                twins.len(),
-                places.join(", ")
-            );
-            let recorded = self.cartridges[idx]
+            };
+            let recorded = cartridge
                 .installed_identity
                 .as_ref()
                 .and_then(|identity| identity.attachment_error.as_ref())
-                .is_some_and(|error| error.kind == CartridgeAttachmentErrorKind::Duplicate && error.message == message);
-            let cartridge = &mut self.cartridges[idx];
+                .is_some_and(|error| error.kind == CartridgeAttachmentErrorKind::Duplicate && &error.message == message);
             if !recorded {
-                cartridge.record_attachment_error(CartridgeAttachmentErrorKind::Duplicate, message);
+                cartridge.record_attachment_error(CartridgeAttachmentErrorKind::Duplicate, message.clone());
             }
-            cartridge.hello_failed = true;
             if cartridge.running && cartridge.retiring_since.is_none() {
                 cartridge.retiring_since = Some(tokio::time::Instant::now());
             }
@@ -1800,42 +1763,10 @@ impl CartridgeHostRuntime {
         }
     }
 
-    /// Register a directory-based cartridge for on-demand spawning.
-    ///
-    /// The `version_dir` must contain a valid `cartridge.json` with an entry point.
-    /// Identity is computed from the directory tree hash, or, for a bundled
-    /// cartridge, is `bundle_sha256`: the hash its build's signed bundle
-    /// manifest records, which the directory is held to each time the
-    /// cartridge is started. `channel`
-    /// and `registry_url` must come from `cartridge.json` (the host
-    /// has already validated the three-place rule before calling
-    /// this); they propagate through `InstalledCartridgeRecord` to
-    /// the engine's RelayNotify so consumers preserve the
-    /// `(registry, channel)` provenance end-to-end.
-    pub fn register_cartridge_dir(
-        &mut self,
-        entry_point: &Path,
-        interpreter: Option<&Path>,
-        version_dir: &Path,
-        id: &str,
-        channel: crate::bifaci::cartridge_repo::CartridgeChannel,
-        registry_url: Option<&str>,
-        version: &str,
-        cap_groups: &[crate::bifaci::manifest::CapGroup],
-        bundle_sha256: Option<&str>,
-    ) {
-        let cartridge = ManagedCartridge::new_registered_dir(
-            entry_point.to_path_buf(),
-            interpreter.map(Path::to_path_buf),
-            version_dir.to_path_buf(),
-            id.to_string(),
-            channel,
-            registry_url.map(|s| s.to_string()),
-            version.to_string(),
-            cap_groups.to_vec(),
-            bundle_sha256.map(str::to_string),
-        );
-        self.cartridges.push(cartridge);
+    /// Register a cartridge by its version directory, to be started when it is
+    /// called.
+    pub fn register_cartridge_dir(&mut self, spec: RegisteredDirSpec) {
+        self.cartridges.push(ManagedCartridge::new_registered_dir(spec));
         self.refuse_duplicates();
     }
 
@@ -2191,7 +2122,10 @@ impl CartridgeHostRuntime {
                 let named = self.cartridges.iter().position(|c| {
                     !c.removed && c.installed_identity.as_ref().is_some_and(|identity| target.names(identity))
                 });
-                let refuse = |code: &str, message: &str| -> Result<(), AsyncHostError> {
+                // A refused call has ended: what still comes of it crossed its
+                // refusal on the way, and is no lost frame.
+                let refuse = |host: &mut Self, code: &str, message: &str| -> Result<(), AsyncHostError> {
+                    host.note_released_rid(&frame.id);
                     let mut err = Frame::err(
                         frame.id.clone(),
                         code,
@@ -2203,10 +2137,18 @@ impl CartridgeHostRuntime {
                     outbound_tx.send(err).map_err(|_| AsyncHostError::SendError)
                 };
                 let Some(cartridge_idx) = named else {
-                    return refuse(crate::EngineCode::CartridgeNotFound.as_str(), &format!("Cartridge '{target}' not found on this host"));
+                    let refused = self.refused.iter().find(|record| target.names(record));
+                    return match refused.and_then(|record| record.attachment_error.as_ref()).map(|error| error.message.clone()) {
+                        Some(why) => refuse(self, crate::EngineCode::CartridgeRefused.as_str(), &why),
+                        None => refuse(
+                            self,
+                            crate::EngineCode::CartridgeNotFound.as_str(),
+                            &format!("Cartridge '{target}' not found on this host"),
+                        ),
+                    };
                 };
                 if let Some((code, message)) = self.cartridges[cartridge_idx].named_refusal(&target) {
-                    return refuse(code, &message);
+                    return refuse(self, code, &message);
                 }
 
                 // Spawn on demand if not running
@@ -2232,8 +2174,8 @@ impl CartridgeHostRuntime {
                             .and_then(|identity| identity.attachment_error.as_ref())
                             .map(|error| error.message.clone());
                         return match (cartridge.named_refusal(&target), recorded) {
-                            (Some((code, _)), Some(message)) => refuse(code, &message),
-                            (Some((code, message)), None) => refuse(code, &message),
+                            (Some((code, _)), Some(message)) => refuse(self, code, &message),
+                            (Some((code, message)), None) => refuse(self, code, &message),
                             (None, _) => Err(failure),
                         };
                     }
@@ -3189,13 +3131,7 @@ impl CartridgeHostRuntime {
                     );
                 }
             }
-            HostCommand::SyncRoster {
-                cartridges,
-                static_records,
-            } => {
-                self.sync_registered_roster(cartridges, static_records, outbound_tx)
-                    .await?;
-            }
+            HostCommand::SyncRoster(roster) => self.sync_registered_roster(roster, outbound_tx).await?,
             HostCommand::ApplyDesiredCapacities {
                 cartridge_id,
                 desired,
@@ -3288,40 +3224,26 @@ impl CartridgeHostRuntime {
 
     async fn sync_registered_roster(
         &mut self,
-        desired: Vec<RegisteredDirSpec>,
-        static_records: Vec<InstalledCartridgeRecord>,
+        Roster { attached: desired, refused }: Roster,
         outbound_tx: &mpsc::UnboundedSender<Frame>,
     ) -> Result<(), AsyncHostError> {
-        type RosterKey = (
-            Option<String>,
-            crate::bifaci::cartridge_repo::CartridgeChannel,
-            String,
-            String,
-            PathBuf,
-        );
-        // A registered install is keyed by its identity and its version
-        // directory: two directories may hold one identity, and each is
-        // its own install (a host attaches neither of two that are twins).
-        fn identity(rec: &InstalledCartridgeRecord, dir: &Path) -> RosterKey {
-            (
-                rec.registry_url.clone(),
-                rec.channel,
-                rec.id.clone(),
-                rec.version.clone(),
-                dir.to_path_buf(),
-            )
-        }
+        type RosterKey = (crate::bifaci::relay_switch::CartridgeAddress, PathBuf);
+        // A registered install is keyed by its full identity, the hash of its
+        // bytes with it, and its version directory: two directories may hold
+        // one identity, and each is its own install (a host attaches neither
+        // of two that are twins).
         fn spec_key(s: &RegisteredDirSpec) -> RosterKey {
-            (
-                s.registry_url.clone(),
-                s.channel,
-                s.id.clone(),
-                s.version.clone(),
-                s.version_dir.clone(),
-            )
+            let address = crate::bifaci::relay_switch::CartridgeAddress {
+                registry_url: s.registry_url.clone(),
+                channel: s.channel,
+                id: s.id.clone(),
+                version: s.version.clone(),
+                sha256: s.sha256.clone(),
+            };
+            (address, s.version_dir.clone())
         }
         let roster_key = |c: &ManagedCartridge| -> Option<RosterKey> {
-            Some(identity(&c.installed_cartridge_record()?, c.cartridge_dir.as_deref()?))
+            Some((crate::bifaci::relay_switch::CartridgeAddress::of(c.installed_identity.as_ref()?), c.cartridge_dir.clone()?))
         };
         let desired_keys: std::collections::HashSet<RosterKey> = desired.iter().map(spec_key).collect();
 
@@ -3347,7 +3269,12 @@ impl CartridgeHostRuntime {
             if !self.cartridges[idx].running {
                 continue;
             }
-            if self.in_flight_count(idx) == 0 {
+            // One its operator disabled is stopped at once, its calls with it.
+            let disabled = refused.iter().any(|record| {
+                key.0.names(record)
+                    && record.attachment_error.as_ref().is_some_and(|e| e.kind == CartridgeAttachmentErrorKind::Disabled)
+            });
+            if disabled || self.in_flight_count(idx) == 0 {
                 self.retire_kill(idx).await;
             } else {
                 // DRAIN. Killing here would ERR every in-flight request of a
@@ -3409,26 +3336,13 @@ impl CartridgeHostRuntime {
                     self.cartridges[idx].removed = true;
                 }
             }
-            self.register_cartridge_dir(
-                &spec.entry_point,
-                spec.interpreter.as_deref(),
-                &spec.version_dir,
-                &spec.id,
-                spec.channel,
-                spec.registry_url.as_deref(),
-                &spec.version,
-                &spec.cap_groups,
-                spec.bundle_sha256.as_deref(),
-            );
+            self.register_cartridge_dir(spec);
         }
         self.refuse_duplicates();
 
-        // The rejected-install half of the same discovery pass. Replaced
-        // wholesale, exactly like the attachable half above: a cartridge that
-        // was rejected last pass and is attachable now must STOP being
-        // advertised as rejected, or the engine and the UI keep reporting a
-        // failure reason for a cartridge that is serving requests.
-        self.static_inventory_records = static_records;
+        // The refused half of the same discovery, in place of the one before.
+        self.refused = refused;
+        self.discovered = true;
 
         self.rebuild_capabilities(Some(outbound_tx));
         self.update_process_snapshot();
@@ -3469,11 +3383,11 @@ impl CartridgeHostRuntime {
         // it is started: discovery took its caps from the signed manifest and
         // read none of its bytes, so this is where a changed bundle is caught,
         // just before the bytes run. A refusal is permanent for this host.
-        if let (Some(recorded), Some(version_dir)) = (&cartridge.bundle_sha256, &cartridge.cartridge_dir) {
-            let (recorded, version_dir) = (recorded.clone(), version_dir.clone());
-            let (name, version) = cartridge
+        if let (true, Some(version_dir)) = (cartridge.bundled, &cartridge.cartridge_dir) {
+            let version_dir = version_dir.clone();
+            let (name, version, recorded) = cartridge
                 .installed_cartridge_record()
-                .map(|record| (record.id, record.version))
+                .map(|record| (record.id, record.version, record.sha256))
                 .expect("a directory-registered cartridge always carries its identity");
             let verdict = tokio::task::spawn_blocking(move || {
                 crate::bifaci::bundle_manifest::verify_content(&name, &version, &version_dir, &recorded)
@@ -3976,6 +3890,11 @@ impl CartridgeHostRuntime {
                     return Some(InstalledCartridgeRecord {
                         runtime_stats: Some(stats),
                         cap_groups: Vec::new(),
+                        declared_caps: cartridge
+                            .cap_groups
+                            .iter()
+                            .flat_map(|group| group.caps.iter().map(|cap| cap.urn.clone()))
+                            .collect(),
                         attachment_error: recorded.or_else(|| Some(CartridgeAttachmentError {
                             kind: CartridgeAttachmentErrorKind::HandshakeFailed,
                             message: cartridge
@@ -4000,9 +3919,7 @@ impl CartridgeHostRuntime {
                 })
             })
             .collect();
-        // Discovery outcomes the host doesn't manage (incompatible installs)
-        // ride every advertisement so no republish can erase them.
-        result.extend(self.static_inventory_records.iter().cloned());
+        result.extend(self.refused.iter().cloned());
         result
     }
 
@@ -4020,10 +3937,7 @@ impl CartridgeHostRuntime {
         // service requests). Both filters live inside
         // `build_installed_cartridge_identities`.
         if let Some(tx) = outbound_tx {
-            let installed_cartridges = self.build_installed_cartridge_identities();
-            let notify_payload = RelayNotifyCapabilitiesPayload::new(installed_cartridges)
-                .with_host_protocol_stats(self.protocol_stats());
-            let notify_bytes = serde_json::to_vec(&notify_payload)
+            let notify_bytes = serde_json::to_vec(&self.announcement())
                 .expect("Failed to serialize RelayNotify capabilities payload");
             // Advertise the host's REAL aggregate limits — the element-wise
             // minimum over every running cartridge's negotiated handshake
@@ -4294,6 +4208,28 @@ mod tests {
     use crate::CapUrn;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::io::{BufReader, BufWriter};
+
+    /// An installed cartridge as discovery hands it to the host.
+    fn dir_spec(
+        entry_point: &Path,
+        version_dir: &Path,
+        id: &str,
+        version: &str,
+        cap_groups: &[crate::bifaci::manifest::CapGroup],
+    ) -> RegisteredDirSpec {
+        RegisteredDirSpec {
+            entry_point: entry_point.to_path_buf(),
+            interpreter: None,
+            version_dir: version_dir.to_path_buf(),
+            id: id.to_string(),
+            channel: crate::bifaci::cartridge_repo::CartridgeChannel::Release,
+            registry_url: None,
+            version: version.to_string(),
+            cap_groups: cap_groups.to_vec(),
+            sha256: crate::bifaci::cartridge_json::hash_cartridge_directory(version_dir).expect("the directory is read"),
+            bundled: false,
+        }
+    }
 
     /// Build a single synthetic CapGroup whose `caps` list mirrors the
     /// given flat cap-URN slice. Tests use this to satisfy the
@@ -4652,7 +4588,6 @@ mod tests {
         );
         // Attached ⇒ already verified ⇒ operational, no attachment error.
         assert!(record.attachment_error.is_none());
-        assert!(matches!(record.lifecycle, CartridgeLifecycle::Operational));
 
         // A ManagedCartridge built via new_attached with this identity must
         // surface it through installed_cartridge_record() — the gate that
@@ -5028,17 +4963,7 @@ mod tests {
         std::fs::write(&entry_point, b"not an executable").unwrap();
 
         let mut runtime = policed_host();
-        runtime.register_cartridge_dir(
-            &entry_point,
-            None,
-            cartridge_dir.path(),
-            "test",
-            crate::bifaci::cartridge_repo::CartridgeChannel::Release,
-            None,
-            "0.0.1",
-            &cap_groups_from_urns(&["cap:in=\"media:void\";test;out=\"media:void\""]),
-            None,
-        );
+        runtime.register_cartridge_dir(dir_spec(&entry_point, cartridge_dir.path(), "test", "0.0.1", &cap_groups_from_urns(&["cap:in=\"media:void\";test;out=\"media:void\""])));
 
         // The REQ starts it, which fails: the entry point is a file that is
         // not executable. The request is told why, and the host goes on.
@@ -5076,17 +5001,7 @@ mod tests {
         let recorded = recorded(cartridge_dir.path());
 
         let mut runtime = policed_host();
-        runtime.register_cartridge_dir(
-            &entry_point,
-            None,
-            cartridge_dir.path(),
-            "cart",
-            crate::bifaci::cartridge_repo::CartridgeChannel::Release,
-            None,
-            "1.0.0",
-            &cap_groups_from_urns(&["cap:in=\"media:void\";test;out=\"media:void\""]),
-            Some(&recorded),
-        );
+        runtime.register_cartridge_dir(RegisteredDirSpec { sha256: recorded.clone(), bundled: true, ..dir_spec(&entry_point, cartridge_dir.path(), "cart", "1.0.0", &cap_groups_from_urns(&["cap:in=\"media:void\";test;out=\"media:void\""])) });
         // Registration takes the recorded hash as the cartridge's identity
         // rather than hashing the directory.
         assert_eq!(runtime.cartridges[0].installed_cartridge_record().unwrap().sha256, recorded);
@@ -6533,43 +6448,13 @@ mod tests {
         std::fs::write(other.path().join("other"), b"another artifact").unwrap();
 
         let mut runtime = policed_host();
-        runtime.register_cartridge_dir(
-            &first.path().join("twin"),
-            None,
-            first.path(),
-            "twin",
-            crate::bifaci::cartridge_repo::CartridgeChannel::Release,
-            None,
-            "1.0.0",
-            &caps,
-            None,
-        );
-        runtime.register_cartridge_dir(
-            &other.path().join("other"),
-            None,
-            other.path(),
-            "other",
-            crate::bifaci::cartridge_repo::CartridgeChannel::Release,
-            None,
-            "1.0.0",
-            &caps,
-            None,
-        );
+        runtime.register_cartridge_dir(dir_spec(&first.path().join("twin"), first.path(), "twin", "1.0.0", &caps));
+        runtime.register_cartridge_dir(dir_spec(&other.path().join("other"), other.path(), "other", "1.0.0", &caps));
         assert!(
             runtime.aggregate_installed_cartridges().iter().all(|c| c.attachment_error.is_none()),
             "one artifact of an identity is attached"
         );
-        runtime.register_cartridge_dir(
-            &second.path().join("twin"),
-            None,
-            second.path(),
-            "twin",
-            crate::bifaci::cartridge_repo::CartridgeChannel::Release,
-            None,
-            "1.0.0",
-            &caps,
-            None,
-        );
+        runtime.register_cartridge_dir(dir_spec(&second.path().join("twin"), second.path(), "twin", "1.0.0", &caps));
 
         let inventory = runtime.aggregate_installed_cartridges();
         let twins: Vec<_> = inventory.iter().filter(|c| c.id == "twin").collect();
@@ -7737,7 +7622,7 @@ mod tests {
 
         // The state a held cartridge is discovered in: no verdict yet, so the
         // install is rejected and rides the advertisement with its reason.
-        runtime.set_static_inventory_records(vec![InstalledCartridgeRecord {
+        runtime.refused = vec![InstalledCartridgeRecord {
             registry_url: None,
             channel: crate::bifaci::cartridge_repo::CartridgeChannel::Release,
             id: "heldcart".to_string(),
@@ -7750,8 +7635,8 @@ mod tests {
                 detected_at_unix_seconds: 0,
             }),
             runtime_stats: None,
-            lifecycle: CartridgeLifecycle::Discovered,
-        }]);
+            declared_caps: Vec::new(),
+        }];
 
         let records = runtime.build_installed_cartridge_identities();
         assert_eq!(records.len(), 1, "the held install is advertised");
@@ -7768,23 +7653,7 @@ mod tests {
         // the sync carries it as a spec and NO LONGER as a rejected record.
         let (tx, _rx) = mpsc::unbounded_channel::<Frame>();
         runtime
-            .sync_registered_roster(
-                vec![RegisteredDirSpec {
-                    entry_point: entry.clone(),
-                    interpreter: None,
-                    version_dir: dir.path().to_path_buf(),
-                    id: "heldcart".to_string(),
-                    channel: crate::bifaci::cartridge_repo::CartridgeChannel::Release,
-                    registry_url: None,
-                    version: "1.0.0".to_string(),
-                    cap_groups: cap_groups_from_urns(&[
-                        "cap:in=\"media:void\";held;out=\"media:void\"",
-                    ]),
-                    bundle_sha256: None,
-                }],
-                Vec::new(),
-                &tx,
-            )
+            .sync_registered_roster(Roster { attached: vec![dir_spec(&entry, dir.path(), "heldcart", "1.0.0", &cap_groups_from_urns(&["cap:in=\"media:void\";held;out=\"media:void\""]))], refused: Vec::new() }, &tx)
             .await
             .expect("roster sync must succeed");
 
@@ -7820,17 +7689,7 @@ mod tests {
         std::fs::write(&entry, b"#!/bin/sh\n").unwrap();
 
         let mut runtime = policed_host();
-        runtime.register_cartridge_dir(
-            &entry,
-            None,
-            dir.path(),
-            "stalecart",
-            crate::bifaci::cartridge_repo::CartridgeChannel::Release,
-            None,
-            "1.0.0",
-            &[],
-            None,
-        );
+        runtime.register_cartridge_dir(dir_spec(&entry, dir.path(), "stalecart", "1.0.0", &[]));
 
         // Healthy (never spawned): advertised without an attachment error.
         let records = runtime.build_installed_cartridge_identities();
@@ -7862,7 +7721,7 @@ mod tests {
 
         // Static inventory records (discovery outcomes the host doesn't
         // manage) ride every advertisement too.
-        runtime.set_static_inventory_records(vec![InstalledCartridgeRecord {
+        runtime.refused = vec![InstalledCartridgeRecord {
             registry_url: None,
             channel: crate::bifaci::cartridge_repo::CartridgeChannel::Release,
             id: "rejectedcart".to_string(),
@@ -7875,8 +7734,8 @@ mod tests {
                 detected_at_unix_seconds: 1,
             }),
             runtime_stats: None,
-            lifecycle: CartridgeLifecycle::Discovered,
-        }]);
+            declared_caps: Vec::new(),
+        }];
         let records = runtime.build_installed_cartridge_identities();
         assert_eq!(
             records.len(),
@@ -7913,17 +7772,7 @@ mod tests {
         std::fs::write(&entry, b"#!/bin/sh\n").unwrap();
 
         let mut runtime = policed_host();
-        runtime.register_cartridge_dir(
-            &entry,
-            None,
-            dir.path(),
-            "dropcart",
-            crate::bifaci::cartridge_repo::CartridgeChannel::Release,
-            None,
-            "1.0.0",
-            &[],
-            None,
-        );
+        runtime.register_cartridge_dir(dir_spec(&entry, dir.path(), "dropcart", "1.0.0", &[]));
 
         // No heartbeat round-trip yet: the reading must be ABSENT, never a
         // fabricated zero (a zero claims "measured: no drops").
@@ -8016,17 +7865,7 @@ mod tests {
         std::fs::write(&entry, b"#!/bin/sh\n").unwrap();
 
         let mut runtime = policed_host();
-        runtime.register_cartridge_dir(
-            &entry,
-            None,
-            dir.path(),
-            "retiring",
-            crate::bifaci::cartridge_repo::CartridgeChannel::Release,
-            None,
-            "1.0.0",
-            &cap_groups_from_urns(&["cap:in=\"media:void\";out=\"media:void\";retiring"]),
-            None,
-        );
+        runtime.register_cartridge_dir(dir_spec(&entry, dir.path(), "retiring", "1.0.0", &cap_groups_from_urns(&["cap:in=\"media:void\";out=\"media:void\";retiring"])));
         // Pretend it started: retirement only has to make a decision about a
         // LIVE process.
         runtime.cartridges[0].running = true;
@@ -8050,7 +7889,7 @@ mod tests {
             0,
         );
 
-        runtime.sync_registered_roster(vec![], Vec::new(), &outbound_tx).await.unwrap();
+        runtime.sync_registered_roster(Roster::default(), &outbound_tx).await.unwrap();
 
         assert!(
             runtime.cartridges[0].removed && runtime.cartridges[0].hello_failed,
@@ -8088,30 +7927,18 @@ mod tests {
     async fn test1947_roster_flap_cancels_retirement_instead_of_respawning() {
         let (mut runtime, dir, entry) = retire_fixture();
         let (outbound_tx, _outbound_rx) = mpsc::unbounded_channel();
-        let spec = RegisteredDirSpec {
-            entry_point: entry,
-            interpreter: None,
-            version_dir: dir.path().to_path_buf(),
-            id: "retiring".to_string(),
-            channel: crate::bifaci::cartridge_repo::CartridgeChannel::Release,
-            registry_url: None,
-            version: "1.0.0".to_string(),
-            cap_groups: cap_groups_from_urns(&[
-                "cap:in=\"media:void\";out=\"media:void\";retiring",
-            ]),
-            bundle_sha256: None,
-        };
+        let spec = dir_spec(&entry, dir.path(), "retiring", "1.0.0", &cap_groups_from_urns(&["cap:in=\"media:void\";out=\"media:void\";retiring"]));
 
         // Busy, so the outage puts it into a drain rather than killing it.
         runtime
             .incoming_rxids
             .insert((MessageId::Uint(1), MessageId::Uint(2)), 0);
-        runtime.sync_registered_roster(vec![], Vec::new(), &outbound_tx).await.unwrap();
+        runtime.sync_registered_roster(Roster::default(), &outbound_tx).await.unwrap();
         assert!(runtime.cartridges[0].retiring_since.is_some());
 
         // The registry answers again and the roster is restored.
         runtime
-            .sync_registered_roster(vec![spec], Vec::new(), &outbound_tx)
+            .sync_registered_roster(Roster { attached: vec![spec], refused: Vec::new() }, &outbound_tx)
             .await
             .unwrap();
 
@@ -8146,7 +7973,7 @@ mod tests {
         let (mut runtime, _dir, _entry) = retire_fixture();
         let (outbound_tx, _outbound_rx) = mpsc::unbounded_channel();
 
-        runtime.sync_registered_roster(vec![], Vec::new(), &outbound_tx).await.unwrap();
+        runtime.sync_registered_roster(Roster::default(), &outbound_tx).await.unwrap();
 
         assert!(runtime.cartridges[0].retiring_since.is_none());
         assert_eq!(
@@ -8213,27 +8040,12 @@ mod tests {
 
             // Add the cartridge live.
             handle
-                .sync_roster(
-                    vec![RegisteredDirSpec {
-                        entry_point: entry_clone,
-                        interpreter: None,
-                        version_dir: dir_path,
-                        id: "latejoiner".to_string(),
-                        channel: crate::bifaci::cartridge_repo::CartridgeChannel::Release,
-                        registry_url: None,
-                        version: "1.0.0".to_string(),
-                        cap_groups: cap_groups_from_urns(&[
-                            "cap:in=\"media:void\";late;out=\"media:void\"",
-                        ]),
-                        bundle_sha256: None,
-                    }],
-                    Vec::new(),
-                )
+                .sync_roster(Roster { attached: vec![dir_spec(&entry_clone, &dir_path, "latejoiner", "1.0.0", &cap_groups_from_urns(&["cap:in=\"media:void\";late;out=\"media:void\""]))], refused: Vec::new() })
                 .unwrap();
             let after_add = read_notify_ids(&mut r).await;
 
             // Remove it again (empty roster).
-            handle.sync_roster(vec![], Vec::new()).unwrap();
+            handle.sync_roster(Roster::default()).unwrap();
             let after_remove = read_notify_ids(&mut r).await;
 
             (initial, after_add, after_remove)
@@ -8289,7 +8101,6 @@ mod tests {
             "sha256 taken over manifest bytes"
         );
         // Attached ⇒ HELLO + identity verification already succeeded ⇒ operational.
-        assert!(matches!(record.lifecycle, CartridgeLifecycle::Operational));
 
         // An unparseable manifest yields no record (honestly absent, not a
         // fabricated id) — the producer must surface the gap, not hide it.
@@ -8327,7 +8138,7 @@ mod tests {
             cap_groups: Vec::new(),
             attachment_error: None,
             runtime_stats: None,
-            lifecycle: crate::bifaci::relay_switch::CartridgeLifecycle::Operational,
+            declared_caps: Vec::new(),
         });
         cartridge.pool_states = crate::bifaci::pools::PoolStates::from([
             (

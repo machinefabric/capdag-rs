@@ -249,56 +249,6 @@ pub enum CartridgeAttachmentErrorKind {
     Duplicate,
 }
 
-/// In-progress lifecycle phases that run BEFORE a cartridge becomes
-/// dispatchable. See `macfloom/docs/cartridge state machine.md` for
-/// the canonical state diagram.
-///
-/// Mutually exclusive with `attachment_error` on
-/// [`InstalledCartridgeRecord`]: when the cartridge has a failed
-/// terminal classification, `attachment_error` is `Some` and
-/// `lifecycle` is irrelevant (consumers must check the error first).
-/// When `attachment_error` is `None`, the cartridge is in one of the
-/// in-progress phases or has reached `Operational`; only
-/// `Operational` cartridges are dispatchable.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum CartridgeLifecycle {
-    /// Discovery scan has found the version directory and is about
-    /// to inspect it. Transient — the host normally moves to
-    /// `Inspecting` in the same scan tick. Surfaced as a distinct
-    /// state so the UI has a first-render badge before hashing
-    /// starts.
-    Discovered,
-    /// Reading `cartridge.json`, computing directory hash,
-    /// validating on-disk install context (slug/channel/name/version
-    /// folder components vs the manifest). Hashing can take seconds
-    /// for large model cartridges; runs on a background queue so
-    /// other cartridges' inspections proceed in parallel.
-    Inspecting,
-    /// Inspection succeeded. The host is awaiting a verdict from
-    /// the registry verifier service for the cartridge's
-    /// `(registry_url, channel, id, version)` 4-tuple. Skipped for
-    /// dev cartridges (`registry_url == None`) and bundle
-    /// cartridges (shipped with the .app, presence guaranteed by
-    /// build) — those go straight to `Operational`.
-    Verifying,
-    /// Cleared every gate. Caps are registered with the engine and
-    /// dispatch can route requests to this cartridge.
-    Operational,
-}
-
-impl Default for CartridgeLifecycle {
-    /// Default is `Discovered` so a freshly-constructed identity
-    /// without an explicit lifecycle is treated as "scan saw it,
-    /// nothing further yet" — never as `Operational` (which would
-    /// silently expose an un-inspected cartridge for dispatch).
-    fn default() -> Self {
-        CartridgeLifecycle::Discovered
-    }
-}
-
 /// Structured per-cartridge attachment failure.
 #[derive(
     Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
@@ -434,6 +384,7 @@ impl CartridgeRuntimeStats {
 /// — actually we don't derive `Hash`, so this only matters for the
 /// `Eq`-implies-`Hash`-consistency rule via the manual impls below.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct InstalledCartridgeRecord {
     /// Registry URL the cartridge was published from. `None` ⇔ dev
     /// install. Compared byte-wise; never normalized.
@@ -457,26 +408,16 @@ pub struct InstalledCartridgeRecord {
     /// payload (snake_case JSON) and the engine agree.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachment_error: Option<CartridgeAttachmentError>,
+    /// The caps the host knows a cartridge with an `attachment_error` to
+    /// declare. Nothing is routed by them: they name the cartridge that would
+    /// have served.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub declared_caps: Vec<crate::CapUrn>,
     /// Live runtime statistics from the owning host. `None` for cartridges
     /// on hosts that don't track process state (e.g. in-process
     /// cartridges handled directly by the engine).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime_stats: Option<CartridgeRuntimeStats>,
-    /// Positive lifecycle phase. Mutually exclusive with
-    /// `attachment_error`: when the cartridge has a failed terminal
-    /// classification, `attachment_error` is `Some` and `lifecycle`
-    /// should be ignored. When `attachment_error` is `None`,
-    /// `lifecycle` carries the in-progress phase
-    /// (`Discovered` → `Inspecting` → `Verifying` → `Operational`)
-    /// and the cartridge is dispatchable iff `lifecycle ==
-    /// Operational`.
-    ///
-    /// Defaults to `Discovered` so a freshly-constructed identity
-    /// without an explicit lifecycle never accidentally appears as
-    /// `Operational` (the safe-default rule). Producers MUST set
-    /// the field explicitly; relying on the default is a bug.
-    #[serde(default)]
-    pub lifecycle: CartridgeLifecycle,
 }
 
 /// How long a cartridge's answer to the identity probe is waited for once it
@@ -726,8 +667,14 @@ impl InstalledCartridgeRecord {
     }
 }
 
+/// What a host announces in a RelayNotify: everything installed, whole. It
+/// stands in place of the announcement before it.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RelayNotifyCapabilitiesPayload {
+    /// Whether the host has looked at what is installed. One that joins before
+    /// its first discovery has ended announces nothing installed, and false.
+    pub discovered: bool,
     pub installed_cartridges: Vec<InstalledCartridgeRecord>,
     /// Host-level protocol observability (L8): drop counters, routing-table
     /// sizes, GC totals. Refreshed with each stats republish so the engine
@@ -737,9 +684,10 @@ pub struct RelayNotifyCapabilitiesPayload {
 }
 
 impl RelayNotifyCapabilitiesPayload {
-    /// Construct a payload from a list of installed-cartridge identities.
-    pub fn new(installed_cartridges: Vec<InstalledCartridgeRecord>) -> Self {
+    /// What a host that has looked (`discovered`), or not yet, announces.
+    pub fn new(discovered: bool, installed_cartridges: Vec<InstalledCartridgeRecord>) -> Self {
         Self {
+            discovered,
             installed_cartridges,
             host_protocol_stats: None,
         }
@@ -9958,75 +9906,6 @@ mod tests {
         }
     }
 
-    /// TEST1730: Every `CartridgeLifecycle` variant serializes to
-    /// its proto snake_case name byte-for-byte. Adding a variant
-    /// requires an entry here AND a `CARTRIDGE_LIFECYCLE_FOO`
-    /// constant in `cartridge.proto`. Cross-language drift on this
-    /// enum makes lifecycle states silently invisible to one side
-    /// of the wire.
-    #[test]
-    fn test1730_lifecycle_serde_renames_match_proto_snake_case() {
-        use super::CartridgeLifecycle;
-        let cases = [
-            (CartridgeLifecycle::Discovered, "discovered"),
-            (CartridgeLifecycle::Inspecting, "inspecting"),
-            (CartridgeLifecycle::Verifying, "verifying"),
-            (CartridgeLifecycle::Operational, "operational"),
-        ];
-        for (variant, expected) in cases {
-            let json = serde_json::to_string(&variant).expect("serialize");
-            let trimmed = json.trim_matches('"');
-            assert_eq!(
-                trimmed, expected,
-                "lifecycle variant {:?} must serialize as '{}' (got '{}')",
-                variant, expected, trimmed
-            );
-        }
-    }
-
-    /// TEST1731: `CartridgeLifecycle` defaults to `Discovered`
-    /// (the safe sentinel) — never `Operational`. Pins the
-    /// safe-default rule the doc explicitly calls out: a
-    /// freshly-constructed record without an explicit lifecycle
-    /// MUST NOT silently expose an un-inspected cartridge for
-    /// dispatch.
-    #[test]
-    fn test1731_lifecycle_default_is_discovered() {
-        use super::CartridgeLifecycle;
-        assert_eq!(
-            CartridgeLifecycle::default(),
-            CartridgeLifecycle::Discovered,
-            "CartridgeLifecycle::default() must be Discovered (safe sentinel), not Operational"
-        );
-    }
-
-    /// TEST1732: An `InstalledCartridgeRecord` deserialized from a
-    /// JSON payload that omits the `lifecycle` field defaults to
-    /// `Discovered` — never `Operational`. The wire-shape contract
-    /// covered by the safe-default rule.
-    #[test]
-    fn test1732_installed_cartridge_record_lifecycle_defaults_when_missing() {
-        use super::CartridgeLifecycle;
-        use crate::bifaci::cartridge_repo::CartridgeChannel;
-        let json = r#"{
-            "registry_url": null,
-            "id": "test",
-            "channel": "release",
-            "version": "0.0.1",
-            "sha256": "deadbeef"
-        }"#;
-        let record: super::InstalledCartridgeRecord = serde_json::from_str(json).expect("decode");
-        assert_eq!(
-            record.lifecycle,
-            CartridgeLifecycle::Discovered,
-            "InstalledCartridgeRecord without `lifecycle` field must default to Discovered, not Operational"
-        );
-        // Also assert other fields landed correctly so the test
-        // exposes a regression that drops more than just lifecycle.
-        assert_eq!(record.id, "test");
-        assert_eq!(record.channel, CartridgeChannel::Release);
-    }
-
     /// TEST1722: An unknown wire kind FAILS to decode rather than
     /// silently coercing to a default variant. Older capdag binaries
     /// that don't know `bad_installation` or `disabled` will see
@@ -10069,7 +9948,7 @@ mod tests {
             routing_gc_runs_total: 2,
             routing_gc_evicted_total: 7,
         };
-        let payload = RelayNotifyCapabilitiesPayload::new(vec![]).with_host_protocol_stats(stats);
+        let payload = RelayNotifyCapabilitiesPayload::new(true, vec![]).with_host_protocol_stats(stats);
         let bytes = serde_json::to_vec(&payload).unwrap();
 
         let parsed = parse_relay_notify_payload(&bytes).expect("payload must parse");
@@ -10097,7 +9976,7 @@ mod tests {
 
         // A payload WITHOUT stats (initial capability advertisement) still
         // parses — the field is a per-republish refresh, not a requirement.
-        let bare = RelayNotifyCapabilitiesPayload::new(vec![]);
+        let bare = RelayNotifyCapabilitiesPayload::new(true, vec![]);
         let bytes = serde_json::to_vec(&bare).unwrap();
         let parsed = parse_relay_notify_payload(&bytes).expect("bare payload parses");
         assert!(parsed.host_protocol_stats.is_none());
@@ -10111,7 +9990,7 @@ mod tests {
     #[tokio::test]
     async fn test7199_relay_notify_limits_required_every_time() {
         let with_limit = |key: &str, value: Option<ciborium::Value>| {
-            let manifest = serde_json::to_vec(&RelayNotifyCapabilitiesPayload::new(vec![])).unwrap();
+            let manifest = serde_json::to_vec(&RelayNotifyCapabilitiesPayload::new(true, vec![])).unwrap();
             let mut frame = Frame::relay_notify(&manifest, &Limits::default());
             let meta = frame.meta.as_mut().unwrap();
             match value {
@@ -10191,9 +10070,9 @@ mod tests {
                 }],
                 attachment_error: None,
                 runtime_stats: None,
-                lifecycle: CartridgeLifecycle::Operational,
+                declared_caps: Vec::new(),
             };
-            serde_json::to_vec(&RelayNotifyCapabilitiesPayload::new(vec![record])).unwrap()
+            serde_json::to_vec(&RelayNotifyCapabilitiesPayload::new(true, vec![record])).unwrap()
         };
 
         let wide = crate::Cap::new(
@@ -11361,7 +11240,7 @@ mod tests {
                 .expect("test pool map must decode"),
                 ..CartridgeRuntimeStats::not_running()
             }),
-            lifecycle: CartridgeLifecycle::Operational,
+            declared_caps: Vec::new(),
         };
         let incompatible = InstalledCartridgeRecord {
             registry_url: Some("https://cartridges-staging.machinefabric.com/v1/manifest".to_string()),
@@ -11376,7 +11255,7 @@ mod tests {
                 detected_at_unix_seconds: 1_780_000_000,
             }),
             runtime_stats: None,
-            lifecycle: CartridgeLifecycle::Discovered,
+            declared_caps: Vec::new(),
         };
 
         switch

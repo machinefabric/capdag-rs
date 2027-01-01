@@ -1,10 +1,12 @@
 //! Shared cartridge discovery.
 //!
-//! The on-disk scan + identity validation + HELLO probe that classifies each
-//! installed cartridge version directory as attachable (`Directory`) or
-//! `Incompatible`. A bundled cartridge is not probed: its build's signed
-//! bundle manifest records what the probe would learn, and its bytes are held
-//! to that manifest when a host starts it. This is the single source of truth used by BOTH:
+//! The on-disk scan, the identity checks, what the host's policy says
+//! ([`DiscoveryPolicy`]) and the HELLO probe, that classify each installed
+//! cartridge version directory as attachable (`Directory`) or `Incompatible`.
+//! Only a cartridge that nothing refuses or holds back is started. A bundled
+//! cartridge is not probed: its build's signed bundle manifest records what
+//! the probe would learn, and its bytes are held to that manifest when a host
+//! starts it. This is the single source of truth used by BOTH:
 //!
 //! - the engine, for the bundled `bundled-cartridges/` tree next to its binary, and
 //! - `unifloom-daemon`, for the user-installed cartridge tree.
@@ -27,6 +29,8 @@ use mg_srel::CharterTrust;
 use crate::bifaci::manifest::CapManifest;
 use crate::cartridge_versions::{held_version, HeldVersion};
 use crate::bifaci::relay_switch::{CartridgeAttachmentError, CartridgeAttachmentErrorKind};
+use crate::bifaci::relay_switch::CartridgeAddress;
+use crate::formal::registry::standing as model;
 use crate::CapGroup;
 use std::path::{Path, PathBuf};
 use tracing::{error, info, warn};
@@ -92,14 +96,15 @@ pub enum DiscoveredCartridge {
         registry_url: Option<String>,
         version: String,
         cap_groups: Vec<CapGroup>,
-        /// For a bundled cartridge, the directory hash its build's signed
-        /// bundle manifest records; `None` for an installed or dev one.
-        ///
-        /// Discovery does not hash a bundled cartridge. A host holds its
-        /// directory to this value each time it starts the cartridge
+        /// The SHA-256 of its directory, part of its identity. Of a bundled
+        /// cartridge, the one its build's signed bundle manifest records:
+        /// discovery reads none of its bytes.
+        sha256: String,
+        /// It is a bundled cartridge: a host holds its directory to `sha256`
+        /// each time it starts it
         /// ([`crate::bifaci::bundle_manifest::verify_content`]), and refuses to
         /// start one that was changed.
-        bundle_sha256: Option<String>,
+        bundled: bool,
     },
     Incompatible {
         version_dir: PathBuf,
@@ -107,8 +112,147 @@ pub enum DiscoveredCartridge {
         channel: CartridgeChannel,
         registry_url: Option<String>,
         version: String,
+        /// The SHA-256 of its directory; empty when the directory cannot be
+        /// read.
+        sha256: String,
+        /// The caps the host knows it declares: those it said when these same
+        /// bytes last greeted this host, or its build's record of them. Nothing
+        /// is routed by them; they name the cartridge that would have served.
+        declared_caps: Vec<crate::CapUrn>,
         error: CartridgeAttachmentError,
     },
+}
+
+/// An installed cartridge, as a policy is asked about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundCartridge {
+    pub version_dir: PathBuf,
+    pub id: String,
+    pub channel: CartridgeChannel,
+    /// `None` for a dev cartridge, and for one whose registry cannot be told.
+    pub registry_url: Option<String>,
+    pub version: String,
+    /// The SHA-256 of its directory; empty when the directory cannot be read.
+    pub sha256: String,
+    /// When its version directory came to be as it is on this machine, in Unix
+    /// seconds, by the file system and not by what the package says; `None`
+    /// when the file system does not tell. What a registry said before then
+    /// says nothing of it ([`Listing::NotListed`]).
+    pub arrived_unix_seconds: Option<i64>,
+}
+
+/// [`FoundCartridge::arrived_unix_seconds`] of `version_dir`. Unix keeps when a
+/// directory last changed, which no installer can set; Windows when it was
+/// made.
+fn arrived(version_dir: &Path) -> Option<i64> {
+    let held = std::fs::metadata(version_dir).ok()?;
+    #[cfg(unix)]
+    return Some(std::os::unix::fs::MetadataExt::ctime(&held));
+    #[cfg(not(unix))]
+    {
+        let made = held.created().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+        i64::try_from(made.as_secs()).ok()
+    }
+}
+
+/// What a cartridge's registry has said of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Listing {
+    /// It lists this version. A dev cartridge has no registry to ask, and is
+    /// listed.
+    Listed,
+    /// It has answered since the cartridge was installed, and does not list this
+    /// version: why, as a person reads it.
+    NotListed(String),
+    /// No answer of it is held, or only one from before the cartridge was
+    /// installed that does not list it: the cartridge is held back, not failed.
+    NoAnswer(String),
+}
+
+/// What a host's owner knows of the cartridges installed that their folders do
+/// not say. It is asked before a cartridge is started, in the order of these
+/// methods, with what is on disk looked at between the first and the second;
+/// the first that refuses decides. Each refusal is its message.
+pub trait DiscoveryPolicy: Send + Sync {
+    /// It is a copy of a cartridge the app itself brings.
+    fn copy_of_own(&self, cartridge: &FoundCartridge) -> Option<String>;
+    /// It is quarantined. `entry_point` is the program it starts.
+    fn quarantined(&self, cartridge: &FoundCartridge, entry_point: &Path) -> Option<String>;
+    /// The operator disabled it.
+    fn disabled(&self, cartridge: &FoundCartridge) -> Option<String>;
+    /// What its registry has said of it.
+    fn listing(&self, cartridge: &FoundCartridge) -> Listing;
+}
+
+/// The policy of a tree nobody decides about: what is on disk, and the
+/// greeting, decide alone. A build's own bundle has it, and the command's
+/// installed cartridges, which the command asks a registry about when a run
+/// needs one.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct OpenPolicy;
+
+impl DiscoveryPolicy for OpenPolicy {
+    fn copy_of_own(&self, _: &FoundCartridge) -> Option<String> {
+        None
+    }
+    fn quarantined(&self, _: &FoundCartridge, _: &Path) -> Option<String> {
+        None
+    }
+    fn disabled(&self, _: &FoundCartridge) -> Option<String> {
+        None
+    }
+    fn listing(&self, _: &FoundCartridge) -> Listing {
+        Listing::Listed
+    }
+}
+
+/// The cartridges that have greeted this host, by the SHA-256 of their
+/// directory, with what each said it can do: a discovery starts none of them
+/// again. One that failed is not remembered, and is tried at every discovery.
+#[derive(Debug, Default)]
+pub struct Greetings(std::sync::Mutex<std::collections::HashMap<String, Greeting>>);
+
+#[derive(Debug, Clone)]
+struct Greeting {
+    entry_point: PathBuf,
+    interpreter: Option<PathBuf>,
+    cap_groups: Vec<CapGroup>,
+}
+
+impl Greetings {
+    fn held(&self) -> std::sync::MutexGuard<'_, std::collections::HashMap<String, Greeting>> {
+        self.0.lock().expect("the greetings lock is never poisoned")
+    }
+
+    /// What the cartridge of these bytes said when it greeted, started the same
+    /// way: how it is started is in `cartridge.json`, which the hash leaves out.
+    fn of(&self, sha256: &str, entry_point: &Path, interpreter: Option<&Path>) -> Option<Vec<CapGroup>> {
+        self.held()
+            .get(sha256)
+            .filter(|said| said.entry_point == entry_point && said.interpreter.as_deref() == interpreter)
+            .map(|said| said.cap_groups.clone())
+    }
+
+    /// The caps the cartridge of these bytes declared when it greeted.
+    fn declared(&self, sha256: &str) -> Vec<crate::CapUrn> {
+        self.held().get(sha256).map(|said| cap_urns(&said.cap_groups)).unwrap_or_default()
+    }
+
+    fn remember(&self, sha256: String, greeting: Greeting) {
+        self.held().insert(sha256, greeting);
+    }
+}
+
+/// The caps of `groups`.
+fn cap_urns(groups: &[CapGroup]) -> Vec<crate::CapUrn> {
+    groups.iter().flat_map(|group| group.caps.iter().map(|cap| cap.urn.clone())).collect()
+}
+
+/// Whether the hash of a version directory covers the program `entry` names in
+/// it. An install made by hand may name one outside it, which can change while
+/// the hash does not.
+fn hash_covers(entry: &str) -> bool {
+    Path::new(entry).components().all(|part| matches!(part, std::path::Component::Normal(_) | std::path::Component::CurDir))
 }
 
 /// What a host holds a cartridge to before it attaches it, from what the
@@ -312,15 +456,20 @@ impl DiscoveredCartridge {
     /// is its author's to build again, and a bundled one its build's fault.
     pub fn needs_update(&self) -> bool {
         match self {
-            DiscoveredCartridge::Incompatible { error, registry_url: Some(_), version_dir, .. }
-                if error.kind == CartridgeAttachmentErrorKind::FabricManifestVersionMismatch =>
-            {
-                CartridgeJson::installed_from_in(version_dir)
-                    != Some(crate::bifaci::cartridge_json::CartridgeInstallSource::Bundle)
+            DiscoveredCartridge::Incompatible { error, registry_url, version_dir, .. } => {
+                only_needs_update(error.kind, registry_url.as_deref(), version_dir)
             }
-            _ => false,
+            DiscoveredCartridge::Directory { .. } => false,
         }
     }
+}
+
+/// [`DiscoveredCartridge::needs_update`], of a cartridge refused with `kind`.
+fn only_needs_update(kind: CartridgeAttachmentErrorKind, registry_url: Option<&str>, version_dir: &Path) -> bool {
+    kind == CartridgeAttachmentErrorKind::FabricManifestVersionMismatch
+        && registry_url.is_some()
+        && CartridgeJson::installed_from_in(version_dir)
+            != Some(crate::bifaci::cartridge_json::CartridgeInstallSource::Bundle)
 }
 
 /// Where a copy of a cartridge came from, as one host sees it: what decides
@@ -459,33 +608,87 @@ async fn probe_within(
 }
 
 /// Discover every cartridge under `{cartridges_root}/{slug}/{channel}/`, where
-/// slug+channel come from `identity`. Each cartridge name directory's newest
-/// version is validated against `identity` and probed; the result is the full
-/// classified roster (attachable + incompatible). An empty/absent scan root is
-/// not an error — it yields an empty roster. A real IO failure reading an
-/// existing scan root IS an error (it would otherwise masquerade as "no
+/// slug+channel come from `identity`. Of each cartridge the version the host
+/// takes is validated against `identity`, asked of `policy`, and greeted when
+/// neither refuses it and `greetings` does not hold it already; the result is
+/// the full classified roster (attachable + incompatible). An empty/absent scan
+/// root is not an error — it yields an empty roster. A real IO failure reading
+/// an existing scan root IS an error (it would otherwise masquerade as "no
 /// cartridges installed").
 pub async fn discover_cartridges(
     cartridges_root: &Path,
     identity: &DiscoveryIdentity,
+    policy: &dyn DiscoveryPolicy,
+    greetings: &Greetings,
 ) -> anyhow::Result<Vec<DiscoveredCartridge>> {
-    discover_within(cartridges_root, identity, crate::bifaci::host_runtime::CARTRIDGE_START_TIMEOUT).await
+    discover_within(cartridges_root, identity, policy, greetings, crate::bifaci::host_runtime::CARTRIDGE_START_TIMEOUT)
+        .await
 }
 
-/// How many cartridges are greeted at the same time.
-const GREETED_TOGETHER: usize = 8;
+/// How many cartridges are hashed, and how many greeted, at the same time.
+const TOGETHER: usize = 8;
 
-/// A cartridge the scan came to: classified by what is on disk, or one that has
-/// to be started to say what it can do.
-enum Scanned {
-    Classified(DiscoveredCartridge),
-    ToGreet { version_dir: PathBuf, cartridge: CartridgeJson },
+/// A cartridge the scan came to, with what its folder says of it.
+struct Scanned {
+    version_dir: PathBuf,
+    id: String,
+    channel: CartridgeChannel,
+    registry_url: Option<String>,
+    version: String,
+    on_disk: Result<OnDisk, CartridgeAttachmentError>,
+}
+
+impl Scanned {
+    /// Its full identity, its directory's hash being `sha256`.
+    fn address(&self, sha256: &str) -> CartridgeAddress {
+        CartridgeAddress {
+            registry_url: self.registry_url.clone(),
+            channel: self.channel,
+            id: self.id.clone(),
+            version: self.version.clone(),
+            sha256: sha256.to_string(),
+        }
+    }
+}
+
+/// A cartridge with no fault on disk.
+struct OnDisk {
+    cartridge: CartridgeJson,
+    /// A bundled one's record in its build's signed bundle manifest.
+    recorded: Option<crate::bifaci::bundle_manifest::BundledCartridge>,
+}
+
+/// Run `work` over `items` on tasks of their own, [`TOGETHER`] at a time, and
+/// give back what each came to, in their order.
+async fn together<T, R, F, W>(items: Vec<T>, what: &str, work: W) -> anyhow::Result<Vec<R>>
+where
+    T: Send + 'static,
+    R: Send + 'static,
+    F: std::future::Future<Output = R> + Send + 'static,
+    W: Fn(T) -> F,
+{
+    let places = std::sync::Arc::new(tokio::sync::Semaphore::new(TOGETHER));
+    let mut going = Vec::with_capacity(items.len());
+    for item in items {
+        let (places, work) = (places.clone(), work(item));
+        going.push(tokio::spawn(async move {
+            let _place = places.acquire_owned().await.expect("the places are never closed");
+            work.await
+        }));
+    }
+    let mut came_to = Vec::with_capacity(going.len());
+    for task in going {
+        came_to.push(task.await.map_err(|e| anyhow::anyhow!("{what} did not finish: {e}"))?);
+    }
+    Ok(came_to)
 }
 
 /// [`discover_cartridges`], giving each cartridge it starts `limit` to greet.
 async fn discover_within(
     cartridges_root: &Path,
     identity: &DiscoveryIdentity,
+    policy: &dyn DiscoveryPolicy,
+    greetings: &Greetings,
     limit: std::time::Duration,
 ) -> anyhow::Result<Vec<DiscoveredCartridge>> {
     if !cartridges_root.is_dir() {
@@ -550,68 +753,337 @@ async fn discover_within(
         scan_channel_root(&scan_root, &folder, identity, &mut scanned)?;
     }
 
-    // Greeted side by side, so that cartridges that never answer are waited for
-    // together and not one after another. The roster keeps the scan's order.
-    let places = std::sync::Arc::new(tokio::sync::Semaphore::new(GREETED_TOGETHER));
-    let mut greetings = Vec::with_capacity(scanned.len());
-    for found in scanned {
-        let places = places.clone();
-        greetings.push(match found {
-            Scanned::Classified(classified) => Greeting::Done(classified),
-            Scanned::ToGreet { version_dir, cartridge } => Greeting::Going(tokio::spawn(async move {
-                let _place = places.acquire_owned().await.expect("the places are never closed");
-                greet(version_dir, cartridge, limit).await
-            })),
-        });
-    }
-    let mut discovered = Vec::with_capacity(greetings.len());
-    for greeting in greetings {
-        discovered.push(match greeting {
-            Greeting::Done(classified) => classified,
-            Greeting::Going(task) => {
-                task.await.map_err(|e| anyhow::anyhow!("greeting a cartridge did not finish: {e}"))?
+    // Each one's hash, which is part of what it is. A bundled cartridge's is the
+    // one its build recorded.
+    let dirs = scanned
+        .iter()
+        .map(|found| match &found.on_disk {
+            Ok(OnDisk { recorded: Some(recorded), .. }) => Err(recorded.sha256.clone()),
+            _ => Ok(found.version_dir.clone()),
+        })
+        .collect();
+    let hashes = together(dirs, "hashing a cartridge", |dir: Result<PathBuf, String>| async move {
+        match dir {
+            Err(recorded) => Ok(recorded),
+            Ok(dir) => tokio::task::spawn_blocking(move || {
+                crate::bifaci::cartridge_json::hash_cartridge_directory(&dir).map_err(|e| e.to_string())
+            })
+            .await
+            .unwrap_or_else(|e| Err(e.to_string())),
+        }
+    })
+    .await?;
+
+    // Decided, but for those that have to greet first. The roster keeps the
+    // scan's order.
+    let mut roster: Vec<Option<DiscoveredCartridge>> = Vec::with_capacity(scanned.len());
+    let mut to_greet = Vec::new();
+    let originals = originals(&scanned, &hashes);
+    for ((found, sha256), original) in scanned.into_iter().zip(hashes).zip(originals) {
+        match decide(found, sha256, original, policy, greetings) {
+            Decided::Stands(classified) => roster.push(Some(classified)),
+            Decided::GreetFirst { version_dir, cartridge, sha256 } => {
+                to_greet.push((roster.len(), version_dir, cartridge, sha256));
+                roster.push(None);
             }
-        });
+        }
     }
-    Ok(discovered)
+
+    // Greeted side by side, so that cartridges that never answer are waited for
+    // together and not one after another.
+    let greeted = together(to_greet, "greeting a cartridge", |(place, version_dir, cartridge, sha256)| async move {
+        (place, greet(version_dir, cartridge, sha256, limit).await)
+    })
+    .await?;
+    for (place, (classified, greeting)) in greeted {
+        if let (DiscoveredCartridge::Directory { sha256, .. }, Some(greeting)) = (&classified, greeting) {
+            greetings.remember(sha256.clone(), greeting);
+        }
+        roster[place] = Some(classified);
+    }
+    let mut roster: Vec<DiscoveredCartridge> =
+        roster.into_iter().map(|stands| stands.expect("every cartridge is decided or greeted")).collect();
+    refuse_twins(&mut roster);
+    Ok(roster)
 }
 
-enum Greeting {
-    Done(DiscoveredCartridge),
-    Going(tokio::task::JoinHandle<DiscoveredCartridge>),
+/// What is decided of a cartridge before it is started.
+enum Decided {
+    Stands(DiscoveredCartridge),
+    GreetFirst { version_dir: PathBuf, cartridge: CartridgeJson, sha256: String },
+}
+
+/// Where a cartridge stands, by what is on disk, what `policy` says and who has
+/// greeted, decided by the proved model
+/// (`CapDAG.Registry.Standing.standingOf`). `original` is the folder of the
+/// installed cartridge this one is a copy of.
+fn decide(
+    found: Scanned,
+    hashed: Result<String, String>,
+    original: Option<PathBuf>,
+    policy: &dyn DiscoveryPolicy,
+    greetings: &Greetings,
+) -> Decided {
+    let Scanned { version_dir, id, channel, registry_url, version, on_disk } = found;
+    let asked = FoundCartridge {
+        arrived_unix_seconds: arrived(&version_dir),
+        version_dir,
+        id,
+        channel,
+        registry_url,
+        version,
+        sha256: hashed.clone().unwrap_or_default(),
+    };
+
+    // Everything asked is asked here, and the model says what decides.
+    let copy = policy.copy_of_own(&asked).or_else(|| original.map(|original| copied(&asked, &original)));
+    let (sound, fault) = match (on_disk, hashed) {
+        (Err(fault), _) => (None, Some(fault)),
+        (Ok(_), Err(why)) => {
+            error!(dir = %asked.version_dir.display(), error = %why, "cartridge directory cannot be hashed — surfacing as incompatible");
+            let message = format!("Cartridge directory not hashable at '{}': {why}", asked.version_dir.display());
+            (None, Some(because(CartridgeAttachmentErrorKind::EntryPointMissing, message)))
+        }
+        (Ok(sound), Ok(_)) => (Some(sound), None),
+    };
+    let entry_point = sound.as_ref().map(|sound| sound.cartridge.resolve_entry_point(&asked.version_dir));
+    let quarantined = entry_point.as_ref().and_then(|entry_point| policy.quarantined(&asked, entry_point));
+    let disabled = policy.disabled(&asked);
+    let listing = policy.listing(&asked);
+    let known: Option<Vec<CapGroup>> = match (&sound, &entry_point) {
+        (Some(OnDisk { recorded: Some(recorded), .. }), _) => Some(recorded.cap_groups.clone()),
+        (Some(OnDisk { cartridge, recorded: None }), Some(entry_point)) => {
+            greetings.of(&asked.sha256, entry_point, cartridge.interpreter_path().as_deref())
+        }
+        _ => None,
+    };
+    let decision = model::standing_of(model::CartridgeFacts {
+        copy: copy.is_some(),
+        faulty: fault.is_some(),
+        quarantined: quarantined.is_some(),
+        disabled: disabled.is_some(),
+        voucher: match &listing {
+            Listing::Listed => model::CartridgeVoucher::Registry { held: Some(model::RegistryListing::Listed) },
+            Listing::NotListed(_) => model::CartridgeVoucher::Registry { held: Some(model::RegistryListing::NotListed) },
+            Listing::NoAnswer(_) => model::CartridgeVoucher::Registry { held: None },
+        },
+        greeting: match &known {
+            Some(_) => model::CartridgeGreeting::Greeted,
+            None => model::CartridgeGreeting::NotYet,
+        },
+    });
+
+    const SAID: &str = "the model refuses for what it was told";
+    let error = match decision {
+        model::StandingDecision::Greet => {
+            let cartridge = sound.expect("a cartridge with a fault is never greeted").cartridge;
+            return Decided::GreetFirst { version_dir: asked.version_dir, cartridge, sha256: asked.sha256 };
+        }
+        model::StandingDecision::Stands { standing: model::Standing::Attached } => {
+            let OnDisk { cartridge, recorded } = sound.expect("a cartridge with a fault is never attached");
+            return Decided::Stands(DiscoveredCartridge::Directory {
+                entry_point: entry_point.expect("one with no fault names its entry"),
+                interpreter: cartridge.interpreter_path(),
+                version_dir: asked.version_dir,
+                id: asked.id,
+                channel: asked.channel,
+                registry_url: asked.registry_url,
+                version: asked.version,
+                cap_groups: known.expect("one that is attached has said what it can do"),
+                sha256: asked.sha256,
+                bundled: recorded.is_some(),
+            });
+        }
+        model::StandingDecision::Stands { standing: model::Standing::HeldBack } => match listing {
+            Listing::NoAnswer(message) => because(CartridgeAttachmentErrorKind::RegistryUnverified, message),
+            Listing::Listed | Listing::NotListed(_) => unreachable!("held back only for want of an answer"),
+        },
+        model::StandingDecision::Stands { standing: model::Standing::Refused { why } } => match why {
+            model::RefusedFor::Copy => because(CartridgeAttachmentErrorKind::Duplicate, copy.expect(SAID)),
+            model::RefusedFor::Faulty => fault.expect(SAID),
+            model::RefusedFor::Quarantined => because(CartridgeAttachmentErrorKind::Quarantined, quarantined.expect(SAID)),
+            model::RefusedFor::Disabled => because(CartridgeAttachmentErrorKind::Disabled, disabled.expect(SAID)),
+            model::RefusedFor::NotListed => match listing {
+                Listing::NotListed(message) => because(CartridgeAttachmentErrorKind::NotListed, message),
+                Listing::Listed | Listing::NoAnswer(_) => unreachable!("{SAID}"),
+            },
+            model::RefusedFor::NoGreeting => unreachable!("one not started yet has not failed to greet"),
+        },
+    };
+    let declared_caps = match &known {
+        Some(cap_groups) => cap_urns(cap_groups),
+        None => greetings.declared(&asked.sha256),
+    };
+    Decided::Stands(DiscoveredCartridge::Incompatible {
+        version_dir: asked.version_dir,
+        id: asked.id,
+        channel: asked.channel,
+        registry_url: asked.registry_url,
+        version: asked.version,
+        sha256: asked.sha256,
+        declared_caps,
+        error,
+    })
+}
+
+/// An attachment error of now.
+fn because(kind: CartridgeAttachmentErrorKind, message: String) -> CartridgeAttachmentError {
+    CartridgeAttachmentError { kind, message, detected_at_unix_seconds: unix_seconds_now() }
+}
+
+/// What a copy of an installed cartridge is told.
+fn copied(copy: &FoundCartridge, original: &Path) -> String {
+    format!(
+        "{} {} is installed in {}, and there is a copy of it in {}. Remove the copy.",
+        copy.id,
+        copy.version,
+        original.display(),
+        copy.version_dir.display()
+    )
+}
+
+/// Whether `version_dir` is under the folder a cartridge `id` is installed in,
+/// `{id}/{version}/`.
+fn in_its_own_folder(version_dir: &Path, id: &str) -> bool {
+    version_dir.parent().and_then(Path::file_name).is_some_and(|folder| folder.to_string_lossy().eq_ignore_ascii_case(id))
+}
+
+/// For each cartridge the scan came to, the folder of the installed one it is a
+/// copy of: one of the same full identity, which stands in the folder of its
+/// name where this one does not.
+fn originals(scanned: &[Scanned], hashes: &[Result<String, String>]) -> Vec<Option<PathBuf>> {
+    let identities: Vec<Option<CartridgeAddress>> =
+        scanned.iter().zip(hashes).map(|(found, sha256)| Some(found.address(sha256.as_ref().ok()?))).collect();
+    let mut placed = std::collections::HashMap::new();
+    for (found, identity) in scanned.iter().zip(&identities) {
+        if let Some(identity) = identity.as_ref().filter(|_| in_its_own_folder(&found.version_dir, &found.id)) {
+            placed.entry(identity).or_insert(&found.version_dir);
+        }
+    }
+    scanned
+        .iter()
+        .zip(&identities)
+        .map(|(found, identity)| {
+            if in_its_own_folder(&found.version_dir, &found.id) {
+                return None;
+            }
+            placed.get(identity.as_ref()?).map(|original| (*original).clone())
+        })
+        .collect()
+}
+
+/// Of `cartridges`, by their full identities, those that share theirs with
+/// another (`CapDAG.Registry.Standing.twinsOf`), each with what it is refused
+/// with. `place` says where the one at an index is.
+///
+/// A call is addressed to a cartridge by its identity, so two of one identity
+/// cannot be addressed apart, and neither is attached.
+pub(crate) fn twins(cartridges: &[CartridgeAddress], place: impl Fn(usize) -> String) -> Vec<(usize, String)> {
+    let twins: Vec<usize> =
+        model::twins_of(cartridges.iter().map(|cartridge| cartridge.to_string()).collect()).iter().map(self::place).collect();
+    twins
+        .iter()
+        .map(|&at| {
+            let places: Vec<String> =
+                twins.iter().filter(|&&other| cartridges[other] == cartridges[at]).map(|&other| place(other)).collect();
+            let message = format!(
+                "cartridge {} is on this host {} times ({}): a call is addressed to a cartridge \
+                 by its identity, so none of them is attached; remove all but one",
+                cartridges[at],
+                places.len(),
+                places.join(", ")
+            );
+            (at, message)
+        })
+        .collect()
+}
+
+/// Refuse the twins among what a discovery attaches.
+fn refuse_twins(roster: &mut [DiscoveredCartridge]) {
+    let attached: Vec<(usize, CartridgeAddress, PathBuf)> = roster
+        .iter()
+        .enumerate()
+        .filter_map(|(at, cartridge)| match cartridge {
+            DiscoveredCartridge::Directory { version_dir, id, channel, registry_url, version, sha256, .. } => Some((
+                at,
+                CartridgeAddress {
+                    registry_url: registry_url.clone(),
+                    channel: *channel,
+                    id: id.clone(),
+                    version: version.clone(),
+                    sha256: sha256.clone(),
+                },
+                version_dir.clone(),
+            )),
+            DiscoveredCartridge::Incompatible { .. } => None,
+        })
+        .collect();
+    let addresses: Vec<CartridgeAddress> = attached.iter().map(|(_, address, _)| address.clone()).collect();
+    for (twin, message) in twins(&addresses, |at| attached[at].2.display().to_string()) {
+        let (at, address, version_dir) = &attached[twin];
+        let DiscoveredCartridge::Directory { cap_groups, .. } = &roster[*at] else { unreachable!("only the attached are twins") };
+        roster[*at] = DiscoveredCartridge::Incompatible {
+            version_dir: version_dir.clone(),
+            id: address.id.clone(),
+            channel: address.channel,
+            registry_url: address.registry_url.clone(),
+            version: address.version.clone(),
+            sha256: address.sha256.clone(),
+            declared_caps: cap_urns(cap_groups),
+            error: because(CartridgeAttachmentErrorKind::Duplicate, message),
+        };
+    }
 }
 
 /// Start the cartridge in `version_dir` for what it can do, and classify it by
-/// whether it says so.
-async fn greet(version_dir: PathBuf, cj: CartridgeJson, limit: std::time::Duration) -> DiscoveredCartridge {
+/// whether it says so; with what is to be remembered of its greeting, unless
+/// its hash does not cover the program that greeted.
+async fn greet(
+    version_dir: PathBuf,
+    cj: CartridgeJson,
+    sha256: String,
+    limit: std::time::Duration,
+) -> (DiscoveredCartridge, Option<Greeting>) {
     let entry_point = cj.resolve_entry_point(&version_dir);
     let interpreter = cj.interpreter_path();
     match probe_within(&entry_point, interpreter.as_deref(), limit).await {
-        Ok(cap_groups) => DiscoveredCartridge::Directory {
-            entry_point,
-            interpreter,
-            version_dir,
-            id: cj.name,
-            channel: cj.channel,
-            registry_url: cj.registry_url,
-            version: cj.version,
-            cap_groups,
-            bundle_sha256: None,
-        },
-        Err(e) => {
-            error!(cartridge = %version_dir.display(), error = %e, "Failed to probe cartridge entry point — surfacing as incompatible");
-            DiscoveredCartridge::Incompatible {
+        Ok(cap_groups) => {
+            let greeting = hash_covers(&cj.entry).then(|| Greeting {
+                entry_point: entry_point.clone(),
+                interpreter: interpreter.clone(),
+                cap_groups: cap_groups.clone(),
+            });
+            let attachable = DiscoveredCartridge::Directory {
+                entry_point,
+                interpreter,
                 version_dir,
                 id: cj.name,
                 channel: cj.channel,
                 registry_url: cj.registry_url,
                 version: cj.version,
+                cap_groups,
+                sha256,
+                bundled: false,
+            };
+            (attachable, greeting)
+        }
+        Err(e) => {
+            error!(cartridge = %version_dir.display(), error = %e, "Failed to probe cartridge entry point — surfacing as incompatible");
+            let refused = DiscoveredCartridge::Incompatible {
+                version_dir,
+                id: cj.name,
+                channel: cj.channel,
+                registry_url: cj.registry_url,
+                version: cj.version,
+                sha256,
+                declared_caps: Vec::new(),
                 error: CartridgeAttachmentError {
                     kind: CartridgeAttachmentErrorKind::HandshakeFailed,
                     message: format!("HELLO handshake / cap discovery probe failed: {}", e),
                     detected_at_unix_seconds: unix_seconds_now(),
                 },
-            }
+            };
+            (refused, None)
         }
     }
 }
@@ -697,21 +1169,21 @@ fn scan_channel_root(
             Ok(opened) => opened,
             Err(reason) => {
                 error!(dir = %version_dir.display(), reason = %reason, "registry folder has no charter that verifies — surfacing as incompatible");
-                scanned.push(Scanned::Classified(DiscoveredCartridge::Incompatible {
+                scanned.push(Scanned {
                     version_dir: version_dir.clone(),
                     id: path_derived_name.clone(),
                     channel: identity.channel,
                     registry_url: None,
                     version: path_derived_version.clone(),
-                    error: CartridgeAttachmentError {
+                    on_disk: Err(CartridgeAttachmentError {
                         kind: CartridgeAttachmentErrorKind::Misplaced,
                         message: format!(
                             "the registry folder {} has no charter that verifies: {reason}",
                             scan_root.parent().and_then(Path::parent).unwrap_or(scan_root).display()
                         ),
                         detected_at_unix_seconds: detected_at,
-                    },
-                }));
+                    }),
+                });
                 continue;
             }
         };
@@ -719,58 +1191,46 @@ fn scan_channel_root(
             Ok(cj) => cj,
             Err(e) => {
                 error!(dir = %version_dir.display(), folder = %opened.slug(), error = %e, "cartridge.json invalid or mis-placed — surfacing as incompatible");
-                scanned.push(Scanned::Classified(DiscoveredCartridge::Incompatible {
+                scanned.push(Scanned {
                     version_dir: version_dir.clone(),
                     id: path_derived_name.clone(),
                     channel: identity.channel,
                     registry_url: identity.registry_url.clone(),
                     version: path_derived_version.clone(),
-                    error: unreadable(&e, opened.slug()).at(detected_at),
-                }));
+                    on_disk: Err(unreadable(&e, opened.slug()).at(detected_at)),
+                });
                 continue;
             }
         };
 
-        match admission(&cj, &identity.attach_terms()) {
+        let on_disk = match admission(&cj, &identity.attach_terms()) {
             Err(refused) => {
-                let found = DiscoveredCartridge::Incompatible {
-                    version_dir: version_dir.clone(),
-                    id: cj.name.clone(),
-                    channel: cj.channel,
-                    registry_url: cj.registry_url.clone(),
-                    version: cj.version.clone(),
-                    error: refused.clone().at(detected_at),
-                };
                 // Nothing is wrong with one that only needs an update: whoever
                 // shows the roster says so.
-                if found.needs_update() {
+                if only_needs_update(refused.kind, cj.registry_url.as_deref(), version_dir) {
                     info!(cartridge = %version_dir.display(), name = %cj.name, version = %cj.version, reason = %refused.message, "cartridge needs an update for this host");
                 } else {
                     error!(cartridge = %version_dir.display(), name = %cj.name, version = %cj.version, reason = %refused.message, "cartridge refused — surfacing as incompatible");
                 }
-                scanned.push(Scanned::Classified(found));
-                continue;
+                Err(refused.at(detected_at))
             }
             // A bundled cartridge is neither started nor hashed here: its
             // build's signed bundle manifest records the caps a probe would
             // learn, and a host holds its bytes to the recorded hash when it
             // starts it, which is when they are about to run.
             Ok(Admission::Bundled(recorded)) => {
-                scanned.push(Scanned::Classified(DiscoveredCartridge::Directory {
-                    entry_point: cj.resolve_entry_point(version_dir),
-                    interpreter: cj.interpreter_path(),
-                    version_dir: version_dir.clone(),
-                    id: cj.name,
-                    channel: cj.channel,
-                    registry_url: cj.registry_url,
-                    version: cj.version,
-                    cap_groups: recorded.cap_groups.clone(),
-                    bundle_sha256: Some(recorded.sha256.clone()),
-                }));
-                continue;
+                Ok(OnDisk { cartridge: cj.clone(), recorded: Some(recorded.clone()) })
             }
-            Ok(Admission::Probe) => scanned.push(Scanned::ToGreet { version_dir: version_dir.clone(), cartridge: cj }),
-        }
+            Ok(Admission::Probe) => Ok(OnDisk { cartridge: cj.clone(), recorded: None }),
+        };
+        scanned.push(Scanned {
+            version_dir: version_dir.clone(),
+            id: cj.name,
+            channel: cj.channel,
+            registry_url: cj.registry_url,
+            version: cj.version,
+            on_disk,
+        });
     }
 
     Ok(())
@@ -796,6 +1256,11 @@ mod tests {
     /// The anchor and slug the fixture charter states.
     const ANCHOR: &str = "https://registry.example/cartridges";
     const SLUG: &str = "example-cartridges";
+
+    /// What a host with no policy of its own, that none has greeted yet, finds.
+    async fn discovered(root: &Path, identity: &DiscoveryIdentity) -> anyhow::Result<Vec<DiscoveredCartridge>> {
+        discover_cartridges(root, identity, &OpenPolicy, &Greetings::default()).await
+    }
 
     fn fixture_trust() -> CharterTrust {
         crate::bifaci::trust::charter_trust_from(&[ROOT_A, ROOT_B, ROOT_C]).expect("the fixture roots are keys")
@@ -921,7 +1386,7 @@ mod tests {
     #[tokio::test]
     async fn test0090_absent_scan_root_yields_empty_roster() {
         let root = tempdir().unwrap();
-        let out = discover_cartridges(root.path(), &nightly_dev_identity())
+        let out = discovered(root.path(), &nightly_dev_identity())
             .await
             .unwrap();
         assert!(
@@ -935,7 +1400,7 @@ mod tests {
     async fn test0091_missing_cartridge_json_is_manifest_invalid() {
         let root = tempdir().unwrap();
         install_fixture(root.path(), "dev", "nightly", "cart", "1.0.0", None, "cart");
-        let out = discover_cartridges(root.path(), &nightly_dev_identity())
+        let out = discovered(root.path(), &nightly_dev_identity())
             .await
             .unwrap();
         expect_incompatible(&out, CartridgeAttachmentErrorKind::ManifestInvalid);
@@ -956,7 +1421,7 @@ mod tests {
             Some(&json),
             "cart",
         );
-        let out = discover_cartridges(root.path(), &nightly_dev_identity())
+        let out = discovered(root.path(), &nightly_dev_identity())
             .await
             .unwrap();
         expect_incompatible(&out, CartridgeAttachmentErrorKind::Misplaced);
@@ -976,7 +1441,7 @@ mod tests {
             Some(&json),
             "cart",
         );
-        let out = discover_cartridges(root.path(), &nightly_dev_identity())
+        let out = discovered(root.path(), &nightly_dev_identity())
             .await
             .unwrap();
         expect_incompatible(
@@ -1007,7 +1472,7 @@ mod tests {
             );
             install_fixture(root.path(), "dev", "nightly", "cart", version, Some(&json), "cart");
         }
-        let out = discover_cartridges(root.path(), &nightly_dev_identity())
+        let out = discovered(root.path(), &nightly_dev_identity())
             .await
             .unwrap();
         // 1.174.414 is the one shown, and it is stamped for another manifest,
@@ -1033,7 +1498,7 @@ mod tests {
                     .replace(r#""version":"1.0.0""#, &format!(r#""version":"{version}""#));
                 install_fixture(root.path(), SLUG, "nightly", "cart", version, Some(&json), "cart");
             }
-            let mut out = discover_cartridges(root.path(), &nightly_dev_identity()).await.unwrap();
+            let mut out = discovered(root.path(), &nightly_dev_identity()).await.unwrap();
             assert_eq!(out.len(), 1, "{out:?}");
             out.remove(0)
         }
@@ -1065,7 +1530,7 @@ mod tests {
         let bundled = registry_cartridge_json(ANCHOR, "nightly", 2)
             .replace(r#""entry":"#, r#""installed_from":"bundle","entry":"#);
         install_fixture(root.path(), SLUG, "nightly", "cart", "1.0.0", Some(&bundled), "cart");
-        let out = discover_cartridges(root.path(), &nightly_dev_identity()).await.unwrap();
+        let out = discovered(root.path(), &nightly_dev_identity()).await.unwrap();
         assert_eq!(out.len(), 2, "{out:?}");
         for found in &out {
             let DiscoveredCartridge::Incompatible { registry_url, error, .. } = found else { panic!("{found:?}") };
@@ -1089,7 +1554,7 @@ mod tests {
             store_charter(root.path(), SLUG);
             install_fixture(root.path(), slug, "nightly", "cart", "1.0.0", Some(&json), "cart");
             let (_collecting, logged) = crate::bifaci::logged::collect();
-            discover_cartridges(root.path(), &nightly_dev_identity()).await.unwrap();
+            discovered(root.path(), &nightly_dev_identity()).await.unwrap();
             let logged = logged.lock().unwrap();
             logged.iter().filter(|(level, _)| *level <= tracing::Level::WARN).cloned().collect()
         }
@@ -1172,7 +1637,7 @@ mod tests {
             Some(json),
             "cart",
         );
-        let out = discover_cartridges(root.path(), &nightly_dev_identity())
+        let out = discovered(root.path(), &nightly_dev_identity())
             .await
             .unwrap();
         expect_incompatible(&out, CartridgeAttachmentErrorKind::Misplaced);
@@ -1219,7 +1684,7 @@ mod tests {
             Some(&registry_cartridge_json(ANCHOR, "nightly", 1)),
             "cart",
         );
-        let out = discover_cartridges(root.path(), &host).await.unwrap();
+        let out = discovered(root.path(), &host).await.unwrap();
         assert_eq!(out.len(), 2, "both slugs must be scanned, got: {out:?}");
         for c in &out {
             match c {
@@ -1252,7 +1717,7 @@ mod tests {
             Some(&registry_cartridge_json(ANCHOR, "release", 1)),
             "cart",
         );
-        let out = discover_cartridges(root.path(), &nightly_dev_identity())
+        let out = discovered(root.path(), &nightly_dev_identity())
             .await
             .unwrap();
         assert!(
@@ -1292,7 +1757,7 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&entry, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
-        let out = discover_cartridges(root.path(), &nightly_dev_identity())
+        let out = discovered(root.path(), &nightly_dev_identity())
             .await
             .unwrap();
         assert!(
@@ -1310,7 +1775,7 @@ mod tests {
         store_charter(root.path(), SLUG);
         let json = registry_cartridge_json("https://somewhere-else.example/cartridges", "nightly", 1);
         install_fixture(root.path(), SLUG, "nightly", "cart", "1.0.0", Some(&json), "cart");
-        let out = discover_cartridges(root.path(), &nightly_dev_identity())
+        let out = discovered(root.path(), &nightly_dev_identity())
             .await
             .unwrap();
         expect_incompatible(&out, CartridgeAttachmentErrorKind::Misplaced);
@@ -1328,7 +1793,7 @@ mod tests {
         // A folder named for the registry, holding no charter.
         let unchartered = tempdir().unwrap();
         install_fixture(unchartered.path(), SLUG, "nightly", "cart", "1.0.0", Some(&json), "cart");
-        let out = discover_cartridges(unchartered.path(), &nightly_dev_identity()).await.unwrap();
+        let out = discovered(unchartered.path(), &nightly_dev_identity()).await.unwrap();
         expect_incompatible(&out, CartridgeAttachmentErrorKind::Misplaced);
         if let DiscoveredCartridge::Incompatible { error, .. } = &out[0] {
             assert!(error.message.contains("no charter that verifies"), "{}", error.message);
@@ -1338,7 +1803,7 @@ mod tests {
         let renamed = tempdir().unwrap();
         store_charter(renamed.path(), "cartridges.example.com");
         install_fixture(renamed.path(), "cartridges.example.com", "nightly", "cart", "1.0.0", Some(&json), "cart");
-        let out = discover_cartridges(renamed.path(), &nightly_dev_identity()).await.unwrap();
+        let out = discovered(renamed.path(), &nightly_dev_identity()).await.unwrap();
         expect_incompatible(&out, CartridgeAttachmentErrorKind::Misplaced);
 
         // Its charter, in the folder the charter names: placement holds, and
@@ -1346,7 +1811,7 @@ mod tests {
         let placed = tempdir().unwrap();
         store_charter(placed.path(), SLUG);
         install_fixture(placed.path(), SLUG, "nightly", "cart", "1.0.0", Some(&json), "cart");
-        let out = discover_cartridges(placed.path(), &nightly_dev_identity()).await.unwrap();
+        let out = discovered(placed.path(), &nightly_dev_identity()).await.unwrap();
         expect_incompatible(&out, CartridgeAttachmentErrorKind::HandshakeFailed);
     }
 
@@ -1383,7 +1848,7 @@ mod tests {
         // `nightly_dev_identity` carries `BundleProof::none` — a root nothing
         // built, which is what the operator's installed-cartridges directory
         // is. A cartridge claiming to be bundled there is in the wrong place.
-        let out = discover_cartridges(root.path(), &nightly_dev_identity())
+        let out = discovered(root.path(), &nightly_dev_identity())
             .await
             .unwrap();
         expect_incompatible(&out, CartridgeAttachmentErrorKind::Misplaced);
@@ -1456,7 +1921,7 @@ mod tests {
         let root = tempdir().unwrap();
         install_unstartable_bundled(root.path());
 
-        let out = discover_cartridges(root.path(), &bundled_identity(recorded("a".repeat(64), 1)))
+        let out = discovered(root.path(), &bundled_identity(recorded("a".repeat(64), 1)))
             .await
             .unwrap();
         assert_eq!(out.len(), 1);
@@ -1470,7 +1935,7 @@ mod tests {
         // record.
         let mut other = recorded("a".repeat(64), 1);
         other.cartridges[0].name = "other".to_string();
-        let out = discover_cartridges(root.path(), &bundled_identity(other)).await.unwrap();
+        let out = discovered(root.path(), &bundled_identity(other)).await.unwrap();
         expect_incompatible(&out, CartridgeAttachmentErrorKind::Misplaced);
         if let DiscoveredCartridge::Incompatible { error, .. } = &out[0] {
             assert!(
@@ -1493,13 +1958,13 @@ mod tests {
         let root = tempdir().unwrap();
         let dir = install_unstartable_bundled(root.path());
 
-        let out = discover_cartridges(root.path(), &bundled_identity(recorded("f".repeat(64), 1)))
+        let out = discovered(root.path(), &bundled_identity(recorded("f".repeat(64), 1)))
             .await
             .unwrap();
         match &out[..] {
-            [DiscoveredCartridge::Directory { cap_groups, bundle_sha256, version_dir, entry_point, .. }] => {
+            [DiscoveredCartridge::Directory { cap_groups, sha256, bundled, version_dir, entry_point, .. }] => {
                 assert_eq!(cap_groups, &recorded_cap_groups(), "the caps must be the recorded ones");
-                assert_eq!(bundle_sha256.as_deref(), Some("f".repeat(64).as_str()));
+                assert_eq!((sha256, bundled), (&"f".repeat(64), &true));
                 assert_eq!(version_dir, &dir);
                 assert_eq!(entry_point, &dir.join("cart"));
             }
@@ -1519,7 +1984,7 @@ mod tests {
         let root = tempdir().unwrap();
         install_unstartable_bundled(root.path());
 
-        let out = discover_cartridges(root.path(), &bundled_identity(recorded("a".repeat(64), 2)))
+        let out = discovered(root.path(), &bundled_identity(recorded("a".repeat(64), 2)))
             .await
             .unwrap();
         expect_incompatible(&out, CartridgeAttachmentErrorKind::FabricManifestVersionMismatch);
@@ -1579,7 +2044,7 @@ mod tests {
 
         let limit = std::time::Duration::from_secs(2);
         let began = std::time::Instant::now();
-        let found = discover_within(root.path(), &nightly_dev_identity(), limit).await.unwrap();
+        let found = discover_within(root.path(), &nightly_dev_identity(), &OpenPolicy, &Greetings::default(), limit).await.unwrap();
         assert!(began.elapsed() < limit * 3, "waited for together, not {:?}", began.elapsed());
         assert_eq!(found.len(), 5);
         for cartridge in &found {

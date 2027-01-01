@@ -732,14 +732,10 @@ impl InProcessCartridgeHost {
                 protocol_stragglers_total: None,
                 protocol_overruns_total: None,
             }),
-            // In-process cartridges have no on-disk presence to
-            // inspect and no registry to verify against — the
-            // embedder constructed them directly. They are
-            // operational from the moment the host advertises them.
-            lifecycle: crate::bifaci::relay_switch::CartridgeLifecycle::Operational,
+            declared_caps: Vec::new(),
         };
 
-        let payload = RelayNotifyCapabilitiesPayload::new(vec![cartridge]);
+        let payload = RelayNotifyCapabilitiesPayload::new(true, vec![cartridge]);
         serde_json::to_vec(&payload)
             .expect("BUG: InProcessCartridgeHost RelayNotify payload must serialize")
     }

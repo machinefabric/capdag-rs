@@ -351,7 +351,8 @@ impl Host for ScenarioHost {
                     registry_url: self.registry_of(cartridge),
                     version: cartridge.version.clone(),
                     cap_groups: self.cap_groups(cartridge),
-                    bundle_sha256: None,
+                    sha256: String::new(),
+                    bundled: false,
                 }
             })
             .collect();
@@ -362,6 +363,8 @@ impl Host for ScenarioHost {
                 channel: CartridgeChannel::Release,
                 registry_url: self.world.cartridge_registry.clone(),
                 version: refused.version.clone(),
+                sha256: String::new(),
+                declared_caps: Vec::new(),
                 error: CartridgeAttachmentError {
                     kind: if refused.outdated {
                         CartridgeAttachmentErrorKind::FabricManifestVersionMismatch

@@ -21,7 +21,7 @@
 use super::stream_io::{PipelineLogFn, PipelineLogRecord, PipelineProgressTracker, RunNote, RunNoteFn, TerminalMeta};
 use super::types::{ResolvedGraph, ResolvedStep, StepSource};
 use crate::{
-    handshake, CapManifest, CapUrn, CartridgeHostRuntime, CartridgeRepo, FabricRegistry,
+    handshake, CapManifest, CapUrn, CartridgeHostRuntime, CartridgeRepo, FabricRegistry, RegisteredDirSpec,
     Frame, FrameReader, FrameType, FrameWriter, Limits, MessageId, RelayNotifyCapabilitiesPayload,
     RelaySlave, RelaySwitch, DEFAULT_MAX_CHUNK,
 };
@@ -3057,17 +3057,18 @@ impl ExecutionContext {
                     // A bundled cartridge is registered by its directory, so
                     // the host holds that directory to the hash its build
                     // recorded each time it starts the cartridge.
-                    Some(recorded) => host.register_cartridge_dir(
-                        path,
-                        provenance.interpreter_path().as_deref(),
-                        version_dir,
-                        &provenance.name,
-                        provenance.channel,
-                        provenance.registry_url.as_deref(),
-                        &provenance.version,
-                        cap_groups,
-                        Some(recorded),
-                    ),
+                    Some(recorded) => host.register_cartridge_dir(RegisteredDirSpec {
+                        entry_point: path.clone(),
+                        interpreter: provenance.interpreter_path(),
+                        version_dir: version_dir.to_path_buf(),
+                        id: provenance.name,
+                        channel: provenance.channel,
+                        registry_url: provenance.registry_url,
+                        version: provenance.version,
+                        cap_groups: cap_groups.clone(),
+                        sha256: recorded.clone(),
+                        bundled: true,
+                    }),
                     None => host.register_cartridge(
                         path,
                         provenance.interpreter_path().as_deref(),
@@ -3121,9 +3122,9 @@ impl ExecutionContext {
             BufWriter::new(slave_int_write),
         );
 
-        // Initial RelayNotify advertises an empty `installed_cartridges`
-        // list — the orchestrator hasn't attached any cartridges to
-        // the host yet, so there is nothing real to declare. The
+        // The connection opens before the host has spoken: it says that
+        // nothing has been looked at yet, and the host's own announcement
+        // follows. The
         // relay's `add_master` path treats an empty cap set as
         // "host present, no handler chain to probe yet" and skips
         // identity verification at this point. The RelayNotify the
@@ -3132,7 +3133,7 @@ impl ExecutionContext {
         // the engine's identity probe, end-to-end through the
         // cartridge process.
         let initial_caps_json =
-            serde_json::to_vec(&RelayNotifyCapabilitiesPayload::new(Vec::new()))
+            serde_json::to_vec(&RelayNotifyCapabilitiesPayload::new(false, Vec::new()))
                 .map_err(|e| ExecutionError::HostError(format!("serialize caps: {}", e)))?;
 
         let (slave_ext_read, slave_ext_write) = slave_ext_sock.into_split();
@@ -5523,8 +5524,12 @@ pub async fn discover_bundled_cartridges(
         ),
     };
     let mut out = Vec::new();
-    for discovered in
-        crate::cartridge_discovery::discover_cartridges(bundled_cartridges_dir, &identity)
+    for discovered in crate::cartridge_discovery::discover_cartridges(
+        bundled_cartridges_dir,
+        &identity,
+        &crate::cartridge_discovery::OpenPolicy,
+        &crate::cartridge_discovery::Greetings::default(),
+    )
             .await
             .map_err(|e| {
                 ExecutionError::HostError(format!("bundled cartridge discovery failed: {e}"))
@@ -5538,7 +5543,8 @@ pub async fn discover_bundled_cartridges(
                 channel: cart_channel,
                 version,
                 cap_groups,
-                bundle_sha256,
+                sha256,
+                bundled,
                 ..
             } => {
                 out.push(HostableCartridge {
@@ -5546,7 +5552,7 @@ pub async fn discover_bundled_cartridges(
                     version_dir: Some(version_dir),
                     identity: Some((id, version, cart_channel)),
                     cap_groups,
-                    bundle_sha256,
+                    bundle_sha256: bundled.then_some(sha256),
                 });
             }
             crate::cartridge_discovery::DiscoveredCartridge::Incompatible {

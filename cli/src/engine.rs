@@ -9,7 +9,9 @@ use async_trait::async_trait;
 use capdag_tuikit::cli::host::{CartridgeStore, Host, HostError, RunHost, RunSetup, Update};
 use capdag::bifaci::cartridge_repo::CartridgeChannel;
 use capdag::bifaci::live_feed::{StopInputsError, StopInputsOutcome};
-use capdag::cartridge_discovery::{discover_cartridges, DiscoveredCartridge, DiscoveryIdentity};
+use capdag::cartridge_discovery::{
+    discover_cartridges, DiscoveredCartridge, DiscoveryIdentity, Greetings, OpenPolicy,
+};
 use capdag::fabric::registry::{FabricRegistry, FabricRegistryError, RegistryConfig};
 use capdag::input_resolver::{CartridgeAdapterInvoker, RelaySwitchAdapterInvoker};
 use capdag::orchestrator::cli_runtime::{CliRuntime, RegistryReach};
@@ -330,7 +332,7 @@ impl Host for EngineHost {
                  can vouch for a cartridge that says it was bundled",
             ),
         };
-        discover_cartridges(&self.user_cartridge_dir()?, &identity)
+        discover_cartridges(&self.user_cartridge_dir()?, &identity, &OpenPolicy, &Greetings::default())
             .await
             .map_err(HostError::engine)
     }

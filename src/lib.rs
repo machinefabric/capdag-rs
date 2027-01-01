@@ -230,7 +230,7 @@ pub use bifaci::host_runtime::CartridgeHostRuntime;
 // Cartridge process monitoring
 pub use bifaci::host_runtime::{
     CartridgeHostObserver, CartridgeProcessHandle, CartridgeProcessInfo, HostCommand,
-    RegisteredDirSpec,
+    RegisteredDirSpec, Roster,
 };
 
 // Cartridge install metadata
@@ -244,6 +244,7 @@ pub use bifaci::charter::{fabric_of, find_registry_folder, CharterFetchError, Re
 // Shared cartridge discovery (engine + unifloom-daemon)
 pub use cartridge_discovery::{
     discover_cartridges, probe_cartridge_cap_groups, DiscoveredCartridge, DiscoveryIdentity,
+    DiscoveryPolicy, FoundCartridge, Greetings, Listing, OpenPolicy,
 };
 
 // Relay exports
@@ -255,7 +256,7 @@ pub use bifaci::protocol_trace::{ProtocolTraceError, ProtocolTraceSink};
 pub use bifaci::relay::{RelayMaster, RelaySlave};
 pub use bifaci::peer_hold::{PeerHoldBound, PeerProvider, PeerProvision, PeerRefusal};
 pub use bifaci::relay_switch::{
-    CartridgeAttachmentError, CartridgeAttachmentErrorKind, CartridgeLifecycle,
+    CartridgeAttachmentError, CartridgeAttachmentErrorKind,
     InstalledCartridgeRecord, MasterHealthStatus, NotReady, RelayNotifyCapabilitiesPayload, RelaySwitch,
     RelaySwitchError, RelaySwitchProtocolStats,
 };
