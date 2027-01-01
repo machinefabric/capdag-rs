@@ -62,9 +62,9 @@
     "CapDAG/Registry/Laws/Held.lean": "7cc9757c31f6cfc211b8a701421047665ddb58604330ee04c856233a26fe5228",
     "CapDAG/Registry/Laws/Install.lean": "aff91ec3ac01db58c2d5e2e5cba264999a151d72ab3118c32cd2c3a91596b7a2",
     "CapDAG/Registry/Laws/Serve.lean": "2a5a20172643a6d8a923a6264a0483447cb0aa30a7e161fecd3d40f2dc3e1333",
-    "CapDAG/Registry/Laws/Standing.lean": "4a42bc7f24fad3f7d8bb834d879c9d94c0834d3bffb8f84a4bcba9d060dc56e3",
+    "CapDAG/Registry/Laws/Standing.lean": "67676265b3add1dc775dfe61c5d7556ef9e3ba43570a1e1e3cf7dd450b76dbec",
     "CapDAG/Registry/Serve.lean": "aa8bb3cb2f213c3b662fea46430d3c5cff665f53fef7c7a108c9a575445295fb",
-    "CapDAG/Registry/Standing.lean": "5954a61a166f61f02bd62651c7fb64196a2bb93a6c566a817c54605e16877d3b",
+    "CapDAG/Registry/Standing.lean": "806286fa15ae47f0ba4737871a93a22b33e18c291906cb55d5a457344908de75",
     "CapDAG/Route.lean": "480055d187d89b8e4316d9ca45c3decca01fc5ec3372313edcc2a40a32a7c907",
     "CapDAG/RouteOrder.lean": "a39c9814fe6d37266f94e7d50153625afd327fd0f1232303e4ca3b63a050e076",
     "CapDAG/Run/Control.lean": "b56e932478efc0d7eae48d1e5dc2a6d1032ecbe649ee70501d8ed243dc92e852",
@@ -80,10 +80,10 @@
   "project": ".",
   "link_directives": [],
   "output_digests": {
-    "assurance.json": "f959e5bd9c416d061e8b109b98554ffd0afa31f45d6c1a80c2c1423c78227ac1",
-    "capdagFormal.rs": "d96e84545c45577d8ac5adfcbb2ccd9c29c7368489890d23180ef7e58b7de02d",
+    "assurance.json": "3675125c8272828e0e9a9e7395778af0b4d4fff6d148d2ad2162640d74bde1c8",
+    "capdagFormal.rs": "bfa0eed56e1f8000902afe37056b9e3ae672bafa4e347990a821a80c6f971cdf",
     "externs.json": "db51fe38bd33dcac49380c7290f870b7d3237a16f74353503042373c2bd33329",
-    "manifest.json": "22645b6895787dbceadcab9bc1a5aa1390657958053e6f1863a4db137223fcd9",
+    "manifest.json": "79ff75d3e74bd001b972b99d2ab7c4ee6f3a26ad777038e77921ec6c24ab76a9",
     "modules/CapDAG-Bifaci-Announce.rs": "acf27a7a2c9a18d411c5c782b1c49e80696d49f520106d7c3a52f0148f380e49",
     "modules/CapDAG-Bifaci-Credit.rs": "509dd16935fe684396c3804281cc985dc1e466ed0784c3aa0a30bcdf84a59824",
     "modules/CapDAG-Bifaci-Flow.rs": "39ed3bdccf5f52f1676ecf248c4ea9bdbdbb7caf1b2f18e6e8dd440b6214423b",
@@ -103,7 +103,7 @@
     "modules/CapDAG-Registry-Held.rs": "56626b5765576145911f221ddec25364e7a1e7ecad52a259fdf642d37b47a6ff",
     "modules/CapDAG-Registry-Install.rs": "925c21e19438c14decea2f8d88b4c1334de79dfc1a0a8b12764eb5cf6f1e29b9",
     "modules/CapDAG-Registry-Serve.rs": "5d3f4fa4b527f5f6398305cbc8cdc2cb8c281c8b7b9de577399926eba69ff2c5",
-    "modules/CapDAG-Registry-Standing.rs": "b7769e89cff218617e6469e38af094df2e0a41e2045656a14ff3aefc71b59ac7",
+    "modules/CapDAG-Registry-Standing.rs": "8618c657146a31275619431393f7619d0fa5d8c35d5888aa9b23d6d77c254511",
     "modules/CapDAG-Route.rs": "637824330031e70d7bb776528fe9b295698032a5affffeb20f345b782fa5ef09",
     "modules/CapDAG-RouteOrder.rs": "3e3882b8e81b8f5cdb4a96755c0552b13ac2ef2981f90490b3a7f439d8d3a5ec",
     "modules/CapDAG-Run-Control.rs": "88468d331e479ca9888ee724c0ea641d1057e02f1e8bc9ceab91da298237d547",
@@ -155,7 +155,7 @@
     "modules/TaggedUrn-Split.rs": "2e08d4b7c53e814549b13ce98c91c19d91ce281d38ad7adb7ac0cbb351d039b3",
     "modules/TaggedUrn-Urn.rs": "529a558ce9728ad61ead679e3b473e7316699dabe1f35ac88785755938864355",
     "names.json": "a3aed37c08fb36cccd87be02f1baea7b776395e25d88ab5126e82327027ca37f",
-    "sources.json": "1ac2711f54be84ba488abec75b4ae70069cbd647e67aa9684e82925fb9f3d889"
+    "sources.json": "6f331b1417a6ce2b620628860e90751d4b981d09a6197fcbe8971d44af827b2d"
   },
   "platform_products": [],
   "linked_program": null

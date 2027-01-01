@@ -7927,7 +7927,7 @@
       1
     ],
     "end": [
-      152,
+      155,
       15
     ]
   },
@@ -8283,11 +8283,11 @@
     "lean_name": "CapDAG.Registry.Standing.twinsOf",
     "file": "CapDAG/Registry/Standing.lean",
     "start": [
-      154,
+      157,
       1
     ],
     "end": [
-      159,
+      162,
       79
     ]
   },

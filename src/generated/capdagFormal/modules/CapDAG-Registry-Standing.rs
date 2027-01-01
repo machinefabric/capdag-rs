@@ -1318,22 +1318,21 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dRegistry_dStanding_dStanding_drefused_
 
 // Lean: CapDAG.Registry.Standing.formerStays
 // Source: CapDAG/Registry/Standing.lean:142:1
-pub(crate) unsafe extern "C" fn l_CapDAG_dRegistry_dStanding_dformerStays(x_1: Obj, x_2: u8, x_3: Obj) -> u8 {
-    match rt::lean_obj_tag(x_3) {
+pub(crate) unsafe extern "C" fn l_CapDAG_dRegistry_dStanding_dformerStays(x_1: Obj, x_2: u8, x_3: u8, x_4: Obj) -> u8 {
+    match rt::lean_obj_tag(x_4) {
         1 => {
-            let x_4: u8 = rt::lean_ctor_get_uint8(x_3, 0);
-            match x_4 {
+            let x_5: u8 = rt::lean_ctor_get_uint8(x_4, 0);
+            match x_5 {
                 1 => {
                     match rt::lean_obj_tag(x_1) {
                         1 => {
-                            let x_5: Obj = rt::lean_ctor_get(x_1, 0);
-                            match rt::lean_obj_tag(x_5) {
+                            let x_6: Obj = rt::lean_ctor_get(x_1, 0);
+                            match rt::lean_obj_tag(x_6) {
                                 0 => {
-                                    let x_6: u8 = 1u8;
-                                    return x_6;
+                                    return x_3;
                                 }
                                 2 => {
-                                    let x_7: u8 = rt::lean_ctor_get_uint8(x_5, 0);
+                                    let x_7: u8 = rt::lean_ctor_get_uint8(x_6, 0);
                                     match x_7 {
                                         5 => {
                                             return x_2;
@@ -1372,13 +1371,14 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dRegistry_dStanding_dformerStays(x_1: O
 // Lean: CapDAG.Registry.Standing.formerStays._boxed
 // Compiled from: CapDAG.Registry.Standing.formerStays
 // Source: CapDAG/Registry/Standing.lean:142:1
-pub(crate) unsafe extern "C" fn l_CapDAG_dRegistry_dStanding_dformerStays_d__boxed(x_1: Obj, x_2: Obj, x_3: Obj) -> Obj {
-    let x_4: u8 = rt::lean_unbox(x_2) as u8;
-    let x_5: u8 = l_CapDAG_dRegistry_dStanding_dformerStays(x_1, x_4, x_3);
-    rt::lean_dec(x_3);
+pub(crate) unsafe extern "C" fn l_CapDAG_dRegistry_dStanding_dformerStays_d__boxed(x_1: Obj, x_2: Obj, x_3: Obj, x_4: Obj) -> Obj {
+    let x_5: u8 = rt::lean_unbox(x_2) as u8;
+    let x_6: u8 = rt::lean_unbox(x_3) as u8;
+    let x_7: u8 = l_CapDAG_dRegistry_dStanding_dformerStays(x_1, x_5, x_6, x_4);
+    rt::lean_dec(x_4);
     rt::lean_dec(x_1);
-    let x_6: Obj = rt::lean_box(x_5 as usize);
-    return x_6;
+    let x_8: Obj = rt::lean_box(x_7 as usize);
+    return x_8;
 }
 
 // Lean: CapDAG.Registry.Standing.instDecidableEqCartridgeFacts
@@ -4307,7 +4307,7 @@ pub(crate) unsafe fn l_CapDAG_dRegistry_dStanding_dstandingOf_d__closed__7() -> 
 }
 
 // Lean: CapDAG.Registry.Standing.twinsOf
-// Source: CapDAG/Registry/Standing.lean:154:1
+// Source: CapDAG/Registry/Standing.lean:157:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dRegistry_dStanding_dtwinsOf(x_1: Obj) -> Obj {
     let x_2: Obj = l_List_dlengthTR_d__redArg(x_1);
     let x_3: Obj = l_List_drange(x_2);
@@ -4318,7 +4318,7 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dRegistry_dStanding_dtwinsOf(x_1: Obj) 
 
 // Lean: CapDAG.Registry.Standing.twinsOf._boxed
 // Compiled from: CapDAG.Registry.Standing.twinsOf
-// Source: CapDAG/Registry/Standing.lean:154:1
+// Source: CapDAG/Registry/Standing.lean:157:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dRegistry_dStanding_dtwinsOf_d__boxed(x_1: Obj) -> Obj {
     let x_2: Obj = l_CapDAG_dRegistry_dStanding_dtwinsOf(x_1);
     rt::lean_dec(x_1);

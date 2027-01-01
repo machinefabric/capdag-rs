@@ -1527,7 +1527,7 @@
       "lean_name": "CapDAG.Registry.Standing.formerStays",
       "module": "CapDAG.Registry.Standing",
       "rust_path": "registry::standing::former_stays",
-      "lean_type": "Option CapDAG.Registry.Standing.Standing → Bool → CapDAG.Registry.Standing.Standing → Bool",
+      "lean_type": "Option CapDAG.Registry.Standing.Standing → Bool → Bool → CapDAG.Registry.Standing.Standing → Bool",
       "source": "CapDAG/Registry/Standing.lean:142:1"
     },
     {
@@ -1549,7 +1549,7 @@
       "module": "CapDAG.Registry.Standing",
       "rust_path": "registry::standing::twins_of",
       "lean_type": "List String → List Nat",
-      "source": "CapDAG/Registry/Standing.lean:154:1"
+      "source": "CapDAG/Registry/Standing.lean:157:1"
     },
     {
       "lean_name": "CapDAG.Registry.Standing.verdictAfter",
