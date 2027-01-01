@@ -3140,15 +3140,13 @@ impl InProcess {
             let writer = FrameWriter::new(BufWriter::new(slave_write));
             slave.run(reader, writer, None).await
         });
-        let switch = Arc::new(
-            crate::bifaci::relay_switch::RelaySwitch::new(
+        let switch = crate::bifaci::relay_switch::RelaySwitch::joined_for_test(
                 vec![("labels".to_string(), switch_sock)],
                 registry.clone(),
                 crate::bifaci::policy::HostPolicy::new(crate::bifaci::policy::NetworkPolicy::Full),
             )
             .await
-            .unwrap(),
-        );
+            .unwrap();
         switch.start_background_pump();
         Arc::new(Self { registry, switch })
     }
@@ -3496,15 +3494,13 @@ impl Fed {
             let writer = FrameWriter::new(BufWriter::new(slave_write));
             slave.run(reader, writer, None).await
         });
-        let switch = Arc::new(
-            crate::bifaci::relay_switch::RelaySwitch::new(
+        let switch = crate::bifaci::relay_switch::RelaySwitch::joined_for_test(
                 vec![("feeds".to_string(), switch_sock)],
                 registry.clone(),
                 crate::bifaci::policy::HostPolicy::new(crate::bifaci::policy::NetworkPolicy::Full),
             )
             .await
-            .unwrap(),
-        );
+            .unwrap();
         switch.start_background_pump();
         let flows = Arc::new(crate::orchestrator::run_flow::RunFlowRegistry::new());
         let recorder = crate::orchestrator::run_flow::FlowRecorder::new("feeds".to_string(), flows.clone());

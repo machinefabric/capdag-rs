@@ -30,6 +30,7 @@ use crate::bifaci::frame::{
 };
 use crate::bifaci::io::{handshake, verify_identity, CborError, FrameReader, FrameWriter};
 use crate::bifaci::request_state::Disposition;
+use crate::formal::bifaci::hosted as model;
 use crate::bifaci::relay_switch::{
     CartridgeAttachmentError, CartridgeAttachmentErrorKind, CartridgeRuntimeStats, InstalledCartridgeRecord, RelayNotifyCapabilitiesPayload,
 };
@@ -776,6 +777,51 @@ enum CartridgeEvent {
         /// How the stream ended.
         stream: StreamEnd,
     },
+    /// A start made for a cartridge has ended ([`start_process`]).
+    StartEnded {
+        cartridge_idx: usize,
+        /// Which start it was ([`ManagedCartridge::starting`]).
+        number: u64,
+        outcome: Result<Box<StartedProcess>, StartFailure>,
+    },
+}
+
+/// What starting a cartridge needs to know of it.
+struct StartSpec {
+    path: PathBuf,
+    interpreter: Option<PathBuf>,
+    /// The id it is logged by.
+    name: String,
+    /// For a bundled cartridge, what its directory is held to first.
+    bundled: Option<BundledContent>,
+}
+
+struct BundledContent {
+    name: String,
+    version: String,
+    version_dir: PathBuf,
+    sha256: String,
+}
+
+/// A cartridge's process that has started: it has greeted, and answered the
+/// identity check.
+struct StartedProcess {
+    /// None for a cartridge a test plays.
+    child: Option<tokio::process::Child>,
+    reader: FrameReader<Box<dyn AsyncRead + Unpin + Send>>,
+    writer: FrameWriter<Box<dyn AsyncWrite + Unpin + Send>>,
+    manifest: Vec<u8>,
+    limits: Limits,
+    pool_states: crate::bifaci::pools::PoolStates,
+    cap_groups: Vec<crate::bifaci::manifest::CapGroup>,
+    stderr_drain: Option<JoinHandle<()>>,
+    stderr_tail: Arc<std::sync::Mutex<String>>,
+}
+
+/// Why a cartridge could not be started.
+struct StartFailure {
+    kind: CartridgeAttachmentErrorKind,
+    message: String,
 }
 
 /// A managed cartridge binary.
@@ -812,8 +858,17 @@ struct ManagedCartridge {
     cap_groups: Vec<crate::bifaci::manifest::CapGroup>,
     /// Installed cartridge identity derived from the registered binary path.
     installed_identity: Option<InstalledCartridgeRecord>,
-    /// Whether the cartridge is currently running and healthy.
-    running: bool,
+    /// Where it stands with this host, its process, and how many calls it
+    /// serves: the proved model's state (`CapDAG.Bifaci.Hosted`), which changes
+    /// by its events alone ([`CartridgeHostRuntime::step`]).
+    hosted: model::Hosted,
+    /// Since when it has been let finish its calls, being no longer attached.
+    draining_since: Option<Instant>,
+    /// The frames of the calls kept until its start ends, in the order they
+    /// came.
+    kept: Vec<Frame>,
+    /// The start under way: which it is, and its task.
+    starting: Option<(u64, JoinHandle<()>)>,
     /// Monotonic process generation. Reader events carry this value so a late
     /// event from a retired process cannot affect its replacement.
     generation: u64,
@@ -829,14 +884,6 @@ struct ManagedCartridge {
     reader_handle: Option<JoinHandle<()>>,
     /// Writer task handle.
     writer_handle: Option<JoinHandle<()>>,
-    /// Whether HELLO handshake permanently failed (binary is broken, no relaunch).
-    hello_failed: bool,
-    /// Retired by a roster sync (the install was removed/replaced on disk).
-    /// A removed cartridge disappears from the inventory entirely — unlike
-    /// `hello_failed`, which stays visible carrying an attachment error.
-    /// Slots are never physically removed (reader/death events hold indices),
-    /// so this flag is the retirement mechanism. Mirrors Swift's `isRemoved`.
-    removed: bool,
     /// Pending heartbeats sent to this cartridge (ID → sent time).
     pending_heartbeats: HashMap<MessageId, Instant>,
     /// The task draining the running process's stderr, and the end of what
@@ -882,11 +929,6 @@ struct ManagedCartridge {
     /// lagged — inherent to live capture, indicated as its own category,
     /// never a drop). `None` until the first reading.
     protocol_overruns_total: Option<u64>,
-    /// Set when a roster sync retired this cartridge while it still had work in
-    /// flight. It is already out of the cap table and the inventory, so nothing
-    /// new routes to it; the process stays alive until its in-flight requests
-    /// terminate or [`RETIRE_DRAIN_TIMEOUT`] expires.
-    retiring_since: Option<tokio::time::Instant>,
 }
 
 impl ManagedCartridge {
@@ -907,9 +949,17 @@ impl ManagedCartridge {
     ) -> Self {
         let installed_identity =
             installed_cartridge_record_from_binary(&path, name, version, channel, registry_url);
+        Self { path, interpreter, ..Self::taken_up(installed_identity, cap_groups) }
+    }
+
+    /// A cartridge the host has just taken up, attached, with no process yet.
+    fn taken_up(
+        installed_identity: Option<InstalledCartridgeRecord>,
+        cap_groups: Vec<crate::bifaci::manifest::CapGroup>,
+    ) -> Self {
         Self {
-            path,
-            interpreter,
+            path: PathBuf::new(),
+            interpreter: None,
             cartridge_dir: None,
             bundled: false,
             process: None,
@@ -918,14 +968,15 @@ impl ManagedCartridge {
             limits: Limits::default(),
             cap_groups,
             installed_identity,
-            running: false,
+            hosted: model::hosted::hosted_taken(true),
+            draining_since: None,
+            kept: Vec::new(),
+            starting: None,
             generation: 0,
             pool_states: crate::bifaci::pools::PoolStates::new(),
             pending_desired: crate::bifaci::pools::DesiredCapacities::new(),
             reader_handle: None,
             writer_handle: None,
-            hello_failed: false,
-            removed: false,
             pending_heartbeats: HashMap::new(),
             stderr_drain: None,
             stderr_tail: Arc::default(),
@@ -938,7 +989,6 @@ impl ManagedCartridge {
             protocol_drops_total: None,
             protocol_stragglers_total: None,
             protocol_overruns_total: None,
-            retiring_since: None,
         }
     }
 
@@ -973,33 +1023,7 @@ impl ManagedCartridge {
             interpreter,
             cartridge_dir: Some(cartridge_dir),
             bundled,
-            process: None,
-            writer_tx: None,
-            manifest: Vec::new(),
-            limits: Limits::default(),
-            cap_groups,
-            installed_identity,
-            running: false,
-            generation: 0,
-            pool_states: crate::bifaci::pools::PoolStates::new(),
-            pending_desired: crate::bifaci::pools::DesiredCapacities::new(),
-            reader_handle: None,
-            writer_handle: None,
-            hello_failed: false,
-            removed: false,
-            pending_heartbeats: HashMap::new(),
-            stderr_drain: None,
-            stderr_tail: Arc::default(),
-            last_death_message: None,
-            shutdown_reason: None,
-            memory_footprint_mb: 0,
-            memory_rss_mb: 0,
-            last_heartbeat_unix_seconds: None,
-            restart_count: 0,
-            protocol_drops_total: None,
-            protocol_stragglers_total: None,
-            protocol_overruns_total: None,
-            retiring_since: None,
+            ..Self::taken_up(installed_identity, cap_groups)
         }
     }
 
@@ -1011,38 +1035,49 @@ impl ManagedCartridge {
         installed_identity: Option<InstalledCartridgeRecord>,
     ) -> Self {
         Self {
-            path: PathBuf::new(),
-            interpreter: None,
-            cartridge_dir: None,
-            bundled: false,
-            process: None,
-            writer_tx: None,
             manifest,
             limits,
-            cap_groups,
-            installed_identity,
-            running: true,
-            generation: 1,
             pool_states,
-            pending_desired: crate::bifaci::pools::DesiredCapacities::new(),
-            reader_handle: None,
-            writer_handle: None,
-            hello_failed: false,
-            removed: false,
-            pending_heartbeats: HashMap::new(),
-            stderr_drain: None,
-            stderr_tail: Arc::default(),
-            last_death_message: None,
-            shutdown_reason: None,
-            memory_footprint_mb: 0,
-            memory_rss_mb: 0,
-            last_heartbeat_unix_seconds: None,
-            restart_count: 0,
-            protocol_drops_total: None,
-            protocol_stragglers_total: None,
-            protocol_overruns_total: None,
-            retiring_since: None,
+            generation: 1,
+            hosted: model::Hosted { process: model::HostedProcess::Running, ..model::hosted::hosted_taken(true) },
+            ..Self::taken_up(installed_identity, cap_groups)
         }
+    }
+
+    /// Whether the host attaches it: it may be called.
+    fn attached(&self) -> bool {
+        self.hosted.place == model::HostedPlace::Attached
+    }
+
+    /// Whether it is no longer among what the host holds. Its slot stays, since
+    /// what is in flight names it by its place.
+    fn retired(&self) -> bool {
+        self.hosted.place == model::HostedPlace::Retired
+    }
+
+    fn running(&self) -> bool {
+        self.hosted.process == model::HostedProcess::Running
+    }
+
+    fn attachment_error(&self) -> Option<&CartridgeAttachmentError> {
+        self.installed_identity.as_ref()?.attachment_error.as_ref()
+    }
+
+    /// What starting it needs.
+    fn start_spec(&self) -> StartSpec {
+        let identity = self.installed_identity.as_ref();
+        let name = identity.map(|identity| identity.id.clone()).unwrap_or_else(|| self.path.display().to_string());
+        let bundled = match (self.bundled, &self.cartridge_dir, identity) {
+            (true, Some(version_dir), Some(identity)) => Some(BundledContent {
+                name: identity.id.clone(),
+                version: identity.version.clone(),
+                version_dir: version_dir.clone(),
+                sha256: identity.sha256.clone(),
+            }),
+            (true, ..) => unreachable!("a bundled cartridge is registered by its directory, with its identity"),
+            (false, ..) => None,
+        };
+        StartSpec { path: self.path.clone(), interpreter: self.interpreter.clone(), name, bundled }
     }
 
     fn installed_cartridge_record(&self) -> Option<InstalledCartridgeRecord> {
@@ -1058,49 +1093,29 @@ impl ManagedCartridge {
             .is_some_and(|error| error.kind == CartridgeAttachmentErrorKind::Duplicate)
     }
 
-    /// What a call addressed to this cartridge is told when the cartridge
-    /// cannot serve it (`namedRefusal`), or `None` when it can. One whose
-    /// handshake failed, or that cannot be started at all, is
+    /// What a call addressed to this cartridge is told when it is refused or
+    /// retired: the code, and the host's reason in its own words. One that could
+    /// not be started, or is no cartridge this host can run, is
     /// `CARTRIDGE_UNAVAILABLE`; one the host refused — a twin of another
-    /// artifact of its identity, a failed identity check, a misplaced or
-    /// changed install — is `CARTRIDGE_REFUSED` with the refusal's words.
-    fn named_refusal(&self, target: &crate::bifaci::relay_switch::CartridgeAddress) -> Option<(&'static str, String)> {
-        if !self.hello_failed {
-            return None;
+    /// artifact of its identity, a failed identity check, a disabled, misplaced
+    /// or changed install — is `CARTRIDGE_REFUSED`; one that is gone is
+    /// `CARTRIDGE_RETIRED`.
+    fn refusal(&self) -> (&'static str, String) {
+        if self.retired() {
+            let message = format!("Cartridge '{}' is no longer among what its host holds", self.path.display());
+            return (crate::EngineCode::CartridgeRetired.as_str(), message);
         }
-        let refused = self
-            .installed_identity
-            .as_ref()
-            .and_then(|identity| identity.attachment_error.as_ref())
-            .filter(|error| {
-                !matches!(
-                    error.kind,
-                    CartridgeAttachmentErrorKind::HandshakeFailed
-                        | CartridgeAttachmentErrorKind::ManifestInvalid
-                        | CartridgeAttachmentErrorKind::Incompatible
-                        | CartridgeAttachmentErrorKind::EntryPointMissing
-                )
-            });
-        Some(match refused {
-            Some(error) => (crate::EngineCode::CartridgeRefused.as_str(), error.message.clone()),
-            None => (
-                crate::EngineCode::CartridgeUnavailable.as_str(),
-                format!("Cartridge '{target}' failed handshake and cannot be spawned"),
-            ),
-        })
+        let error = self.attachment_error().expect("a refused cartridge has its host's reason");
+        (refusal_code(error.kind), error.message.clone())
     }
 
-    /// Record an attachment failure for this cartridge.
-    ///
-    /// Flips `hello_failed` so the cartridge is treated as permanently broken
-    /// (no on-demand respawn) and stamps `installed_identity` with the error
-    /// so it surfaces in the next `RelayNotify` aggregate.
+    /// Record why this cartridge is refused: what the host announces of it, and
+    /// tells the calls addressed to it. That it is refused is the model's event.
     ///
     /// If the cartridge had no resolvable identity (bad directory hash,
     /// unparseable binary name), we synthesize a minimum identity so the
     /// failure is still reportable to the UI.
     fn record_attachment_error(&mut self, kind: CartridgeAttachmentErrorKind, message: String) {
-        self.hello_failed = true;
         let detected_at = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
@@ -1134,6 +1149,17 @@ impl ManagedCartridge {
                 );
             }
         }
+    }
+}
+
+/// The code a call to a cartridge refused for `kind` is told.
+fn refusal_code(kind: CartridgeAttachmentErrorKind) -> &'static str {
+    match kind {
+        CartridgeAttachmentErrorKind::HandshakeFailed
+        | CartridgeAttachmentErrorKind::ManifestInvalid
+        | CartridgeAttachmentErrorKind::Incompatible
+        | CartridgeAttachmentErrorKind::EntryPointMissing => crate::EngineCode::CartridgeUnavailable.as_str(),
+        _ => crate::EngineCode::CartridgeRefused.as_str(),
     }
 }
 
@@ -1306,6 +1332,14 @@ pub struct CartridgeHostRuntime {
     /// END later arrives, the entry is released immediately instead of being
     /// marked body-done.
     incoming_response_done: HashSet<(MessageId, MessageId)>,
+    /// The calls kept until the start of the cartridge they are addressed to has
+    /// ended, by that cartridge.
+    kept_calls: HashMap<(MessageId, MessageId), usize>,
+    /// How many starts have been made.
+    starts: u64,
+    /// The cartridges the model says to stop, whose processes are ended before
+    /// the next event is taken ([`stop_due`](Self::stop_due)).
+    due_stops: Vec<usize>,
     /// The cartridges the last roster refuses or holds back, each with why.
     /// They are in every announcement, and a call addressed to one is told why.
     refused: Vec<InstalledCartridgeRecord>,
@@ -1468,6 +1502,7 @@ impl CartridgeHostRuntime {
     /// ganging them).
     fn gc_routing_tables_if_needed(&mut self) {
         if self.incoming_rxids.len() >= Self::ROUTING_TABLE_SOFT_WATERMARK {
+            let before = self.incoming_rxids.clone();
             Self::gc_routing_table(
                 "incoming_rxids",
                 &mut self.incoming_rxids,
@@ -1475,6 +1510,12 @@ impl CartridgeHostRuntime {
                 &mut self.routing_gc_runs_total,
                 &mut self.routing_gc_evicted_total,
             );
+            // A call nobody can follow any more counts as ended.
+            for (key, cartridge_idx) in before {
+                if !self.incoming_rxids.contains_key(&key) {
+                    self.call_ended(cartridge_idx);
+                }
+            }
         }
         if self.outgoing_rids.len() >= Self::ROUTING_TABLE_SOFT_WATERMARK {
             Self::gc_routing_table(
@@ -1606,6 +1647,9 @@ impl CartridgeHostRuntime {
             incoming_body_done: HashSet::new(),
             incoming_response_done: HashSet::new(),
             recent_released_rids: VecDeque::new(),
+            kept_calls: HashMap::new(),
+            starts: 0,
+            due_stops: Vec::new(),
             refused: Vec::new(),
             discovered: true,
             routing_touch_seq: 0,
@@ -1715,7 +1759,7 @@ impl CartridgeHostRuntime {
             .cartridges
             .iter()
             .enumerate()
-            .filter(|(_, cartridge)| !cartridge.removed)
+            .filter(|(_, cartridge)| cartridge.attached() || (cartridge.is_duplicate() && !cartridge.retired()))
             .filter_map(|(idx, cartridge)| {
                 let identity = cartridge.installed_identity.as_ref()?;
                 Some((idx, crate::bifaci::relay_switch::CartridgeAddress::of(identity)))
@@ -1733,23 +1777,254 @@ impl CartridgeHostRuntime {
                     if let Some(identity) = cartridge.installed_identity.as_mut() {
                         identity.attachment_error = None;
                     }
-                    cartridge.hello_failed = false;
-                    cartridge.retiring_since = None;
+                    self.stands(idx, model::HostedEvent::Attach);
                 }
                 continue;
             };
-            let recorded = cartridge
-                .installed_identity
-                .as_ref()
-                .and_then(|identity| identity.attachment_error.as_ref())
-                .is_some_and(|error| error.kind == CartridgeAttachmentErrorKind::Duplicate && &error.message == message);
+            let recorded = cartridge.is_duplicate()
+                && cartridge.attachment_error().is_some_and(|error| &error.message == message);
             if !recorded {
                 cartridge.record_attachment_error(CartridgeAttachmentErrorKind::Duplicate, message.clone());
             }
-            if cartridge.running && cartridge.retiring_since.is_none() {
-                cartridge.retiring_since = Some(tokio::time::Instant::now());
+            self.stands(idx, model::HostedEvent::Refuse { at_once: false });
+        }
+    }
+
+    // =========================================================================
+    // ONE CARTRIDGE, BY THE MODEL
+    // =========================================================================
+
+    /// One event of the cartridge at `idx`: its next state is taken, and what
+    /// the host is to do about it given back (`hostedOn`).
+    fn step(&mut self, idx: usize, event: model::HostedEvent) -> model::HostedAct {
+        let cartridge = &mut self.cartridges[idx];
+        let model::HostedTurn { next, act } = model::hosted::hosted_on(cartridge.hosted.clone(), event);
+        cartridge.hosted = next;
+        act
+    }
+
+    /// Where the cartridge at `idx` stands has changed, or its time to finish is
+    /// over.
+    fn stands(&mut self, idx: usize, event: model::HostedEvent) {
+        match self.step(idx, event) {
+            model::HostedAct::Stop => self.due_stops.push(idx),
+            model::HostedAct::Drain => {
+                let cartridge = &mut self.cartridges[idx];
+                cartridge.draining_since.get_or_insert_with(Instant::now);
+                tracing::info!(
+                    target: "host_runtime",
+                    cartridge = %cartridge.path.display(),
+                    serving = ?cartridge.hosted.serving,
+                    "a cartridge that is no longer attached finishes its calls before it is stopped"
+                );
+            }
+            model::HostedAct::Nothing => {
+                if self.cartridges[idx].attached() {
+                    self.cartridges[idx].draining_since = None;
+                }
+            }
+            other => unreachable!("a change of standing asks for no {other:?}"),
+        }
+    }
+
+    /// A call the cartridge at `idx` served has ended.
+    fn call_ended(&mut self, idx: usize) {
+        match self.step(idx, model::HostedEvent::Ended) {
+            model::HostedAct::Stop => self.due_stops.push(idx),
+            model::HostedAct::Nothing => {}
+            other => unreachable!("the end of a call asks for no {other:?}"),
+        }
+    }
+
+    /// The call `key` has ended: its routing goes, and what still comes of it is
+    /// a straggler.
+    fn end_call(&mut self, key: &(MessageId, MessageId)) {
+        self.incoming_rxids_touched.remove(key);
+        self.incoming_body_done.remove(key);
+        self.incoming_response_done.remove(key);
+        self.note_released_rid(&key.1);
+        if let Some(idx) = self.incoming_rxids.remove(key) {
+            self.call_ended(idx);
+        }
+    }
+
+    /// End the processes the model said to stop. Called after each event, so
+    /// that a cartridge never has a second process: none is started before the
+    /// one that was stopped is gone.
+    async fn stop_due(&mut self, outbound_tx: &mpsc::UnboundedSender<Frame>) -> Result<(), AsyncHostError> {
+        while let Some(idx) = self.due_stops.pop() {
+            let cartridge = &mut self.cartridges[idx];
+            tracing::info!(target: "host_runtime", cartridge = %cartridge.path.display(), "a cartridge that is no longer attached is stopped");
+            cartridge.draining_since = None;
+            cartridge.shutdown_reason = Some(ShutdownReason::RosterRetired);
+            if let Some(child) = cartridge.process.as_mut() {
+                kill_and_reap(child).await;
+            }
+            let generation = cartridge.generation;
+            self.handle_cartridge_death(idx, generation, None, outbound_tx).await?;
+        }
+        Ok(())
+    }
+
+    /// Stop those whose time to finish is over.
+    fn expire_draining(&mut self) {
+        for idx in 0..self.cartridges.len() {
+            if self.cartridges[idx].draining_since.is_some_and(|since| since.elapsed() >= RETIRE_DRAIN_TIMEOUT) {
+                self.cartridges[idx].draining_since = None;
+                self.stands(idx, model::HostedEvent::Expired);
             }
         }
+    }
+
+    /// Tell a call that it is refused. It has ended: what still comes of it
+    /// crossed its refusal on the way, and is no lost frame.
+    fn refuse_call(
+        &mut self,
+        key: (Option<MessageId>, MessageId),
+        code: &str,
+        message: &str,
+        outbound_tx: &mpsc::UnboundedSender<Frame>,
+    ) -> Result<(), AsyncHostError> {
+        let (xid, rid) = key;
+        self.note_released_rid(&rid);
+        let mut err = Frame::err(rid, code, crate::failure::AttributionClass::Environment, message, None);
+        err.routing_id = xid;
+        outbound_tx.send(err).map_err(|_| AsyncHostError::SendError)
+    }
+
+    /// Give a call to the running process of the cartridge at `idx`.
+    fn deliver_call(
+        &mut self,
+        idx: usize,
+        frame: Frame,
+        outbound_tx: &mpsc::UnboundedSender<Frame>,
+    ) -> Result<(), AsyncHostError> {
+        let xid = frame.routing_id.clone().expect("a call from the relay has its XID");
+        let key = (xid, frame.id.clone());
+        self.incoming_rxids.insert(key.clone(), idx);
+        self.touch_incoming_rxid(&key);
+        self.gc_routing_tables_if_needed();
+        if self.send_to_cartridge(idx, frame).is_err() {
+            // Its process has gone, and the host is about to hear of it.
+            let died = self.cartridges[idx]
+                .last_death_message
+                .clone()
+                .unwrap_or_else(|| "Cartridge exited before it took the request".to_string());
+            self.end_call(&key);
+            return self.refuse_call((Some(key.0), key.1), crate::EngineCode::CartridgeDied.as_str(), &died, outbound_tx);
+        }
+        Ok(())
+    }
+
+    /// Keep a call until the start of the cartridge at `idx` has ended.
+    fn keep_call(&mut self, idx: usize, frame: Frame) {
+        let xid = frame.routing_id.clone().expect("a call from the relay has its XID");
+        self.kept_calls.insert((xid, frame.id.clone()), idx);
+        self.cartridges[idx].kept.push(frame);
+    }
+
+    /// Start the cartridge at `idx`, beside the host's loop.
+    fn start(&mut self, idx: usize) {
+        self.starts += 1;
+        let number = self.starts;
+        let spec = self.cartridges[idx].start_spec();
+        let events = self.event_tx.clone();
+        let task = tokio::spawn(async move {
+            let outcome = start_process(spec).await.map(Box::new);
+            // A host that is gone drops the process, which ends it.
+            let _ = events.send(CartridgeEvent::StartEnded { cartridge_idx: idx, number, outcome });
+        });
+        self.cartridges[idx].starting = Some((number, task));
+    }
+
+    /// A start has ended: the calls kept for it are delivered, or told why not.
+    async fn handle_start_ended(
+        &mut self,
+        idx: usize,
+        number: u64,
+        outcome: Result<Box<StartedProcess>, StartFailure>,
+        outbound_tx: &mpsc::UnboundedSender<Frame>,
+    ) -> Result<(), AsyncHostError> {
+        if self.cartridges[idx].starting.as_ref().map(|(present, _)| *present) != Some(number) {
+            return Ok(());
+        }
+        self.cartridges[idx].starting = None;
+        match outcome {
+            Ok(process) => {
+                let kept = self.kept_calls.values().filter(|kept_for| **kept_for == idx).count();
+                match self.step(idx, model::HostedEvent::Started { kept: (kept as u64).into() }) {
+                    model::HostedAct::DeliverKept => {
+                        self.take_process(idx, *process)?;
+                        self.rebuild_capabilities(Some(outbound_tx));
+                        self.kept_calls.retain(|_, kept_for| *kept_for != idx);
+                        for frame in std::mem::take(&mut self.cartridges[idx].kept) {
+                            match frame.frame_type {
+                                FrameType::Req => self.deliver_call(idx, frame, outbound_tx)?,
+                                _ => self.handle_relay_frame(frame, outbound_tx).await?,
+                            }
+                        }
+                        // With no call left the cartridge runs all the same, as
+                        // one does between calls.
+                        Ok(())
+                    }
+                    model::HostedAct::StopAndRefuseKept => {
+                        if let Some(mut child) = process.child {
+                            kill_and_reap(&mut child).await;
+                        }
+                        self.refuse_kept(idx, outbound_tx)
+                    }
+                    other => unreachable!("a start that ended well asks for no {other:?}"),
+                }
+            }
+            Err(StartFailure { kind, message }) => {
+                // One refused or retired meanwhile stays so, for the reason it
+                // has.
+                if self.cartridges[idx].attached() {
+                    self.cartridges[idx].record_attachment_error(kind, message);
+                }
+                match self.step(idx, model::HostedEvent::StartFailed) {
+                    model::HostedAct::RefuseKept => {
+                        // Announced before the calls are told, so that who hears
+                        // of the refusal finds it in the inventory.
+                        self.rebuild_capabilities(Some(outbound_tx));
+                        self.refuse_kept(idx, outbound_tx)
+                    }
+                    other => unreachable!("a start that failed asks for no {other:?}"),
+                }
+            }
+        }
+    }
+
+    /// Tell the calls kept for the cartridge at `idx` why it cannot serve them.
+    fn refuse_kept(&mut self, idx: usize, outbound_tx: &mpsc::UnboundedSender<Frame>) -> Result<(), AsyncHostError> {
+        let (code, message) = self.cartridges[idx].refusal();
+        self.kept_calls.retain(|_, kept_for| *kept_for != idx);
+        for frame in std::mem::take(&mut self.cartridges[idx].kept) {
+            if frame.frame_type == FrameType::Req {
+                self.refuse_call((frame.routing_id, frame.id), code, &message, outbound_tx)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// End the kept call `key` as its caller asked; the start goes on.
+    fn cancel_kept(
+        &mut self,
+        key: &(MessageId, MessageId),
+        reason: &CancelReason,
+        outbound_tx: &mpsc::UnboundedSender<Frame>,
+    ) -> Result<(), AsyncHostError> {
+        let idx = self.kept_calls.remove(key).expect("the call is kept");
+        match self.step(idx, model::HostedEvent::KeptCancelled) {
+            model::HostedAct::EndKept => {}
+            other => unreachable!("a kept call that is cancelled asks for no {other:?}"),
+        }
+        self.cartridges[idx].kept.retain(|frame| frame.id != key.1 || frame.routing_id.as_ref() != Some(&key.0));
+        self.note_released_rid(&key.1);
+        let mut err =
+            Frame::err(key.1.clone(), reason.terminal_code(), reason.terminal_class(), &reason.terminal_message(), None);
+        err.routing_id = Some(key.0.clone());
+        outbound_tx.send(err).map_err(|_| AsyncHostError::SendError)
     }
 
     /// Where the cartridge at `idx` is, as a refusal names it: its version
@@ -1866,7 +2141,7 @@ impl CartridgeHostRuntime {
         &mut self,
         relay_read: R,
         relay_write: W,
-        resource_fn: impl Fn() -> Vec<u8> + Send + 'static,
+        _resource_fn: impl Fn() -> Vec<u8> + Send + 'static,
     ) -> Result<(), AsyncHostError>
     where
         R: AsyncRead + Unpin + Send + 'static,
@@ -1928,6 +2203,9 @@ impl CartridgeHostRuntime {
         self.rebuild_capabilities(Some(&outbound_tx));
 
         let result = loop {
+            if let Err(e) = self.stop_due(&outbound_tx).await {
+                break Err(e);
+            }
             tokio::select! {
                 biased;
 
@@ -1950,9 +2228,14 @@ impl CartridgeHostRuntime {
                             }
 
                             // If relay disconnected AND all cartridges dead, exit cleanly
-                            let all_cartridges_dead = self.cartridges.iter().all(|p| !p.running);
+                            let all_cartridges_dead = self.cartridges.iter().all(|p| !p.running());
                             if !relay_connected && all_cartridges_dead {
                                 break Ok(());
+                            }
+                        }
+                        CartridgeEvent::StartEnded { cartridge_idx, number, outcome } => {
+                            if let Err(e) = self.handle_start_ended(cartridge_idx, number, outcome, &outbound_tx).await {
+                                break Err(e);
                             }
                         }
                     }
@@ -1962,7 +2245,7 @@ impl CartridgeHostRuntime {
                 relay_result = relay_rx.recv(), if relay_connected => {
                     match relay_result {
                         Some(Ok(frame)) => {
-                            if let Err(e) = self.handle_relay_frame(frame, &outbound_tx, &resource_fn).await {
+                            if let Err(e) = self.handle_relay_frame(frame, &outbound_tx).await {
                                 break Err(e);
                             }
                         }
@@ -1970,7 +2253,7 @@ impl CartridgeHostRuntime {
                             relay_connected = false; // Disable relay branch, continue processing cartridges
 
                             // If all cartridges are also dead, exit cleanly
-                            let all_cartridges_dead = self.cartridges.iter().all(|p| !p.running);
+                            let all_cartridges_dead = self.cartridges.iter().all(|p| !p.running());
                             if all_cartridges_dead {
                                 break Ok(());
                             }
@@ -1979,7 +2262,7 @@ impl CartridgeHostRuntime {
                             relay_connected = false; // Disable relay branch, continue processing cartridges
 
                             // If all cartridges are also dead, exit cleanly
-                            let all_cartridges_dead = self.cartridges.iter().all(|p| !p.running);
+                            let all_cartridges_dead = self.cartridges.iter().all(|p| !p.running());
                             if all_cartridges_dead {
                                 break Ok(());
                             }
@@ -1999,11 +2282,8 @@ impl CartridgeHostRuntime {
                 // heartbeat ages. Only fires the publish if at least one
                 // cartridge is running, keeping idle hosts quiet.
                 _ = stats_interval.tick() => {
-                    // Retired-but-draining cartridges are reaped here: the tick
-                    // is the host's regular opportunity to notice that the last
-                    // in-flight request of a retired install has terminated.
-                    self.reap_drained_cartridges().await;
-                    let any_running = self.cartridges.iter().any(|c| c.running);
+                    self.expire_draining();
+                    let any_running = self.cartridges.iter().any(|c| c.running());
                     if any_running {
                         self.rebuild_capabilities(Some(&outbound_tx));
                     }
@@ -2035,7 +2315,6 @@ impl CartridgeHostRuntime {
         &mut self,
         frame: Frame,
         outbound_tx: &mpsc::UnboundedSender<Frame>,
-        resource_fn: &(impl Fn() -> Vec<u8> + Send),
     ) -> Result<(), AsyncHostError> {
         match frame.frame_type {
             FrameType::Req => {
@@ -2116,79 +2395,49 @@ impl CartridgeHostRuntime {
                     }
                 };
 
-                // What a call naming a cartridge that cannot serve it is told
-                // (`namedRefusal`). Two artifacts of one identity are both
-                // refused (`Duplicate`), so a name matches one cartridge at most.
-                let named = self.cartridges.iter().position(|c| {
-                    !c.removed && c.installed_identity.as_ref().is_some_and(|identity| target.names(identity))
-                });
-                // A refused call has ended: what still comes of it crossed its
-                // refusal on the way, and is no lost frame.
-                let refuse = |host: &mut Self, code: &str, message: &str| -> Result<(), AsyncHostError> {
-                    host.note_released_rid(&frame.id);
-                    let mut err = Frame::err(
-                        frame.id.clone(),
-                        code,
-                        crate::failure::AttributionClass::Environment,
-                        message,
-                        None,
-                    );
-                    err.routing_id = frame.routing_id.clone();
-                    outbound_tx.send(err).map_err(|_| AsyncHostError::SendError)
+                // Of the artifacts that name can be (one may be refused beside a
+                // sound one), the attached is the one that is called. A name
+                // matches one attached cartridge at most: twins are refused.
+                let key = (Some(xid), frame.id.clone());
+                let named = |cartridge: &ManagedCartridge| {
+                    cartridge.installed_identity.as_ref().is_some_and(|identity| target.names(identity))
                 };
-                let Some(cartridge_idx) = named else {
-                    let refused = self.refused.iter().find(|record| target.names(record));
-                    return match refused.and_then(|record| record.attachment_error.as_ref()).map(|error| error.message.clone()) {
-                        Some(why) => refuse(self, crate::EngineCode::CartridgeRefused.as_str(), &why),
-                        None => refuse(
-                            self,
-                            crate::EngineCode::CartridgeNotFound.as_str(),
-                            &format!("Cartridge '{target}' not found on this host"),
-                        ),
+                let addressed = self
+                    .cartridges
+                    .iter()
+                    .position(|cartridge| cartridge.attached() && named(cartridge))
+                    .or_else(|| self.cartridges.iter().position(|cartridge| !cartridge.retired() && named(cartridge)))
+                    .or_else(|| self.cartridges.iter().position(named));
+                // One the last roster refuses and that was never taken up is
+                // told its reason as well.
+                let listed = self.refused.iter().find(|record| target.names(record));
+                let listed = listed.and_then(|record| record.attachment_error.as_ref());
+                let Some(idx) = addressed else {
+                    return match listed.map(|error| (refusal_code(error.kind), error.message.clone())) {
+                        Some((code, message)) => self.refuse_call(key, code, &message, outbound_tx),
+                        None => {
+                            let message = format!("Cartridge '{target}' not found on this host");
+                            self.refuse_call(key, crate::EngineCode::CartridgeNotFound.as_str(), &message, outbound_tx)
+                        }
                     };
                 };
-                if let Some((code, message)) = self.cartridges[cartridge_idx].named_refusal(&target) {
-                    return refuse(self, code, &message);
-                }
-
-                // Spawn on demand if not running
-                if !self.cartridges[cartridge_idx].running {
-                    let spawn_outcome = self.spawn_cartridge(cartridge_idx, resource_fn).await;
-                    // Always rebuild so the RelayNotify carries the latest
-                    // per-cartridge attachment state — including freshly
-                    // recorded failures — to the engine's RelaySwitch.
-                    self.rebuild_capabilities(Some(outbound_tx));
-                    if let Err(failure) = spawn_outcome {
-                        // A cartridge that could not be started — refused,
-                        // ended while starting, silent past its start's
-                        // deadline, failing its identity check — has the
-                        // failure recorded against it. The request that
-                        // started it is told that failure in its own words,
-                        // a later one what `named_refusal` says, and the host
-                        // and its other cartridges go on. A failure recorded
-                        // against no cartridge is the host's own.
-                        let cartridge = &self.cartridges[cartridge_idx];
-                        let recorded = cartridge
-                            .installed_identity
-                            .as_ref()
-                            .and_then(|identity| identity.attachment_error.as_ref())
-                            .map(|error| error.message.clone());
-                        return match (cartridge.named_refusal(&target), recorded) {
-                            (Some((code, _)), Some(message)) => refuse(self, code, &message),
-                            (Some((code, message)), None) => refuse(self, code, &message),
-                            (None, _) => Err(failure),
-                        };
+                match self.step(idx, model::HostedEvent::Call) {
+                    model::HostedAct::Deliver => self.deliver_call(idx, frame, outbound_tx),
+                    model::HostedAct::Keep => {
+                        self.keep_call(idx, frame);
+                        Ok(())
                     }
+                    model::HostedAct::Start => {
+                        self.keep_call(idx, frame);
+                        self.start(idx);
+                        Ok(())
+                    }
+                    model::HostedAct::RefuseCall => {
+                        let (code, message) = self.cartridges[idx].refusal();
+                        self.refuse_call(key, code, &message, outbound_tx)
+                    }
+                    other => unreachable!("a call asks for no {other:?}"),
                 }
-
-                // Record in List 2: INCOMING_RXIDS (XID, RID) → cartridge_idx
-                let rxid_key = (xid.clone(), frame.id.clone());
-                self.incoming_rxids.insert(rxid_key.clone(), cartridge_idx);
-                self.touch_incoming_rxid(&rxid_key);
-                self.gc_routing_tables_if_needed();
-
-                // Forward to cartridge WITH XID
-                self.send_to_cartridge(cartridge_idx, frame)
             }
 
             FrameType::StreamStart
@@ -2226,6 +2475,11 @@ impl CartridgeHostRuntime {
                 //   1. Frames on a single socket are ordered — END is always last
                 //   2. For non-peer requests, no further relay frames arrive after END
                 let key = (xid.clone(), frame.id.clone());
+                // Of a call kept for a start: kept behind it.
+                if let Some(&idx) = self.kept_calls.get(&key) {
+                    self.cartridges[idx].kept.push(frame);
+                    return Ok(());
+                }
                 // Route selection:
                 // - CREDIT routes by its mandatory direction (L11): a
                 //   `response` grant credits the HANDLER's output → incoming
@@ -2348,13 +2602,9 @@ impl CartridgeHostRuntime {
 
                     self.outgoing_rids.remove(&frame.id);
                     self.outgoing_rids_touched.remove(&frame.id);
-                    self.incoming_rxids.remove(&key);
-                    self.incoming_rxids_touched.remove(&key);
-                    self.incoming_body_done.remove(&key);
-                    self.incoming_response_done.remove(&key);
                     // The synthesized ERR terminated this request; stragglers
                     // for it are benign stragglers, not routing anomalies.
-                    self.note_released_rid(&frame.id);
+                    self.end_call(&key);
                     return Ok(());
                 }
 
@@ -2367,12 +2617,10 @@ impl CartridgeHostRuntime {
                 // - Via outgoing_rids: a peer RESPONSE completed — clean up.
                 if is_terminal {
                     if routed_via_incoming {
-                        if self.incoming_response_done.remove(&key) {
+                        if self.incoming_response_done.contains(&key) {
                             // Response already terminated (response-first
                             // race): the request is fully over — release.
-                            self.incoming_rxids.remove(&key);
-                            self.incoming_rxids_touched.remove(&key);
-                            self.note_released_rid(&frame.id);
+                            self.end_call(&key);
                         } else {
                             self.incoming_body_done.insert(key.clone());
                         }
@@ -2439,7 +2687,9 @@ impl CartridgeHostRuntime {
                     AsyncHostError::Protocol("CloseStream frame missing XID".to_string())
                 })?;
                 let key = (xid, frame.id.clone());
-                if let Some(&cartridge_idx) = self.incoming_rxids.get(&key) {
+                if let Some(&idx) = self.kept_calls.get(&key) {
+                    self.cartridges[idx].kept.push(frame);
+                } else if let Some(&cartridge_idx) = self.incoming_rxids.get(&key) {
                     self.touch_incoming_rxid(&key);
                     let _ = self.send_to_cartridge(cartridge_idx, frame);
                 } else {
@@ -2466,6 +2716,9 @@ impl CartridgeHostRuntime {
                     .expect("a Cancel frame always yields a reason");
                 let force_kill = reason.force_kill;
 
+                if self.kept_calls.contains_key(&key) {
+                    return self.cancel_kept(&key, &reason, outbound_tx);
+                }
                 if let Some(&cartridge_idx) = self.incoming_rxids.get(&key) {
                     // Touch on cancel-route — the cancel itself is
                     // routing activity for this entry, and the
@@ -2702,6 +2955,7 @@ impl CartridgeHostRuntime {
             // When responding to direct requests, frames will NOT have XID
             // NO routing decisions - only one destination (relay)
             _ => {
+                let mut over = None;
                 // Track max-seen seq for flow, clean up on terminal
                 if frame.is_flow_frame() {
                     let flow_key = FlowKey::from_frame(&frame);
@@ -2719,10 +2973,8 @@ impl CartridgeHostRuntime {
                         // it so the body END releases the entry immediately.
                         if let Some(xid) = frame.routing_id.clone() {
                             let key = (xid, frame.id.clone());
-                            if self.incoming_body_done.remove(&key) {
-                                self.incoming_rxids.remove(&key);
-                                self.incoming_rxids_touched.remove(&key);
-                                self.note_released_rid(&frame.id);
+                            if self.incoming_body_done.contains(&key) {
+                                over = Some(key);
                             } else if self.incoming_rxids.contains_key(&key) {
                                 self.incoming_response_done.insert(key);
                             }
@@ -2734,10 +2986,13 @@ impl CartridgeHostRuntime {
                     }
                 }
 
-                // Forward as-is to relay (no routing, no XID manipulation)
-                outbound_tx
-                    .send(frame)
-                    .map_err(|_| AsyncHostError::SendError)
+                // Forward as-is to relay (no routing, no XID manipulation),
+                // before the end of its call can have its cartridge stopped.
+                outbound_tx.send(frame).map_err(|_| AsyncHostError::SendError)?;
+                if let Some(key) = over {
+                    self.end_call(&key);
+                }
+                Ok(())
             }
         }
     }
@@ -2774,6 +3029,9 @@ impl CartridgeHostRuntime {
             return Ok(());
         }
 
+        // One the host stopped is stopped for the model already.
+        self.step(cartridge_idx, model::HostedEvent::Died);
+
         // Scope the mutable borrow of the cartridge so we can access self later.
         let reason;
         let process_end;
@@ -2797,7 +3055,6 @@ impl CartridgeHostRuntime {
                 .generation
                 .checked_add(1)
                 .expect("cartridge process generation overflow");
-            cartridge.running = false;
             cartridge.writer_tx = None;
             writer_handle = cartridge.writer_handle.take();
             reader_handle = cartridge.reader_handle.take();
@@ -3031,10 +3288,17 @@ impl CartridgeHostRuntime {
                 Some((
                     crate::EngineCode::CartridgeRetired.as_str(),
                     crate::failure::AttributionClass::Environment,
-                    format!(
-                        "Cartridge {} retired: it is no longer in the host's desired roster.",
-                        self.cartridges[cartridge_idx].path.display()
-                    ),
+                    match self.cartridges[cartridge_idx].attachment_error() {
+                        Some(error) => format!(
+                            "Cartridge {} was stopped: {}",
+                            self.cartridges[cartridge_idx].path.display(),
+                            error.message
+                        ),
+                        None => format!(
+                            "Cartridge {} retired: it is no longer in the host's desired roster.",
+                            self.cartridges[cartridge_idx].path.display()
+                        ),
+                    },
                 ))
             }
             Some(ShutdownReason::HeartbeatTimeout) => Some((
@@ -3114,7 +3378,7 @@ impl CartridgeHostRuntime {
             HostCommand::KillCartridge { pid } => {
                 // Find the cartridge with the matching PID
                 let cartridge_idx = self.cartridges.iter().position(|p| {
-                    p.running && p.process.as_ref().and_then(|c| c.id()) == Some(pid)
+                    p.running() && p.process.as_ref().and_then(|c| c.id()) == Some(pid)
                 });
                 if let Some(idx) = cartridge_idx {
                     self.cartridges[idx].shutdown_reason = Some(ShutdownReason::OomKill);
@@ -3131,7 +3395,7 @@ impl CartridgeHostRuntime {
                     );
                 }
             }
-            HostCommand::SyncRoster(roster) => self.sync_registered_roster(roster, outbound_tx).await?,
+            HostCommand::SyncRoster(roster) => self.sync_registered_roster(roster, outbound_tx),
             HostCommand::ApplyDesiredCapacities {
                 cartridge_id,
                 desired,
@@ -3148,468 +3412,101 @@ impl CartridgeHostRuntime {
         Ok(())
     }
 
-    /// Apply a freshly-discovered registered-dir roster to the LIVE host and
-    /// re-publish RelayNotify. Mirrors the macOS XPC `syncDiscoveryOutcomes`:
-    /// the engine's cap inventory updates in place, with no reconnect.
+    /// Take `roster` in place of the one before, and announce it once.
     ///
-    /// An install is keyed by its `(registry_url, channel, id, version)` and
-    /// its version directory. For each desired spec not already
-    /// present we append a registered-dir cartridge (lazily spawned on first
-    /// REQ, exactly like initial registration). For each currently-present
-    /// registered-dir cartridge absent from the desired set we retire it: a
-    /// running one is killed (its death cleanup runs as usual) and it is marked
-    /// `hello_failed` so it drops out of the cap table and the RelayNotify
-    /// inventory. We never physically remove entries from `self.cartridges`,
-    /// because the in-flight request maps are index-keyed and a shift would
-    /// corrupt routing; marking `hello_failed` is the established "remove from
-    /// inventory" mechanism.
-    /// Requests this cartridge is currently serving or awaiting a peer response
-    /// for. Both directions count: killing mid-peer-call strands the caller just
-    /// as surely as killing mid-request.
-    fn in_flight_count(&self, cartridge_idx: usize) -> usize {
-        self.incoming_rxids
-            .values()
-            .filter(|idx| **idx == cartridge_idx)
-            .count()
-            + self
-                .outgoing_rids
-                .values()
-                .filter(|idx| **idx == cartridge_idx)
-                .count()
-    }
-
-    /// Kill a retired cartridge, declaring the retirement as the reason so its
-    /// pending work (if any) is attributed to the environment rather than
-    /// reported as a cancellation.
-    async fn retire_kill(&mut self, cartridge_idx: usize) {
-        self.cartridges[cartridge_idx].retiring_since = None;
-        self.cartridges[cartridge_idx].shutdown_reason = Some(ShutdownReason::RosterRetired);
-        if let Some(ref mut child) = self.cartridges[cartridge_idx].process {
-            kill_and_reap(child).await;
-        }
-    }
-
-    /// Kill retired cartridges that have finished draining, and any whose drain
-    /// outlived [`RETIRE_DRAIN_TIMEOUT`]. Called on the host's periodic tick.
-    async fn reap_drained_cartridges(&mut self) {
-        let now = tokio::time::Instant::now();
-        let ready: Vec<usize> = self
-            .cartridges
-            .iter()
-            .enumerate()
-            .filter_map(|(idx, cartridge)| {
-                let since = cartridge.retiring_since?;
-                if !cartridge.running {
-                    return Some(idx);
-                }
-                let drained = self.in_flight_count(idx) == 0;
-                let expired = now.duration_since(since) >= RETIRE_DRAIN_TIMEOUT;
-                (drained || expired).then_some(idx)
+    /// A registered install is keyed by its full identity, the hash of its bytes
+    /// with it, and its version directory: the same version with other bytes is
+    /// another cartridge, and two directories may hold one identity, each its
+    /// own install. One that is attached again keeps the process it has, and one
+    /// that was refused may be started again. One no longer attached takes no
+    /// new call; its process ends with its last one, or at once when its
+    /// operator disabled it.
+    fn sync_registered_roster(
+        &mut self,
+        Roster { attached, refused }: Roster,
+        outbound_tx: &mpsc::UnboundedSender<Frame>,
+    ) {
+        type RosterKey = (crate::bifaci::relay_switch::CartridgeAddress, PathBuf);
+        let key_of = |cartridge: &ManagedCartridge| -> Option<RosterKey> {
+            let address = crate::bifaci::relay_switch::CartridgeAddress::of(cartridge.installed_identity.as_ref()?);
+            Some((address, cartridge.cartridge_dir.clone()?))
+        };
+        let mut attached: Vec<(RosterKey, Option<RegisteredDirSpec>)> = attached
+            .into_iter()
+            .map(|spec| {
+                let address = crate::bifaci::relay_switch::CartridgeAddress {
+                    registry_url: spec.registry_url.clone(),
+                    channel: spec.channel,
+                    id: spec.id.clone(),
+                    version: spec.version.clone(),
+                    sha256: spec.sha256.clone(),
+                };
+                ((address, spec.version_dir.clone()), Some(spec))
             })
             .collect();
-        for idx in ready {
-            if self.cartridges[idx].running {
-                tracing::info!(
-                    target: "host_runtime",
-                    cartridge = %self.cartridges[idx].path.display(),
-                    in_flight = self.in_flight_count(idx),
-                    "retired cartridge drained — shutting it down"
-                );
-                self.retire_kill(idx).await;
-            } else {
-                self.cartridges[idx].retiring_since = None;
-            }
-        }
-    }
-
-    async fn sync_registered_roster(
-        &mut self,
-        Roster { attached: desired, refused }: Roster,
-        outbound_tx: &mpsc::UnboundedSender<Frame>,
-    ) -> Result<(), AsyncHostError> {
-        type RosterKey = (crate::bifaci::relay_switch::CartridgeAddress, PathBuf);
-        // A registered install is keyed by its full identity, the hash of its
-        // bytes with it, and its version directory: two directories may hold
-        // one identity, and each is its own install (a host attaches neither
-        // of two that are twins).
-        fn spec_key(s: &RegisteredDirSpec) -> RosterKey {
-            let address = crate::bifaci::relay_switch::CartridgeAddress {
-                registry_url: s.registry_url.clone(),
-                channel: s.channel,
-                id: s.id.clone(),
-                version: s.version.clone(),
-                sha256: s.sha256.clone(),
-            };
-            (address, s.version_dir.clone())
-        }
-        let roster_key = |c: &ManagedCartridge| -> Option<RosterKey> {
-            Some((crate::bifaci::relay_switch::CartridgeAddress::of(c.installed_identity.as_ref()?), c.cartridge_dir.clone()?))
-        };
-        let desired_keys: std::collections::HashSet<RosterKey> = desired.iter().map(spec_key).collect();
-
-        // Retire registered-dir cartridges no longer desired.
         for idx in 0..self.cartridges.len() {
-            if self.cartridges[idx].removed {
-                continue;
-            }
-            // Only retire dir-registered cartridges with a resolvable
-            // identity; attached/internal cartridges are not part of a dir
-            // roster sync.
-            let Some(key) = roster_key(&self.cartridges[idx]) else {
+            // Attached connections and bare binaries are no part of a roster.
+            let Some(key) = key_of(&self.cartridges[idx]) else {
                 continue;
             };
-            if desired_keys.contains(&key) {
-                continue; // still desired — keep, preserving any live process
-            }
-            // Retire = stop giving it NEW work. Dropping it from the cap table
-            // and the inventory does that immediately; whether the process dies
-            // now depends on whether it is mid-request.
-            self.cartridges[idx].removed = true; // retire: drop from cap table + inventory
-            self.cartridges[idx].hello_failed = true; // keep out of dispatch/spawn paths
-            if !self.cartridges[idx].running {
-                continue;
-            }
-            // One its operator disabled is stopped at once, its calls with it.
-            let disabled = refused.iter().any(|record| {
-                key.0.names(record)
-                    && record.attachment_error.as_ref().is_some_and(|e| e.kind == CartridgeAttachmentErrorKind::Disabled)
-            });
-            if disabled || self.in_flight_count(idx) == 0 {
-                self.retire_kill(idx).await;
-            } else {
-                // DRAIN. Killing here would ERR every in-flight request of a
-                // cartridge that is healthy and doing exactly what it was asked
-                // to do. It finishes, then dies (see `reap_drained_cartridges`).
-                self.cartridges[idx].retiring_since = Some(tokio::time::Instant::now());
-                tracing::info!(
-                    target: "host_runtime",
-                    cartridge = %self.cartridges[idx].path.display(),
-                    in_flight = self.in_flight_count(idx),
-                    "cartridge retired from the roster — draining in-flight requests before shutdown"
-                );
-            }
-        }
-
-        // A roster that flaps — retire, then restore the same identity moments
-        // later, exactly what a transient registry outage produces — must find
-        // the DRAINING process again rather than leave it to die and spawn a
-        // second one beside it. Un-retiring keeps the live process, its warm
-        // model, and its queue.
-        for idx in 0..self.cartridges.len() {
-            if self.cartridges[idx].retiring_since.is_none() {
-                continue;
-            }
-            let Some(key) = roster_key(&self.cartridges[idx]) else {
-                continue;
-            };
-            if !desired_keys.contains(&key) {
-                continue;
-            }
-            self.cartridges[idx].retiring_since = None;
-            self.cartridges[idx].removed = false;
-            self.cartridges[idx].hello_failed = false;
-            tracing::info!(
-                target: "host_runtime",
-                cartridge = %self.cartridges[idx].path.display(),
-                "cartridge returned to the desired roster while draining — retirement cancelled"
-            );
-        }
-
-        // Add newly-desired specs not already registered. A registered
-        // install that failed is registered afresh, so a repaired one is tried
-        // again; the failed slot leaves the inventory. Twins stay registered,
-        // each refused, until one of them leaves the roster.
-        let present_keys: std::collections::HashSet<RosterKey> = self
-            .cartridges
-            .iter()
-            .filter(|c| !c.removed && (!c.hello_failed || c.is_duplicate()))
-            .filter_map(|c| roster_key(c))
-            .collect();
-        for spec in desired {
-            let key = spec_key(&spec);
-            if present_keys.contains(&key) {
-                continue;
-            }
-            for idx in 0..self.cartridges.len() {
-                let failed = !self.cartridges[idx].removed && self.cartridges[idx].hello_failed;
-                if failed && roster_key(&self.cartridges[idx]).as_ref() == Some(&key) {
-                    self.cartridges[idx].removed = true;
+            if let Some((_, spec)) = attached.iter_mut().find(|(other, spec)| *other == key && spec.is_some()) {
+                let spec = spec.take().expect("it was just seen");
+                let cartridge = &mut self.cartridges[idx];
+                if let Some(identity) = cartridge.installed_identity.as_mut() {
+                    identity.attachment_error = None;
                 }
+                // How it is started is its install's to say, and may change with
+                // the same bytes: its next start is as said now. What a running
+                // process said of itself stands.
+                cartridge.path = spec.entry_point;
+                cartridge.interpreter = spec.interpreter;
+                cartridge.bundled = spec.bundled;
+                if !cartridge.running() {
+                    cartridge.cap_groups = spec.cap_groups;
+                }
+                self.stands(idx, model::HostedEvent::Attach);
+                continue;
             }
-            self.register_cartridge_dir(spec);
+            let refusal = refused.iter().find(|record| key.0.names(record)).and_then(|record| record.attachment_error.clone());
+            match refusal {
+                Some(error) => {
+                    let at_once = error.kind == CartridgeAttachmentErrorKind::Disabled;
+                    if let Some(identity) = self.cartridges[idx].installed_identity.as_mut() {
+                        identity.attachment_error = Some(error);
+                    }
+                    self.stands(idx, model::HostedEvent::Refuse { at_once });
+                }
+                None => self.stands(idx, model::HostedEvent::Retire),
+            }
+        }
+        for spec in attached.into_iter().filter_map(|(_, spec)| spec) {
+            self.cartridges.push(ManagedCartridge::new_registered_dir(spec));
         }
         self.refuse_duplicates();
-
-        // The refused half of the same discovery, in place of the one before.
         self.refused = refused;
         self.discovered = true;
 
         self.rebuild_capabilities(Some(outbound_tx));
         self.update_process_snapshot();
-        Ok(())
     }
 
     // =========================================================================
     // CARTRIDGE LIFECYCLE
     // =========================================================================
 
-    /// Spawn a registered cartridge binary on demand.
-    async fn spawn_cartridge(
-        &mut self,
-        cartridge_idx: usize,
-        _resource_fn: &(impl Fn() -> Vec<u8> + Send),
-    ) -> Result<(), AsyncHostError> {
-        let cartridge = &self.cartridges[cartridge_idx];
-
-        if cartridge.hello_failed {
-            return Err(AsyncHostError::Protocol(format!(
-                "Cartridge '{}' permanently failed — HELLO failure, binary is broken",
-                cartridge.path.display()
-            )));
-        }
-
-        if cartridge.path.as_os_str().is_empty() {
-            return Err(AsyncHostError::Protocol(format!(
-                "Cartridge {} has no binary path — cannot spawn",
-                cartridge_idx
-            )));
-        }
-
-        // How long each part of the start took, said at debug once it is
-        // ready: what the start bound rests on.
-        let began = Instant::now();
-
-        // A bundled cartridge is held to the hash its build recorded each time
-        // it is started: discovery took its caps from the signed manifest and
-        // read none of its bytes, so this is where a changed bundle is caught,
-        // just before the bytes run. A refusal is permanent for this host.
-        if let (true, Some(version_dir)) = (cartridge.bundled, &cartridge.cartridge_dir) {
-            let version_dir = version_dir.clone();
-            let (name, version, recorded) = cartridge
-                .installed_cartridge_record()
-                .map(|record| (record.id, record.version, record.sha256))
-                .expect("a directory-registered cartridge always carries its identity");
-            let verdict = tokio::task::spawn_blocking(move || {
-                crate::bifaci::bundle_manifest::verify_content(&name, &version, &version_dir, &recorded)
-            })
-            .await
-            .map_err(|e| AsyncHostError::Protocol(format!("the bundled-cartridge check did not finish: {e}")))?;
-            if let Err(refusal) = verdict {
-                let msg = refusal.to_string();
-                tracing::error!(target: "host_runtime", error = %msg, "[CartridgeHostRuntime] bundled cartridge refused");
-                self.cartridges[cartridge_idx]
-                    .record_attachment_error(CartridgeAttachmentErrorKind::Misplaced, msg.clone());
-                return Err(AsyncHostError::CartridgeRefused(msg));
-            }
-        }
-
-        // Through the launcher: a dev cartridge's entry may be a script, and
-        // a published one is a binary. See `bifaci::launch`.
-        // In a process group of its own, and ended with this process however
-        // it ends (`launch::spawn`).
-        let mut command = crate::bifaci::launch::tokio_command(&cartridge.path, cartridge.interpreter.as_deref());
-        command
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped()) // Capture stderr for crash diagnostics
-            .kill_on_drop(true); // Stopped when a cleanly ending host drops it
-        let mut child = match crate::bifaci::launch::spawn(command).await {
-            Ok(child) => child,
-            Err(e) => {
-                let msg = format!(
-                    "Failed to spawn cartridge '{}': {}",
-                    cartridge.path.display(),
-                    e
-                );
-                self.cartridges[cartridge_idx].record_attachment_error(
-                    CartridgeAttachmentErrorKind::EntryPointMissing,
-                    msg.clone(),
-                );
-                return Err(AsyncHostError::Io(msg));
-            }
-        };
-
-        let stdin = child.stdin.take().unwrap();
-        let stdout = child.stdout.take().unwrap();
-        let stderr = child.stderr.take();
-
-        // Drain the cartridge's stderr for the process's whole life, line by
-        // line (docs 14.1). A cartridge logs through LOG frames and writes
-        // nothing here itself, so what comes is a native library's print or
-        // a crash message: each line is logged at debug, and the end of it
-        // is kept for a death or handshake report.
-        let stderr_tail: Arc<std::sync::Mutex<String>> = Arc::default();
-        let stderr_drain = stderr.map(|cartridge_stderr| {
-            let name = cartridge
-                .installed_identity
-                .as_ref()
-                .map(|identity| identity.id.clone())
-                .unwrap_or_else(|| cartridge.path.display().to_string());
-            let tail = Arc::clone(&stderr_tail);
-            tokio::spawn(async move {
-                use tokio::io::AsyncBufReadExt;
-                let mut reader = tokio::io::BufReader::new(cartridge_stderr);
-                let mut line = Vec::new();
-                loop {
-                    line.clear();
-                    match reader.read_until(b'\n', &mut line).await {
-                        Ok(0) | Err(_) => break, // EOF or read error: cartridge closed stderr
-                        Ok(_) => {
-                            let text = String::from_utf8_lossy(&line);
-                            let text = text.trim_end();
-                            if text.is_empty() {
-                                continue;
-                            }
-                            tracing::debug!(target: "host_runtime", cartridge = %name, "[cartridge stderr] {text}");
-                            keep_stderr_tail(&tail, text);
-                        }
-                    }
-                }
-            })
-        });
-
-        // The start — HELLO, then the identity check — has one deadline,
-        // `CARTRIDGE_START_TIMEOUT`, from the spawn. A process that ends
-        // before it is seen at once, by the end of its output; the deadline
-        // bounds only a live process that says nothing.
-        let spawned = Instant::now();
-        let start_deadline = spawned + CARTRIDGE_START_TIMEOUT;
-        let mut reader = FrameReader::new(stdout);
-        let mut writer = FrameWriter::new(stdin);
-
-        let hs_outcome =
-            tokio::time::timeout_at(start_deadline, handshake(&mut reader, &mut writer)).await;
-        let handshake_result = match hs_outcome {
-            Ok(Ok(result)) => result,
-            Ok(Err(e)) => {
-                // HELLO failure = permanent removal. Binary is broken. A
-                // process whose output ended is asked how it ended, so a
-                // cartridge that died while starting is said to have.
-                let ended = match wait_for_exit(&mut child, EXIT_WAIT_LIMIT).await {
-                    Ok(Some(status)) => format!("ended while starting ({})", describe_exit(&status)),
-                    Ok(None) => "did not start".to_string(),
-                    Err(error) => format!("did not start, and whether it exited could not be read ({error})"),
-                };
-                kill_and_reap(&mut child).await;
-                let msg = format!(
-                    "Cartridge '{}' {}: HELLO failed: {}{}",
-                    self.cartridges[cartridge_idx].path.display(),
-                    ended,
-                    e,
-                    stderr_said(stderr_drain, &stderr_tail).await
-                );
-                tracing::error!(target: "host_runtime", error = %msg, "[CartridgeHostRuntime] HELLO failed");
-                self.cartridges[cartridge_idx].record_attachment_error(
-                    CartridgeAttachmentErrorKind::HandshakeFailed,
-                    msg.clone(),
-                );
-                return Err(AsyncHostError::Handshake(msg));
-            }
-            Err(_) => {
-                kill_and_reap(&mut child).await;
-                let msg = format!(
-                    "Cartridge '{}' was started but did not greet its host within {} s, so it was stopped{}",
-                    self.cartridges[cartridge_idx].path.display(),
-                    CARTRIDGE_START_TIMEOUT.as_secs(),
-                    stderr_said(stderr_drain, &stderr_tail).await
-                );
-                tracing::error!(target: "host_runtime", error = %msg, "[CartridgeHostRuntime] HELLO timed out");
-                self.cartridges[cartridge_idx].record_attachment_error(
-                    CartridgeAttachmentErrorKind::HandshakeFailed,
-                    msg.clone(),
-                );
-                return Err(AsyncHostError::Handshake(msg));
-            }
-        };
-
-        let cap_groups = match parse_cap_groups_from_manifest(&handshake_result.manifest) {
-            Ok(groups) => groups,
-            Err(parse_err) => {
-                let kind = parse_err.attachment_kind();
-                let inner = parse_err.into_async_host_error();
-                let label = match kind {
-                    CartridgeAttachmentErrorKind::ManifestInvalid => "manifest invalid",
-                    CartridgeAttachmentErrorKind::Incompatible => "manifest incompatible",
-                    _ => "manifest rejected",
-                };
-                let msg = format!(
-                    "Cartridge '{}' {}: {}",
-                    self.cartridges[cartridge_idx].path.display(),
-                    label,
-                    inner
-                );
-                self.cartridges[cartridge_idx].record_attachment_error(kind, msg.clone());
-                kill_and_reap(&mut child).await;
-                return Err(inner);
-            }
-        };
-
-        // Verify identity — proves the protocol stack works end-to-end.
-        //
-        // Within the start's deadline, so a cartridge that handshakes
-        // successfully but then fails to respond to the identity
-        // probe (because its IdentityOp dispatch is broken, its
-        // frame writer wedged, or it crashed mid-flight) is
-        // diagnosed and quarantined instead of holding up
-        // `spawn_cartridge` indefinitely. Without this,
-        // `spawn_cartridge.await` from the cap-dispatch path would
-        // never return, the entire host event loop would stall on
-        // that one REQ, and every subsequent REQ — even to other
-        // cartridges — would queue forever.
-        let greeted = Instant::now();
-        let id_outcome =
-            tokio::time::timeout_at(start_deadline, verify_identity(&mut reader, &mut writer)).await;
-        match id_outcome {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => {
-                let msg = format!(
-                    "Cartridge '{}' identity verification failed: {} — permanently removed",
-                    self.cartridges[cartridge_idx].path.display(),
-                    e
-                );
-                tracing::error!(
-                    target: "host_runtime",
-                    error = %msg,
-                    "[CartridgeHostRuntime] cartridge identity verification failed"
-                );
-                self.cartridges[cartridge_idx].record_attachment_error(
-                    CartridgeAttachmentErrorKind::IdentityRejected,
-                    msg.clone(),
-                );
-                kill_and_reap(&mut child).await;
-                return Err(AsyncHostError::Protocol(msg));
-            }
-            Err(_) => {
-                let msg = format!(
-                    "Cartridge '{}' greeted its host but did not answer the identity check within {} s of starting, so it was stopped",
-                    self.cartridges[cartridge_idx].path.display(),
-                    CARTRIDGE_START_TIMEOUT.as_secs()
-                );
-                tracing::error!(
-                    target: "host_runtime",
-                    error = %msg,
-                    "[CartridgeHostRuntime] cartridge identity verification TIMED OUT"
-                );
-                self.cartridges[cartridge_idx].record_attachment_error(
-                    CartridgeAttachmentErrorKind::IdentityRejected,
-                    msg.clone(),
-                );
-                kill_and_reap(&mut child).await;
-                return Err(AsyncHostError::Protocol(msg));
-            }
-        }
-
-        let ready = Instant::now();
-        tracing::debug!(
-            target: "host_runtime",
-            "[CartridgeHostRuntime] cartridge '{}' started in {} ms: before its process {} ms, greeting {} ms, identity check {} ms",
-            self.cartridges[cartridge_idx].path.display(),
-            ready.duration_since(began).as_millis(),
-            spawned.duration_since(began).as_millis(),
-            greeted.duration_since(spawned).as_millis(),
-            ready.duration_since(greeted).as_millis(),
-        );
-
+    /// Take the process a start of the cartridge at `cartridge_idx` made.
+    fn take_process(&mut self, cartridge_idx: usize, process: StartedProcess) -> Result<(), AsyncHostError> {
+        let StartedProcess {
+            child,
+            reader,
+            writer,
+            manifest,
+            limits,
+            pool_states,
+            cap_groups,
+            stderr_drain,
+            stderr_tail,
+        } = process;
         // Start writer task
         let (writer_tx, writer_rx) = mpsc::unbounded_channel::<Frame>();
         let wh = Self::start_writer_task(writer, writer_rx);
@@ -3625,13 +3522,12 @@ impl CartridgeHostRuntime {
 
         // Update cartridge state
         let cartridge = &mut self.cartridges[cartridge_idx];
-        cartridge.manifest = handshake_result.manifest;
-        cartridge.limits = handshake_result.limits;
-        cartridge.pool_states = handshake_result.pool_states.clone();
+        cartridge.manifest = manifest;
+        cartridge.limits = limits;
+        cartridge.pool_states = pool_states;
         cartridge.cap_groups = cap_groups;
-        cartridge.running = true;
         cartridge.generation = generation;
-        cartridge.process = Some(child);
+        cartridge.process = child;
         cartridge.writer_tx = Some(writer_tx);
         cartridge.reader_handle = Some(rh);
         cartridge.writer_handle = Some(wh);
@@ -3685,7 +3581,7 @@ impl CartridgeHostRuntime {
                             .unwrap_or_default()
                             .to_string_lossy()
                             .into_owned(),
-                        running: cartridge.running,
+                        running: cartridge.running(),
                         caps: cartridge
                             .cap_groups
                             .iter()
@@ -3730,7 +3626,7 @@ impl CartridgeHostRuntime {
             .iter()
             .enumerate()
             .filter(|(_, cartridge)| {
-                cartridge.running
+                cartridge.running()
                     && cartridge
                         .pending_heartbeats
                         .values()
@@ -3745,7 +3641,7 @@ impl CartridgeHostRuntime {
                 .await?;
         }
 
-        for cartridge in self.cartridges.iter_mut().filter(|c| c.running) {
+        for cartridge in self.cartridges.iter_mut().filter(|c| c.running()) {
             // Send a new heartbeat probe. Pending operator capacities ride
             // it (the heartbeat IS the capacity config channel) and are
             // cleared once carried — the reply's mandatory pool map is the
@@ -3788,7 +3684,7 @@ impl CartridgeHostRuntime {
                 .iter()
                 .enumerate()
                 .filter(|(_, c)| {
-                    !c.removed
+                    !c.retired()
                         && c.installed_identity
                             .as_ref()
                             .map(|record| record.id == cartridge_id)
@@ -3819,7 +3715,7 @@ impl CartridgeHostRuntime {
         }
         // Immediate out-of-cycle probe when the process is up; a cold
         // cartridge keeps the values queued for the attach-time probe.
-        if cartridge.running {
+        if cartridge.running() {
             if let Some(ref writer_tx) = cartridge.writer_tx {
                 let hb_id = MessageId::new_uuid();
                 let frame = Frame::heartbeat_with_desired(hb_id.clone(), &cartridge.pending_desired);
@@ -3859,13 +3755,20 @@ impl CartridgeHostRuntime {
             .filter_map(|(_idx, cartridge)| {
                 // Retired installs are gone from the inventory entirely —
                 // retirement is not a failure, there is nothing to report.
-                if cartridge.removed {
+                if cartridge.retired() {
                     return None;
                 }
                 let base = cartridge.installed_cartridge_record()?;
+                // One the last roster refuses is announced by that roster's
+                // record.
+                if !cartridge.attached()
+                    && self.refused.iter().any(|record| record.identity_cmp(&base).is_eq())
+                {
+                    return None;
+                }
                 let pid = cartridge.process.as_ref().and_then(|c| c.id());
                 let stats = CartridgeRuntimeStats {
-                    running: cartridge.running,
+                    running: cartridge.running(),
                     pools: cartridge.pool_states.clone(),
                     pid,
                     active_request_count: *active_counts.get(&_idx).unwrap_or(&0),
@@ -3878,15 +3781,11 @@ impl CartridgeHostRuntime {
                     protocol_stragglers_total: cartridge.protocol_stragglers_total,
                     protocol_overruns_total: cartridge.protocol_overruns_total,
                 };
-                // A cartridge that failed to attach — its HELLO failed (e.g. a binary
-                // of another protocol version, hard-rejected by the version check), or
-                // the host refused to start it — stays IN the inventory with an
-                // attachment error, never silently absent. It carries no cap_groups,
-                // so it is never routable. The reason recorded against it is the one
-                // advertised; only a cartridge with none recorded is reported as a
-                // failed handshake.
-                if cartridge.hello_failed {
-                    let recorded = base.attachment_error.clone();
+                // One the host refuses stays IN the inventory with why, never
+                // silently absent. It carries no cap_groups, so it is never
+                // routable.
+                if !cartridge.attached() {
+                    assert!(base.attachment_error.is_some(), "a refused cartridge has its host's reason");
                     return Some(InstalledCartridgeRecord {
                         runtime_stats: Some(stats),
                         cap_groups: Vec::new(),
@@ -3895,20 +3794,6 @@ impl CartridgeHostRuntime {
                             .iter()
                             .flat_map(|group| group.caps.iter().map(|cap| cap.urn.clone()))
                             .collect(),
-                        attachment_error: recorded.or_else(|| Some(CartridgeAttachmentError {
-                            kind: CartridgeAttachmentErrorKind::HandshakeFailed,
-                            message: cartridge
-                                .last_death_message
-                                .clone()
-                                .unwrap_or_else(|| {
-                                    "HELLO handshake failed (protocol version mismatch or malformed manifest) — rebuild the cartridge against the current protocol"
-                                        .to_string()
-                                }),
-                            detected_at_unix_seconds: std::time::SystemTime::now()
-                                .duration_since(std::time::UNIX_EPOCH)
-                                .map(|d| d.as_secs() as i64)
-                                .unwrap_or(0),
-                        })),
                         ..base
                     });
                 }
@@ -3932,8 +3817,8 @@ impl CartridgeHostRuntime {
         // The relay payload is the single source of truth. Identity
         // gates advertisement: cartridges without a resolvable
         // installed-cartridge record are not part of the inventory
-        // the engine can route to. Cartridges with `hello_failed`
-        // are also filtered out (they have a record but cannot
+        // the engine can route to. Cartridges that are not attached
+        // have no cap groups in it (they have a record but cannot
         // service requests). Both filters live inside
         // `build_installed_cartridge_identities`.
         if let Some(tx) = outbound_tx {
@@ -3954,7 +3839,7 @@ impl CartridgeHostRuntime {
     /// actually able to honor across its fleet.
     fn aggregate_limits(&self) -> Limits {
         let mut limits = Limits::default();
-        for cartridge in self.cartridges.iter().filter(|c| c.running) {
+        for cartridge in self.cartridges.iter().filter(|c| c.running()) {
             limits.max_frame = limits.max_frame.min(cartridge.limits.max_frame);
             limits.max_chunk = limits.max_chunk.min(cartridge.limits.max_chunk);
             limits.max_reorder_buffer = limits
@@ -3980,7 +3865,11 @@ impl CartridgeHostRuntime {
         let mut death_notifications: Vec<(usize, Option<u32>, String)> = Vec::new();
 
         for (idx, cartridge) in self.cartridges.iter_mut().enumerate() {
-            let was_running = cartridge.running;
+            let was_running = cartridge.running();
+            // A start under way is given up, and what it spawned ends with it.
+            if let Some((_, task)) = cartridge.starting.take() {
+                task.abort();
+            }
             let pid_at_death = cartridge.process.as_ref().and_then(|c| c.id());
             let name = cartridge
                 .path
@@ -3994,7 +3883,7 @@ impl CartridgeHostRuntime {
                 kill_and_reap(child).await;
             }
             cartridge.process = None;
-            cartridge.running = false;
+            cartridge.hosted = model::hosted::hosted_on(cartridge.hosted.clone(), model::HostedEvent::Died).next;
 
             // Close the channel → writer task's rx.recv() returns None → task exits
             cartridge.writer_tx = None;
@@ -4108,6 +3997,9 @@ impl Drop for CartridgeHostRuntime {
         // → OwnedWriteHalf dropped → cartridge sees EOF).
         // Child processes with kill_on_drop will be killed when Child is dropped.
         for cartridge in &mut self.cartridges {
+            if let Some((_, task)) = cartridge.starting.take() {
+                task.abort();
+            }
             cartridge.writer_tx = None; // Close channel → writer task exits naturally
             if let Some(handle) = cartridge.reader_handle.take() {
                 handle.abort();
@@ -4120,6 +4012,232 @@ impl Drop for CartridgeHostRuntime {
 // =============================================================================
 // HELPERS
 // =============================================================================
+
+/// Start a cartridge: its bundled content is checked when it is one, its
+/// process spawned, and it has to greet and answer the identity check within
+/// [`CARTRIDGE_START_TIMEOUT`]. One that does not is ended, and the failure
+/// says why.
+async fn start_process(spec: StartSpec) -> Result<StartedProcess, StartFailure> {
+    // How long each part of the start took, said at debug once it is
+    // ready: what the start bound rests on.
+    let began = Instant::now();
+
+    // A bundled cartridge is held to the hash its build recorded each time
+    // it is started: discovery took its caps from the signed manifest and
+    // read none of its bytes, so this is where a changed bundle is caught,
+    // just before the bytes run. A refusal is permanent for this host.
+    if let Some(BundledContent { name, version, version_dir, sha256: recorded }) = spec.bundled {
+        let verdict = tokio::task::spawn_blocking(move || {
+            crate::bifaci::bundle_manifest::verify_content(&name, &version, &version_dir, &recorded)
+        })
+        .await
+        .map_err(|e| StartFailure {
+            kind: CartridgeAttachmentErrorKind::Misplaced,
+            message: format!("the bundled-cartridge check did not finish: {e}"),
+        })?;
+        if let Err(refusal) = verdict {
+            let msg = refusal.to_string();
+            tracing::error!(target: "host_runtime", error = %msg, "[CartridgeHostRuntime] bundled cartridge refused");
+            let failure = StartFailure { kind: CartridgeAttachmentErrorKind::Misplaced, message: msg };
+            return Err(failure);
+        }
+    }
+
+    // Through the launcher: a dev cartridge's entry may be a script, and
+    // a published one is a binary. See `bifaci::launch`.
+    // In a process group of its own, and ended with this process however
+    // it ends (`launch::spawn`).
+    let mut command = crate::bifaci::launch::tokio_command(&spec.path, spec.interpreter.as_deref());
+    command
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped()) // Capture stderr for crash diagnostics
+        .kill_on_drop(true); // Stopped when a cleanly ending host drops it
+    let mut child = match crate::bifaci::launch::spawn(command).await {
+        Ok(child) => child,
+        Err(e) => {
+            let msg = format!(
+                "Failed to spawn cartridge '{}': {}",
+                spec.path.display(),
+                e
+            );
+            let failure = StartFailure { kind: CartridgeAttachmentErrorKind::EntryPointMissing, message: msg };
+            return Err(failure);
+        }
+    };
+
+    let stdin: Box<dyn AsyncWrite + Unpin + Send> = Box::new(child.stdin.take().expect("its stdin is piped"));
+    let stdout: Box<dyn AsyncRead + Unpin + Send> = Box::new(child.stdout.take().expect("its stdout is piped"));
+    let stderr = child.stderr.take();
+
+    // Drain the cartridge's stderr for the process's whole life, line by
+    // line (docs 14.1). A cartridge logs through LOG frames and writes
+    // nothing here itself, so what comes is a native library's print or
+    // a crash message: each line is logged at debug, and the end of it
+    // is kept for a death or handshake report.
+    let stderr_tail: Arc<std::sync::Mutex<String>> = Arc::default();
+    let stderr_drain = stderr.map(|cartridge_stderr| {
+        let name = spec.name.clone();
+        let tail = Arc::clone(&stderr_tail);
+        tokio::spawn(async move {
+            use tokio::io::AsyncBufReadExt;
+            let mut reader = tokio::io::BufReader::new(cartridge_stderr);
+            let mut line = Vec::new();
+            loop {
+                line.clear();
+                match reader.read_until(b'\n', &mut line).await {
+                    Ok(0) | Err(_) => break, // EOF or read error: cartridge closed stderr
+                    Ok(_) => {
+                        let text = String::from_utf8_lossy(&line);
+                        let text = text.trim_end();
+                        if text.is_empty() {
+                            continue;
+                        }
+                        tracing::debug!(target: "host_runtime", cartridge = %name, "[cartridge stderr] {text}");
+                        keep_stderr_tail(&tail, text);
+                    }
+                }
+            }
+        })
+    });
+
+    // The start — HELLO, then the identity check — has one deadline,
+    // `CARTRIDGE_START_TIMEOUT`, from the spawn. A process that ends
+    // before it is seen at once, by the end of its output; the deadline
+    // bounds only a live process that says nothing.
+    let spawned = Instant::now();
+    let start_deadline = spawned + CARTRIDGE_START_TIMEOUT;
+    let mut reader = FrameReader::new(stdout);
+    let mut writer = FrameWriter::new(stdin);
+
+    let hs_outcome =
+        tokio::time::timeout_at(start_deadline, handshake(&mut reader, &mut writer)).await;
+    let handshake_result = match hs_outcome {
+        Ok(Ok(result)) => result,
+        Ok(Err(e)) => {
+            // HELLO failure = permanent removal. Binary is broken. A
+            // process whose output ended is asked how it ended, so a
+            // cartridge that died while starting is said to have.
+            let ended = match wait_for_exit(&mut child, EXIT_WAIT_LIMIT).await {
+                Ok(Some(status)) => format!("ended while starting ({})", describe_exit(&status)),
+                Ok(None) => "did not start".to_string(),
+                Err(error) => format!("did not start, and whether it exited could not be read ({error})"),
+            };
+            kill_and_reap(&mut child).await;
+            let msg = format!(
+                "Cartridge '{}' {}: HELLO failed: {}{}",
+                spec.path.display(),
+                ended,
+                e,
+                stderr_said(stderr_drain, &stderr_tail).await
+            );
+            tracing::error!(target: "host_runtime", error = %msg, "[CartridgeHostRuntime] HELLO failed");
+            let failure = StartFailure { kind: CartridgeAttachmentErrorKind::HandshakeFailed, message: msg };
+            return Err(failure);
+        }
+        Err(_) => {
+            kill_and_reap(&mut child).await;
+            let msg = format!(
+                "Cartridge '{}' was started but did not greet its host within {} s, so it was stopped{}",
+                spec.path.display(),
+                CARTRIDGE_START_TIMEOUT.as_secs(),
+                stderr_said(stderr_drain, &stderr_tail).await
+            );
+            tracing::error!(target: "host_runtime", error = %msg, "[CartridgeHostRuntime] HELLO timed out");
+            let failure = StartFailure { kind: CartridgeAttachmentErrorKind::HandshakeFailed, message: msg };
+            return Err(failure);
+        }
+    };
+
+    let cap_groups = match parse_cap_groups_from_manifest(&handshake_result.manifest) {
+        Ok(groups) => groups,
+        Err(parse_err) => {
+            let kind = parse_err.attachment_kind();
+            let inner = parse_err.into_async_host_error();
+            let label = match kind {
+                CartridgeAttachmentErrorKind::ManifestInvalid => "manifest invalid",
+                CartridgeAttachmentErrorKind::Incompatible => "manifest incompatible",
+                _ => "manifest rejected",
+            };
+            let msg = format!(
+                "Cartridge '{}' {}: {}",
+                spec.path.display(),
+                label,
+                inner
+            );
+            let failure = StartFailure { kind: kind, message: msg };
+            kill_and_reap(&mut child).await;
+            return Err(failure);
+        }
+    };
+
+    // Verify identity — proves the protocol stack works end-to-end.
+    //
+    // Within the start's deadline, so a cartridge that handshakes
+    // successfully but then fails to respond to the identity
+    // probe (because its IdentityOp dispatch is broken, its
+    // frame writer wedged, or it crashed mid-flight) is
+    // refused, and the calls kept for it are told so.
+    let greeted = Instant::now();
+    let id_outcome =
+        tokio::time::timeout_at(start_deadline, verify_identity(&mut reader, &mut writer)).await;
+    match id_outcome {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => {
+            let msg = format!(
+                "Cartridge '{}' identity verification failed: {} — permanently removed",
+                spec.path.display(),
+                e
+            );
+            tracing::error!(
+                target: "host_runtime",
+                error = %msg,
+                "[CartridgeHostRuntime] cartridge identity verification failed"
+            );
+            let failure = StartFailure { kind: CartridgeAttachmentErrorKind::IdentityRejected, message: msg };
+            kill_and_reap(&mut child).await;
+            return Err(failure);
+        }
+        Err(_) => {
+            let msg = format!(
+                "Cartridge '{}' greeted its host but did not answer the identity check within {} s of starting, so it was stopped",
+                spec.path.display(),
+                CARTRIDGE_START_TIMEOUT.as_secs()
+            );
+            tracing::error!(
+                target: "host_runtime",
+                error = %msg,
+                "[CartridgeHostRuntime] cartridge identity verification TIMED OUT"
+            );
+            let failure = StartFailure { kind: CartridgeAttachmentErrorKind::IdentityRejected, message: msg };
+            kill_and_reap(&mut child).await;
+            return Err(failure);
+        }
+    }
+
+    let ready = Instant::now();
+    tracing::debug!(
+        target: "host_runtime",
+        "[CartridgeHostRuntime] cartridge '{}' started in {} ms: before its process {} ms, greeting {} ms, identity check {} ms",
+        spec.path.display(),
+        ready.duration_since(began).as_millis(),
+        spawned.duration_since(began).as_millis(),
+        greeted.duration_since(spawned).as_millis(),
+        ready.duration_since(greeted).as_millis(),
+    );
+
+    Ok(StartedProcess {
+        child: Some(child),
+        reader,
+        writer,
+        manifest: handshake_result.manifest,
+        limits: handshake_result.limits,
+        pool_states: handshake_result.pool_states,
+        cap_groups,
+        stderr_drain,
+        stderr_tail,
+    })
+}
 
 /// Reason a manifest was rejected by `parse_cap_groups_from_manifest`. Carries
 /// the specific failure mode so the caller can pick the right
@@ -4208,6 +4326,13 @@ mod tests {
     use crate::CapUrn;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::io::{BufReader, BufWriter};
+
+    /// The cartridge at `idx` was started for a call, and its handshake failed.
+    fn refuse_at_start(runtime: &mut CartridgeHostRuntime, idx: usize) {
+        assert_eq!(runtime.step(idx, model::HostedEvent::Call), model::HostedAct::Start);
+        runtime.cartridges[idx].record_attachment_error(CartridgeAttachmentErrorKind::HandshakeFailed, "it said nothing".to_string());
+        assert_eq!(runtime.step(idx, model::HostedEvent::StartFailed), model::HostedAct::RefuseKept);
+    }
 
     /// An installed cartridge as discovery hands it to the host.
     fn dir_spec(
@@ -4911,7 +5036,7 @@ mod tests {
                 "cap:analyze;in=media:void;out=media:void".to_string(),
             ]
         );
-        assert!(!runtime.cartridges[0].running);
+        assert!(!runtime.cartridges[0].running());
     }
 
     // TEST6594: aggregate_installed_cartridges() is empty before any
@@ -5166,7 +5291,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(idx, 0);
-        assert!(runtime.cartridges[0].running);
+        assert!(runtime.cartridges[0].running());
         // Verify cartridge has the identity cap, by equivalence
         let identity_urn = crate::standard::caps::identity_urn();
         assert!(
@@ -6513,7 +6638,7 @@ mod tests {
             .iter()
             .position(|c| c.cartridge_dir.as_deref() == Some(second.path()))
             .unwrap();
-        runtime.cartridges[leaving].removed = true;
+        runtime.stands(leaving, model::HostedEvent::Retire);
         runtime.refuse_duplicates();
         let inventory = runtime.aggregate_installed_cartridges();
         let twins: Vec<_> = inventory.iter().filter(|c| c.id == "twin").collect();
@@ -6710,7 +6835,7 @@ mod tests {
         let idx = runtime.attach_cartridge(p_read, p_write).await.unwrap();
         assert_eq!(idx, 0);
         assert!(
-            runtime.cartridges[0].running,
+            runtime.cartridges[0].running(),
             "Cartridge must be running after identity verification"
         );
 
@@ -6895,9 +7020,9 @@ mod tests {
         );
     }
 
-    // TEST663: Cartridge with hello_failed is permanently removed from capabilities
+    // TEST663: a cartridge that could not be started advertises no capability
     #[tokio::test]
-    async fn test663_hello_failed_cartridge_removed_from_capabilities() {
+    async fn test663_a_cartridge_that_failed_to_start_advertises_nothing() {
         let bin_dir = tempfile::tempdir().expect("create temp dir");
         let bin_path = bin_dir.path().join("brokencartridge");
         std::fs::write(&bin_path, b"#!/bin/false\n").expect("write binary");
@@ -6917,16 +7042,14 @@ mod tests {
             &cap_groups,
         );
 
-        // Manually mark it as hello_failed (simulating HELLO handshake failure)
-        runtime.cartridges[0].hello_failed = true;
+        refuse_at_start(&mut runtime, 0);
 
-        // The host-level inventory likewise excludes hello_failed
-        // cartridges — even though their identity record exists.
+        // None of its caps is advertised, though it stays in the inventory.
         runtime.rebuild_capabilities(None);
         let advertised = host_advertised_cap_urns(&runtime);
         assert!(
             !advertised.iter().any(|s| s.contains("broken")),
-            "hello_failed cartridge must not be advertised, got {:?}",
+            "a cartridge that failed to start must not be advertised, got {:?}",
             advertised
         );
     }
@@ -7412,6 +7535,18 @@ mod tests {
         runtime: &mut CartridgeHostRuntime,
         count: usize,
     ) -> Vec<(MessageId, MessageId)> {
+        // The cartridge that serves them.
+        let mut cartridge = ManagedCartridge::new_registered_binary(
+            PathBuf::from("/nonexistent/busy"),
+            None,
+            "busy".to_string(),
+            "1.0.0".to_string(),
+            crate::bifaci::cartridge_repo::CartridgeChannel::Release,
+            None,
+            Vec::new(),
+        );
+        cartridge.hosted = running_with(count as u64);
+        runtime.cartridges.push(cartridge);
         let mut keys = Vec::with_capacity(count);
         for i in 0..count {
             let xid = MessageId::Uint(i as u64);
@@ -7653,9 +7788,7 @@ mod tests {
         // the sync carries it as a spec and NO LONGER as a rejected record.
         let (tx, _rx) = mpsc::unbounded_channel::<Frame>();
         runtime
-            .sync_registered_roster(Roster { attached: vec![dir_spec(&entry, dir.path(), "heldcart", "1.0.0", &cap_groups_from_urns(&["cap:in=\"media:void\";held;out=\"media:void\""]))], refused: Vec::new() }, &tx)
-            .await
-            .expect("roster sync must succeed");
+            .sync_registered_roster(Roster { attached: vec![dir_spec(&entry, dir.path(), "heldcart", "1.0.0", &cap_groups_from_urns(&["cap:in=\"media:void\";held;out=\"media:void\""]))], refused: Vec::new() }, &tx);
 
         let records = runtime.build_installed_cartridge_identities();
         assert_eq!(
@@ -7699,7 +7832,7 @@ mod tests {
         // HELLO permanently fails (e.g. a binary of another protocol version rejected by the
         // version check): the record STAYS, carrying the failure — the UI
         // must always be able to name why a cartridge is not serving.
-        runtime.cartridges[0].hello_failed = true;
+        refuse_at_start(&mut runtime, 0);
         let records = runtime.build_installed_cartridge_identities();
         assert_eq!(
             records.len(),
@@ -7746,7 +7879,7 @@ mod tests {
 
         // Roster retirement is NOT a failure: a removed cartridge disappears
         // from the inventory entirely (there is nothing to report).
-        runtime.cartridges[0].removed = true;
+        runtime.stands(0, model::HostedEvent::Retire);
         let records = runtime.build_installed_cartridge_identities();
         assert_eq!(
             records.len(),
@@ -7853,6 +7986,21 @@ mod tests {
         );
     }
 
+    /// The state of an attached cartridge whose process runs and serves `calls`.
+    fn running_with(calls: u64) -> model::Hosted {
+        model::Hosted {
+            place: model::HostedPlace::Attached,
+            process: model::HostedProcess::Running,
+            serving: calls.into(),
+        }
+    }
+
+    /// A call the running cartridge at `idx` serves from here on.
+    fn serves(runtime: &mut CartridgeHostRuntime, idx: usize, key: (MessageId, MessageId)) {
+        assert_eq!(runtime.step(idx, model::HostedEvent::Call), model::HostedAct::Deliver);
+        runtime.incoming_rxids.insert(key, idx);
+    }
+
     /// A registered-dir cartridge, marked running, for roster-retire tests.
     fn retire_fixture() -> (CartridgeHostRuntime, tempfile::TempDir, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
@@ -7868,7 +8016,7 @@ mod tests {
         runtime.register_cartridge_dir(dir_spec(&entry, dir.path(), "retiring", "1.0.0", &cap_groups_from_urns(&["cap:in=\"media:void\";out=\"media:void\";retiring"])));
         // Pretend it started: retirement only has to make a decision about a
         // LIVE process.
-        runtime.cartridges[0].running = true;
+        runtime.cartridges[0].hosted = running_with(0);
         (runtime, dir, entry)
     }
 
@@ -7881,41 +8029,32 @@ mod tests {
     #[tokio::test]
     async fn test1945_roster_retire_drains_a_busy_cartridge_before_killing_it() {
         let (mut runtime, _dir, _entry) = retire_fixture();
-        let (outbound_tx, _outbound_rx) = mpsc::unbounded_channel();
+        let (outbound_tx, mut outbound_rx) = mpsc::unbounded_channel();
 
         // One request in flight on this cartridge.
-        runtime.incoming_rxids.insert(
-            (MessageId::Uint(1), MessageId::Uint(2)),
-            0,
-        );
+        let call = (MessageId::Uint(1), MessageId::Uint(2));
+        serves(&mut runtime, 0, call.clone());
 
-        runtime.sync_registered_roster(Roster::default(), &outbound_tx).await.unwrap();
+        runtime.sync_registered_roster(Roster::default(), &outbound_tx);
+        runtime.stop_due(&outbound_tx).await.unwrap();
 
-        assert!(
-            runtime.cartridges[0].removed && runtime.cartridges[0].hello_failed,
-            "a retired cartridge must leave the cap table and inventory immediately"
-        );
-        assert!(
-            runtime.cartridges[0].retiring_since.is_some(),
-            "a busy retired cartridge must be marked draining"
-        );
-        assert!(
-            runtime.cartridges[0].shutdown_reason.is_none(),
-            "a cartridge mid-request must not be killed by a roster change"
-        );
+        assert!(runtime.cartridges[0].retired(), "a retired cartridge leaves the inventory immediately");
+        assert!(runtime.cartridges[0].draining_since.is_some(), "a busy retired cartridge finishes its calls");
+        assert!(runtime.cartridges[0].running(), "a cartridge mid-request must not be killed by a roster change");
+        runtime.expire_draining();
+        runtime.stop_due(&outbound_tx).await.unwrap();
+        assert!(runtime.cartridges[0].running(), "nor by the time that passes while it works");
 
-        // Still busy → still alive.
-        runtime.reap_drained_cartridges().await;
-        assert!(runtime.cartridges[0].shutdown_reason.is_none());
-
-        // The request terminates; the next reap collects it.
-        runtime.incoming_rxids.remove(&(MessageId::Uint(1), MessageId::Uint(2)));
-        runtime.reap_drained_cartridges().await;
-        assert_eq!(
-            runtime.cartridges[0].shutdown_reason,
-            Some(ShutdownReason::RosterRetired),
-            "a drained cartridge must be shut down as RETIRED — not as a cancellation"
-        );
+        // Its request ends, and it with it.
+        while outbound_rx.try_recv().is_ok() {}
+        runtime.end_call(&call);
+        runtime.stop_due(&outbound_tx).await.unwrap();
+        assert!(!runtime.cartridges[0].running());
+        assert!(runtime.cartridges[0].draining_since.is_none());
+        let died = runtime.cartridges[0].last_death_message.clone().expect("its end is told");
+        assert!(died.contains("retired: it is no longer in the host's desired roster"), "{died}");
+        let told: Vec<Frame> = std::iter::from_fn(|| outbound_rx.try_recv().ok()).collect();
+        assert!(told.iter().all(|frame| frame.frame_type != FrameType::Err), "no call was failed for it: {told:?}");
     }
 
     // TEST1947: a roster that flaps — retire then restore the same identity —
@@ -7929,18 +8068,14 @@ mod tests {
         let (outbound_tx, _outbound_rx) = mpsc::unbounded_channel();
         let spec = dir_spec(&entry, dir.path(), "retiring", "1.0.0", &cap_groups_from_urns(&["cap:in=\"media:void\";out=\"media:void\";retiring"]));
 
-        // Busy, so the outage puts it into a drain rather than killing it.
-        runtime
-            .incoming_rxids
-            .insert((MessageId::Uint(1), MessageId::Uint(2)), 0);
-        runtime.sync_registered_roster(Roster::default(), &outbound_tx).await.unwrap();
-        assert!(runtime.cartridges[0].retiring_since.is_some());
+        // Busy, so the outage has it finish its calls rather than killing it.
+        serves(&mut runtime, 0, (MessageId::Uint(1), MessageId::Uint(2)));
+        runtime.sync_registered_roster(Roster::default(), &outbound_tx);
+        assert!(runtime.cartridges[0].draining_since.is_some());
 
         // The registry answers again and the roster is restored.
         runtime
-            .sync_registered_roster(Roster { attached: vec![spec], refused: Vec::new() }, &outbound_tx)
-            .await
-            .unwrap();
+            .sync_registered_roster(Roster { attached: vec![spec], refused: Vec::new() }, &outbound_tx);
 
         assert_eq!(
             runtime.cartridges.len(),
@@ -7948,20 +8083,16 @@ mod tests {
             "the restored identity must reuse the draining process, not spawn a second one"
         );
         assert!(
-            runtime.cartridges[0].retiring_since.is_none()
-                && !runtime.cartridges[0].removed
-                && !runtime.cartridges[0].hello_failed,
-            "retirement must be cancelled outright, putting the cartridge back in dispatch"
-        );
-        assert!(
-            runtime.cartridges[0].shutdown_reason.is_none(),
-            "the process must never have been killed"
+            runtime.cartridges[0].attached() && runtime.cartridges[0].draining_since.is_none(),
+            "it may be called again"
         );
 
-        // And it is not reaped afterwards.
-        runtime.incoming_rxids.clear();
-        runtime.reap_drained_cartridges().await;
-        assert!(runtime.cartridges[0].shutdown_reason.is_none());
+        // And it is not stopped when its call ends.
+        runtime.end_call(&(MessageId::Uint(1), MessageId::Uint(2)));
+        runtime.expire_draining();
+        runtime.stop_due(&outbound_tx).await.unwrap();
+        assert!(runtime.cartridges[0].running(), "the process was never stopped");
+        assert_eq!(runtime.cartridges[0].restart_count, 0);
     }
 
     // TEST1946: an IDLE cartridge is retired immediately (no reason to keep a
@@ -7973,13 +8104,12 @@ mod tests {
         let (mut runtime, _dir, _entry) = retire_fixture();
         let (outbound_tx, _outbound_rx) = mpsc::unbounded_channel();
 
-        runtime.sync_registered_roster(Roster::default(), &outbound_tx).await.unwrap();
+        runtime.sync_registered_roster(Roster::default(), &outbound_tx);
 
-        assert!(runtime.cartridges[0].retiring_since.is_none());
-        assert_eq!(
-            runtime.cartridges[0].shutdown_reason,
-            Some(ShutdownReason::RosterRetired)
-        );
+        runtime.stop_due(&outbound_tx).await.unwrap();
+        assert!(!runtime.cartridges[0].running(), "nothing keeps it");
+        let died = runtime.cartridges[0].last_death_message.clone().expect("its end is told");
+        assert!(died.contains("retired"), "{died}");
     }
 
     // TEST1871: SyncRoster updates the LIVE host inventory in place — the engine
@@ -8245,7 +8375,7 @@ mod tests {
             None,
             cap_groups_from_urns(&["cap:in=\"media:void\";test;out=\"media:void\""]),
         );
-        cartridge.running = true;
+        cartridge.hosted = running_with(1);
         cartridge.generation = 7;
         cartridge.pool_states = crate::bifaci::pools::PoolStates::from([(
             crate::bifaci::pools::POOL_ALL.to_string(),
@@ -8263,7 +8393,7 @@ mod tests {
             .handle_cartridge_death(0, 6, None, &outbound_tx)
             .await
             .expect("stale death event must be ignored");
-        assert!(runtime.cartridges[0].running);
+        assert!(runtime.cartridges[0].running());
         assert_eq!(runtime.cartridges[0].generation, 7);
         assert!(outbound_rx.try_recv().is_err());
 
@@ -8273,7 +8403,7 @@ mod tests {
             .await
             .expect("current generation must be retired");
 
-        assert!(!runtime.cartridges[0].running);
+        assert!(!runtime.cartridges[0].running());
         assert_eq!(runtime.cartridges[0].generation, 8);
         assert_eq!(runtime.cartridges[0].restart_count, 1);
         assert!(!runtime.incoming_rxids.contains_key(&(xid, rid)));
@@ -8331,7 +8461,7 @@ mod tests {
         .expect("retiring a silent cartridge must not wait on the cartridge")
         .expect("the retirement itself succeeds");
 
-        assert!(!runtime.cartridges[idx].running);
+        assert!(!runtime.cartridges[idx].running());
         assert!(!runtime.incoming_rxids.contains_key(&(xid, rid)));
         let frames: Vec<Frame> = std::iter::from_fn(|| outbound_rx.try_recv().ok()).collect();
         let terminal = frames
@@ -8389,7 +8519,6 @@ mod tests {
     async fn test8117_unroutable_continuation_classified_by_release_ring() {
         let mut runtime = policed_host();
         let (outbound_tx, _outbound_rx) = mpsc::unbounded_channel();
-        let resource_fn = || Vec::new();
 
         // Unknown rid: no routing entry, nothing released → no_route drop.
         let mut unknown = Frame::new(FrameType::Chunk, MessageId::Uint(41));
@@ -8398,7 +8527,7 @@ mod tests {
         unknown.chunk_index = Some(0);
         unknown.checksum = Some(0);
         runtime
-            .handle_relay_frame(unknown, &outbound_tx, &resource_fn)
+            .handle_relay_frame(unknown, &outbound_tx)
             .await
             .expect("unroutable frame must not error (L6)");
         assert_eq!(
@@ -8421,7 +8550,7 @@ mod tests {
         straggler.chunk_index = Some(0);
         straggler.checksum = Some(0);
         runtime
-            .handle_relay_frame(straggler, &outbound_tx, &resource_fn)
+            .handle_relay_frame(straggler, &outbound_tx)
             .await
             .expect("post-terminal straggler must not error (L6)");
         assert_eq!(
@@ -8439,14 +8568,14 @@ mod tests {
         // silent: released rid → benign straggler, unknown rid → no_route drop.
         let log_released = Frame::progress(MessageId::Uint(42), 0.5, "late log");
         runtime
-            .handle_relay_frame(log_released, &outbound_tx, &resource_fn)
+            .handle_relay_frame(log_released, &outbound_tx)
             .await
             .expect("unroutable LOG must not error");
         assert_eq!(runtime.stragglers.get(FrameType::Log), 1);
         assert_eq!(runtime.stragglers.total(), 2);
         let log_unknown = Frame::progress(MessageId::Uint(43), 0.5, "alien log");
         runtime
-            .handle_relay_frame(log_unknown, &outbound_tx, &resource_fn)
+            .handle_relay_frame(log_unknown, &outbound_tx)
             .await
             .expect("unroutable LOG must not error");
         assert_eq!(
@@ -8481,13 +8610,10 @@ mod tests {
             &cap_groups_from_urns(&[CAP_IDENTITY]),
         );
 
-        let failed = runtime
-            .spawn_cartridge(0, &Vec::new)
-            .await
-            .expect_err("a cartridge that exits before its HELLO fails its handshake");
-        let AsyncHostError::Handshake(message) = failed else {
-            panic!("a failed handshake, not {failed:?}");
+        let Err(StartFailure { kind, message }) = start_process(runtime.cartridges[0].start_spec()).await else {
+            panic!("a cartridge that exits before its HELLO fails its handshake");
         };
+        assert_eq!(kind, CartridgeAttachmentErrorKind::HandshakeFailed);
         assert!(message.contains("HELLO failed"), "{message}");
         assert!(
             message.contains("stderr:\nthe model file is missing"),
@@ -8505,5 +8631,487 @@ mod tests {
                 && !message.contains("HELLO failed")),
             "no line of it is logged above debug but in the failure: {logged:?}"
         );
+    }
+
+    /// A process of a cartridge a test plays: the host's end as a start hands it
+    /// over, and the frames it is given.
+    fn played_process() -> (Box<StartedProcess>, mpsc::UnboundedReceiver<Frame>) {
+        let (host_side, cartridge_side) = tokio::io::duplex(1024 * 1024);
+        let (read, write) = tokio::io::split(host_side);
+        let (given_tx, given) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            let (read, _write) = tokio::io::split(cartridge_side);
+            let mut reader = FrameReader::new(read);
+            while let Ok(Some(frame)) = reader.read().await {
+                if given_tx.send(frame).is_err() {
+                    return;
+                }
+            }
+        });
+        let process = StartedProcess {
+            child: None,
+            reader: FrameReader::new(Box::new(read)),
+            writer: FrameWriter::new(Box::new(write)),
+            manifest: Vec::new(),
+            limits: Limits::default(),
+            pool_states: crate::bifaci::pools::PoolStates::new(),
+            cap_groups: cap_groups_from_urns(&[CAP_IDENTITY]),
+            stderr_drain: None,
+            stderr_tail: Arc::default(),
+        };
+        (Box::new(process), given)
+    }
+
+    /// A host with the cartridge `played`, installed in a folder of its own,
+    /// whose starts the test plays, and what discovery says of it.
+    fn played_host() -> (CartridgeHostRuntime, RegisteredDirSpec, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let entry = dir.path().join("played");
+        std::fs::write(&entry, b"not a program").unwrap();
+        let spec = dir_spec(&entry, dir.path(), "played", "1.0.0", &cap_groups_from_urns(&[CAP_IDENTITY]));
+        let mut runtime = policed_host();
+        runtime.register_cartridge_dir(spec.clone());
+        (runtime, spec, dir)
+    }
+
+    /// The call `number`, addressed to the cartridge at `idx`.
+    fn call_to(runtime: &CartridgeHostRuntime, idx: usize, number: u64) -> Frame {
+        let mut req = Frame::req(MessageId::Uint(number), CAP_IDENTITY, vec![], "application/cbor");
+        req.routing_id = Some(MessageId::Uint(1000 + number));
+        runtime.cartridge_address(idx).stamp(&mut req);
+        req
+    }
+
+    /// The end of the call `number`'s body.
+    fn body_end(number: u64) -> Frame {
+        let mut end = Frame::end(MessageId::Uint(number), None);
+        end.routing_id = Some(MessageId::Uint(1000 + number));
+        end
+    }
+
+    /// Put an end to the start the host has just begun of the cartridge at
+    /// `idx`, so that the test plays it; gives its number.
+    fn play_start(runtime: &mut CartridgeHostRuntime, idx: usize) -> u64 {
+        let (number, task) = runtime.cartridges[idx].starting.as_ref().expect("a start is under way");
+        task.abort();
+        *number
+    }
+
+    /// The record of `spec` refused with `kind`.
+    fn refused_as(spec: &RegisteredDirSpec, kind: CartridgeAttachmentErrorKind) -> InstalledCartridgeRecord {
+        InstalledCartridgeRecord {
+            registry_url: spec.registry_url.clone(),
+            channel: spec.channel,
+            id: spec.id.clone(),
+            version: spec.version.clone(),
+            sha256: spec.sha256.clone(),
+            cap_groups: Vec::new(),
+            attachment_error: Some(CartridgeAttachmentError {
+                kind,
+                message: format!("{} is {kind:?}", spec.id),
+                detected_at_unix_seconds: 0,
+            }),
+            declared_caps: Vec::new(),
+            runtime_stats: None,
+        }
+    }
+
+    fn sent(outbound_rx: &mut mpsc::UnboundedReceiver<Frame>) -> Vec<Frame> {
+        std::iter::from_fn(|| outbound_rx.try_recv().ok()).collect()
+    }
+
+    /// The ERRs among `frames`, as (call, code, message).
+    fn refusals(frames: &[Frame]) -> Vec<(MessageId, String, String)> {
+        frames
+            .iter()
+            .filter(|frame| frame.frame_type == FrameType::Err)
+            .map(|frame| (frame.id.clone(), frame.error_code().unwrap().to_string(), frame.error_message().unwrap().to_string()))
+            .collect()
+    }
+
+    // TEST25158: a cartridge its operator disables while it is being started is
+    // stopped when its start ends and stays disabled: the calls that waited are
+    // told so, and it is not started again.
+    #[tokio::test]
+    async fn test25158_a_cartridge_disabled_while_it_starts_stays_disabled() {
+        let (mut runtime, spec, _dir) = played_host();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        runtime.handle_relay_frame(call_to(&runtime, 0, 1), &tx).await.unwrap();
+        let number = play_start(&mut runtime, 0);
+        let disabled = refused_as(&spec, CartridgeAttachmentErrorKind::Disabled);
+        runtime.sync_registered_roster(Roster { attached: vec![], refused: vec![disabled] }, &tx);
+        runtime.stop_due(&tx).await.unwrap();
+        assert!(refusals(&sent(&mut rx)).is_empty(), "the call waits for the start to end");
+
+        let (process, mut given) = played_process();
+        runtime.handle_start_ended(0, number, Ok(process), &tx).await.unwrap();
+        let why = ("CARTRIDGE_REFUSED".to_string(), "played is Disabled".to_string());
+        assert_eq!(refusals(&sent(&mut rx)), [(MessageId::Uint(1), why.0.clone(), why.1.clone())]);
+        assert!(!runtime.cartridges[0].running() && runtime.cartridges[0].process.is_none());
+        assert!(given.recv().await.is_none(), "its process was given nothing, and its host let go of it");
+        let announced = runtime.aggregate_installed_cartridges();
+        assert_eq!(announced.len(), 1, "{announced:?}");
+        assert_eq!(announced[0].attachment_error.as_ref().map(|error| error.kind), Some(CartridgeAttachmentErrorKind::Disabled));
+        runtime.handle_relay_frame(call_to(&runtime, 0, 2), &tx).await.unwrap();
+        assert_eq!(refusals(&sent(&mut rx)), [(MessageId::Uint(2), why.0, why.1)]);
+        assert!(runtime.cartridges[0].starting.is_none());
+    }
+
+    // TEST25156: a cartridge that takes long to start holds up no other of its
+    // host: one that runs is given a call and answers it meanwhile.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test25156_another_cartridge_answers_while_one_starts_for_long() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let entry = dir.path().join("slow");
+        std::fs::write(&entry, b"#!/bin/sh\nexec sleep 300\n").unwrap();
+        std::fs::set_permissions(&entry, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut runtime = policed_host();
+        runtime.register_cartridge_dir(dir_spec(&entry, dir.path(), "slow", "1.0.0", &cap_groups_from_urns(&[CAP_IDENTITY])));
+        let (_play, runs, _runs_dir) = played_host();
+        runtime.register_cartridge_dir(runs);
+        let (process, mut given) = played_process();
+        runtime.cartridges[1].hosted = running_with(0);
+        runtime.take_process(1, *process).unwrap();
+        let calls = [call_to(&runtime, 0, 1), call_to(&runtime, 1, 2)];
+
+        let (engine_side, host_side) = UnixStream::pair().unwrap();
+        let (read, write) = host_side.into_split();
+        let host = tokio::spawn(async move { runtime.run(read, write, Vec::new).await });
+        let (_engine_read, engine_write) = engine_side.into_split();
+        let mut engine = FrameWriter::new(engine_write);
+        let began = std::time::Instant::now();
+        for call in &calls {
+            engine.write(call).await.unwrap();
+        }
+        let call = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let frame = given.recv().await.expect("the running one is connected");
+                if frame.frame_type == FrameType::Req {
+                    return frame;
+                }
+            }
+        })
+        .await
+        .expect("the running one is called while the other starts");
+        assert_eq!(call.id, MessageId::Uint(2));
+        assert!(began.elapsed() < Duration::from_secs(5));
+        host.abort();
+    }
+
+    // TEST25162: the calls that came while a cartridge started are given to it in
+    // the order they came, each with the frames that followed it, after the
+    // policy; one cancelled meanwhile ended at once as its caller asked, and its
+    // frames are not among them.
+    #[tokio::test]
+    async fn test25162_the_calls_that_waited_for_a_start_are_delivered_in_order() {
+        let (mut runtime, _spec, _dir) = played_host();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        for number in [1, 2, 3] {
+            runtime.handle_relay_frame(call_to(&runtime, 0, number), &tx).await.unwrap();
+        }
+        let number = play_start(&mut runtime, 0);
+        for of in [3, 2, 1] {
+            runtime.handle_relay_frame(body_end(of), &tx).await.unwrap();
+        }
+        let mut cancel = Frame::cancel(MessageId::Uint(2), &CancelReason::user(false));
+        cancel.routing_id = Some(MessageId::Uint(1002));
+        runtime.handle_relay_frame(cancel, &tx).await.unwrap();
+        let ended = refusals(&sent(&mut rx));
+        assert_eq!(ended.len(), 1, "{ended:?}");
+        assert_eq!((ended[0].0.clone(), ended[0].1.as_str()), (MessageId::Uint(2), "CANCELLED"));
+
+        let (process, mut given) = played_process();
+        runtime.handle_start_ended(0, number, Ok(process), &tx).await.unwrap();
+        let mut got = Vec::new();
+        for _ in 0..5 {
+            let frame = tokio::time::timeout(Duration::from_secs(5), given.recv()).await.unwrap().unwrap();
+            got.push((frame.frame_type, frame.id));
+        }
+        assert_eq!(got[0].0, FrameType::Policy);
+        let calls = [(FrameType::Req, 1), (FrameType::Req, 3), (FrameType::End, 3), (FrameType::End, 1)];
+        assert_eq!(got[1..], calls.map(|(kind, number)| (kind, MessageId::Uint(number))));
+        assert_eq!(runtime.cartridges[0].hosted, running_with(2));
+    }
+
+    // TEST25160: the same version installed again with other bytes is another
+    // cartridge: the one that runs takes no new call, finishes the one it has and
+    // is stopped, and calls to the new one start it.
+    #[tokio::test]
+    async fn test25160_the_same_version_with_other_bytes_is_another_cartridge() {
+        let (mut runtime, spec, _dir) = played_host();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let old = runtime.cartridge_address(0);
+        let (process, _given) = played_process();
+        runtime.cartridges[0].hosted = running_with(0);
+        runtime.take_process(0, *process).unwrap();
+        runtime.handle_relay_frame(call_to(&runtime, 0, 1), &tx).await.unwrap();
+
+        let renewed = RegisteredDirSpec { sha256: "e".repeat(64), ..spec };
+        runtime.sync_registered_roster(Roster { attached: vec![renewed], refused: vec![] }, &tx);
+        runtime.stop_due(&tx).await.unwrap();
+        let held = runtime.aggregate_installed_cartridges();
+        assert_eq!(held.len(), 1, "{held:?}");
+        assert_eq!(held[0].sha256, "e".repeat(64));
+        assert!(runtime.cartridges[0].running(), "the old one finishes its call");
+        let mut late = call_to(&runtime, 0, 2);
+        old.stamp(&mut late);
+        sent(&mut rx);
+        runtime.handle_relay_frame(late, &tx).await.unwrap();
+        assert_eq!(refusals(&sent(&mut rx))[0].1, "CARTRIDGE_RETIRED");
+        runtime.handle_relay_frame(call_to(&runtime, 1, 3), &tx).await.unwrap();
+        play_start(&mut runtime, 1);
+
+        runtime.handle_relay_frame(body_end(1), &tx).await.unwrap();
+        runtime.handle_cartridge_frame(0, body_end(1), &tx).unwrap();
+        runtime.stop_due(&tx).await.unwrap();
+        assert!(!runtime.cartridges[0].running(), "and is stopped with its end");
+        let frames = sent(&mut rx);
+        assert!(frames.iter().any(|frame| frame.frame_type == FrameType::End), "its answer went out");
+        assert!(refusals(&frames).is_empty(), "{frames:?}");
+    }
+
+    // TEST25168: the same bytes installed again under another interpreter are the
+    // same cartridge: its process goes on, and its next start is as its install
+    // says now.
+    #[tokio::test]
+    async fn test25168_a_cartridge_is_next_started_as_its_install_says_now() {
+        let (mut runtime, spec, _dir) = played_host();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (process, _given) = played_process();
+        runtime.cartridges[0].hosted = running_with(0);
+        runtime.take_process(0, *process).unwrap();
+
+        let entry = spec.version_dir.join("other-entry");
+        let renewed = RegisteredDirSpec {
+            entry_point: entry.clone(),
+            interpreter: Some(PathBuf::from("/venv/bin/python")),
+            ..spec
+        };
+        runtime.sync_registered_roster(Roster { attached: vec![renewed], refused: vec![] }, &tx);
+        assert_eq!(runtime.cartridges.len(), 1, "it is the cartridge it was");
+        assert!(runtime.cartridges[0].running(), "and goes on");
+        let next = runtime.cartridges[0].start_spec();
+        assert_eq!((next.path, next.interpreter), (entry, Some(PathBuf::from("/venv/bin/python"))));
+    }
+
+    // TEST25161: a call the host refuses has ended: the frames that still come of
+    // it are stragglers, never counted as lost.
+    #[tokio::test]
+    async fn test25161_the_late_frames_of_a_refused_call_are_not_lost() {
+        let (mut runtime, spec, _dir) = played_host();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let held = refused_as(&spec, CartridgeAttachmentErrorKind::RegistryUnverified);
+        runtime.sync_registered_roster(Roster { attached: vec![], refused: vec![held] }, &tx);
+        runtime.handle_relay_frame(call_to(&runtime, 0, 1), &tx).await.unwrap();
+        runtime.handle_relay_frame(body_end(1), &tx).await.unwrap();
+        let stats = runtime.protocol_stats();
+        assert_eq!(stats.drops.total, 0, "{:?}", stats.drops);
+        assert_eq!(stats.stragglers.total, 1, "{:?}", stats.stragglers);
+    }
+
+    // TEST25159: a cartridge that could not be started is refused until its host
+    // looks again: a call is told why and starts nothing, and after the next
+    // roster, the same as before, a call starts it again.
+    #[tokio::test]
+    async fn test25159_looking_again_starts_a_refused_cartridge_again() {
+        let (mut runtime, spec, _dir) = played_host();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        runtime.handle_relay_frame(call_to(&runtime, 0, 1), &tx).await.unwrap();
+        let number = play_start(&mut runtime, 0);
+        let failed = StartFailure { kind: CartridgeAttachmentErrorKind::HandshakeFailed, message: "it said nothing".to_string() };
+        runtime.handle_start_ended(0, number, Err(failed), &tx).await.unwrap();
+        let frames = sent(&mut rx);
+        let told = |number| (MessageId::Uint(number), "CARTRIDGE_UNAVAILABLE".to_string(), "it said nothing".to_string());
+        assert_eq!(refusals(&frames), [told(1)]);
+        assert_eq!(frames[0].frame_type, FrameType::RelayNotify, "it is announced before the call is told");
+        runtime.handle_relay_frame(call_to(&runtime, 0, 2), &tx).await.unwrap();
+        assert_eq!(refusals(&sent(&mut rx)), [told(2)]);
+        assert!(runtime.cartridges[0].starting.is_none(), "nothing was started for it");
+
+        runtime.sync_registered_roster(Roster { attached: vec![spec], refused: vec![] }, &tx);
+        assert!(runtime.aggregate_installed_cartridges()[0].attachment_error.is_none());
+        runtime.handle_relay_frame(call_to(&runtime, 0, 3), &tx).await.unwrap();
+        let again = play_start(&mut runtime, 0);
+        assert!(again > number);
+        assert!(refusals(&sent(&mut rx)).is_empty());
+    }
+
+    // TEST25154: the host makes of every event of a cartridge what the proved
+    // model does, at every step of every script: where it stands, its process,
+    // the calls it serves and keeps, and what the calls and the process are
+    // given or told.
+    #[tokio::test]
+    async fn test25154_the_host_follows_the_model_of_one_cartridge() {
+        use crate::bifaci::conformance_tests::{conclude, rows, uint};
+        let table = rows("hosted");
+        let mut wrong = Vec::new();
+        'scripts: for row in table {
+            let (mut runtime, spec, _dir) = {
+                let (runtime, spec, dir) = played_host();
+                (runtime, spec, dir)
+            };
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            if !row["attached"].as_bool().unwrap() {
+                let refused = refused_as(&spec, CartridgeAttachmentErrorKind::NotListed);
+                runtime.sync_registered_roster(Roster { attached: vec![], refused: vec![refused] }, &tx);
+            }
+            sent(&mut rx);
+            let mut given: Option<mpsc::UnboundedReceiver<Frame>> = None;
+            let mut number = 0;
+            let mut start = 0;
+            let mut served: Vec<u64> = Vec::new();
+            for (index, (op, step)) in
+                row["ops"].as_array().unwrap().iter().zip(row["steps"].as_array().unwrap()).enumerate()
+            {
+                let was_running = runtime.cartridges[0].running();
+                let kept_before: Vec<MessageId> = runtime.cartridges[0].kept.iter().map(|frame| frame.id.clone()).collect();
+                match op["op"].as_str().unwrap() {
+                    "call" => {
+                        number += 1;
+                        runtime.handle_relay_frame(call_to(&runtime, 0, number), &tx).await.unwrap();
+                        if runtime.cartridges[0].starting.is_some() && start == 0 {
+                            start = play_start(&mut runtime, 0);
+                        }
+                        if step["act"] == "deliver" {
+                            served.push(number);
+                        }
+                    }
+                    "kept_cancelled" => {
+                        if let Some(MessageId::Uint(kept)) = kept_before.first() {
+                            let mut cancel = Frame::cancel(MessageId::Uint(*kept), &CancelReason::user(false));
+                            cancel.routing_id = Some(MessageId::Uint(1000 + kept));
+                            runtime.handle_relay_frame(cancel, &tx).await.unwrap();
+                        }
+                    }
+                    "ended" => match served.is_empty() {
+                        false => {
+                            let of = served.remove(0);
+                            runtime.end_call(&(MessageId::Uint(1000 + of), MessageId::Uint(of)));
+                        }
+                        true => runtime.call_ended(0),
+                    },
+                    "started" => {
+                        let (process, frames) = played_process();
+                        if runtime.cartridges[0].starting.is_some() {
+                            given = Some(frames);
+                            served = kept_before
+                                .iter()
+                                .map(|id| match id {
+                                    MessageId::Uint(number) => *number,
+                                    other => panic!("the test numbers its calls, not {other:?}"),
+                                })
+                                .collect();
+                        }
+                        runtime.handle_start_ended(0, start, Ok(process), &tx).await.unwrap();
+                        start = 0;
+                    }
+                    "start_failed" => {
+                        let failed = StartFailure { kind: CartridgeAttachmentErrorKind::HandshakeFailed, message: "played".to_string() };
+                        runtime.handle_start_ended(0, start, Err(failed), &tx).await.unwrap();
+                        start = 0;
+                    }
+                    "died" => {
+                        if was_running {
+                            let generation = runtime.cartridges[0].generation;
+                            runtime.handle_cartridge_death(0, generation, Some(StreamEnd::Closed), &tx).await.unwrap();
+                            served.clear();
+                        }
+                    }
+                    "attach" => {
+                        runtime.sync_registered_roster(Roster { attached: vec![spec.clone()], refused: vec![] }, &tx);
+                    }
+                    "refuse" => {
+                        let kind = match op["at_once"].as_bool().unwrap() {
+                            true => CartridgeAttachmentErrorKind::Disabled,
+                            false => CartridgeAttachmentErrorKind::NotListed,
+                        };
+                        let roster = Roster { attached: vec![], refused: vec![refused_as(&spec, kind)] };
+                        runtime.sync_registered_roster(roster, &tx);
+                    }
+                    "retire" => runtime.sync_registered_roster(Roster::default(), &tx),
+                    "expired" => runtime.stands(0, model::HostedEvent::Expired),
+                    other => panic!("the model's table names an operation '{other}' nobody knows"),
+                }
+                let due = !runtime.due_stops.is_empty();
+                runtime.stop_due(&tx).await.unwrap();
+                if !runtime.cartridges[0].running() {
+                    served.clear();
+                }
+                let told = refusals(&sent(&mut rx)).len();
+                let cartridge = &runtime.cartridges[0];
+                let came = serde_json::json!({
+                    "place": format!("{:?}", cartridge.hosted.place).to_lowercase(),
+                    "process": format!("{:?}", cartridge.hosted.process).to_lowercase(),
+                    "serving": cartridge.hosted.serving.to_u64().unwrap(),
+                    "kept": runtime.kept_calls.len(),
+                });
+                let act = step["act"].as_str().unwrap();
+                let calls_given = {
+                    let mut calls = 0;
+                    if matches!(act, "deliver" | "deliver_kept") {
+                        let want = if act == "deliver" { 1 } else { kept_before.len() };
+                        let given = given.as_mut().expect("a running cartridge has its process");
+                        while calls < want {
+                            match tokio::time::timeout(Duration::from_secs(5), given.recv()).await {
+                                Ok(Some(frame)) if frame.frame_type == FrameType::Req => calls += 1,
+                                Ok(Some(_)) => {}
+                                _ => break,
+                            }
+                        }
+                    }
+                    calls
+                };
+                // What was done: calls given, calls told, a process ended.
+                let did = (calls_given, told, due || act == "stop_and_refuse_kept");
+                let ends = was_running && !runtime.cartridges[0].running();
+                let should = match act {
+                    "nothing" | "start" | "keep" | "drain" => (0, 0, false),
+                    "deliver" => (1, 0, false),
+                    "deliver_kept" => (kept_before.len(), 0, false),
+                    "end_kept" | "refuse_call" => (0, 1, false),
+                    "refuse_kept" => (0, kept_before.len(), false),
+                    "stop_and_refuse_kept" => (0, kept_before.len(), true),
+                    "stop" => (0, did.1, true),
+                    other => panic!("the model's table names an act '{other}' nobody knows"),
+                };
+                // A process that died tells the calls it served.
+                let did = if op["op"] == "died" && ends { (did.0, 0, did.2) } else { did };
+                let agrees = ["place", "process", "serving", "kept"].iter().all(|field| match *field {
+                    "serving" | "kept" => uint(&came[field]) == uint(&step[field]),
+                    _ => came[field] == step[field],
+                });
+                if !agrees || did != should {
+                    wrong.push(format!("step {index} of {row}: {came}, did {did:?} and not {should:?}"));
+                    continue 'scripts;
+                }
+            }
+        }
+        conclude("hosted cartridge", table.len(), wrong);
+    }
+
+    // TEST25163: a host says whether it has looked at what is installed: one that
+    // joins before it has announces nothing, and false; taking what was found,
+    // though it is nothing, it says so. A host given its cartridges has looked.
+    #[tokio::test]
+    async fn test25163_a_host_says_whether_it_has_looked() {
+        let mut runtime = CartridgeHostRuntime::awaiting_discovery();
+        let before = runtime.announcement();
+        assert!(!before.discovered && before.installed_cartridges.is_empty());
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        runtime.sync_registered_roster(Roster::default(), &tx);
+        let said = sent(&mut rx);
+        assert_eq!(said.len(), 1, "one look is one announcement");
+        let after: RelayNotifyCapabilitiesPayload =
+            serde_json::from_slice(said[0].relay_notify_manifest().unwrap()).unwrap();
+        assert!(after.discovered && after.installed_cartridges.is_empty());
+
+        let (_, spec, _dir) = played_host();
+        let mut given = CartridgeHostRuntime::awaiting_discovery();
+        given.take_roster(Roster { attached: vec![spec], refused: vec![] });
+        let announced = given.announcement();
+        assert!(announced.discovered);
+        assert_eq!(announced.installed_cartridges.len(), 1);
     }
 }

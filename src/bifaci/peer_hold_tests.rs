@@ -290,15 +290,13 @@ async fn switch_with(
     bring: Option<Bring>,
     bound: PeerHoldBound,
 ) -> (Arc<RelaySwitch>, Option<Arc<TestProvider>>) {
-    let switch = Arc::new(
-        RelaySwitch::new(
+    let switch = RelaySwitch::joined_for_test(
             vec![("caller-host".to_string(), wire_host("caller", CALLER_CAP, handler))],
             Arc::new(FabricRegistry::new_for_test()),
             crate::bifaci::policy::HostPolicy::new(crate::bifaci::policy::NetworkPolicy::Full),
         )
         .await
-        .unwrap(),
-    );
+        .unwrap();
     let provider = bring.map(|bring| {
         let provider = Arc::new(TestProvider {
             switch: StdMutex::new(Arc::downgrade(&switch)),

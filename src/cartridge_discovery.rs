@@ -27,7 +27,7 @@ use crate::bifaci::cartridge_repo::CartridgeChannel;
 use crate::bifaci::charter::RegistryFolder;
 use mg_srel::CharterTrust;
 use crate::bifaci::manifest::CapManifest;
-use crate::cartridge_versions::{held_version, HeldVersion};
+use crate::cartridge_versions::{held_version, with_record, HeldVersion};
 use crate::bifaci::relay_switch::{CartridgeAttachmentError, CartridgeAttachmentErrorKind};
 use crate::bifaci::relay_switch::CartridgeAddress;
 use crate::formal::registry::standing as model;
@@ -248,13 +248,6 @@ fn cap_urns(groups: &[CapGroup]) -> Vec<crate::CapUrn> {
     groups.iter().flat_map(|group| group.caps.iter().map(|cap| cap.urn.clone())).collect()
 }
 
-/// Whether the hash of a version directory covers the program `entry` names in
-/// it. An install made by hand may name one outside it, which can change while
-/// the hash does not.
-fn hash_covers(entry: &str) -> bool {
-    Path::new(entry).components().all(|part| matches!(part, std::path::Component::Normal(_) | std::path::Component::CurDir))
-}
-
 /// What a host holds a cartridge to before it attaches it, from what the
 /// cartridge's `cartridge.json` says: the part of a host's identity that
 /// [`admission`] reads.
@@ -402,6 +395,24 @@ pub fn admission<'a>(cj: &CartridgeJson, terms: &AttachTerms<'a>) -> Result<Admi
     Ok(Admission::Probe)
 }
 
+/// Whether the cartridge in `version_dir` stands where its `cartridge.json` says
+/// it does, `{name}/{version}/`, its name read without regard to case; the
+/// refusal when it does not. Discovery and a run both hold a cartridge to it.
+pub fn placed(version_dir: &Path, cj: &CartridgeJson) -> Result<(), Refusal> {
+    let named = |folder: Option<&std::ffi::OsStr>| folder.unwrap_or_default().to_string_lossy().into_owned();
+    let (name, version) = (named(version_dir.parent().and_then(Path::file_name)), named(version_dir.file_name()));
+    if in_its_own_folder(version_dir, &cj.name) && version == cj.version {
+        return Ok(());
+    }
+    Err(Refusal {
+        kind: CartridgeAttachmentErrorKind::Misplaced,
+        message: format!(
+            "its cartridge.json says it is {} {}, and its folder is that of {name} {version}. Install it again.",
+            cj.name, cj.version
+        ),
+    })
+}
+
 /// Why a cartridge whose `cartridge.json` could not be read in the registry
 /// folder `folder_slug` is not attached. A slug mismatch (its declared
 /// `registry_url` is not this folder's anchor — a registry-defined url placed
@@ -445,7 +456,7 @@ fn shown_version_dir(version_dirs: &[PathBuf], folder: Option<&RegistryFolder>, 
             HeldVersion::Runs(dir) | HeldVersion::Unreadable(dir) => dir,
             HeldVersion::OtherManifest { version_dir, .. } => version_dir,
         }),
-        Some(RegistryFolder::Dev) | None => newest_version_dir(version_dirs).cloned(),
+        Some(RegistryFolder::Dev) | None => newest_version_dir(&with_record(version_dirs)).cloned(),
     }
 }
 
@@ -1036,8 +1047,7 @@ fn refuse_twins(roster: &mut [DiscoveredCartridge]) {
 }
 
 /// Start the cartridge in `version_dir` for what it can do, and classify it by
-/// whether it says so; with what is to be remembered of its greeting, unless
-/// its hash does not cover the program that greeted.
+/// whether it says so; with what is to be remembered of its greeting.
 async fn greet(
     version_dir: PathBuf,
     cj: CartridgeJson,
@@ -1048,7 +1058,7 @@ async fn greet(
     let interpreter = cj.interpreter_path();
     match probe_within(&entry_point, interpreter.as_deref(), limit).await {
         Ok(cap_groups) => {
-            let greeting = hash_covers(&cj.entry).then(|| Greeting {
+            let greeting = Some(Greeting {
                 entry_point: entry_point.clone(),
                 interpreter: interpreter.clone(),
                 cap_groups: cap_groups.clone(),
@@ -1203,7 +1213,7 @@ fn scan_channel_root(
             }
         };
 
-        let on_disk = match admission(&cj, &identity.attach_terms()) {
+        let on_disk = match placed(version_dir, &cj).and_then(|()| admission(&cj, &identity.attach_terms())) {
             Err(refused) => {
                 // Nothing is wrong with one that only needs an update: whoever
                 // shows the roster says so.
@@ -1672,7 +1682,7 @@ mod tests {
             "nightly",
             "devcart",
             "1.0.0",
-            Some(&dev_cartridge_json("nightly", 1)),
+            Some(&dev_cartridge_json("nightly", 1).replace(r#""name":"cart""#, r#""name":"devcart""#)),
             "cart",
         );
         install_fixture(
@@ -1681,7 +1691,7 @@ mod tests {
             "nightly",
             "regcart",
             "1.0.0",
-            Some(&registry_cartridge_json(ANCHOR, "nightly", 1)),
+            Some(&registry_cartridge_json(ANCHOR, "nightly", 1).replace(r#""name":"cart""#, r#""name":"regcart""#)),
             "cart",
         );
         let out = discovered(root.path(), &host).await.unwrap();
@@ -2036,7 +2046,8 @@ mod tests {
             fs::write(&entry, format!("#!/bin/sh\n{does}\n")).unwrap();
             fs::set_permissions(&entry, fs::Permissions::from_mode(0o755)).unwrap();
         };
-        let silent = ["silent-a", "silent-b", "silent-c", "silent-d"];
+        // As many as are greeted at the same time.
+        let silent = ["silent-a", "silent-b", "silent-c", "silent-d", "silent-e", "silent-f", "silent-g"];
         for name in silent {
             place(name, "exec sleep 300");
         }
@@ -2045,13 +2056,420 @@ mod tests {
         let limit = std::time::Duration::from_secs(2);
         let began = std::time::Instant::now();
         let found = discover_within(root.path(), &nightly_dev_identity(), &OpenPolicy, &Greetings::default(), limit).await.unwrap();
-        assert!(began.elapsed() < limit * 3, "waited for together, not {:?}", began.elapsed());
-        assert_eq!(found.len(), 5);
+        assert!(began.elapsed() < limit * 2, "waited for together, not {:?}", began.elapsed());
+        assert_eq!(found.len(), TOGETHER);
         for cartridge in &found {
             let DiscoveredCartridge::Incompatible { id, error, .. } = cartridge else { panic!("none of them runs: {cartridge:?}") };
             assert_eq!(error.kind, CartridgeAttachmentErrorKind::HandshakeFailed);
             let stopped = error.message.contains("did not greet its host within 2 s, so it was stopped");
             assert_eq!(stopped, silent.contains(&id.as_str()), "{id}: {}", error.message);
         }
+    }
+
+    /// What a policy of these tests says of the cartridges, by their ids.
+    #[derive(Default)]
+    struct Says {
+        copy: &'static str,
+        quarantined: &'static str,
+        disabled: &'static str,
+        listing: std::collections::HashMap<&'static str, Listing>,
+    }
+
+    impl DiscoveryPolicy for Says {
+        fn copy_of_own(&self, found: &FoundCartridge) -> Option<String> {
+            (found.id == self.copy).then(|| "the app brings it".to_string())
+        }
+        fn quarantined(&self, found: &FoundCartridge, entry_point: &Path) -> Option<String> {
+            assert!(entry_point.starts_with(&found.version_dir), "{entry_point:?}");
+            (found.id == self.quarantined).then(|| "it crashed its host".to_string())
+        }
+        fn disabled(&self, found: &FoundCartridge) -> Option<String> {
+            (found.id == self.disabled).then(|| "its operator disabled it".to_string())
+        }
+        fn listing(&self, found: &FoundCartridge) -> Listing {
+            assert!(found.arrived_unix_seconds.is_some_and(|at| at > 1_700_000_000), "{found:?}");
+            self.listing.get(found.id.as_str()).cloned().unwrap_or(Listing::Listed)
+        }
+    }
+
+    /// What a cartridge says when its host greets it, as bytes, serving the
+    /// identity alone. The cartridges that say it are shell scripts, so they are
+    /// POSIX's alone.
+    #[cfg(unix)]
+    async fn greeting() -> Vec<u8> {
+        let (host_side, cartridge_side) = tokio::io::duplex(64 * 1024);
+        let host = tokio::spawn(async move {
+            let (read, write) = tokio::io::split(host_side);
+            let _ = crate::handshake(&mut crate::FrameReader::new(read), &mut crate::FrameWriter::new(write)).await;
+        });
+        let manifest = serde_json::json!({
+            "name": "cart", "version": "1.0.0", "channel": "nightly", "registry_url": null, "description": "cart",
+            "cap_groups": [{ "name": "cart", "adapter_urns": [], "caps": [{
+                "urn": crate::standard::caps::CAP_IDENTITY, "title": "Identity", "aliases": ["identity"],
+                "args": [{ "media_urn": "media:", "name": "input", "required": true, "sources": [{ "stdin": "media:" }] }],
+                "outputs": [{ "media_urn": "media:", "name": "output", "output_description": "The same" }],
+            }] }],
+        });
+        let at_rest = |pool: &str| (pool.to_string(), crate::bifaci::pools::PoolState::declared(0, Vec::new()));
+        let pools = crate::bifaci::pools::PoolStates::from([
+            at_rest(crate::standard::caps::CAP_IDENTITY),
+            at_rest(crate::bifaci::pools::POOL_ALL),
+        ]);
+        let (read, _write) = tokio::io::split(cartridge_side);
+        let mut said = Vec::new();
+        crate::handshake_accept(
+            &mut crate::FrameReader::new(read),
+            &mut crate::FrameWriter::new(&mut said),
+            &serde_json::to_vec(&manifest).unwrap(),
+            &pools,
+        )
+        .await
+        .expect("the host greets it");
+        host.abort();
+        said
+    }
+
+    /// Install the dev cartridge `name` in the folder `folder`, which notes in
+    /// `{root}/started` each time it is started and then greets its host.
+    #[cfg(unix)]
+    async fn install_greeting(root: &Path, folder: &str, name: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let json = dev_cartridge_json("nightly", 1).replace(r#""name":"cart""#, &format!(r#""name":"{name}""#));
+        install_fixture(&root.join("installed"), "dev", "nightly", folder, "1.0.0", Some(&json), "cart");
+        let dir = root
+            .join("installed/dev")
+            .join(format!("v{}", crate::CARTRIDGE_REGISTRY_VERSION))
+            .join("nightly")
+            .join(folder)
+            .join("1.0.0");
+        fs::write(root.join("greeting"), greeting().await).unwrap();
+        let root = root.display();
+        fs::write(dir.join("cart"), format!("#!/bin/sh\necho {name} >> '{root}/started'\ncat '{root}/greeting'\nexec sleep 30\n")).unwrap();
+        fs::set_permissions(dir.join("cart"), fs::Permissions::from_mode(0o755)).unwrap();
+        dir
+    }
+
+    /// The cartridges started since this was last asked.
+    #[cfg(unix)]
+    fn started(root: &Path) -> Vec<String> {
+        let notes = root.join("started");
+        let mut names: Vec<String> = fs::read_to_string(&notes).unwrap_or_default().lines().map(str::to_string).collect();
+        let _ = fs::remove_file(notes);
+        names.sort();
+        names
+    }
+
+    /// The refusal of `id`, or `None` when it is attached.
+    fn refusal_of<'a>(found: &'a [DiscoveredCartridge], id: &str) -> Option<&'a CartridgeAttachmentError> {
+        found
+            .iter()
+            .find_map(|cartridge| match cartridge {
+                DiscoveredCartridge::Directory { id: its, .. } => (its == id).then_some(None),
+                DiscoveredCartridge::Incompatible { id: its, error, .. } => (its == id).then_some(Some(error)),
+            })
+            .unwrap_or_else(|| panic!("{id} is not in {found:?}"))
+    }
+
+    // TEST25164: a cartridge that is a copy, quarantined, disabled, not listed, or
+    // held back for want of its registry's answer is never started; each carries
+    // its own kind and the policy's words, and the one nothing refuses greets.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test25164_a_cartridge_refused_or_held_back_is_never_started() {
+        let root = tempdir().unwrap();
+        for name in ["copied", "crashed", "disabled", "unlisted", "held", "sound"] {
+            install_greeting(root.path(), name, name).await;
+        }
+        let says = Says {
+            copy: "copied",
+            quarantined: "crashed",
+            disabled: "disabled",
+            listing: [
+                ("unlisted", Listing::NotListed("its registry does not list it".to_string())),
+                ("held", Listing::NoAnswer("its registry has not answered".to_string())),
+            ]
+            .into(),
+        };
+        let found =
+            discover_cartridges(&root.path().join("installed"), &nightly_dev_identity(), &says, &Greetings::default())
+                .await
+                .unwrap();
+        assert_eq!(started(root.path()), ["sound"]);
+        assert!(refusal_of(&found, "sound").is_none());
+        for (id, kind, why) in [
+            ("copied", CartridgeAttachmentErrorKind::Duplicate, "the app brings it"),
+            ("crashed", CartridgeAttachmentErrorKind::Quarantined, "it crashed its host"),
+            ("disabled", CartridgeAttachmentErrorKind::Disabled, "its operator disabled it"),
+            ("unlisted", CartridgeAttachmentErrorKind::NotListed, "its registry does not list it"),
+            ("held", CartridgeAttachmentErrorKind::RegistryUnverified, "its registry has not answered"),
+        ] {
+            let error = refusal_of(&found, id).expect("it is refused");
+            assert_eq!((error.kind, error.message.as_str()), (kind, why), "{id}");
+        }
+        for cartridge in &found {
+            let (DiscoveredCartridge::Directory { sha256, version_dir, .. }
+            | DiscoveredCartridge::Incompatible { sha256, version_dir, .. }) = cartridge;
+            assert_eq!(*sha256, crate::bifaci::cartridge_json::hash_cartridge_directory(version_dir).unwrap());
+        }
+    }
+
+    // TEST25135: a cartridge that has greeted is not started again until its files
+    // change, and one held back or disabled after it greeted keeps the names of
+    // what it can do. One that does not greet is tried each time.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test25135_a_cartridge_that_has_greeted_is_not_started_again() {
+        let root = tempdir().unwrap();
+        let kept = install_greeting(root.path(), "kept", "kept").await;
+        install_greeting(root.path(), "other", "other").await;
+
+        let greetings = Greetings::default();
+        let installed = root.path().join("installed");
+        let identity = nightly_dev_identity();
+        let look = |says: Says| {
+            let (installed, identity, greetings) = (&installed, &identity, &greetings);
+            async move { discover_cartridges(installed, identity, &says, greetings).await.unwrap() }
+        };
+        let first = look(Says::default()).await;
+        assert_eq!(started(root.path()), ["kept", "other"], "{first:?}");
+        let again = look(Says::default()).await;
+        assert!(started(root.path()).is_empty());
+        assert!(refusal_of(&again, "kept").is_none());
+        let disabled = look(Says { disabled: "kept", ..Says::default() }).await;
+        let declared = disabled
+            .iter()
+            .find_map(|cartridge| match cartridge {
+                DiscoveredCartridge::Incompatible { declared_caps, .. } => Some(declared_caps),
+                _ => None,
+            })
+            .expect("it is disabled");
+        assert_eq!(declared.len(), 1, "{declared:?}");
+        started(root.path());
+
+        fs::write(kept.join("data"), "another version of it").unwrap();
+        look(Says::default()).await;
+        assert_eq!(started(root.path()), ["kept"]);
+
+        fs::write(root.path().join("greeting"), "nonsense").unwrap();
+        fs::write(kept.join("data"), "a version that does not greet").unwrap();
+        for _ in 0..2 {
+            let found = look(Says::default()).await;
+            assert_eq!(refusal_of(&found, "kept").map(|error| error.kind), Some(CartridgeAttachmentErrorKind::HandshakeFailed));
+            assert_eq!(started(root.path()), ["kept"]);
+        }
+    }
+
+    // TEST25136: of two installs of one cartridge, the one in the folder of its
+    // name runs, and the one under another folder's name is refused as its copy,
+    // naming both.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test25136_a_copy_is_refused_and_the_cartridge_runs() {
+        let root = tempdir().unwrap();
+        let own = install_greeting(root.path(), "pdf", "pdf").await;
+        let copy = install_greeting(root.path(), "pdf-again", "pdf").await;
+        let found = discovered(&root.path().join("installed"), &nightly_dev_identity()).await.unwrap();
+        assert_eq!(found.len(), 2);
+        for cartridge in &found {
+            match cartridge {
+                DiscoveredCartridge::Directory { version_dir, .. } => assert_eq!(version_dir, &own),
+                DiscoveredCartridge::Incompatible { version_dir, error, .. } => {
+                    assert_eq!((version_dir, error.kind), (&copy, CartridgeAttachmentErrorKind::Duplicate));
+                    for place in [&own, &copy] {
+                        assert!(error.message.contains(&place.display().to_string()), "{}", error.message);
+                    }
+                }
+            }
+        }
+    }
+
+    // TEST25137: two installs of one identity that both stand in a folder of its
+    // name, which differ in case alone, are twins: neither is attached. One that
+    // is disabled is not counted, and shuts out no sound one.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn test25137_twins_are_both_refused_but_one_disabled_is_none() {
+        struct DisabledIn(PathBuf);
+        impl DiscoveryPolicy for DisabledIn {
+            fn copy_of_own(&self, _: &FoundCartridge) -> Option<String> {
+                None
+            }
+            fn quarantined(&self, found: &FoundCartridge, _: &Path) -> Option<String> {
+                (found.version_dir == self.0).then(|| "quarantined".to_string())
+            }
+            fn disabled(&self, _: &FoundCartridge) -> Option<String> {
+                None
+            }
+            fn listing(&self, _: &FoundCartridge) -> Listing {
+                Listing::Listed
+            }
+        }
+        let root = tempdir().unwrap();
+        let places = [install_greeting(root.path(), "pdf", "pdf").await, install_greeting(root.path(), "PDF", "pdf").await];
+        let installed = root.path().join("installed");
+        let twins = discovered(&installed, &nightly_dev_identity()).await.unwrap();
+        assert_eq!(twins.len(), 2);
+        for twin in &twins {
+            let DiscoveredCartridge::Incompatible { error, declared_caps, .. } = twin else { panic!("{twin:?}") };
+            assert_eq!(error.kind, CartridgeAttachmentErrorKind::Duplicate);
+            assert_eq!(declared_caps.len(), 1);
+            for place in &places {
+                assert!(error.message.contains(&place.display().to_string()), "{}", error.message);
+            }
+        }
+        let policy = DisabledIn(places[1].clone());
+        let found =
+            discover_cartridges(&installed, &nightly_dev_identity(), &policy, &Greetings::default()).await.unwrap();
+        let attached: Vec<&PathBuf> = found
+            .iter()
+            .filter_map(|cartridge| match cartridge {
+                DiscoveredCartridge::Directory { version_dir, .. } => Some(version_dir),
+                DiscoveredCartridge::Incompatible { .. } => None,
+            })
+            .collect();
+        assert_eq!(attached, [&places[0]]);
+    }
+
+    // TEST25138: a cartridge whose folder is not of the name, or the version, its
+    // record says is misplaced, and never started; the case of its name does not
+    // matter.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test25138_a_cartridge_in_a_folder_of_another_name_or_version_is_misplaced() {
+        let root = tempdir().unwrap();
+        install_greeting(root.path(), "other", "cart").await;
+        install_greeting(root.path(), "Sound", "sound").await;
+        let versioned = install_greeting(root.path(), "versioned", "versioned").await;
+        fs::rename(&versioned, versioned.with_file_name("2.0.0")).unwrap();
+        let found = discovered(&root.path().join("installed"), &nightly_dev_identity()).await.unwrap();
+        assert!(refusal_of(&found, "sound").is_none());
+        for (id, says) in [("cart", "cart 1.0.0, and its folder is that of other 1.0.0"), ("versioned", "versioned 1.0.0, and its folder is that of versioned 2.0.0")] {
+            let error = refusal_of(&found, id).expect("it is misplaced");
+            assert_eq!(error.kind, CartridgeAttachmentErrorKind::Misplaced);
+            assert!(error.message.contains(says), "{}", error.message);
+        }
+        assert_eq!(started(root.path()), ["sound"]);
+    }
+
+    // TEST25139: a version folder with no record, as one an installer is still
+    // writing, is looked past while another version stands beside it, in a
+    // registry's folder and in dev. One whose record is there and cannot be read
+    // is not.
+    #[tokio::test]
+    async fn test25139_a_version_folder_without_a_record_is_looked_past() {
+        for slug in ["dev", SLUG] {
+            let root = tempdir().unwrap();
+            store_charter(root.path(), SLUG);
+            let json = match slug {
+                "dev" => dev_cartridge_json("nightly", 1),
+                _ => registry_cartridge_json(ANCHOR, "nightly", 1),
+            };
+            install_fixture(root.path(), slug, "nightly", "cart", "1.0.0", Some(&json), "cart");
+            install_fixture(root.path(), slug, "nightly", "cart", "1.1.0", None, "cart");
+            let shown = |found: Vec<DiscoveredCartridge>| match found.as_slice() {
+                [DiscoveredCartridge::Incompatible { version, error, .. }] => (version.clone(), error.kind),
+                other => panic!("one cartridge, which is no program that greets: {other:?}"),
+            };
+            let found = discovered(root.path(), &nightly_dev_identity()).await.unwrap();
+            assert_eq!(shown(found), ("1.0.0".to_string(), CartridgeAttachmentErrorKind::HandshakeFailed), "{slug}");
+
+            install_fixture(root.path(), slug, "nightly", "cart", "1.1.0", Some("{"), "cart");
+            let found = discovered(root.path(), &nightly_dev_identity()).await.unwrap();
+            assert_eq!(shown(found), ("1.1.0".to_string(), CartridgeAttachmentErrorKind::ManifestInvalid), "{slug}");
+        }
+    }
+
+    // TEST25155: discovery decides of a cartridge as the proved model does, for
+    // everything a host can know of one before it greets, and finds the twins the
+    // model finds.
+    #[test]
+    fn test25155_discovery_decides_as_the_model_does() {
+        use crate::bifaci::conformance_tests::{conclude, rows};
+        struct Row<'a>(&'a serde_json::Value);
+        impl Row<'_> {
+            fn says(&self, what: &str) -> Option<String> {
+                self.0[what].as_bool().unwrap().then(|| what.to_string())
+            }
+        }
+        impl DiscoveryPolicy for Row<'_> {
+            fn copy_of_own(&self, _: &FoundCartridge) -> Option<String> {
+                self.says("copy")
+            }
+            fn quarantined(&self, _: &FoundCartridge, _: &Path) -> Option<String> {
+                self.says("quarantined")
+            }
+            fn disabled(&self, _: &FoundCartridge) -> Option<String> {
+                self.says("disabled")
+            }
+            fn listing(&self, _: &FoundCartridge) -> Listing {
+                match self.0["voucher"].as_str().unwrap() {
+                    "nobody" | "listed" => Listing::Listed,
+                    "not_listed" => Listing::NotListed("not_listed".to_string()),
+                    "no_answer" | "unanswered" => Listing::NoAnswer("held_back".to_string()),
+                    other => panic!("the model's table names a voucher '{other}' nobody knows"),
+                }
+            }
+        }
+        let cartridge: CartridgeJson = {
+            let dir = tempdir().unwrap();
+            install_fixture(dir.path(), "dev", "nightly", "cart", "1.0.0", Some(&dev_cartridge_json("nightly", 1)), "cart");
+            let at = dir.path().join("dev").join(format!("v{}", crate::CARTRIDGE_REGISTRY_VERSION)).join("nightly/cart/1.0.0");
+            CartridgeJson::read_from_dir(&at, &RegistryFolder::Dev).unwrap()
+        };
+        let (mut tried, mut wrong) = (0, Vec::new());
+        for row in rows("standing") {
+            match row["kind"].as_str().unwrap() {
+                "decide" if row["greeting"] != "failed" => {
+                    tried += 1;
+                    let greetings = Greetings::default();
+                    let version_dir = PathBuf::from("/installed/cart/1.0.0");
+                    if row["greeting"] == "greeted" {
+                        let entry_point = version_dir.join("cart");
+                        greetings.remember("a".repeat(64), Greeting { entry_point, interpreter: None, cap_groups: recorded_cap_groups() });
+                    }
+                    let on_disk = match row["faulty"].as_bool().unwrap() {
+                        true => Err(because(CartridgeAttachmentErrorKind::Misplaced, "faulty".to_string())),
+                        false => Ok(OnDisk { cartridge: cartridge.clone(), recorded: None }),
+                    };
+                    let scanned = Scanned {
+                        version_dir,
+                        id: "cart".to_string(),
+                        channel: CartridgeChannel::Nightly,
+                        registry_url: None,
+                        version: "1.0.0".to_string(),
+                        on_disk,
+                    };
+                    let came = match decide(scanned, Ok("a".repeat(64)), None, &Row(row), &greetings) {
+                        Decided::GreetFirst { .. } => "greet".to_string(),
+                        Decided::Stands(DiscoveredCartridge::Directory { .. }) => "attached".to_string(),
+                        Decided::Stands(DiscoveredCartridge::Incompatible { error, .. }) => error.message,
+                    };
+                    if row["decision"] != came.as_str() {
+                        wrong.push(format!("{row}: {came}"));
+                    }
+                }
+                "twins" => {
+                    tried += 1;
+                    let named: Vec<CartridgeAddress> = row["identities"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|id| CartridgeAddress {
+                            registry_url: None,
+                            channel: CartridgeChannel::Nightly,
+                            id: id.as_str().unwrap().to_string(),
+                            version: "1.0.0".to_string(),
+                            sha256: "a".repeat(64),
+                        })
+                        .collect();
+                    let came: Vec<usize> = twins(&named, |at| at.to_string()).into_iter().map(|(at, _)| at).collect();
+                    if row["twins"] != serde_json::json!(came) {
+                        wrong.push(format!("{row}: {came:?}"));
+                    }
+                }
+                _ => {}
+            }
+        }
+        conclude("standing", tried, wrong);
     }
 }

@@ -2120,7 +2120,7 @@ impl CartridgeManager {
         folder: &crate::bifaci::charter::RegistryFolder,
         registry_url: &str,
     ) -> Result<Option<Installed>, ExecutionError> {
-        use crate::cartridge_discovery::{admission, unreadable, AttachTerms};
+        use crate::cartridge_discovery::{admission, placed, unreadable, AttachTerms};
         use crate::cartridge_versions::{held_version, version_of, HeldVersion};
 
         let version_dirs = version_dirs_in(name_dir)?;
@@ -2153,7 +2153,9 @@ impl CartridgeManager {
             fabric_manifest_version: self.fabric_manifest_version,
             bundle: &not_a_bundle,
         };
-        admission(&cj, &terms).map_err(|refusal| refused(refusal.message))?;
+        placed(&version_dir, &cj)
+            .and_then(|()| admission(&cj, &terms))
+            .map_err(|refusal| refused(refusal.message))?;
         // Three-place rule: cartridge.json's registry_url must be the
         // registry this manager installs from. `read_from_dir` proves only
         // folder ⇔ json; this proves json ⇔ manager.

@@ -35,7 +35,7 @@ pub mod router;
 pub mod stats;
 
 #[cfg(test)]
-mod conformance_tests;
+pub(crate) mod conformance_tests;
 #[cfg(test)]
 pub(crate) mod logged;
 #[cfg(test)]

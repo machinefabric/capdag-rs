@@ -35,10 +35,26 @@ pub fn version_of(version_dir: &Path) -> String {
     version_dir.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
-/// The version directories newest first, each with what its record says it was
+/// Those of `version_dirs` that hold a version: a folder with no record
+/// (`cartridge.json`) is none yet, as while an installer is writing it, and is
+/// looked past while another stands beside it. Where none has a record they are
+/// given back as they are, for the cartridge to be refused for that.
+pub fn with_record(version_dirs: &[PathBuf]) -> Vec<PathBuf> {
+    let recorded: Vec<PathBuf> = version_dirs
+        .iter()
+        .filter(|dir| dir.join(crate::bifaci::cartridge_json::CARTRIDGE_JSON_FILENAME).symlink_metadata().is_ok())
+        .cloned()
+        .collect();
+    if recorded.is_empty() {
+        return version_dirs.to_vec();
+    }
+    recorded
+}
+
+/// The installed versions newest first, each with what its record says it was
 /// built for.
 fn read(version_dirs: &[PathBuf], folder: &RegistryFolder) -> Vec<(PathBuf, Option<u32>)> {
-    let mut dirs = version_dirs.to_vec();
+    let mut dirs = with_record(version_dirs);
     dirs.sort_by(|a, b| compare_versions(&version_of(b), &version_of(a)));
     dirs.into_iter()
         .map(|dir| {

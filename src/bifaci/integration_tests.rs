@@ -1102,15 +1102,13 @@ mod tests {
                 .await
         });
 
-        let switch = std::sync::Arc::new(
-            RelaySwitch::new(
+        let switch = RelaySwitch::joined_for_test(
                 vec![("host".to_string(), switch_sock)],
                 std::sync::Arc::new(crate::FabricRegistry::new_for_test()),
                 crate::bifaci::policy::HostPolicy::new(crate::bifaci::policy::NetworkPolicy::Full),
             )
             .await
-            .unwrap(),
-        );
+            .unwrap();
         switch.start_background_pump();
 
         // The call is the REQ and its END, each carrying the XID the switch
