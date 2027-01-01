@@ -237,6 +237,7 @@ pub(crate) fn dev_failure(what: impl Into<String>, error: capdag::dev::DevError)
         }
         DevError::ManifestSpawn { entry, .. }
         | DevError::ManifestFailed { entry, .. }
+        | DevError::ManifestLate { entry, .. }
         | DevError::ManifestParse { entry, .. }
         | DevError::ManifestInvalid { entry, .. } => {
             format!("put right what {} prints when it is run with the word manifest, build it, then run this again", shown(entry))

@@ -8706,21 +8706,18 @@ mod tests {
 
     // TEST25263: what a cartridge left running ends with it when it ends by itself,
     // as it starts and as it serves, and the report says how it ended.
-    #[cfg(unix)]
     #[tokio::test]
     async fn test25263_what_a_cartridge_left_ends_when_it_ends_by_itself() {
-        use std::os::unix::fs::PermissionsExt;
+        use crate::bifaci::stand_in::{is_gone, place, Step};
         let dir = tempfile::tempdir().unwrap();
-        let (entry, left) = (dir.path().join("cart"), dir.path().join("left"));
-        let script = format!("#!/bin/sh\nsleep 300 >/dev/null 2>&1 &\necho $! > '{}'\nexit 3\n", left.display());
-        std::fs::write(&entry, script).unwrap();
-        std::fs::set_permissions(&entry, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let left = dir.path().join("left");
+        let entry = place(&dir.path().join("cart"), &[Step::LeaveQuietly(&left), Step::Exit(3)]);
 
         let (mut runtime, _spec, _dir) = played_host();
         let spec = StartSpec { path: entry.clone(), interpreter: None, ..runtime.cartridges[0].start_spec() };
         let Err(StartFailure { message, .. }) = start_process(spec).await else { panic!("it does not greet") };
         assert!(message.contains("ended while starting (exit code 3)"), "{message}");
-        crate::bifaci::launch::tests::is_gone(&left).await;
+        is_gone(&left).await;
         std::fs::remove_file(&left).unwrap();
 
         let (mut process, _given) = played_process();
@@ -8733,19 +8730,16 @@ mod tests {
         runtime.handle_cartridge_death(0, generation, Some(StreamEnd::Closed), &tx).await.unwrap();
         let said = runtime.cartridges[0].last_death_message.clone().expect("it was not stopped by its host");
         assert!(said.contains("exit code 3"), "{said}");
-        crate::bifaci::launch::tests::is_gone(&left).await;
+        is_gone(&left).await;
     }
 
     // TEST25156: a cartridge that takes long to start holds up no other of its
     // host: one that runs is given a call and answers it meanwhile.
-    #[cfg(unix)]
     #[tokio::test]
     async fn test25156_another_cartridge_answers_while_one_starts_for_long() {
-        use std::os::unix::fs::PermissionsExt;
+        use crate::bifaci::stand_in::{place, Step};
         let dir = tempfile::tempdir().unwrap();
-        let entry = dir.path().join("slow");
-        std::fs::write(&entry, b"#!/bin/sh\nexec sleep 300\n").unwrap();
-        std::fs::set_permissions(&entry, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let entry = place(dir.path(), &[Step::Sleep(300)]);
         let mut runtime = policed_host();
         runtime.register_cartridge_dir(dir_spec(&entry, dir.path(), "slow", "1.0.0", &cap_groups_from_urns(&[CAP_IDENTITY])));
         let (_play, runs, _runs_dir) = played_host();

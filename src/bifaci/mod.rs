@@ -41,6 +41,8 @@ pub(crate) mod logged;
 #[cfg(test)]
 mod integration_tests;
 #[cfg(test)]
+pub(crate) mod stand_in;
+#[cfg(test)]
 mod peer_hold_tests;
 
 /// CBOR-decode a response chunk payload to extract raw bytes.

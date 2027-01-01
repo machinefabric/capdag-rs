@@ -1635,6 +1635,7 @@ fn scan_channel_root(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bifaci::stand_in::{self, Step, PACE};
     use std::fs;
     use tempfile::tempdir;
 
@@ -2419,28 +2420,22 @@ mod tests {
     // TEST25063: discovery ends with a cartridge that is alive and never greets:
     // it is stopped at the limit and says so. Several are waited for together,
     // not one after another, and the others are found all the same.
-    #[cfg(unix)]
     #[tokio::test]
     async fn test25063_cartridges_that_never_greet_do_not_hold_discovery_up() {
-        use std::os::unix::fs::PermissionsExt;
         let root = tempdir().unwrap();
-        let json = dev_cartridge_json("nightly", 1);
-        let place = |name: &str, does: &str| {
-            let json = json.replace(r#""name":"cart""#, &format!(r#""name":"{name}""#));
-            install_fixture(root.path(), "dev", "nightly", name, "1.0.0", Some(&json), "cart");
-            let entry = root.path().join("dev").join(format!("v{}", crate::CARTRIDGE_REGISTRY_VERSION)).join("nightly").join(name).join("1.0.0").join("cart");
-            fs::write(&entry, format!("#!/bin/sh\n{does}\n")).unwrap();
-            fs::set_permissions(&entry, fs::Permissions::from_mode(0o755)).unwrap();
+        let place = |name: &str, does: Step| {
+            let dir = install_stand_in(root.path(), name, name, "1.0.0");
+            // No two of the same bytes, which are greeted once.
+            stand_in::place(&dir, &[Step::Say(name), does]);
         };
         // As many as are greeted at the same time.
         let silent = ["silent-a", "silent-b", "silent-c", "silent-d", "silent-e", "silent-f", "silent-g"];
         for name in silent {
-            // No two of the same bytes, which are greeted once.
-            place(name, &format!("# {name}\nexec sleep 300"));
+            place(name, Step::Sleep(300));
         }
-        place("ends", "exit 3");
+        place("ends", Step::Exit(3));
 
-        let limit = std::time::Duration::from_secs(2);
+        let limit = std::time::Duration::from_secs(2) * PACE;
         let began = std::time::Instant::now();
         let found = discover_within(root.path(), &nightly_dev_identity(), &OpenPolicy, &Greetings::default(), limit).await.unwrap();
         assert!(began.elapsed() < limit * 2, "waited for together, not {:?}", began.elapsed());
@@ -2448,7 +2443,7 @@ mod tests {
         for cartridge in &found {
             let DiscoveredCartridge::Incompatible { id, error, .. } = cartridge else { panic!("none of them runs: {cartridge:?}") };
             assert_eq!(error.kind, CartridgeAttachmentErrorKind::HandshakeFailed);
-            let stopped = error.message.contains("did not greet its host within 2 s, so it was stopped");
+            let stopped = error.message.contains(&format!("did not greet its host within {} s, so it was stopped", limit.as_secs()));
             assert_eq!(stopped, silent.contains(&id.as_str()), "{id}: {}", error.message);
         }
     }
@@ -2480,9 +2475,7 @@ mod tests {
     }
 
     /// What a cartridge says when its host greets it, as bytes, serving the
-    /// identity alone. The cartridges that say it are shell scripts, so they are
-    /// POSIX's alone.
-    #[cfg(unix)]
+    /// identity alone.
     async fn greeting() -> Vec<u8> {
         let (host_side, cartridge_side) = tokio::io::duplex(64 * 1024);
         let host = tokio::spawn(async move {
@@ -2518,37 +2511,43 @@ mod tests {
 
     /// Install the dev cartridge `name` in the folder `folder`, which notes in
     /// `{root}/started` each time it is started and then greets its host.
-    #[cfg(unix)]
     async fn install_greeting(root: &Path, folder: &str, name: &str) -> PathBuf {
         install_version(root, folder, name, "1.0.0").await
     }
 
     /// [`install_greeting`], of `version`.
-    #[cfg(unix)]
     async fn install_version(root: &Path, folder: &str, name: &str, version: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
-        let json = dev_cartridge_json("nightly", 1)
-            .replace(r#""name":"cart""#, &format!(r#""name":"{name}""#))
-            .replace("1.0.0", version);
-        install_fixture(&root.join("installed"), "dev", "nightly", folder, version, Some(&json), "cart");
-        let dir = root
-            .join("installed/dev")
-            .join(format!("v{}", crate::CARTRIDGE_REGISTRY_VERSION))
-            .join("nightly")
-            .join(folder)
-            .join(version);
+        let dir = install_stand_in(&root.join("installed"), folder, name, version);
         fs::write(root.join("greeting"), greeting().await).unwrap();
-        let root = root.display();
-        fs::write(dir.join("cart"), format!("#!/bin/sh\necho {name} >> '{root}/started'\ncat '{root}/greeting'\nexec sleep 30\n")).unwrap();
-        fs::set_permissions(dir.join("cart"), fs::Permissions::from_mode(0o755)).unwrap();
+        greets(root, &dir, name);
         dir
     }
 
+    /// Install `version` of the dev cartridge `name` in the folder `folder`, whose
+    /// program a test places.
+    fn install_stand_in(installed: &Path, folder: &str, name: &str, version: &str) -> PathBuf {
+        let json = dev_cartridge_json("nightly", 1)
+            .replace(r#""name":"cart""#, &format!(r#""name":"{name}""#))
+            .replace(r#""entry":"cart""#, &format!(r#""entry":"{}""#, stand_in::ENTRY))
+            .replace("1.0.0", version);
+        install_fixture(installed, "dev", "nightly", folder, version, Some(&json), stand_in::ENTRY);
+        installed
+            .join("dev")
+            .join(format!("v{}", crate::CARTRIDGE_REGISTRY_VERSION))
+            .join("nightly")
+            .join(folder)
+            .join(version)
+    }
+
+    /// Have the cartridge in `dir` note its start and then greet its host.
+    fn greets(root: &Path, dir: &Path, name: &str) {
+        stand_in::place(dir, &[Step::Note(name, &root.join("started")), Step::Write(&root.join("greeting")), Step::Sleep(30)]);
+    }
+
     /// The cartridges started since this was last asked.
-    #[cfg(unix)]
     fn started(root: &Path) -> Vec<String> {
         let notes = root.join("started");
-        let mut names: Vec<String> = fs::read_to_string(&notes).unwrap_or_default().lines().map(str::to_string).collect();
+        let mut names: Vec<String> = fs::read_to_string(&notes).unwrap_or_default().lines().map(|name| name.trim().to_string()).collect();
         let _ = fs::remove_file(notes);
         names.sort();
         names
@@ -2568,7 +2567,6 @@ mod tests {
     // TEST25164: a cartridge that is a copy, quarantined, disabled, not listed, or
     // held back for want of its registry's answer is never started; each carries
     // its own kind and the policy's words, and the one nothing refuses greets.
-    #[cfg(unix)]
     #[tokio::test]
     async fn test25164_a_cartridge_refused_or_held_back_is_never_started() {
         let root = tempdir().unwrap();
@@ -2611,7 +2609,6 @@ mod tests {
     // TEST25135: a cartridge that has greeted is not started again until its files
     // change, and one held back or disabled after it greeted keeps the names of
     // what it can do. Nor is one that did not greet, until that is forgotten.
-    #[cfg(unix)]
     #[tokio::test]
     async fn test25135_a_cartridge_that_has_greeted_is_not_started_again() {
         let root = tempdir().unwrap();
@@ -2658,13 +2655,11 @@ mod tests {
     }
 
     /// Have the cartridge in `dir` note its start and then say nothing.
-    #[cfg(unix)]
     fn silence(root: &Path, dir: &Path, name: &str) {
-        fs::write(dir.join("cart"), format!("#!/bin/sh\necho {name} >> '{}/started'\nexec sleep 300\n", root.display())).unwrap();
+        stand_in::place(dir, &[Step::Note(name, &root.join("started")), Step::Sleep(300)]);
     }
 
     /// The version of `id` that stands in `picture`, and why it is not attached.
-    #[cfg(unix)]
     fn stands(picture: &Picture, id: &str) -> (String, Option<CartridgeAttachmentErrorKind>) {
         let found = picture.cartridges();
         let version = found.iter().map(DiscoveredCartridge::address).find(|address| address.id == id).expect("it is there").version;
@@ -2676,7 +2671,6 @@ mod tests {
     // greeted; the silent one is held back, and then refused, and no later look
     // starts it. When that is forgotten it is tried again, and stays refused
     // meanwhile.
-    #[cfg(unix)]
     #[tokio::test]
     async fn test25256_a_cartridge_that_never_greets_holds_back_itself_alone() {
         use CartridgeAttachmentErrorKind::{AwaitsGreeting, HandshakeFailed};
@@ -2686,7 +2680,7 @@ mod tests {
         silence(root.path(), &silent, "silent");
         let (installed, identity) = (root.path().join("installed"), nightly_dev_identity());
         let greetings = std::sync::Arc::new(Greetings::default());
-        let greeter = Greeter { limit: std::time::Duration::from_secs(2), ..Greeter::default() };
+        let greeter = Greeter { limit: std::time::Duration::from_secs(2) * PACE, ..Greeter::default() };
         let (ended, mut ends) = tokio::sync::mpsc::unbounded_channel();
         let ended = move |_| ended.send(()).unwrap();
         let looks = || look(&installed, &identity, &OpenPolicy, &greetings);
@@ -2721,7 +2715,6 @@ mod tests {
     // as long as it can be called: its files are there, or its process runs. Then
     // the update stands, as soon as it has greeted. The same for other bytes in
     // the same version's folder.
-    #[cfg(unix)]
     #[tokio::test]
     async fn test25257_the_version_before_stands_until_its_update_is_decided() {
         let root = tempdir().unwrap();
@@ -2779,22 +2772,18 @@ mod tests {
     // greeted or not: no look starts it again. Where an update lands in the folder
     // during the greeting, what was said is not taken for the update's: the host
     // looks again.
-    #[cfg(unix)]
     #[tokio::test]
     async fn test25265_a_cartridge_that_writes_in_its_folder_greets_once() {
         let root = tempdir().unwrap();
         let (installed, identity) = (root.path().join("installed"), nightly_dev_identity());
         let greetings = std::sync::Arc::new(Greetings::default());
         let hash = |dir: &Path| crate::bifaci::cartridge_json::hash_cartridge_directory(dir).unwrap();
-        let writes = |dir: &Path, name: &str, then: &str| {
-            let (root, log) = (root.path().display(), dir.join("log"));
-            let script = format!("#!/bin/sh\necho {name} >> '{root}/started'\ndate +%N >> '{}'\n{then}\n", log.display());
-            fs::write(dir.join("cart"), script).unwrap();
-        };
+        let (notes, greeting) = (root.path().join("started"), root.path().join("greeting"));
         let sound = install_greeting(root.path(), "sound", "sound").await;
-        writes(&sound, "sound", &format!("cat '{}/greeting'\nexec sleep 30", root.path().display()));
+        let log = sound.join("log");
+        stand_in::place(&sound, &[Step::Note("sound", &notes), Step::Log(&log), Step::Write(&greeting), Step::Sleep(30)]);
         let broken = install_greeting(root.path(), "broken", "broken").await;
-        writes(&broken, "broken", "exit 3");
+        stand_in::place(&broken, &[Step::Note("broken", &notes), Step::Log(&broken.join("log")), Step::Exit(3)]);
         // By a command, which waits, and by a host, which does not.
         for host in [false, true] {
             if host {
@@ -2825,7 +2814,7 @@ mod tests {
         }
 
         let updated = install_greeting(root.path(), "updated", "updated").await;
-        fs::write(updated.join("cart"), format!("#!/bin/sh\necho updated >> '{}/started'\nsleep 1\n", root.path().display())).unwrap();
+        stand_in::place(&updated, &[Step::Note("updated", &notes), Step::Sleep(PACE)]);
         let before = hash(&updated);
         let going = tokio::spawn({
             let (installed, identity, greetings) = (installed.clone(), identity.clone(), greetings.clone());
@@ -2844,7 +2833,6 @@ mod tests {
     // TEST25262: whoever watches a greeter is told of each start before it is made
     // and once it has ended; one it wants started alone is, before the others; and
     // one that waits for its turn and is no longer wanted is never started.
-    #[cfg(unix)]
     #[tokio::test]
     async fn test25262_a_watched_greeter_tells_of_each_start() {
         #[derive(Default)]
@@ -2855,7 +2843,7 @@ mod tests {
         impl Notes {
             fn note(&self, what: &str, entry_point: &Path) {
                 let id = entry_point.parent().unwrap().parent().unwrap().file_name().unwrap().to_string_lossy();
-                let ran = fs::read_to_string(self.root.join("started")).unwrap_or_default().lines().any(|name| name == id);
+                let ran = fs::read_to_string(self.root.join("started")).unwrap_or_default().lines().any(|name| name.trim() == id);
                 self.told.lock().unwrap().push(format!("{what} {id}{}", if ran { ", started" } else { "" }));
             }
         }
@@ -2910,7 +2898,6 @@ mod tests {
     // cartridge's own, is not what stood before its update: the version that works
     // is used until the update is decided. Nor is an update that does not greet
     // said to be a copy when it is tried again.
-    #[cfg(unix)]
     #[tokio::test]
     async fn test25261_a_refused_copy_never_takes_the_working_version_away() {
         use CartridgeAttachmentErrorKind::{Duplicate, HandshakeFailed};
@@ -2940,7 +2927,7 @@ mod tests {
         let copy = install_version(root.path(), "a-copy", "pdf", "1.1.0").await;
         fs::write(copy.join("data"), "what is new").unwrap();
         silence(root.path(), &copy, "pdf");
-        let limit = std::time::Duration::from_secs(1);
+        let limit = std::time::Duration::from_secs(1) * PACE;
         discover_within(&installed, &identity, &OpenPolicy, &greetings, limit).await.unwrap();
         let before = looks().await.unwrap().picture(&[], |_| false);
         assert_eq!(refusal_of(&before.cartridges()[..1], "pdf").map(|error| error.kind), Some(Duplicate));
@@ -2954,7 +2941,6 @@ mod tests {
     // TEST25259: after a restart a cartridge that greeted once is attached without
     // being started, and one that is disabled is named by what it can do. An older
     // version beside the one taken is not forgotten; one that is gone is.
-    #[cfg(unix)]
     #[tokio::test]
     async fn test25259_a_known_cartridge_is_attached_after_a_restart_without_a_start() {
         let root = tempdir().unwrap();
@@ -2987,7 +2973,6 @@ mod tests {
     // TEST25136: of two installs of one cartridge, the one in the folder of its
     // name runs, and the one under another folder's name is refused as its copy,
     // naming both.
-    #[cfg(unix)]
     #[tokio::test]
     async fn test25136_a_copy_is_refused_and_the_cartridge_runs() {
         let root = tempdir().unwrap();
@@ -3058,7 +3043,6 @@ mod tests {
     // TEST25138: a cartridge whose folder is not of the name, or the version, its
     // record says is misplaced, and never started; the case of its name does not
     // matter.
-    #[cfg(unix)]
     #[tokio::test]
     async fn test25138_a_cartridge_in_a_folder_of_another_name_or_version_is_misplaced() {
         let root = tempdir().unwrap();

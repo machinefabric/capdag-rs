@@ -55,6 +55,12 @@ pub enum DevError {
         code: Option<i32>,
         stderr: String,
     },
+    /// It was still running when its time was over, and was stopped.
+    ManifestLate {
+        entry: PathBuf,
+        seconds: u64,
+        stderr: String,
+    },
     ManifestParse {
         entry: PathBuf,
         source: String,
@@ -147,6 +153,13 @@ impl std::fmt::Display for DevError {
                 code.map(|c| format!("code {c}"))
                     .unwrap_or_else(|| "a signal".to_string()),
                 stderr.trim()
+            ),
+            DevError::ManifestLate { entry, seconds, stderr } => write!(
+                f,
+                "the cartridge entry '{}' was still running {seconds} s after it was asked for its manifest, so it \
+                 was stopped{}",
+                entry.display(),
+                if stderr.is_empty() { String::new() } else { format!(":\n{stderr}") }
             ),
             DevError::ManifestParse { entry, source } => write!(
                 f,
@@ -372,25 +385,39 @@ fn make_executable(_path: &Path) -> Result<(), DevError> {
 ///
 /// A script entry is run under `interpreter`, the one that has its runtime
 /// ([`project_interpreter`] for a project, the recorded one for an install).
+///
+/// It has the time a host gives a cartridge's start
+/// ([`CARTRIDGE_START_TIMEOUT`](crate::bifaci::host_runtime::CARTRIDGE_START_TIMEOUT)),
+/// and whatever it starts ends with it.
 pub fn read_entry_manifest(entry: &Path, interpreter: Option<&Path>) -> Result<CapManifest, DevError> {
+    read_entry_manifest_within(entry, interpreter, crate::bifaci::host_runtime::CARTRIDGE_START_TIMEOUT)
+}
+
+fn read_entry_manifest_within(
+    entry: &Path,
+    interpreter: Option<&Path>,
+    limit: std::time::Duration,
+) -> Result<CapManifest, DevError> {
     // Through the launcher: a scaffolded Python cartridge is a `.py`, and
     // Windows cannot execute one. See `bifaci::launch`.
-    let output = crate::bifaci::launch::command(entry, interpreter)
-        .arg("manifest")
-        .output()
-        .map_err(|e| DevError::ManifestSpawn {
-            entry: entry.to_path_buf(),
-            source: e.to_string(),
-        })?;
-    if !output.status.success() {
-        return Err(DevError::ManifestFailed {
-            entry: entry.to_path_buf(),
-            code: output.status.code(),
-            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-        });
+    let mut command = crate::bifaci::launch::tokio_command(entry, interpreter);
+    command.arg("manifest");
+    let run = || {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+        runtime.block_on(crate::bifaci::launch::run_within(command, limit))
+    };
+    // On a thread of its own: this is called from within a runtime too, which a
+    // thread that drives one cannot wait in.
+    let ran = std::thread::scope(|scope| scope.spawn(run).join()).expect("running a cartridge does not panic");
+    let ran = ran.map_err(|e| DevError::ManifestSpawn { entry: entry.to_path_buf(), source: e.to_string() })?;
+    let Some(ended) = ran.ended else {
+        return Err(DevError::ManifestLate { entry: entry.to_path_buf(), seconds: limit.as_secs(), stderr: ran.stderr });
+    };
+    if !ended.success() {
+        return Err(DevError::ManifestFailed { entry: entry.to_path_buf(), code: ended.code(), stderr: ran.stderr });
     }
     use crate::bifaci::manifest::ManifestLoadError;
-    CapManifest::from_advertised(&output.stdout).map_err(|e| match e {
+    CapManifest::from_advertised(&ran.stdout).map_err(|e| match e {
         ManifestLoadError::Unparseable(source) => DevError::ManifestParse {
             entry: entry.to_path_buf(),
             source,
@@ -1077,6 +1104,42 @@ mod tests {
         assert!(cap.get_aliases().iter().any(|a| a == "greet"));
         // An alias no dev cartridge advertises resolves to nothing.
         assert!(find_dev_cap_by_alias(&user_dir, "nope").unwrap().is_none());
+    }
+
+    // TEST25264: a cartridge's manifest is read within a limit, from inside a runtime
+    // as the command reads it. One that does not end is stopped and said to be late,
+    // with what it wrote; one that answers and leaves a process running that holds
+    // its output open is read at once. What either started ends with it.
+    #[tokio::test]
+    async fn test25264_reading_a_manifest_waits_for_nothing_a_cartridge_leaves() {
+        use crate::bifaci::stand_in::{is_gone, place, Step, PACE};
+        let root = tempfile::tempdir().unwrap();
+        let says = root.path().join("manifest.json");
+        let identity = crate::CapGroup {
+            name: "own".to_string(),
+            caps: vec![crate::standard::caps::identity_cap()],
+            adapter_urns: Vec::new(),
+        };
+        let channel = crate::bifaci::cartridge_repo::CartridgeChannel::Nightly;
+        let manifest = CapManifest::new("quiet".into(), "1.0.0".into(), channel, None, "Quiet".into(), vec![identity]);
+        fs::write(&says, serde_json::to_vec(&manifest).unwrap()).unwrap();
+        let left = root.path().join("left");
+        let limit = std::time::Duration::from_secs(3) * PACE;
+
+        let entry = place(&root.path().join("answers"), &[Step::Leave(&left), Step::Write(&says)]);
+        let began = std::time::Instant::now();
+        assert_eq!(read_entry_manifest_within(&entry, None, limit).unwrap().name, "quiet");
+        assert!(began.elapsed() < limit, "{:?}", began.elapsed());
+        is_gone(&left).await;
+        fs::remove_file(&left).unwrap();
+
+        let entry = place(&root.path().join("hangs"), &[Step::Leave(&left), Step::Say("waiting for a model"), Step::Sleep(300)]);
+        let began = std::time::Instant::now();
+        let late = read_entry_manifest_within(&entry, None, limit).expect_err("it does not end");
+        assert!(began.elapsed() < limit * 2, "{:?}", began.elapsed());
+        assert!(matches!(late, DevError::ManifestLate { .. }), "{late}");
+        assert!(late.to_string().ends_with("so it was stopped:\nwaiting for a model"), "{late}");
+        is_gone(&left).await;
     }
 
     // TEST12716: a manifest a cartridge entry prints is held to the definition

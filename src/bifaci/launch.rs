@@ -263,7 +263,7 @@ pub async fn spawn(mut command: tokio::process::Command) -> std::io::Result<Cart
     #[cfg(windows)]
     {
         #[cfg(test)]
-        tokio::time::sleep(tests::BEFORE_ITS_JOBS).await;
+        tests::before_it_has_hold().await;
         let mut process = CartridgeProcess { child, job };
         if let Err(error) = process.begin() {
             process.end().await;
@@ -596,18 +596,21 @@ impl StderrTail {
 
     /// `message`, followed by what the cartridge, which has ended, wrote on
     /// stderr when it wrote anything. Waits [`STDERR_DRAIN_GRACE`] at most.
-    async fn quoted(mut self, message: String) -> String {
+    async fn quoted(self, message: String) -> String {
+        let tail = self.read().await;
+        if tail.is_empty() {
+            return message;
+        }
+        format!("{message}\n--- cartridge stderr (last {} bytes) ---\n{tail}", tail.len())
+    }
+
+    /// What the cartridge, which has ended, wrote on stderr last. Waits
+    /// [`STDERR_DRAIN_GRACE`] at most.
+    async fn read(mut self) -> String {
         let _ = tokio::time::timeout(STDERR_DRAIN_GRACE, &mut self.drain).await;
         self.drain.abort();
         let tail = std::mem::take(&mut *self.kept.lock().expect("a stderr tail is never poisoned"));
-        if tail.iter().all(u8::is_ascii_whitespace) {
-            return message;
-        }
-        format!(
-            "{message}\n--- cartridge stderr (last {} bytes) ---\n{}",
-            tail.len(),
-            String::from_utf8_lossy(&tail).trim_end()
-        )
+        String::from_utf8_lossy(&tail).trim_end().to_string()
     }
 }
 
@@ -663,51 +666,100 @@ pub async fn greeted_manifest(
     }
 }
 
+/// What a cartridge that was run for one answer came to.
+pub struct Ran {
+    /// How it ended; `None` when it had not within its time, and was ended.
+    pub ended: Option<std::process::ExitStatus>,
+    pub stdout: Vec<u8>,
+    /// The end of what it wrote on stderr.
+    pub stderr: String,
+}
+
+/// Run `command` (one [`tokio_command`] made) with nothing to read, until it ends,
+/// for `limit` at most. What it leaves running ends with it, and no end of this
+/// waits for that.
+pub async fn run_within(command: tokio::process::Command, limit: std::time::Duration) -> std::io::Result<Ran> {
+    use tokio::io::AsyncReadExt;
+    let mut process = spawn(command).await?;
+    drop(process.stdin());
+    let tail = StderrTail::of(process.stderr());
+    let (mut output, mut stdout) = (process.stdout(), Vec::new());
+    let ended = {
+        // Read as it writes, so that one that writes a lot is never blocked on it.
+        let mut exited = std::pin::pin!(process.exited(limit));
+        let mut reading = true;
+        loop {
+            tokio::select! {
+                ended = &mut exited => break ended?,
+                read = output.read_buf(&mut stdout), if reading => reading = read? > 0,
+            }
+        }
+    };
+    process.end().await;
+    // What it had written by then; a process that left its group may hold the
+    // output open.
+    let rest = async { while output.read_buf(&mut stdout).await.is_ok_and(|read| read > 0) {} };
+    let _ = tokio::time::timeout(STDERR_DRAIN_GRACE, rest).await;
+    Ok(Ran { ended, stdout, stderr: tail.read().await })
+}
+
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
+    use crate::bifaci::stand_in::{is_gone, place, Step, PACE};
     use std::path::PathBuf;
+
+    /// How long this host takes, on Windows, to put a cartridge it has made in its
+    /// job objects.
+    #[cfg(windows)]
+    static TAKES_HOLD_IN_MILLIS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+    #[cfg(windows)]
+    pub(super) async fn before_it_has_hold() {
+        let takes = TAKES_HOLD_IN_MILLIS.load(std::sync::atomic::Ordering::SeqCst);
+        tokio::time::sleep(std::time::Duration::from_millis(takes)).await;
+    }
 
     // TEST25132: a cartridge that fails its greeting and leaves a program running
     // that holds its stderr and its stdout is done with at once, with what it
     // wrote; and the program it started ends with it. The same when it greets too
     // late.
-    #[cfg(unix)]
     #[tokio::test]
     async fn test25132_what_a_cartridge_leaves_running_holds_no_greeting_open() {
-        use std::os::unix::fs::PermissionsExt;
-        let limit = std::time::Duration::from_secs(2);
-        for (does, why) in [
-            ("echo this is no greeting", "HELLO failed"),
-            ("wait", "was started but did not greet its host within 2 s"),
-        ] {
+        let limit = std::time::Duration::from_secs(2) * PACE;
+        let late = format!("was started but did not greet its host within {} s", limit.as_secs());
+        for (then, why) in [(Step::Print("this is no greeting"), "HELLO failed"), (Step::Sleep(300), late.as_str())] {
             let dir = tempfile::tempdir().unwrap();
-            let (entry, child) = (dir.path().join("cart"), dir.path().join("child"));
-            let script = format!("#!/bin/sh\nsleep 300 &\necho $! > '{}'\necho a library is missing >&2\n{does}\n", child.display());
-            std::fs::write(&entry, script).unwrap();
-            std::fs::set_permissions(&entry, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let left = dir.path().join("left");
+            let entry = place(&dir.path().join("cart"), &[Step::Leave(&left), Step::Say("a library is missing"), then]);
 
             let began = std::time::Instant::now();
             let greeted = tokio::time::timeout(limit * 5, greeted_manifest(&entry, None, limit)).await;
             let said = greeted.expect("it is done with").expect_err("it does not greet").to_string();
             assert!(began.elapsed() < limit * 2, "{:?}", began.elapsed());
             assert!(said.contains(why) && said.contains("a library is missing"), "{said}");
-
-            is_gone(&child).await;
+            is_gone(&left).await;
         }
     }
 
-    /// Wait until the process whose id `file` holds, which a cartridge left
-    /// running, has ended.
-    #[cfg(unix)]
-    pub(crate) async fn is_gone(file: &Path) {
-        let left: libc::pid_t = std::fs::read_to_string(file).unwrap().trim().parse().unwrap();
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        // SAFETY: signal 0 only asks whether the process is there.
-        while unsafe { libc::kill(left, 0) } == 0 {
-            assert!(std::time::Instant::now() < end, "what it started still runs");
+    // TEST25266: a cartridge whose first act is to start a program does not leave it
+    // running, even where its host takes long to get hold of the cartridge.
+    #[tokio::test]
+    async fn test25266_what_a_cartridge_starts_first_ends_with_it() {
+        #[cfg(windows)]
+        TAKES_HOLD_IN_MILLIS.store(3_000, std::sync::atomic::Ordering::SeqCst);
+        let dir = tempfile::tempdir().unwrap();
+        let left = dir.path().join("left");
+        let entry = place(&dir.path().join("cart"), &[Step::LeaveQuietly(&left), Step::Sleep(300)]);
+        let mut process = spawn(tokio_command(&entry, None)).await.expect("it starts");
+        #[cfg(windows)]
+        TAKES_HOLD_IN_MILLIS.store(0, std::sync::atomic::Ordering::SeqCst);
+        assert!(!cfg!(windows) || !left.exists(), "it did not begin before its host had hold of it");
+        while !left.exists() {
             tokio::time::sleep(REAP_POLL).await;
         }
+        process.end().await;
+        is_gone(&left).await;
     }
 
     /// TEST7162: a script cartridge is started through its interpreter.
