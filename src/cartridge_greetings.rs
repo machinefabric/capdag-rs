@@ -10,7 +10,8 @@
 
 use crate::bifaci::manifest::CapGroup;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use crate::cartridge_discovery::InstallMark;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -46,6 +47,17 @@ pub enum Greeted {
 pub struct Greetings {
     held: Mutex<BTreeMap<GreetingKey, Greeted>>,
     file: Option<PathBuf>,
+    ends: Mutex<Ends>,
+}
+
+/// The greetings that have ended in this process, for a look that read the folders
+/// before one did and is done after it.
+#[derive(Debug, Default)]
+struct Ends {
+    count: u64,
+    /// The hash each install's folder had when its greeting ended, and which end, of
+    /// all, that was.
+    of: HashMap<InstallMark, (u64, String)>,
 }
 
 impl Greetings {
@@ -54,7 +66,7 @@ impl Greetings {
     pub fn kept_in(folder: &Path) -> Self {
         let file = folder.join(GREETINGS_FILE);
         let held = read(&file).unwrap_or_default();
-        Self { held: Mutex::new(held), file: Some(file) }
+        Self { held: Mutex::new(held), file: Some(file), ends: Mutex::default() }
     }
 
     fn held(&self) -> std::sync::MutexGuard<'_, BTreeMap<GreetingKey, Greeted>> {
@@ -87,6 +99,34 @@ impl Greetings {
         self.change(|held| {
             held.insert(key.clone(), greeted.clone());
         });
+    }
+
+    /// Keep what came of the greeting of `install`, whose folder has the hash of `key`
+    /// by now.
+    pub(crate) fn keep_of(&self, install: InstallMark, key: GreetingKey, greeted: Greeted) {
+        {
+            // Said first: what is kept is then known to be of an install that is there.
+            let mut ends = self.ends();
+            ends.count += 1;
+            let end = (ends.count, key.sha256.clone());
+            ends.of.insert(install, end);
+        }
+        self.keep(key, greeted);
+    }
+
+    fn ends(&self) -> std::sync::MutexGuard<'_, Ends> {
+        self.ends.lock().expect("the ends of the greetings are never poisoned")
+    }
+
+    /// How many greetings have ended.
+    pub(crate) fn ended(&self) -> u64 {
+        self.ends().count
+    }
+
+    /// The hash the folder of `install` had when its greeting ended, where that was
+    /// after the first `since` ends.
+    pub(crate) fn ended_since(&self, install: &InstallMark, since: u64) -> Option<String> {
+        self.ends().of.get(install).filter(|(end, _)| *end > since).map(|(_, now)| now.clone())
     }
 
     /// Forget which did not greet, so that they are tried again.

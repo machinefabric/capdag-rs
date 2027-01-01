@@ -1390,7 +1390,7 @@ impl CartridgeManager {
             true => discover_cartridges(&self.cartridge_dir, &identity, &OpenPolicy, &self.greetings).await,
             false => look(&self.cartridge_dir, &identity, &OpenPolicy, &self.greetings)
                 .await
-                .map(|found| found.picture(&[], |_| false).cartridges()),
+                .map(|found| found.picture(&[], |_| false, &self.greetings).cartridges()),
         };
         let found = Arc::new(found.map_err(|e| ExecutionError::HostError(format!("the installed cartridges could not be read: {e}")))?);
         *here = Here { found: Some(found.clone()), waited: heard };
