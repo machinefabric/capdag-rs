@@ -5025,9 +5025,21 @@ impl RelaySwitch {
         fabric_registry: Arc<FabricRegistry>,
         policy: crate::bifaci::policy::HostPolicy,
     ) -> Result<Arc<Self>, RelaySwitchError> {
+        let switch = Self::joined_unheard_for_test(sockets, fabric_registry, policy).await?;
+        switch.hear_hosts_for_test().await;
+        Ok(switch)
+    }
+
+    /// A switch the hosts of `sockets` have joined and that asks them whether
+    /// they answer, with no answer waited for: what a test begins with whose
+    /// host is slow to answer, or never does.
+    async fn joined_unheard_for_test(
+        sockets: Vec<(String, UnixStream)>,
+        fabric_registry: Arc<FabricRegistry>,
+        policy: crate::bifaci::policy::HostPolicy,
+    ) -> Result<Arc<Self>, RelaySwitchError> {
         let switch = Arc::new(Self::new(sockets, fabric_registry, policy).await?);
         switch.spawn_host_question_driver().expect("the driver has not been started");
-        switch.hear_hosts_for_test().await;
         Ok(switch)
     }
 
@@ -8578,7 +8590,7 @@ mod tests {
             )
             .await;
         });
-        let switch = RelaySwitch::joined_for_test(wrap_with_test_ids(vec![engine_sock]), test_fabric_registry(), test_policy())
+        let switch = RelaySwitch::joined_unheard_for_test(wrap_with_test_ids(vec![engine_sock]), test_fabric_registry(), test_policy())
                 .await
                 .expect("RelaySwitch construction must succeed for empty-cap initial notify");
         switch.start_background_pump();
@@ -8950,7 +8962,7 @@ mod tests {
             .await;
         });
 
-        let switch = RelaySwitch::joined_for_test(
+        let switch = RelaySwitch::joined_unheard_for_test(
                 wrap_with_test_ids(vec![engine_sock]),
                 test_fabric_registry(),
                 test_policy(),
@@ -8959,22 +8971,19 @@ mod tests {
             .expect("RelaySwitch construction must succeed for empty-cap initial notify");
         switch.start_background_pump();
 
-        // Wait for the master to be held unhealthy for its probe.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
-        let mut unhealthy = false;
-        while std::time::Instant::now() < deadline {
-            {
-                let masters = switch.masters.read().await;
-                if let Some(master) = masters.first() {
-                    if master.watch().being_asked() {
-                        unhealthy = true;
-                        break;
-                    }
-                }
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        }
-        assert!(unhealthy, "a master is unhealthy until its probe is answered");
+        // The host's cartridges are published, and its probe is not answered.
+        let mut published = switch.subscribe_inventory();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(15),
+            published.wait_for(|inventory| inventory.hosts.iter().any(|host| host.discovered)),
+        )
+        .await
+        .expect("the host says what it holds")
+        .expect("the switch publishes its inventory");
+        assert!(
+            switch.masters.read().await[0].watch().being_asked(),
+            "a master is unhealthy until its probe is answered"
+        );
 
         // ROUTING: the unhealthy master's caps are excluded.
         assert_eq!(
