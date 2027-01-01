@@ -437,6 +437,10 @@ fn test8510_a_dev_install_whose_entry_is_under_its_build_directory_is_found_with
 // both are attached and the router chooses one for each call. Two dev-installed
 // cartridges serve the same cap, `stamp-test`, and each stamps its own name on
 // what it is given, so the output says which one ran.
+// One of them that no longer answers, and may provide anything, is said in one line,
+// or in a record under --json, and the run goes on with the other; where it is the
+// only one, nothing runs, and the command names it and says what to do. One known to
+// provide the cap, and refused, is not passed over for the other.
 #[test]
 fn test8511_a_step_two_installed_cartridges_serve_runs_on_the_one_the_router_chooses() {
     assert!(
@@ -481,6 +485,54 @@ fn test8511_a_step_two_installed_cartridges_serve_runs_on_the_one_the_router_cho
     // The router's rule chooses the first attached of equal providers, and
     // the run attaches its cartridges in the order of their entry points.
     assert_eq!(ran_on, ["stamper-a", "stamper-a", "stamper-a"], "every call goes to the provider the router's rule picks");
+
+    let installed = |name: &str| {
+        let root = home.join(".capdag/cartridges/dev").join(format!("v{}", capdag::CARTRIDGE_REGISTRY_VERSION)).join("nightly");
+        root.join(name).join("0.1.0")
+    };
+    let stamp = ["run", "[in -> stamp-test -> out]", "-"];
+    let json = [&stamp[..], &["--json", "-o", "out"]].concat();
+    let json: Vec<String> = json.iter().map(|arg| if *arg == "out" { tmp.join("out").display().to_string() } else { arg.to_string() }).collect();
+    let json: Vec<&str> = json.iter().map(String::as_str).collect();
+
+    std::fs::write(installed("stamper-b").join("cartridge.py"), "import sys\nprint('no model here', file=sys.stderr)\nsys.exit(3)\n").unwrap();
+    let said = "Running without stamper-b 0.1.0, which may be the one you meant for stamp-test: It did not answer when it was \
+                started. `capdag cartridge list` tries it again.";
+    let (out, ok, err) = run_capdag(&home, &stamp, Some("four"));
+    assert!(ok && out == "stamper-a:four", "{out}; stderr:\n{err}");
+    let lines: Vec<&str> = err.lines().filter(|line| line.contains("stamper-b")).collect();
+    assert!(matches!(lines[..], [line] if line.starts_with(said) && line.ends_with("no model here")), "{err}");
+    let (out, ok, err) = run_capdag(&home, &json, Some("five"));
+    assert!(ok, "{out}; stderr:\n{err}");
+    let records: Vec<serde_json::Value> = out.lines().map(|line| serde_json::from_str(line).expect("a record")).collect();
+    let without: Vec<&serde_json::Value> = records.iter().filter(|record| record["type"] == "without").collect();
+    let [record] = without[..] else { panic!("{out}") };
+    assert_eq!(
+        (&record["cartridge"], &record["version"], &record["from"], &record["known"]),
+        (&"stamper-b".into(), &"0.1.0".into(), &"dev".into(), &false.into()),
+        "{record}"
+    );
+    assert!(record["cap"].as_str().unwrap().contains("stamp-test") && record["why"].as_str().unwrap().starts_with("It did not answer"), "{record}");
+
+    // Its bytes are as they were, and its record is for another fabric.
+    let of_a = installed("stamper-a").join("cartridge.json");
+    let mut changed: serde_json::Value = serde_json::from_slice(&std::fs::read(&of_a).unwrap()).unwrap();
+    changed["fabric_manifest_version"] = 1.into();
+    std::fs::write(&of_a, changed.to_string()).unwrap();
+    let identity = ["run", "[in -> identity -> out]", "-"];
+    let (out, ok, err) = run_capdag(&home, &identity, Some("six"));
+    assert!(!ok && out.is_empty(), "{out}; stderr:\n{err}");
+    assert!(err.contains("the installed stamper-a cannot be used") && err.contains("stamper-a 0.1.0 provides identity."), "{err}");
+    assert!(err.contains("to run without it: capdag cartridge remove stamper-a --from=dev"), "{err}");
+
+    std::fs::remove_dir_all(installed("stamper-a").parent().unwrap()).unwrap();
+    let (out, ok, err) = run_capdag(&home, &identity, Some("seven"));
+    assert!(!ok && out.is_empty(), "{out}; stderr:\n{err}");
+    assert!(err.contains("nothing in use here provides identity") && err.contains("the installed stamper-b 0.1.0 may, and is not used."), "{err}");
+    assert!(err.contains("hint: capdag cartridge list, which tries it again"), "{err}");
+    let (out, ok, err) = run_capdag(&home, &stamp, Some("eight"));
+    assert!(!ok && out.is_empty(), "{out}; stderr:\n{err}");
+    assert!(err.contains("the installed stamper-b 0.1.0 may have it, and is not used. It did not answer"), "{err}");
 
     let _ = std::fs::remove_dir_all(&tmp);
 }

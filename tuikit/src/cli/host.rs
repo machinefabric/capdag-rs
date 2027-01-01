@@ -79,6 +79,9 @@ pub struct RunSetup {
     pub offline: bool,
     /// `--dev-bin`: cartridge binaries, and directories of them, to use as well.
     pub dev_binaries: Vec<PathBuf>,
+    /// The cartridges installed for the user, as the command found them: a run uses
+    /// those that are not refused.
+    pub installed: Vec<DiscoveredCartridge>,
     /// `--trace`: where each segment's protocol trace is written.
     pub trace: Option<Arc<capdag::ProtocolTraceSink>>,
     /// Where the run's results are written.
@@ -162,9 +165,6 @@ pub trait Host: Send + Sync {
     /// Remove every version of cartridge `id` installed in each of `folders`,
     /// and nothing of it anywhere else.
     fn remove_cartridge(&self, id: &str, folders: &[String]) -> Result<Vec<PathBuf>, HostError>;
-
-    /// The dev cartridge whose cap has alias `alias`, and its directory.
-    fn find_dev_cap(&self, alias: &str) -> Result<Option<(Cap, PathBuf)>, HostError>;
 
     /// A cartridge project's built entry point.
     fn dev_project_entry(&self, project: &Path) -> Result<PathBuf, HostError>;

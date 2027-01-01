@@ -19,9 +19,11 @@
 //! ```
 
 use super::stream_io::{PipelineLogFn, PipelineLogRecord, PipelineProgressTracker, RunNote, RunNoteFn, TerminalMeta};
+use super::installed::{self, FromDev, FromRegistry, Need, NotUsed};
 use super::types::{ResolvedGraph, ResolvedStep, StepSource};
+use crate::cartridge_discovery::DiscoveredCartridge;
 use crate::{
-    handshake, CapManifest, CapUrn, CartridgeHostRuntime, CartridgeRepo, FabricRegistry, RegisteredDirSpec,
+    CapManifest, CapUrn, CartridgeHostRuntime, CartridgeRepo, FabricRegistry, RegisteredDirSpec,
     Frame, FrameReader, FrameType, FrameWriter, Limits, MessageId, RelayNotifyCapabilitiesPayload,
     RelaySlave, RelaySwitch, DEFAULT_MAX_CHUNK,
 };
@@ -243,6 +245,12 @@ pub enum ExecutionError {
         reason: String,
     },
 
+    /// The cartridge a needed capability would be taken from, or may be provided
+    /// by, is installed and is not used: the run stops before anything runs, and
+    /// takes no other in its place.
+    #[error("{0}")]
+    CartridgeNotUsed(Box<super::installed::NotUsed>),
+
     /// An installed cartridge was built for another fabric manifest than this
     /// host reads, and its registry has no build for this one: there is nothing
     /// to bring it up to date with, and what is installed stays as it is.
@@ -445,6 +453,7 @@ impl ExecutionError {
             | ExecutionError::CartridgeDownloadFailed(_)
             | ExecutionError::CartridgeNotChosen { .. }
             | ExecutionError::CartridgeRefused { .. }
+            | ExecutionError::CartridgeNotUsed(_)
             | ExecutionError::CartridgeOffline { .. }
             | ExecutionError::CartridgeNotUpdated { .. }
             | ExecutionError::RegistryNotVerified { .. }
@@ -467,7 +476,9 @@ impl ExecutionError {
             ExecutionError::CartridgeExecutionFailed { code, .. }
             | ExecutionError::LiveInputFailed { code, .. } => code.as_deref(),
             ExecutionError::CartridgeOffline { .. } => Some(crate::EngineCode::CartridgeOffline.as_str()),
-            ExecutionError::CartridgeNotUpdated { .. } => Some(crate::EngineCode::CartridgeRefused.as_str()),
+            ExecutionError::CartridgeNotUpdated { .. } | ExecutionError::CartridgeNotUsed(_) => {
+                Some(crate::EngineCode::CartridgeRefused.as_str())
+            }
             ExecutionError::RegistryNotVerified { .. } => {
                 Some(crate::EngineCode::CartridgeRegistryUnavailable.as_str())
             }
@@ -510,6 +521,7 @@ impl ExecutionError {
             ExecutionError::CartridgeExecutionFailed { hint, .. } => hint.as_deref(),
             ExecutionError::CartridgeOffline { hint, .. } | ExecutionError::CartridgeNotUpdated { hint, .. } => Some(hint),
             ExecutionError::RegistryNotVerified { state, .. } => state.remedy().hint(),
+            ExecutionError::CartridgeNotUsed(refused) => Some(&refused.hint),
             _ => None,
         }
     }
@@ -532,6 +544,15 @@ impl ExecutionError {
             ExecutionError::CartridgeRefused { cartridge_id, version_dir, .. } => {
                 Some((cartridge_id, version_dir))
             }
+            _ => None,
+        }
+    }
+
+    /// The installed cartridge that is not used, when this failure is for want of it.
+    pub fn not_used(&self) -> Option<&super::installed::NotUsed> {
+        match self {
+            ExecutionError::StepFailed { source, .. } => source.not_used(),
+            ExecutionError::CartridgeNotUsed(refused) => Some(refused),
             _ => None,
         }
     }
@@ -567,6 +588,7 @@ impl ExecutionError {
             | ExecutionError::OutputContractViolation { cap_urn, .. }
             | ExecutionError::CartridgeUnavailable { cap_urn, .. }
             | ExecutionError::CapMetadataInvalid { cap_urn, .. } => vec![cap_urn],
+            ExecutionError::CartridgeNotUsed(refused) => vec![&refused.cap_urn],
             ExecutionError::EffectContractViolation { cap_urn, runtime_input, expected, actual, .. } => {
                 vec![cap_urn, runtime_input, expected, actual]
             }
@@ -996,6 +1018,21 @@ pub struct CartridgeManager {
     /// The installed versions this manager answered with, each held while it
     /// lives, so no other host removes one a run of it uses.
     holding: std::sync::Mutex<HashMap<PathBuf, fs::File>>,
+    charter_trust: mg_srel::CharterTrust,
+    /// What the installed cartridges said they can do.
+    greetings: Arc<crate::Greetings>,
+    here: tokio::sync::Mutex<Here>,
+    /// The cartridges the run was said to be without, by their version folders:
+    /// each is said once.
+    said_without: std::sync::Mutex<HashSet<PathBuf>>,
+}
+
+/// The cartridges that are installed, as they were last looked at.
+#[derive(Default)]
+struct Here {
+    found: Option<Arc<Vec<DiscoveredCartridge>>>,
+    /// Whether those that had never said what they can do were waited for.
+    waited: bool,
 }
 
 /// What this host makes of a registry cartridge that is installed.
@@ -1037,6 +1074,8 @@ pub enum DownloadNews {
     Cartridge(CartridgeDownload),
     /// The download of a model a step's cartridge asked for, where it is.
     Model(ModelDownload),
+    /// An installed cartridge the run goes on without, and why.
+    Without(super::installed::NotUsed),
 }
 
 /// Where the download of a model is.
@@ -1285,7 +1324,7 @@ impl CartridgeManager {
         }
 
         Self {
-            cartridge_repo: CartridgeRepo::new(3600, fabric_registry_url, charter_trust),
+            cartridge_repo: CartridgeRepo::new(3600, fabric_registry_url, charter_trust.clone()),
             cartridge_dir,
             registry_url,
             trust,
@@ -1315,6 +1354,60 @@ impl CartridgeManager {
             held: false,
             downloads: Arc::default(),
             holding: std::sync::Mutex::default(),
+            charter_trust,
+            greetings: Arc::default(),
+            here: tokio::sync::Mutex::default(),
+            said_without: std::sync::Mutex::default(),
+        }
+    }
+
+    /// The same manager, which knows of the installed cartridges what its command
+    /// found already.
+    pub fn with_installed(mut self, known: super::installed::KnownInstalled) -> Self {
+        let waited = known.found.is_some();
+        self.greetings = known.greetings;
+        self.here = tokio::sync::Mutex::new(Here { found: known.found.map(Arc::new), waited });
+        self
+    }
+
+    /// The installed cartridges, each with where it stands. With `heard`, those that
+    /// have never said what they can do are started for it, together, and waited for;
+    /// otherwise none is started.
+    async fn here(&self, heard: bool) -> Result<Arc<Vec<DiscoveredCartridge>>, ExecutionError> {
+        use crate::cartridge_discovery::{discover_cartridges, look, OpenPolicy};
+        let mut here = self.here.lock().await;
+        if let Some(found) = here.found.as_ref().filter(|_| here.waited || !heard) {
+            return Ok(found.clone());
+        }
+        let identity = crate::DiscoveryIdentity::of_installs(
+            self.channel,
+            self.registry_url.clone(),
+            self.fabric_manifest_version,
+            self.trust.as_ref().map(|trust| trust.label.clone()),
+            self.charter_trust.clone(),
+        );
+        let found = match heard {
+            true => discover_cartridges(&self.cartridge_dir, &identity, &OpenPolicy, &self.greetings).await,
+            false => look(&self.cartridge_dir, &identity, &OpenPolicy, &self.greetings)
+                .await
+                .map(|found| found.picture(&[], |_| false).cartridges()),
+        };
+        let found = Arc::new(found.map_err(|e| ExecutionError::HostError(format!("the installed cartridges could not be read: {e}")))?);
+        *here = Here { found: Some(found.clone()), waited: heard };
+        Ok(found)
+    }
+
+    /// What is installed has changed: it is looked at again when it is next needed.
+    async fn installs_changed(&self) {
+        *self.here.lock().await = Here::default();
+    }
+
+    /// Say that the run goes on without these, each once.
+    fn say_without(&self, refused: Vec<NotUsed>) {
+        for one in refused {
+            if self.said_without.lock().expect("who the run is without").insert(one.version_dir.clone()) {
+                self.downloads.say(DownloadNews::Without(one));
+            }
         }
     }
 
@@ -1424,17 +1517,60 @@ impl CartridgeManager {
         Ok(())
     }
 
-    /// The dev cartridges this manager was given, as a host is given them, in
-    /// the order of their entry points, once
-    /// [`Self::learn_dev_cartridges`] learned what each provides.
+    /// The dev cartridges of a run, as a host is given them: those this manager was
+    /// given, in the order of their entry points, once
+    /// [`Self::learn_dev_cartridges`] learned what each provides; then those that are
+    /// installed and used.
     pub async fn hostable_dev_cartridges(&self) -> Result<Vec<HostableCartridge>, ExecutionError> {
-        let mut paths: Vec<PathBuf> = self.dev_cartridges.keys().cloned().collect();
-        paths.sort();
-        let mut hostable = Vec::with_capacity(paths.len());
-        for path in paths {
-            hostable.push(self.hostable(CartridgeRef::Dev(path)).await?);
+        let given = self.given().into_iter().map(|(path, dev)| HostableCartridge {
+            entry_point: path.clone(),
+            version_dir: dev.version_dir.clone(),
+            identity: Some((dev.manifest.name.clone(), dev.manifest.version.clone(), dev.manifest.channel)),
+            cap_groups: dev.manifest.cap_groups.clone(),
+            bundle_sha256: None,
+        });
+        let here = self.here(true).await?;
+        let installed = here.iter().filter(|found| installed::is_dev(found)).filter_map(hostable_install);
+        Ok(given.chain(installed).collect())
+    }
+
+    /// The dev cartridges this manager was given, in the order of their entry points.
+    fn given(&self) -> Vec<(&PathBuf, &DevCartridge)> {
+        let mut given: Vec<(&PathBuf, &DevCartridge)> = self.dev_cartridges.iter().collect();
+        given.sort_by_key(|(path, _)| *path);
+        given
+    }
+
+    /// What each dev cartridge this manager was given provides, in that order.
+    fn given_caps(&self) -> Vec<Vec<CapUrn>> {
+        self.given().iter().map(|(_, dev)| crate::cartridge_greetings::cap_urns(&dev.manifest.cap_groups)).collect()
+    }
+
+    /// The dev cartridge that meets `need`, when one does. One that is refused, and is
+    /// the one it would be taken from, is the error.
+    async fn dev_for(&self, need: Need<'_>) -> Result<Option<CartridgeRef>, ExecutionError> {
+        let here = self.here(true).await?;
+        match installed::from_dev(&self.given_caps(), &here, need).map_err(ExecutionError::CartridgeNotUsed)? {
+            FromDev::Given(at) => Ok(Some(CartridgeRef::Dev(self.given()[at].0.clone()))),
+            FromDev::Installed(found) => {
+                Ok(hostable_install(found).map(|hostable| CartridgeRef::Dev(hostable.entry_point)))
+            }
+            FromDev::Nobody => Ok(None),
         }
-        Ok(hostable)
+    }
+
+    /// Whether a run takes `cap_urn` from a dev cartridge or the bundle, which
+    /// provides it when `bundled`; it is otherwise the registry's. A refused dev
+    /// cartridge that it would be taken from is the error, and one that may provide
+    /// it is said.
+    pub async fn provided_locally(&self, cap_urn: &str, bundled: bool) -> Result<bool, ExecutionError> {
+        // One that does not parse is neither's; the registry's resolution names it.
+        let Ok(cap) = CapUrn::from_string(cap_urn) else { return Ok(false) };
+        let local = self.dev_for(Need::Cap(&cap)).await?.is_some() || bundled;
+        if local {
+            self.say_without(installed::unknown_dev(&*self.here(true).await?, Need::Cap(&cap)));
+        }
+        Ok(local)
     }
 
     /// Sync this manager's registry and verify it, or, with no network, load
@@ -1599,79 +1735,48 @@ impl CartridgeManager {
         // The cartridges the DAG needs, each once, by entry point: in that
         // order they are attached, and the router takes the first attached
         // of equal providers.
-        let mut cartridges: BTreeMap<PathBuf, CartridgeRef> = BTreeMap::new();
+        let mut cartridges: BTreeMap<PathBuf, HostableCartridge> = BTreeMap::new();
 
         for &cap_urn in cap_urns {
             for cartridge in self.find_cartridges(cap_urn).await? {
-                cartridges.insert(cartridge.entry_point().to_path_buf(), cartridge);
+                let hostable = self.hostable(cartridge, cap_urn).await?;
+                cartridges.insert(hostable.entry_point.clone(), hostable);
             }
         }
 
         // Also include ALL dev cartridges — they may be needed for peer request
         // routing even if they don't directly appear in the DAG.
-        for dev_path in self.dev_cartridges.keys() {
-            cartridges.insert(dev_path.clone(), CartridgeRef::Dev(dev_path.clone()));
+        for dev in self.hostable_dev_cartridges().await? {
+            cartridges.insert(dev.entry_point.clone(), dev);
         }
 
         // Every cartridge is hosted with the full cap_groups it declares —
         // adapter_urns and all — so the host advertises its caps before it
         // runs and a request for any of them starts it.
-        //
-        // A registry install's groups are the ones its own binary reports,
-        // read the way a dev cartridge's are: the installed version is what
-        // runs, and it may be older than the registry's latest. These were a
-        // placeholder group holding only the identity cap, on the expectation
-        // that the switch's identity probe would start the cartridge and its
-        // HELLO would bring the real caps. The switch addresses the probe to
-        // the first cartridge serving identity — and every cartridge serves
-        // identity. So only the first cartridge hosted was
-        // ever started that way: with a bundled cartridge ahead of it, or a
-        // second registry cartridge after it, a registry cap waited 15 s for
-        // an advertisement that never came.
-        let mut result: Vec<HostableCartridge> = Vec::with_capacity(cartridges.len());
-        for (_, cartridge) in cartridges {
-            result.push(self.hostable(cartridge).await?);
-        }
-
-        Ok(result)
+        Ok(cartridges.into_values().collect())
     }
 
-    /// `cartridge` — a dev cartridge this manager was given, or a version
-    /// installed from its registry — as a host is given it: with the version
-    /// directory it is installed in and every cap group it declares. A dev
-    /// cartridge's groups are the ones its HELLO reported at `init`; an
-    /// installed one's are read from its binary the same way, since the
-    /// installed version is what runs.
-    pub async fn hostable(&self, cartridge: CartridgeRef) -> Result<HostableCartridge, ExecutionError> {
-        match cartridge {
-            CartridgeRef::Dev(path) => {
-                let dev = self.dev_cartridges.get(&path).ok_or_else(|| {
-                    ExecutionError::HostError(format!(
-                        "{} is not a dev cartridge this manager was given",
-                        path.display()
-                    ))
-                })?;
-                let manifest = &dev.manifest;
-                Ok(HostableCartridge {
-                    entry_point: path,
-                    version_dir: dev.version_dir.clone(),
-                    identity: Some((manifest.name.clone(), manifest.version.clone(), manifest.channel)),
-                    cap_groups: manifest.cap_groups.clone(),
-                    bundle_sha256: None,
-                })
-            }
-            CartridgeRef::Installed(InstalledCartridge { version_dir, entry_point }) => {
-                // A registry install records no interpreter: its entry is a program.
-                let manifest = self.discover_manifest(&entry_point, None).await?;
-                Ok(HostableCartridge {
-                    entry_point,
-                    version_dir: Some(version_dir),
-                    identity: None,
-                    cap_groups: manifest.cap_groups,
-                    bundle_sha256: None,
-                })
-            }
+    /// `cartridge` — a dev cartridge, or a version installed from this manager's
+    /// registry, that `cap_urn` is taken from — as a host is given it: with the
+    /// version directory it is installed in and every cap group it declares. An
+    /// installed one's are what it said when it greeted, which is asked of it once:
+    /// one installed for this run is started for that here.
+    pub async fn hostable(&self, cartridge: CartridgeRef, cap_urn: &str) -> Result<HostableCartridge, ExecutionError> {
+        let entry_point = cartridge.entry_point();
+        if let Some(given) = self.hostable_dev_cartridges().await?.into_iter().find(|dev| dev.entry_point == entry_point) {
+            return Ok(given);
         }
+        let CartridgeRef::Installed(InstalledCartridge { version_dir, .. }) = &cartridge else {
+            return Err(ExecutionError::HostError(format!("{} is not a dev cartridge of this run", entry_point.display())));
+        };
+        let here = self.here(true).await?;
+        let found = here.iter().find(|found| found.version_dir() == version_dir).ok_or_else(|| {
+            ExecutionError::HostError(format!("{} was installed, and is not there", version_dir.display()))
+        })?;
+        hostable_install(found).ok_or_else(|| {
+            let refused = installed::not_used(found, cap_urn, true).expect("one that is not attached is refused");
+            ExecutionError::CartridgeNotUsed(Box::new(refused))
+        })
     }
 
     /// What provides `cap_urn` — the cap a cartridge's peer call named — by
@@ -1687,31 +1792,44 @@ impl CartridgeManager {
             cap_urn: format!("Invalid URN: {}: {}", cap_urn, e),
         })?;
 
-        // Dev cartridges, by path, so the ranking's tie rule picks the same one
-        // every time.
-        let mut dev: Vec<(&PathBuf, CapUrn)> = self
-            .dev_cartridges
-            .iter()
-            .flat_map(|(path, dev)| dev.manifest.all_caps().into_iter().map(move |cap| (path, cap.urn.clone())))
-            .collect();
-        dev.sort_by(|a, b| a.0.cmp(b.0));
-        let dev_caps: Vec<CapUrn> = dev.iter().map(|(_, cap)| cap.clone()).collect();
-        if let Some(chosen) = CapUrn::select(&dev_caps, &request) {
-            return Ok(PeerSource::Dev(dev[chosen].0.clone()));
+        if let Some(dev) = self.dev_for(Need::Call(&request)).await? {
+            return Ok(PeerSource::Dev(dev.entry_point().to_path_buf()));
         }
 
-        let Some(registry_url) = self.registry_url.as_deref() else {
-            return Err(ExecutionError::CartridgeNotFound { cap_urn: cap_urn.to_string() });
+        // What nobody knows to provide it may, and is named: where nothing else
+        // does, as the reason.
+        let here = self.here(true).await?;
+        let unknown = installed::unknown_dev(&here, Need::Call(&request));
+        let nobody = |unknown: Vec<NotUsed>, otherwise: ExecutionError| match unknown.into_iter().next() {
+            Some(one) => ExecutionError::CartridgeNotUsed(Box::new(one)),
+            None => otherwise,
         };
-        self.registry_known(cap_urn)?;
-        let serving = self
+        let not_found = || ExecutionError::CartridgeNotFound { cap_urn: cap_urn.to_string() };
+        let Some(registry_url) = self.registry_url.as_deref() else {
+            return Err(nobody(unknown, not_found()));
+        };
+        if let Err(not_known) = self.registry_known(cap_urn) {
+            return Err(nobody(unknown, not_known));
+        }
+        let mut serving = self
             .cartridge_repo
             .get_cartridges_serving(registry_url, self.channel, &request)
             .await;
+        let listed: Vec<String> = serving.iter().map(|(id, _)| id.clone()).collect();
+        let (from, without) = installed::from_registry(&listed, Some(registry_url), &here, Need::Call(&request))
+            .map_err(ExecutionError::CartridgeNotUsed)?;
+        // One that is refused is passed over; of the others the ranking chooses,
+        // installed or not.
+        if from != FromRegistry::Nobody {
+            serving.retain(|(id, _)| without.iter().all(|refused| refused.id != *id));
+        }
         let caps: Vec<CapUrn> = serving.iter().map(|(_, cap)| cap.clone()).collect();
         match CapUrn::select(&caps, &request) {
-            Some(chosen) => Ok(PeerSource::Registry(serving[chosen].0.clone())),
-            None => Err(ExecutionError::CartridgeNotFound { cap_urn: cap_urn.to_string() }),
+            Some(chosen) => {
+                self.say_without(without.into_iter().chain(unknown).collect());
+                Ok(PeerSource::Registry(serving[chosen].0.clone()))
+            }
+            None => Err(nobody(unknown, not_found())),
         }
     }
 
@@ -1794,57 +1912,50 @@ impl CartridgeManager {
         // would let a dev cartridge declaring a more-general cap short-circuit
         // the exact cap the alias named. See ../docs/07-dispatch.md,
         // "Resolution vs. dispatch: which predicate?".
-        for (bin_path, dev) in &self.dev_cartridges {
-            for cap in dev.manifest.all_caps() {
-                // cap.urn is the declared candidate cap; requested_urn is the
-                // resolved cap we must run.
-                if cap.urn.is_equivalent(&requested_urn) {
-                    return Ok(vec![CartridgeRef::Dev(bin_path.clone())]);
-                }
-            }
+        let need = Need::Cap(&requested_urn);
+        if let Some(dev) = self.dev_for(need).await? {
+            return Ok(vec![dev]);
         }
 
         // Else the registry's: the one cartridge that provides it, installed
         // when it is not; or, of several, every one installed.
+        let here = self.here(true).await?;
+        let unknown = installed::unknown_dev(&here, need);
+        let nobody = |unknown: Vec<NotUsed>, otherwise: ExecutionError| match unknown.into_iter().next() {
+            Some(one) => ExecutionError::CartridgeNotUsed(Box::new(one)),
+            None => otherwise,
+        };
         if self.registry_url.is_some() {
-            self.registry_known(cap_urn)?;
-        }
-        let suggestions = self.cartridge_repo.get_suggestions_for_cap(cap_urn).await;
-        match suggestions.as_slice() {
-            [] => Err(ExecutionError::CartridgeNotFound {
-                cap_urn: cap_urn.to_string(),
-            }),
-            [only] => Ok(vec![CartridgeRef::Installed(
-                self.installed_cartridge(&only.cartridge_id).await?,
-            )]),
-            several => {
-                let mut installed = Vec::new();
-                let mut outdated = Vec::new();
-                for suggestion in several {
-                    match self.installed(&suggestion.cartridge_id).await? {
-                        Some(Installed::Runs(_)) => installed.push(CartridgeRef::Installed(
-                            self.installed_cartridge(&suggestion.cartridge_id).await?,
-                        )),
-                        Some(Installed::NeedsUpdate(_)) => outdated.push(suggestion.cartridge_id.clone()),
-                        None => {}
-                    }
-                }
-                // The person chose the one that is installed: it is brought up
-                // to date, and nothing is asked again.
-                if let ([], [only]) = (installed.as_slice(), outdated.as_slice()) {
-                    installed.push(CartridgeRef::Installed(self.installed_cartridge(only).await?));
-                }
-                if installed.is_empty() {
-                    let mut providers: Vec<String> = match outdated.is_empty() {
-                        true => several.iter().map(|s| s.cartridge_id.clone()).collect(),
-                        false => outdated,
-                    };
-                    providers.sort();
-                    return Err(ExecutionError::CartridgeNotChosen { cap_urn: cap_urn.to_string(), providers });
-                }
-                Ok(installed)
+            if let Err(not_known) = self.registry_known(cap_urn) {
+                return Err(nobody(unknown, not_known));
             }
         }
+        let suggestions = self.cartridge_repo.get_suggestions_for_cap(cap_urn).await;
+        let listed: Vec<String> = suggestions.into_iter().map(|suggestion| suggestion.cartridge_id).collect();
+        if listed.is_empty() {
+            return Err(nobody(unknown, ExecutionError::CartridgeNotFound { cap_urn: cap_urn.to_string() }));
+        }
+        let (from, without) = installed::from_registry(&listed, self.registry_url.as_deref(), &here, need)
+            .map_err(ExecutionError::CartridgeNotUsed)?;
+        let not_chosen = |mut providers: Vec<String>| {
+            providers.sort();
+            ExecutionError::CartridgeNotChosen { cap_urn: cap_urn.to_string(), providers }
+        };
+        let takes = match from {
+            FromRegistry::Installed(ids) => ids,
+            // The person chose the one that is installed: it is brought up
+            // to date, and nothing is asked again.
+            FromRegistry::Outdated(ids) if ids.len() == 1 => ids,
+            FromRegistry::Outdated(ids) => return Err(not_chosen(ids)),
+            FromRegistry::Nobody if listed.len() == 1 => listed,
+            FromRegistry::Nobody => return Err(not_chosen(listed)),
+        };
+        self.say_without(without.into_iter().chain(unknown).collect());
+        let mut found = Vec::with_capacity(takes.len());
+        for id in &takes {
+            found.push(CartridgeRef::Installed(self.installed_cartridge(id).await?));
+        }
+        Ok(found)
     }
 
     /// What this host makes of cartridge `cartridge_id` as it is installed from
@@ -1860,10 +1971,7 @@ impl CartridgeManager {
             .join(format!("v{}", crate::CARTRIDGE_REGISTRY_VERSION))
             .join(self.channel.as_str())
             .join(cartridge_id);
-        if !name_dir.is_dir() {
-            return Ok(None);
-        }
-        self.installed_version(cartridge_id, &name_dir, &folder, &registry_url)
+        self.installed_version(cartridge_id, &name_dir, &folder, &registry_url).await
     }
 
     /// The entry point of cartridge `cartridge_id`'s installed version
@@ -1910,7 +2018,7 @@ impl CartridgeManager {
             .join(cartridge_id);
         let mut updates = None;
         if name_dir.is_dir() {
-            let there = self.installed_version(cartridge_id, &name_dir, &folder, &registry_url)?;
+            let there = self.installed_version(cartridge_id, &name_dir, &folder, &registry_url).await?;
             if let Some(Installed::NeedsUpdate(former)) = &there {
                 self.has_update(&registry_url, cartridge_id, former).await?;
                 updates = Some(former.clone());
@@ -1952,12 +2060,15 @@ impl CartridgeManager {
                             );
                             return Err(e);
                         }
+                        self.installs_changed().await;
                     }
                 }
             }
         }
 
-        self.downloads.unless_stopped(cartridge_id, self.download_cartridge(cartridge_id, updates)).await
+        let brought = self.downloads.unless_stopped(cartridge_id, self.download_cartridge(cartridge_id, updates)).await;
+        self.installs_changed().await;
+        brought
     }
 
     /// Refused when the registry holds no build of `cartridge_id` for this host,
@@ -2075,68 +2186,70 @@ impl CartridgeManager {
 
     /// A cartridge's installed version, or `None` when no version is
     /// installed. `folder` is the registry folder the caller reached
-    /// through (the one `self.registry_url`'s charter names); the version's
-    /// cartridge.json is read against it via the charter rule.
+    /// through (the one `self.registry_url`'s charter names), and `name_dir` the
+    /// cartridge's folder in it.
     ///
-    /// The installed version is the newest built for this host's own fabric
-    /// manifest, chosen and held to the rule exactly as discovery holds it
-    /// ([`crate::cartridge_discovery`]). Where there are versions for other
-    /// manifests alone, the cartridge needs an update. A version that the
-    /// roster shows refused for anything else — another channel, or unreadable —
-    /// is refused here too, naming it and why. It is not run, and it is not
-    /// quietly installed over: the person decides to replace it.
-    fn installed_version(
+    /// The installed version, and whether its files are as they should be, is what
+    /// the look at the installed cartridges says. Where there are versions for other
+    /// fabric manifests alone, the cartridge needs an update. One that is refused for
+    /// its files is refused here too, naming it and why: it is not run, and it is not
+    /// quietly installed over, since the person decides to replace it. What it did
+    /// when it was started is no matter here; nothing is started.
+    async fn installed_version(
         &self,
         cartridge_id: &str,
         name_dir: &Path,
         folder: &crate::bifaci::charter::RegistryFolder,
         registry_url: &str,
     ) -> Result<Option<Installed>, ExecutionError> {
-        use crate::cartridge_discovery::{admission, placed, unreadable, AttachTerms};
         use crate::cartridge_versions::{held_version, version_of, HeldVersion};
 
-        let version_dirs = version_dirs_in(name_dir)?;
-        let version_dir = match held_version(&version_dirs, folder, self.fabric_manifest_version) {
-            None => return Ok(None),
-            Some(HeldVersion::Runs(dir) | HeldVersion::Unreadable(dir)) => dir,
-            Some(HeldVersion::OtherManifest { version_dir, built_for }) => {
-                return Ok(Some(Installed::NeedsUpdate(Former {
-                    version: version_of(&version_dir),
-                    for_newer_host: built_for > self.fabric_manifest_version,
-                })))
-            }
+        if !name_dir.is_dir() {
+            return Ok(None);
+        }
+        let of_it = |here: Arc<Vec<DiscoveredCartridge>>| {
+            here.iter().find(|found| found.version_dir().parent() == Some(name_dir)).cloned()
         };
+        let mut found = of_it(self.here(false).await?);
+        if found.is_none() {
+            // Another process may have installed it since.
+            self.installs_changed().await;
+            found = of_it(self.here(false).await?);
+        }
+        let Some(found) = found else { return Ok(None) };
+        let version_dir = found.version_dir().to_path_buf();
         let refused = |reason: String| ExecutionError::CartridgeRefused {
             cartridge_id: cartridge_id.to_string(),
             version_dir: version_dir.clone(),
             reason,
         };
-
-        let cj = crate::bifaci::cartridge_json::CartridgeJson::read_from_dir(&version_dir, folder)
-            .map_err(|e| refused(unreadable(&e, folder.slug()).message))?;
-        // Nothing in a registry's folder was put there by a build, so a
-        // cartridge there that says it was bundled is refused for that.
-        let not_a_bundle = crate::bifaci::bundle_manifest::BundleProof::none(
-            "the installed-cartridges directory is not a build's bundle, so nothing here \
-             can vouch for a cartridge that says it was bundled",
-        );
-        let terms = AttachTerms {
-            channel: self.channel,
-            fabric_manifest_version: self.fabric_manifest_version,
-            bundle: &not_a_bundle,
-        };
-        placed(&version_dir, &cj)
-            .and_then(|()| admission(&cj, &terms))
-            .map_err(|refusal| refused(refusal.message))?;
-        // Three-place rule: cartridge.json's registry_url must be the
-        // registry this manager installs from. `read_from_dir` proves only
-        // folder ⇔ json; this proves json ⇔ manager.
-        if cj.registry_url.as_deref() != Some(registry_url) {
-            return Err(refused(format!(
-                "its cartridge.json records the registry {:?}, and this host installs from '{registry_url}'",
-                cj.registry_url
-            )));
+        if found.needs_update() {
+            let built_for = match held_version(&version_dirs_in(name_dir)?, folder, self.fabric_manifest_version) {
+                Some(HeldVersion::OtherManifest { built_for, .. }) => built_for,
+                _ => return Err(refused("it was changed while it was looked at".to_string())),
+            };
+            return Ok(Some(Installed::NeedsUpdate(Former {
+                version: version_of(&version_dir),
+                for_newer_host: built_for > self.fabric_manifest_version,
+            })));
         }
+        match &found {
+            DiscoveredCartridge::Incompatible { error, .. } if !installed::is_of_its_start(error) => {
+                return Err(refused(error.message.clone()));
+            }
+            // Three-place rule: cartridge.json's registry_url must be the
+            // registry this manager installs from. Discovery proves only
+            // folder ⇔ json; this proves json ⇔ manager.
+            _ if found.address().registry_url.as_deref() != Some(registry_url) => {
+                return Err(refused(format!(
+                    "its cartridge.json records the registry {:?}, and this host installs from '{registry_url}'",
+                    found.address().registry_url
+                )));
+            }
+            _ => {}
+        }
+        let cj = crate::bifaci::cartridge_json::CartridgeJson::read_from_dir(&version_dir, folder)
+            .map_err(|e| refused(e.to_string()))?;
         Ok(Some(Installed::Runs(InstalledCartridge { entry_point: cj.resolve_entry_point(&version_dir), version_dir })))
     }
 
@@ -5465,6 +5578,20 @@ pub struct HostableCartridge {
     )>,
     pub cap_groups: Vec<crate::bifaci::manifest::CapGroup>,
     pub bundle_sha256: Option<String>,
+}
+
+/// An installed cartridge as a host is given it, where it is attached.
+fn hostable_install(found: &DiscoveredCartridge) -> Option<HostableCartridge> {
+    let DiscoveredCartridge::Directory { entry_point, version_dir, id, channel, version, cap_groups, .. } = found else {
+        return None;
+    };
+    Some(HostableCartridge {
+        entry_point: entry_point.clone(),
+        version_dir: Some(version_dir.clone()),
+        identity: Some((id.clone(), version.clone(), *channel)),
+        cap_groups: cap_groups.clone(),
+        bundle_sha256: None,
+    })
 }
 
 /// Discover the host's BUNDLED cartridges (shipped beside the executor, e.g. the capdag

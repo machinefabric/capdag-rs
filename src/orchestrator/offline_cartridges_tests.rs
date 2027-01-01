@@ -552,6 +552,7 @@ async fn test20243_what_was_installed_before_the_stop_stays() {
                 }
                 DownloadNews::List => panic!("the list was there before the download"),
                 DownloadNews::Model(_) => panic!("no step asks for a model"),
+                DownloadNews::Without(refused) => panic!("no installed cartridge is refused: {refused}"),
             })
             .collect();
         assert_eq!(said.first(), Some(&(DownloadState::Started, 0)), "{said:?}");
@@ -961,16 +962,15 @@ async fn test20292_offline_a_cartridge_that_needs_an_update_says_so() {
     assert_eq!(versions_there(&published, dir.path()), ["1.0.0"]);
 }
 
-// TEST20293: of several cartridges that provide a cap, the one installed for an
-// earlier capdag is the one the person chose: it is brought up to date, and which
-// to install is not asked. Where none is installed it is, naming all of them.
-#[tokio::test]
-async fn test20293_of_several_providers_the_installed_one_is_updated() {
-    const CAP: &str = r#"cap:in="media:enc=utf8";shout;out="media:enc=utf8""#;
-    let published = for_every_capdag().await;
+/// A capability of the test registry's cartridges.
+const SHOUT: &str = r#"cap:in="media:enc=utf8";shout;out="media:enc=utf8""#;
+
+/// Have the registry list [`ID`], and a copy of it under each of `others`, as
+/// providing [`SHOUT`].
+fn provide_shout(published: &Published, others: &[&str]) {
     let mut listed: serde_json::Value = serde_json::from_slice(&published.manifest).unwrap();
     let cartridges = &mut listed["channels"]["release"]["cartridges"];
-    let mut cap = crate::Cap::new(CapUrn::from_string(CAP).unwrap(), "Shout".to_string(), vec!["shout".to_string()]);
+    let mut cap = crate::Cap::new(CapUrn::from_string(SHOUT).unwrap(), "Shout".to_string(), vec!["shout".to_string()]);
     cap.add_arg(crate::CapArg::new(
         "media:enc=utf8",
         "input",
@@ -980,27 +980,168 @@ async fn test20293_of_several_providers_the_installed_one_is_updated() {
     cap.set_outputs(vec![crate::CapOutput::new("media:enc=utf8", "loud", "The text in capitals")]);
     cartridges[ID]["cap_groups"] =
         serde_json::to_value([crate::CapGroup { name: "shout".into(), caps: vec![cap], adapter_urns: Vec::new() }]).unwrap();
-    let mut other = cartridges[ID].clone();
-    other["name"] = "othercart".into();
-    cartridges["othercart"] = other;
-    let manifest = serde_json::to_vec(&listed).unwrap();
-    {
-        let path = format!("/cartridges/v{}/manifest", crate::CARTRIDGE_REGISTRY_VERSION);
-        let mut served = published.served.lock().unwrap();
-        served.insert(format!("{path}.sig"), published.line.sign(&manifest));
-        served.insert(path, manifest);
+    for other in others {
+        let mut copy = cartridges[ID].clone();
+        copy["name"] = (*other).into();
+        cartridges[*other] = copy;
     }
+    let manifest = serde_json::to_vec(&listed).unwrap();
+    let path = format!("/cartridges/v{}/manifest", crate::CARTRIDGE_REGISTRY_VERSION);
+    let mut served = published.served.lock().unwrap();
+    served.insert(format!("{path}.sig"), published.line.sign(&manifest));
+    served.insert(path, manifest);
+}
+
+// TEST20293: of several cartridges that provide a cap, the one installed for an
+// earlier capdag is the one the person chose: it is brought up to date, and which
+// to install is not asked. Where none is installed it is, naming all of them.
+#[tokio::test]
+async fn test20293_of_several_providers_the_installed_one_is_updated() {
+    let published = for_every_capdag().await;
+    provide_shout(&published, &["othercart"]);
 
     let dir = tempfile::tempdir().unwrap();
     let (manager, _) = capdag_at(&published, dir.path(), NOW).await;
-    let error = manager.find_cartridges(CAP).await.expect_err("which to install is the person's to say");
+    let error = manager.find_cartridges(SHOUT).await.expect_err("which to install is the person's to say");
     let ExecutionError::CartridgeNotChosen { providers, .. } = &error else { panic!("{error:?}") };
     assert_eq!(providers, &["othercart", ID]);
 
     installed_at(&published, dir.path(), EARLIER).await;
     let (manager, told) = capdag_at(&published, dir.path(), NOW).await;
-    let found = manager.find_cartridges(CAP).await.expect("the installed one is brought up to date");
+    let found = manager.find_cartridges(SHOUT).await.expect("the installed one is brought up to date");
     let [CartridgeRef::Installed(installed)] = found.as_slice() else { panic!("{found:?}") };
     assert_eq!(installed.version_dir, published.version_dir(dir.path(), "1.1.0"));
     assert!(told.lock().unwrap().iter().all(|download| download.cartridge == ID));
+}
+
+/// What a manager of a command is told that its run goes on without: each by its id,
+/// and whether it is known to provide what is needed.
+fn without(manager: &CartridgeManager) -> Arc<Mutex<Vec<(String, bool)>>> {
+    let told: Arc<Mutex<Vec<(String, bool)>>> = Arc::default();
+    let heard = Arc::clone(&told);
+    manager.downloads().tell(move |news| {
+        if let DownloadNews::Without(refused) = news {
+            heard.lock().unwrap().push((refused.id, refused.known));
+        }
+    });
+    told
+}
+
+fn stopped(error: ExecutionError) -> (String, bool, crate::CartridgeAttachmentErrorKind) {
+    let refused = error.not_used().unwrap_or_else(|| panic!("not an installed cartridge that is not used: {error:?}"));
+    (refused.id.clone(), refused.known, refused.why.kind)
+}
+
+// TEST25301: of the installed dev cartridges a run uses those that a list shows
+// attached, and starts none that said before what it can do. One that is refused and
+// known to provide what is needed ends the run, though the bundle provides it too;
+// one that never said so is named, as what the run goes on without, or as what ends
+// it where nothing else provides it. It is not started again for that.
+#[tokio::test]
+async fn test25301_a_run_takes_the_dev_cartridges_a_list_shows_attached() {
+    use crate::bifaci::stand_in::{place, Step};
+    use crate::cartridge_discovery::tests::{fixture_trust, install_greeting, started};
+    use crate::CartridgeAttachmentErrorKind::{FabricManifestVersionMismatch, HandshakeFailed};
+    const CAP: &str = crate::standard::caps::CAP_IDENTITY;
+    let root = tempfile::tempdir().unwrap();
+    let sound = install_greeting(root.path(), "sound", "sound").await;
+    let command = || {
+        let known = installed::KnownInstalled { greetings: Arc::new(crate::Greetings::kept_in(&root.path().join("kept"))), found: None };
+        let manager = CartridgeManager::new(
+            root.path().join("installed"),
+            None,
+            CartridgeChannel::Nightly,
+            1,
+            Vec::new(),
+            None,
+            FABRIC.to_string(),
+            fixture_trust(),
+        );
+        manager.with_installed(known)
+    };
+    assert!(command().provided_locally(CAP, false).await.unwrap());
+    assert_eq!(started(root.path()), ["sound"]);
+    let again = command();
+    assert!(again.provided_locally(CAP, false).await.unwrap());
+    let [hosted] = &again.hostable_dev_cartridges().await.unwrap()[..] else { panic!("one is installed") };
+    assert_eq!((hosted.version_dir.as_deref(), hosted.cap_groups.len()), (Some(sound.as_path()), 1));
+    assert!(started(root.path()).is_empty(), "it said what it can do before");
+
+    let quiet = install_greeting(root.path(), "a-quiet", "a-quiet").await;
+    place(&quiet, &[Step::Note("a-quiet", &root.path().join("started")), Step::Exit(3)]);
+    for starts in [vec!["a-quiet"], vec![]] {
+        let manager = command();
+        let told = without(&manager);
+        for _ in 0..2 {
+            assert!(manager.provided_locally(CAP, false).await.unwrap());
+        }
+        assert_eq!(*told.lock().unwrap(), [("a-quiet".to_string(), false)], "it is said once");
+        assert_eq!(started(root.path()), starts);
+    }
+
+    // The same bytes, and a record for another fabric: it is known what it can do.
+    let record = sound.join("cartridge.json");
+    let for_another = std::fs::read_to_string(&record).unwrap().replace(r#""fabric_manifest_version":1"#, r#""fabric_manifest_version":2"#);
+    std::fs::write(&record, for_another).unwrap();
+    for bundled in [false, true] {
+        let error = command().provided_locally(CAP, bundled).await.unwrap_err();
+        assert_eq!(stopped(error), ("sound".to_string(), true, FabricManifestVersionMismatch));
+    }
+    std::fs::remove_dir_all(sound.parent().unwrap()).unwrap();
+    let error = command().find_cartridges(CAP).await.unwrap_err();
+    assert!(error.failure_hint().unwrap().starts_with("capdag cartridge list, which tries it again"), "{error:?}");
+    assert_eq!(stopped(error), ("a-quiet".to_string(), false, HandshakeFailed));
+    assert!(started(root.path()).is_empty());
+}
+
+// TEST25302: of the registry's cartridges a run uses those that a list shows
+// attached. One it installs is started once to say what it can do, and by no later
+// run for that. Where the only one installed did not answer, the run stops, and
+// names it; where another that is installed provides the same, it goes on with that,
+// and says which one it is without.
+#[cfg(unix)]
+#[tokio::test]
+async fn test25302_a_run_takes_the_registrys_cartridges_a_list_shows_attached() {
+    use crate::cartridge_discovery::tests::{greeting, started};
+    let root = tempfile::tempdir().unwrap();
+    let (notes, said) = (root.path().join("started"), root.path().join("greeting"));
+    std::fs::write(&said, greeting().await).unwrap();
+    // Each notes the folder of its name as it starts, and greets unless it is told to
+    // be quiet.
+    let binary = format!(
+        "#!/bin/sh\nname=$(basename \"$(dirname \"$(dirname \"$0\")\")\")\necho \"$name\" >> '{}'\n\
+         [ -e \"{}/$name.quiet\" ] && exit 3\ncat '{}'\nexec sleep 30\n",
+        notes.display(),
+        root.path().display(),
+        said.display()
+    );
+    let published = Published::publishing(binary.into_bytes()).await;
+    provide_shout(&published, &["othercart"]);
+    let cartridges = root.path().join("cartridges");
+    let command = || async {
+        let greetings = Arc::new(crate::Greetings::kept_in(&root.path().join("kept")));
+        let mut manager = published.manager(&cartridges).with_installed(installed::KnownInstalled { greetings, found: None });
+        manager.init().await.expect("the signed registry syncs");
+        manager
+    };
+    let run = |manager: CartridgeManager| async move {
+        let hosted = manager.resolve_cartridges(&[SHOUT]).await?;
+        Ok::<Vec<String>, ExecutionError>(hosted.into_iter().map(|cartridge| cartridge.identity.unwrap().0).collect())
+    };
+    command().await.get_cartridge_path(ID).await.expect("it installs");
+    assert!(started(root.path()).is_empty(), "an install starts nothing");
+    for starts in [vec![ID], vec![]] {
+        assert_eq!(run(command().await).await.unwrap(), [ID]);
+        assert_eq!(started(root.path()), starts);
+    }
+
+    // The same bytes are the same cartridge: what they said is forgotten.
+    std::fs::remove_dir_all(root.path().join("kept")).unwrap();
+    std::fs::write(root.path().join(format!("{ID}.quiet")), "").unwrap();
+    for starts in [vec![ID], vec![]] {
+        let (id, known, kind) = stopped(run(command().await).await.unwrap_err());
+        assert_eq!((id.as_str(), known, kind), (ID, true, crate::CartridgeAttachmentErrorKind::HandshakeFailed));
+        assert_eq!(started(root.path()), starts);
+    }
+    assert!(command().await.get_cartridge_path(ID).await.is_ok(), "its files are as they should be");
 }

@@ -28,6 +28,7 @@ pub mod cli_writer;
 pub mod execute_plan;
 pub mod executor;
 pub mod host_feed;
+pub mod installed;
 pub mod live_output;
 pub mod machine_plan;
 mod model_downloads;

@@ -17,6 +17,7 @@ use capdag::input_resolver::{CartridgeAdapterInvoker, RelaySwitchAdapterInvoker}
 use capdag::orchestrator::cli_runtime::{CliRuntime, RegistryReach};
 use capdag::orchestrator::cli_session::{finish_strand, spawn_strand, EmitTarget, PlannedStrand, StrandHandle, StrandReport};
 use capdag::orchestrator::executor::{BundledProvider, CartridgeAdapterGroups, CartridgeManager, HostableCartridge};
+use capdag::orchestrator::installed::KnownInstalled;
 use capdag::orchestrator::machine_plan::StrandPlan;
 use capdag::orchestrator::observe::{RunKey, RunObserver};
 use capdag::orchestrator::run_control::RunControl;
@@ -317,24 +318,15 @@ impl Host for EngineHost {
     }
 
     async fn installed_cartridges(&self, try_again: bool) -> Result<Vec<DiscoveredCartridge>, HostError> {
-        let identity = DiscoveryIdentity {
-            channel: BUILD_CHANNEL,
-            registry_url: self.cartridge_registry.clone(),
-            fabric_manifest_version: capdag::FABRIC_MANIFEST_VERSION,
-            cartridge_registry_version: capdag::CARTRIDGE_REGISTRY_VERSION,
-            signing_environment: capdag::SIGNING_ENVIRONMENT.map(str::to_string),
-            charter_trust: capdag::bifaci::trust::charter_trust(),
-            now_unix: mg_srel::unix_now(),
-            // Nothing in the user's cartridge directory was put there by a build,
-            // so a cartridge there that says it was bundled is refused for that.
-            bundle: capdag::bifaci::bundle_manifest::BundleProof::none(
-                "the installed-cartridges directory is not a build's bundle, so nothing here \
-                 can vouch for a cartridge that says it was bundled",
-            ),
-        };
+        let identity = DiscoveryIdentity::of_installs(
+            BUILD_CHANNEL,
+            self.cartridge_registry.clone(),
+            capdag::FABRIC_MANIFEST_VERSION,
+            capdag::SIGNING_ENVIRONMENT.map(str::to_string),
+            capdag::bifaci::trust::charter_trust(),
+        );
         let root = self.user_cartridge_dir()?;
-        let kept = root.parent().expect("the cartridges are in a folder of capdag's").to_path_buf();
-        let greetings = capdag::Greetings::kept_in(&kept);
+        let greetings = greetings_beside(&root);
         if try_again {
             greetings.forget_failures();
         }
@@ -381,10 +373,6 @@ impl Host for EngineHost {
         Ok(removed)
     }
 
-    fn find_dev_cap(&self, alias: &str) -> Result<Option<(Cap, PathBuf)>, HostError> {
-        capdag::dev::find_dev_cap_by_alias(&self.user_cartridge_dir()?, alias).map_err(HostError::engine)
-    }
-
     fn dev_project_entry(&self, project: &Path) -> Result<PathBuf, HostError> {
         capdag::dev::project_entry(project).map_err(HostError::Dev)
     }
@@ -424,6 +412,7 @@ impl Host for EngineHost {
             BUILD_CHANNEL,
             capdag::FABRIC_MANIFEST_VERSION,
             setup.dev_binaries,
+            KnownInstalled::found(setup.installed, Arc::new(greetings_beside(&self.user_cartridge_dir()?))),
             bundled_cartridges_dir(),
             setup.registry,
             setup.trace,
@@ -432,6 +421,11 @@ impl Host for EngineHost {
         .with_map_failure_policy(setup.map_policy);
         Ok(Arc::new(EngineRuns { runtime: Arc::new(runtime) }))
     }
+}
+
+/// Where what the cartridges installed in `root` said they can do is kept: beside it.
+fn greetings_beside(root: &Path) -> capdag::Greetings {
+    capdag::Greetings::kept_in(root.parent().expect("the cartridges are in a folder of capdag's"))
 }
 
 /// The cartridge registry, through a cartridge manager bound to this build.

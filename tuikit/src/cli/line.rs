@@ -30,6 +30,7 @@ use super::names;
 use super::ways::{self, LeftOut, Way};
 use capdag::fabric::registry::{FabricRegistry, FabricRegistryError};
 use capdag::orchestrator::FileEndings;
+use capdag::orchestrator::installed::{self, FromDev, FromRegistry, Need, NotUsed};
 use capdag::orchestrator::machine_plan::{MachineAnchor, ResolvedNotation, RunInputs, StrandPlan};
 use capdag::planner as p;
 use capdag::{CapUrn, MediaUrn};
@@ -1371,20 +1372,9 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    /// The dev cartridges the run is given: `--dev-bin`, and every dev
-    /// cartridge installed for the user that discovery admits, by its version
-    /// directory. A run takes a cap's cartridge from these before the bundle
-    /// and the registry, whether or not the fabric defines the cap.
-    pub async fn dev_binaries(&self) -> CliResult<Vec<PathBuf>> {
-        let mut binaries: Vec<PathBuf> = self.dev_bins.clone();
-        for found in super::cartridge::installed(self.ctx).await? {
-            if let capdag::cartridge_discovery::DiscoveredCartridge::Directory { registry_url: None, version_dir, .. } =
-                found
-            {
-                binaries.push(version_dir);
-            }
-        }
-        Ok(binaries)
+    /// The cartridge binaries `--dev-bin` gives the run.
+    pub fn dev_binaries(&self) -> Vec<PathBuf> {
+        self.dev_bins.clone()
     }
 
     /// What is known of machine `m`, once it is.
@@ -1646,7 +1636,10 @@ impl<'a> World<'a> {
     /// update, where there are any. Without the network
     /// (`--offline`), no registry is asked: a cartridge installed from one
     /// runs as the registry's manifest kept on this machine lists it, which
-    /// the run verifies it against before it runs. A machine made for a device
+    /// the run verifies it against before it runs. Who provides a cap is decided as a
+    /// run decides it ([`capdag::orchestrator::installed`]): one whose cartridge is
+    /// refused is an error here, before anything is asked or runs. A machine made for
+    /// a device
     /// this release withholds is refused first: no cartridge makes it run, so
     /// none is asked for.
     async fn find_needs(&mut self, m: usize) -> CliResult<Needs> {
@@ -1658,21 +1651,55 @@ impl<'a> World<'a> {
             return Err(refused);
         }
         let caps = resolved.caps.clone();
-        let here = self.caps_here().await?;
-        let missing_caps: Vec<CapUrn> =
-            caps.into_iter().filter(|cap| !here.iter().any(|provided| provided.is_equivalent(cap))).collect();
+        let given = [self.dev_caps()?];
+        let here = super::cartridge::installed(self.ctx).await?;
+        let bundled: Vec<CapUrn> = super::cartridge::bundled(self.ctx)
+            .await?
+            .iter()
+            .flat_map(|cartridge| cartridge.cap_groups.iter().flat_map(|group| group.caps.iter().map(|cap| cap.urn.clone())))
+            .collect();
+        let registry_url = self.ctx.host.cartridge_registry();
+        let stops = |refused: Box<NotUsed>| super::run::not_used(&self.registry, &refused);
+        let mut missing_caps = Vec::new();
+        for cap in caps {
+            let need = Need::Cap(&cap);
+            let from_dev = installed::from_dev(&given, &here, need).map_err(stops)?;
+            if !matches!(from_dev, FromDev::Nobody) || bundled.iter().any(|provided| provided.is_equivalent(&cap)) {
+                continue;
+            }
+            // Of the registry's, those here that say they provide it: where one is
+            // used, the registry is not asked.
+            let known = installed::known_of_registry(registry_url.as_deref(), &here, need);
+            match installed::from_registry(&known, registry_url.as_deref(), &here, need) {
+                Ok((FromRegistry::Installed(_), _)) => {}
+                Err(refused) if self.ctx.offline || registry_url.is_none() => return Err(stops(refused)),
+                Ok(_) | Err(_) => missing_caps.push(cap),
+            }
+        }
         if missing_caps.is_empty() {
             return Ok(Needs::default());
         }
         let outdated = super::cartridge::outdated(self.ctx).await?;
-        if self.ctx.offline || self.ctx.host.cartridge_registry().is_none() {
-            return Ok(Needs { missing: missing_caps.into_iter().map(|cap| (cap, Vec::new())).collect(), outdated });
-        }
-        let store = super::cartridge::manager(self.ctx).await?;
+        let asks = !self.ctx.offline && registry_url.is_some();
+        let store = if asks { Some(super::cartridge::manager(self.ctx).await?) } else { None };
         let mut missing = Vec::with_capacity(missing_caps.len());
         for cap in missing_caps {
-            let providers = store.providers_of(&cap.to_string()).await;
-            missing.push((cap, super::cartridge::chosen_before(providers, &outdated)));
+            let need = Need::Cap(&cap);
+            let listed = match &store {
+                Some(store) => store.providers_of(&cap.to_string()).await,
+                None => Vec::new(),
+            };
+            if listed.is_empty() {
+                if let Some(unknown) = installed::unknown_dev(&here, need).into_iter().next() {
+                    return Err(stops(Box::new(unknown)));
+                }
+            }
+            let providers = match installed::from_registry(&listed, registry_url.as_deref(), &here, need).map_err(stops)?.0 {
+                // Installed, and its version here does not say that it provides the cap.
+                FromRegistry::Installed(ids) | FromRegistry::Outdated(ids) => ids,
+                FromRegistry::Nobody => listed,
+            };
+            missing.push((cap, providers));
         }
         Ok(Needs { missing, outdated })
     }
@@ -2401,31 +2428,36 @@ pub async fn resolve_entry(ctx: &Ctx, registry: &Arc<FabricRegistry>, entry: &Ma
                     ))
                     .ours());
                 }
-                match ctx.host.find_dev_cap(&alias) {
-                    Ok(Some((cap, dir))) => {
-                        capdag::dev::check_no_fabric_conflict(registry, &cap)
+                let here = super::cartridge::installed(ctx).await?;
+                match installed::dev_cap_named(&here, &alias) {
+                    Some((cap, dir)) => {
+                        capdag::dev::check_no_fabric_conflict(registry, cap)
                             .await
                             .map_err(|e| super::dev::dev_failure(format!("the dev cartridge's '{alias}' cannot be used"), e))?;
-                        super::dev::check_dev_media_published(registry, [&cap])?;
+                        super::dev::check_dev_media_published(registry, [cap])?;
                         if ctx.term.verbosity >= 0 && !ctx.term.json {
                             eprintln!("'{alias}' is not in the fabric: running the dev cartridge at {}", dir.display());
                         }
                         declared.push_str(&format!("[{alias} {}]\n", cap.urn));
-                        registry.add_caps_to_cache(vec![cap]).map_err(|e| {
+                        registry.add_caps_to_cache(vec![cap.clone()]).map_err(|e| {
                             CliError::failed(format!("the dev cartridge's cap '{alias}' cannot be added to the registry"))
                                 .context(e.to_string())
                                 .ours()
                         })?;
                     }
-                    Ok(None) => {
+                    None => {
                         let hint = step_meant(ctx, registry, entry, path, &declared, &notation, &alias).await?;
-                        return Ok(MachineFacts::Unresolved(match hint {
-                            Some(hint) => error.hint(hint),
-                            None => misplaced.unwrap_or(error).context(super::propose()).hint(super::every_capability(ctx)),
-                        }));
-                    }
-                    Err(e) => {
-                        return Err(ctx::host_failure(format!("the dev cartridges could not be read for '{alias}'"), e, then_report("build and install it again")))
+                        let refused = installed::refused_dev(&here, &alias);
+                        let error = match (&hint, refused.first()) {
+                            (Some(hint), _) => error.hint(hint.clone()),
+                            (None, Some(first)) => error.hint(first.hint.clone()),
+                            (None, None) => misplaced.unwrap_or(error).context(super::propose()).hint(super::every_capability(ctx)),
+                        };
+                        // A dev cartridge that is not used may be the one that is meant.
+                        let error = refused.iter().fold(error, |error, one| {
+                            error.with_context(format!("the installed {} {} may have it, and is not used. {}", one.id, one.version, one.why_on_one_line()))
+                        });
+                        return Ok(MachineFacts::Unresolved(error));
                     }
                 }
             }

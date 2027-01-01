@@ -231,6 +231,31 @@ pub struct AttachTerms<'a> {
 }
 
 impl DiscoveryIdentity {
+    /// The identity a host looks at the cartridges installed for its user by. No
+    /// build put any of them there, so one that says it came with a build is refused
+    /// for that.
+    pub fn of_installs(
+        channel: CartridgeChannel,
+        registry_url: Option<String>,
+        fabric_manifest_version: u32,
+        signing_environment: Option<String>,
+        charter_trust: CharterTrust,
+    ) -> Self {
+        Self {
+            channel,
+            registry_url,
+            fabric_manifest_version,
+            cartridge_registry_version: crate::CARTRIDGE_REGISTRY_VERSION,
+            signing_environment,
+            charter_trust,
+            now_unix: mg_srel::unix_now(),
+            bundle: crate::bifaci::bundle_manifest::BundleProof::none(
+                "the installed-cartridges directory is not a build's bundle, so nothing here \
+                 can vouch for a cartridge that says it was bundled",
+            ),
+        }
+    }
+
     /// The terms this host attaches cartridges on.
     pub fn attach_terms(&self) -> AttachTerms<'_> {
         AttachTerms {
@@ -711,14 +736,18 @@ pub struct Awaited {
     key: GreetingKey,
     found: FoundCartridge,
     cartridge: CartridgeJson,
-    record: InstallMark,
+    install: InstallMark,
 }
 
-/// What tells one install in a version folder from the next: its `cartridge.json`,
-/// as the file system has it. What a cartridge writes beside itself as it starts
-/// changes its folder's hash, and is no other install.
+/// What tells one install from every other: its version folder, and the
+/// `cartridge.json` there, as the file system has it. What a cartridge writes beside
+/// itself as it starts changes its folder's hash, and is no other install.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct InstallMark(Option<RecordFile>);
+struct InstallMark {
+    version_dir: PathBuf,
+    /// `None` when there is none to read, which is no install.
+    record: Option<RecordFile>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct RecordFile {
@@ -752,23 +781,21 @@ impl InstallMark {
             };
             Ok(RecordFile { file, size: held.len(), modified: held.modified()? })
         };
-        Self(read().ok())
+        Self { version_dir: version_dir.to_path_buf(), record: read().ok() }
     }
 
-    /// Whether the install read then is the one that is there now.
-    fn still_in(&self, version_dir: &Path) -> bool {
-        self.0.is_some() && *self == Self::of(version_dir)
+    /// Whether it is the one that is there now.
+    fn still_there(&self) -> bool {
+        self.record.is_some() && *self == Self::of(&self.version_dir)
     }
 }
 
 /// How the greeting of a cartridge ended for its folder.
 #[derive(Debug, Clone)]
 pub struct Ended {
-    version_dir: PathBuf,
-    /// The hash its folder had when it was started.
-    before: String,
-    /// The one it has now, under which what came of it is kept; `None` where
-    /// another install has landed there, of which it says nothing.
+    install: InstallMark,
+    /// The hash its folder has now, under which what came of it is kept; `None`
+    /// where another install has landed there, of which it says nothing.
     now: Option<String>,
 }
 
@@ -824,11 +851,11 @@ pub async fn look(
     // artefacts never mix. Registry-listing validation (is this version listed
     // upstream?) is the verdict layer's job, applied after discovery.
     let slug_entries = std::fs::read_dir(cartridges_root)
-        .map_err(|e| anyhow::anyhow!("read_dir({}): {}", cartridges_root.display(), e))?;
+        .map_err(|e| anyhow::anyhow!("{} cannot be read: {}", cartridges_root.display(), e))?;
 
     for slug_entry in slug_entries {
         let slug_entry = slug_entry.map_err(|e| {
-            anyhow::anyhow!("read_dir entry in {}: {}", cartridges_root.display(), e)
+            anyhow::anyhow!("{} cannot be read: {}", cartridges_root.display(), e)
         })?;
         let slug_dir = slug_entry.path();
         if !slug_dir.is_dir() {
@@ -980,11 +1007,12 @@ impl Picture {
         self.0.iter().filter_map(|stands| stands.awaited.clone()).filter(|awaited| keys.insert(awaited.key.clone())).collect()
     }
 
-    /// Know the folder of a cartridge that was greeted by the hash it has now.
+    /// Know the folder of a cartridge that was greeted by the hash it has now,
+    /// whichever it had when this looked at it.
     pub fn greeted(&mut self, ended: &Ended) {
         let Some(now) = &ended.now else { return };
         for awaited in self.0.iter_mut().filter_map(|stands| stands.awaited.as_mut()) {
-            if awaited.found.version_dir == ended.version_dir && awaited.key.sha256 == ended.before {
+            if awaited.install == ended.install {
                 awaited.key.sha256.clone_from(now);
                 awaited.found.sha256.clone_from(now);
             }
@@ -1004,7 +1032,7 @@ impl Picture {
             let Some(awaited) = stands.awaited.take_if(|awaited| greetings.of(&awaited.key).is_some()) else {
                 continue;
             };
-            let on_disk = Ok(OnDisk { cartridge: awaited.cartridge, recorded: None, record: awaited.record });
+            let on_disk = Ok(OnDisk { cartridge: awaited.cartridge, recorded: None, install: awaited.install });
             *stands = decide(awaited.found, on_disk, None, policy, greetings);
             decided = true;
         }
@@ -1039,7 +1067,8 @@ impl Awaited {
         let greeted = match said.map_err(Into::into).and_then(|manifest| advertised(&manifest)) {
             Ok(cap_groups) => Greeted::Said(cap_groups),
             Err(e) => {
-                error!(cartridge = %self.found.version_dir.display(), error = %e, "an installed cartridge did not greet");
+                // Whoever shows what is installed says so, and why.
+                info!(cartridge = %self.found.version_dir.display(), error = %e, "an installed cartridge did not greet");
                 Greeted::Failed { message: e.to_string(), at_unix_seconds: unix_seconds_now() }
             }
         };
@@ -1056,19 +1085,19 @@ impl Awaited {
     /// otherwise be another one to the next look, and be started again. Of an
     /// install that has landed there meanwhile it says nothing, and nothing is kept.
     async fn keep(&self, greeted: Greeted, greetings: &Greetings) -> Ended {
-        let (version_dir, record) = (self.found.version_dir.clone(), self.record.clone());
+        let install = self.install.clone();
         let now = tokio::task::spawn_blocking(move || {
-            let now = crate::bifaci::cartridge_json::hash_cartridge_directory(&version_dir).ok()?;
+            let now = crate::bifaci::cartridge_json::hash_cartridge_directory(&install.version_dir).ok()?;
             // The record is looked at after the bytes, so that an install that lands
             // while they are read is seen.
-            record.still_in(&version_dir).then_some(now)
+            install.still_there().then_some(now)
         })
         .await
         .expect("hashing a cartridge does not panic");
         if let Some(now) = &now {
             greetings.keep(GreetingKey { sha256: now.clone(), ..self.key.clone() }, greeted);
         }
-        Ended { version_dir: self.found.version_dir.clone(), before: self.key.sha256.clone(), now }
+        Ended { install: self.install.clone(), now }
     }
 }
 
@@ -1094,7 +1123,8 @@ impl GreetingWatch for Unwatched {}
 /// Starts cartridges that have never greeted, beside everything else: up to
 /// eight at the same time, each with [`CARTRIDGE_START_TIMEOUT`] to say what it
 /// can do. Nothing ends one under way or waits for it, and it is not started a
-/// second time meanwhile.
+/// second time meanwhile, whatever it writes in its folder. An install that lands
+/// there is another one, and waits for nothing.
 #[derive(Clone)]
 pub struct Greeter {
     watch: std::sync::Arc<dyn GreetingWatch>,
@@ -1105,9 +1135,27 @@ pub struct Greeter {
 #[derive(Default)]
 struct Turns {
     waiting: Vec<Waiting>,
-    under_way: std::collections::HashSet<GreetingKey>,
+    under_way: Vec<UnderWay>,
     /// The one under way is started while no other is.
     one_alone: bool,
+}
+
+/// One that has been started, and the bytes it was started as.
+#[derive(PartialEq)]
+struct UnderWay {
+    install: InstallMark,
+    key: GreetingKey,
+}
+
+impl Turns {
+    /// Whether `awaited` is being started: that install, whatever bytes its folder has
+    /// by now, or the same bytes in another folder, which are greeted once.
+    fn starts(&self, awaited: &Awaited) -> bool {
+        self.under_way.iter().any(|one| {
+            one.install == awaited.install
+                || one.key == awaited.key && one.install.version_dir != awaited.install.version_dir
+        })
+    }
 }
 
 /// One that waits for its turn.
@@ -1156,9 +1204,10 @@ impl Greeter {
     /// other is.
     fn start_waiting(&self) {
         let mut turns = self.turns();
-        let Turns { waiting, under_way, .. } = &mut *turns;
         // One under way may have ended since these were asked for.
-        waiting.retain(|one| !under_way.contains(&one.awaited.key) && one.greetings.of(&one.awaited.key).is_none());
+        let waiting = std::mem::take(&mut turns.waiting);
+        turns.waiting =
+            waiting.into_iter().filter(|one| !turns.starts(&one.awaited) && one.greetings.of(&one.awaited.key).is_none()).collect();
         while !turns.waiting.is_empty() && !turns.one_alone && turns.under_way.len() < TOGETHER {
             let alone = turns.waiting.iter().position(|one| one.alone);
             if alone.is_some() && !turns.under_way.is_empty() {
@@ -1166,7 +1215,7 @@ impl Greeter {
             }
             turns.one_alone = alone.is_some();
             let one = turns.waiting.remove(alone.unwrap_or(0));
-            turns.under_way.insert(one.awaited.key.clone());
+            turns.under_way.push(UnderWay { install: one.awaited.install.clone(), key: one.awaited.key.clone() });
             tokio::spawn(self.clone().start(one));
         }
     }
@@ -1179,7 +1228,8 @@ impl Greeter {
         let ended = one.awaited.keep(came.greeted, &one.greetings).await;
         {
             let mut turns = self.turns();
-            turns.under_way.remove(&one.awaited.key);
+            let this = UnderWay { install: one.awaited.install.clone(), key: one.awaited.key.clone() };
+            turns.under_way.retain(|other| *other != this);
             turns.one_alone = false;
         }
         (one.ended)(ended);
@@ -1224,7 +1274,7 @@ impl Scanned {
         let Scanned { version_dir, id, channel, registry_url, version, on_disk } = self;
         let on_disk = match (&hashed, on_disk) {
             (Err(why), Ok(_)) => {
-                error!(dir = %version_dir.display(), error = %why, "cartridge directory cannot be hashed — surfacing as incompatible");
+                info!(dir = %version_dir.display(), error = %why, "cartridge directory cannot be hashed — surfacing as incompatible");
                 let message = format!("Cartridge directory not hashable at '{}': {why}", version_dir.display());
                 Err(because(CartridgeAttachmentErrorKind::EntryPointMissing, message))
             }
@@ -1250,7 +1300,7 @@ struct OnDisk {
     /// A bundled one's record in its build's signed bundle manifest.
     recorded: Option<crate::bifaci::bundle_manifest::BundledCartridge>,
     /// Its install, as it was before it was read.
-    record: InstallMark,
+    install: InstallMark,
 }
 
 /// Run `work` over `items` on tasks of their own, [`TOGETHER`] at a time, and
@@ -1358,9 +1408,9 @@ fn decide(
             Listing::Listed | Listing::NotListed(_) => unreachable!("held back only for want of an answer"),
         },
         model::Standing::HeldBack { awaits: model::HeldFor::Greeting } => {
-            let OnDisk { cartridge, record, .. } = sound.expect("a cartridge with a fault is never greeted");
+            let OnDisk { cartridge, install, .. } = sound.expect("a cartridge with a fault is never greeted");
             let key = key.expect("a cartridge with a fault is never greeted");
-            awaited = Some(Awaited { key, found: asked.clone(), cartridge, record });
+            awaited = Some(Awaited { key, found: asked.clone(), cartridge, install });
             because(CartridgeAttachmentErrorKind::AwaitsGreeting, AWAITS_GREETING.to_string())
         }
         model::Standing::Refused { why } => match why {
@@ -1495,11 +1545,11 @@ fn scan_channel_root(
     passed_over: &mut Vec<PathBuf>,
 ) -> anyhow::Result<()> {
     let name_entries = std::fs::read_dir(scan_root)
-        .map_err(|e| anyhow::anyhow!("read_dir({}): {}", scan_root.display(), e))?;
+        .map_err(|e| anyhow::anyhow!("{} cannot be read: {}", scan_root.display(), e))?;
 
     for entry in name_entries {
         let entry = entry
-            .map_err(|e| anyhow::anyhow!("read_dir entry in {}: {}", scan_root.display(), e))?;
+            .map_err(|e| anyhow::anyhow!("{} cannot be read: {}", scan_root.display(), e))?;
         let name_dir = entry.path();
 
         if !name_dir.is_dir() {
@@ -1563,7 +1613,7 @@ fn scan_channel_root(
         let opened = match folder {
             Ok(opened) => opened,
             Err(reason) => {
-                error!(dir = %version_dir.display(), reason = %reason, "registry folder has no charter that verifies — surfacing as incompatible");
+                info!(dir = %version_dir.display(), reason = %reason, "registry folder has no charter that verifies — surfacing as incompatible");
                 scanned.push(Scanned {
                     version_dir: version_dir.clone(),
                     id: path_derived_name.clone(),
@@ -1582,16 +1632,17 @@ fn scan_channel_root(
                 continue;
             }
         };
-        let record = InstallMark::of(version_dir);
+        let install = InstallMark::of(version_dir);
         let cj = match CartridgeJson::read_from_dir(version_dir, opened) {
             Ok(cj) => cj,
             Err(e) => {
-                error!(dir = %version_dir.display(), folder = %opened.slug(), error = %e, "cartridge.json invalid or mis-placed — surfacing as incompatible");
+                info!(dir = %version_dir.display(), folder = %opened.slug(), error = %e, "cartridge.json invalid or mis-placed — surfacing as incompatible");
                 scanned.push(Scanned {
                     version_dir: version_dir.clone(),
                     id: path_derived_name.clone(),
                     channel: identity.channel,
-                    registry_url: identity.registry_url.clone(),
+                    // Its record does not say; the folder it is in does.
+                    registry_url: opened.anchor().map(str::to_string),
                     version: path_derived_version.clone(),
                     on_disk: Err(unreadable(&e, opened.slug()).at(detected_at)),
                 });
@@ -1601,13 +1652,8 @@ fn scan_channel_root(
 
         let on_disk = match placed(version_dir, &cj).and_then(|()| admission(&cj, &identity.attach_terms())) {
             Err(refused) => {
-                // Nothing is wrong with one that only needs an update: whoever
-                // shows the roster says so.
-                if only_needs_update(refused.kind, cj.registry_url.as_deref(), version_dir) {
-                    info!(cartridge = %version_dir.display(), name = %cj.name, version = %cj.version, reason = %refused.message, "cartridge needs an update for this host");
-                } else {
-                    error!(cartridge = %version_dir.display(), name = %cj.name, version = %cj.version, reason = %refused.message, "cartridge refused — surfacing as incompatible");
-                }
+                // Whoever shows the cartridges says so.
+                info!(cartridge = %version_dir.display(), name = %cj.name, version = %cj.version, reason = %refused.message, "cartridge refused — surfacing as incompatible");
                 Err(refused.at(detected_at))
             }
             // A bundled cartridge is neither started nor hashed here: its
@@ -1615,9 +1661,9 @@ fn scan_channel_root(
             // learn, and a host holds its bytes to the recorded hash when it
             // starts it, which is when they are about to run.
             Ok(Admission::Bundled(recorded)) => {
-                Ok(OnDisk { cartridge: cj.clone(), recorded: Some(recorded.clone()), record })
+                Ok(OnDisk { cartridge: cj.clone(), recorded: Some(recorded.clone()), install })
             }
-            Ok(Admission::Probe) => Ok(OnDisk { cartridge: cj.clone(), recorded: None, record }),
+            Ok(Admission::Probe) => Ok(OnDisk { cartridge: cj.clone(), recorded: None, install }),
         };
         scanned.push(Scanned {
             version_dir: version_dir.clone(),
@@ -1633,7 +1679,7 @@ fn scan_channel_root(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::bifaci::stand_in::{self, Step, PACE};
     use std::fs;
@@ -1659,7 +1705,7 @@ mod tests {
         discover_cartridges(root, identity, &OpenPolicy, &Greetings::default()).await
     }
 
-    fn fixture_trust() -> CharterTrust {
+    pub(crate) fn fixture_trust() -> CharterTrust {
         crate::bifaci::trust::charter_trust_from(&[ROOT_A, ROOT_B, ROOT_C]).expect("the fixture roots are keys")
     }
 
@@ -1941,11 +1987,12 @@ mod tests {
         }
     }
 
-    // TEST20309: a cartridge that only needs an update is no error, and is not
-    // logged as one: the command shows warnings and errors to the person, and says
-    // the update in its own words. One that is refused still is.
+    // TEST20309: a cartridge that needs an update, or is refused for anything else, is
+    // not logged as an error: a command shows warnings and errors to the person, and
+    // whoever shows the cartridges says it. What nobody else says is: a folder with no
+    // version in it.
     #[tokio::test]
-    async fn test20309_a_cartridge_that_needs_an_update_is_not_logged_as_an_error() {
+    async fn test20309_a_cartridge_that_is_not_used_is_not_logged_as_an_error() {
         async fn worst(slug: &str, json: String) -> Vec<(tracing::Level, String)> {
             let root = tempdir().unwrap();
             store_charter(root.path(), SLUG);
@@ -1957,8 +2004,35 @@ mod tests {
         }
         assert_eq!(worst(SLUG, registry_cartridge_json(ANCHOR, "nightly", 2)).await, []);
         let dev = registry_cartridge_json(ANCHOR, "nightly", 2).replace(&format!("\"{ANCHOR}\""), "null");
-        let refused = worst("dev", dev).await;
-        assert!(matches!(refused.as_slice(), [(tracing::Level::ERROR, _)]), "{refused:?}");
+        assert_eq!(worst("dev", dev).await, []);
+        assert_eq!(worst("dev", "{".to_string()).await, []);
+        let root = tempdir().unwrap();
+        fs::create_dir_all(root.path().join("dev").join(format!("v{}", crate::CARTRIDGE_REGISTRY_VERSION)).join("nightly/empty")).unwrap();
+        let (_collecting, logged) = crate::bifaci::logged::collect();
+        discovered(root.path(), &nightly_dev_identity()).await.unwrap();
+        assert!(matches!(logged.lock().unwrap().as_slice(), [(tracing::Level::ERROR, _)]));
+    }
+
+    // TEST25303: a cartridge whose record cannot be read is known by the folder it is
+    // in, and not as one of its host's registry: by the anchor that folder's charter
+    // states, and by none in `dev` or where the charter does not open.
+    #[tokio::test]
+    async fn test25303_an_unreadable_record_is_of_its_folders_registry() {
+        let root = tempdir().unwrap();
+        store_charter(root.path(), SLUG);
+        for folder in [SLUG, "dev", "unproven.example"] {
+            install_fixture(root.path(), folder, "nightly", "cart", "1.0.0", Some("{"), "cart");
+        }
+        let identity = DiscoveryIdentity { registry_url: Some("https://ours.example/manifest".to_string()), ..nightly_dev_identity() };
+        let found = discovered(root.path(), &identity).await.unwrap();
+        let mut registries: Vec<(String, Option<String>)> = found
+            .iter()
+            .map(|one| (one.version_dir().strip_prefix(root.path()).unwrap().iter().next().unwrap().to_string_lossy().into(), one.address().registry_url))
+            .collect();
+        registries.sort();
+        let mut each = vec![(SLUG.to_string(), Some(ANCHOR.to_string())), ("dev".to_string(), None), ("unproven.example".to_string(), None)];
+        each.sort();
+        assert_eq!(registries, each);
     }
 
     // TEST1908: a cartridge stamped for another fabric manifest is refused
@@ -2476,7 +2550,7 @@ mod tests {
 
     /// What a cartridge says when its host greets it, as bytes, serving the
     /// identity alone.
-    async fn greeting() -> Vec<u8> {
+    pub(crate) async fn greeting() -> Vec<u8> {
         let (host_side, cartridge_side) = tokio::io::duplex(64 * 1024);
         let host = tokio::spawn(async move {
             let (read, write) = tokio::io::split(host_side);
@@ -2511,7 +2585,7 @@ mod tests {
 
     /// Install the dev cartridge `name` in the folder `folder`, which notes in
     /// `{root}/started` each time it is started and then greets its host.
-    async fn install_greeting(root: &Path, folder: &str, name: &str) -> PathBuf {
+    pub(crate) async fn install_greeting(root: &Path, folder: &str, name: &str) -> PathBuf {
         install_version(root, folder, name, "1.0.0").await
     }
 
@@ -2545,7 +2619,7 @@ mod tests {
     }
 
     /// The cartridges started since this was last asked.
-    fn started(root: &Path) -> Vec<String> {
+    pub(crate) fn started(root: &Path) -> Vec<String> {
         let notes = root.join("started");
         let mut names: Vec<String> = fs::read_to_string(&notes).unwrap_or_default().lines().map(|name| name.trim().to_string()).collect();
         let _ = fs::remove_file(notes);
@@ -2828,6 +2902,124 @@ mod tests {
         assert!(refusal_of(&going.await.unwrap(), "updated").is_none());
         assert!(greetings.declared(&before).is_empty() && !greetings.hashes().contains(&before));
         assert_eq!(started(root.path()).iter().filter(|name| *name == "updated").count(), 2);
+    }
+
+    /// A host of the cartridges installed under `{root}/installed`: it looks when it is
+    /// told to, and has a picture that each greeting's end is decided in.
+    struct Host {
+        root: PathBuf,
+        greetings: std::sync::Arc<Greetings>,
+        greeter: Greeter,
+        picture: std::sync::Arc<std::sync::Mutex<Picture>>,
+        /// Whether each greeting that has ended was of an install that is still there.
+        ended: std::sync::Arc<std::sync::Mutex<Vec<bool>>>,
+    }
+
+    impl Host {
+        fn of(root: &Path, limit: std::time::Duration) -> Self {
+            let greeter = Greeter { limit, ..Greeter::default() };
+            Self { root: root.to_path_buf(), greetings: Default::default(), greeter, picture: Default::default(), ended: Default::default() }
+        }
+
+        async fn looks(&self) {
+            let installed = self.root.join("installed");
+            let found = look(&installed, &nightly_dev_identity(), &OpenPolicy, &self.greetings).await.unwrap();
+            let mut picture = self.picture.lock().unwrap();
+            *picture = found.picture(&[], |_| false);
+            let (greetings, decides, ended) = (self.greetings.clone(), self.picture.clone(), self.ended.clone());
+            self.greeter.greet(picture.to_greet(), &self.greetings, move |one| {
+                let mut picture = decides.lock().unwrap();
+                picture.greeted(&one);
+                picture.decide(&OpenPolicy, &greetings);
+                ended.lock().unwrap().push(!one.replaced());
+            });
+        }
+
+        /// Look again and again until the cartridge `id` stands for `kind`.
+        async fn looks_until(&self, id: &str, kind: Option<CartridgeAttachmentErrorKind>) {
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(20) * PACE;
+            loop {
+                self.looks().await;
+                if stands(&self.picture.lock().unwrap(), id).1 == kind {
+                    return;
+                }
+                assert!(std::time::Instant::now() < end, "{id} does not come to {kind:?}");
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+        }
+    }
+
+    // TEST25310: a cartridge that writes in its folder as it starts, and is not done
+    // greeting while its host looks again and again, is started once: each look finds
+    // other bytes there, and the same install. It holds one place, so that a sound one
+    // installed meanwhile is used at once; and when it has greeted, or has not, it is
+    // decided by the bytes that are there then, and started by no later look.
+    #[tokio::test]
+    async fn test25310_a_cartridge_that_writes_as_it_greets_is_started_once() {
+        use CartridgeAttachmentErrorKind::{AwaitsGreeting, HandshakeFailed};
+        let root = tempdir().unwrap();
+        let (notes, greeting) = (root.path().join("started"), root.path().join("greeting"));
+        let limit = std::time::Duration::from_secs(4) * PACE;
+        let host = Host::of(root.path(), limit);
+        let late = install_greeting(root.path(), "late", "late").await;
+        let silent = install_greeting(root.path(), "silent", "silent").await;
+        for (dir, name, greets) in [(&late, "late", true), (&silent, "silent", false)] {
+            let log = dir.join("log");
+            let (writes, waits) = ([Step::Note(name, &notes), Step::Log(&log)], Step::Sleep(2 * PACE));
+            let then = if greets { [waits, Step::Write(&greeting), Step::Sleep(30)] } else { [waits, Step::Log(&log), Step::Sleep(300)] };
+            stand_in::place(dir, &writes.into_iter().chain(then).collect::<Vec<_>>());
+        }
+        host.looks_until("late", Some(AwaitsGreeting)).await;
+        while !late.join("log").exists() || !silent.join("log").exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        install_greeting(root.path(), "sound", "sound").await;
+        let began = std::time::Instant::now();
+        host.looks_until("sound", None).await;
+        assert!(began.elapsed() < limit / 2, "{:?}", began.elapsed());
+        host.looks_until("late", None).await;
+        host.looks_until("silent", Some(HandshakeFailed)).await;
+        host.looks().await;
+        assert!(host.picture.lock().unwrap().to_greet().is_empty());
+        for (id, dir) in [("late", &late), ("silent", &silent)] {
+            let found = host.picture.lock().unwrap().cartridges();
+            let hash = crate::bifaci::cartridge_json::hash_cartridge_directory(dir).unwrap();
+            assert_eq!(found.iter().find(|one| one.address().id == id).unwrap().sha256(), hash);
+        }
+        assert_eq!(started(root.path()), ["late", "silent", "sound"]);
+    }
+
+    // TEST25311: an install that lands in the folder of a cartridge that is being
+    // greeted is another one: it is started at once, beside the first, and used. When
+    // the first is given up, nothing is kept of it, and the second stands as it did.
+    #[tokio::test]
+    async fn test25311_an_install_that_lands_during_a_greeting_waits_for_nothing() {
+        let root = tempdir().unwrap();
+        let limit = std::time::Duration::from_secs(4) * PACE;
+        let host = Host::of(root.path(), limit);
+        let notes = root.path().join("started");
+        let dir = install_greeting(root.path(), "cart", "cart").await;
+        stand_in::place(&dir, &[Step::Note("cart", &notes), Step::Sleep(300)]);
+        host.looks().await;
+        let before = host.picture.lock().unwrap().cartridges()[0].sha256().to_string();
+        while !notes.exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        fs::remove_dir_all(&dir).unwrap();
+        install_greeting(root.path(), "cart", "cart").await;
+        let began = std::time::Instant::now();
+        host.looks_until("cart", None).await;
+        assert!(began.elapsed() < limit / 2, "{:?}", began.elapsed());
+        assert_eq!(*host.ended.lock().unwrap(), [true], "the first is not done");
+        while host.ended.lock().unwrap().len() < 2 {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(*host.ended.lock().unwrap(), [true, false]);
+        assert_eq!(stands(&host.picture.lock().unwrap(), "cart").1, None);
+        assert!(!host.greetings.hashes().contains(&before));
+        host.looks().await;
+        assert_eq!(stands(&host.picture.lock().unwrap(), "cart").1, None);
+        assert_eq!(started(root.path()), ["cart", "cart"]);
     }
 
     // TEST25262: whoever watches a greeter is told of each start before it is made
@@ -3205,7 +3397,7 @@ mod tests {
                     }
                     let on_disk = match row["faulty"].as_bool().unwrap() {
                         true => Err(because(CartridgeAttachmentErrorKind::Misplaced, "faulty".to_string())),
-                        false => Ok(OnDisk { cartridge: cartridge.clone(), recorded: None, record: InstallMark(None) }),
+                        false => Ok(OnDisk { cartridge: cartridge.clone(), recorded: None, install: InstallMark { version_dir: PathBuf::new(), record: None } }),
                     };
                     let stands = decide(found("a"), on_disk, None, &Row(row), &greetings);
                     let came = match &stands.now {

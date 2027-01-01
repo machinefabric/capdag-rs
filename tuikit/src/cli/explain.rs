@@ -33,7 +33,7 @@ pub async fn showing_world<'a>(ctx: &'a Ctx, given: &str) -> CliResult<(World<'a
     let registry = ctx.registry().await?;
     let mut tables = Tables::default();
     let m = machine_entry(&mut tables, given);
-    let inspection = Inspection::new(ctx, super::run::inspection_runtime(ctx, &registry)?, registry.clone());
+    let inspection = Inspection::new(ctx, super::run::inspection_runtime(ctx, &registry).await?, registry.clone());
     let mut world = World::new(ctx, registry, inspection, tables, Extras::default(), PlanningFlags::default());
     world.learn_clues().await?;
     Ok((world, m))

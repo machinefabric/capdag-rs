@@ -140,8 +140,7 @@ async fn play_host_role() -> bool {
         return false;
     };
     let cartridge = std::env::var_os(HOST_CARTRIDGE).expect("the host role is given its cartridge");
-    let mut command = capdag::bifaci::launch::tokio_command(std::path::Path::new(&cartridge), None);
-    command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
+    let command = capdag::bifaci::launch::tokio_command(std::path::Path::new(&cartridge), None);
     let mut cartridge = capdag::bifaci::launch::spawn(command).await.expect("the cartridge starts");
     let cartridge_pid = cartridge.id().expect("a running cartridge has a pid");
     match role.as_str() {
@@ -161,9 +160,9 @@ async fn play_host_role() -> bool {
             // alone can tell (a cartridge that died is its zombie until it
             // collects it).
             let _ = tokio::task::spawn_blocking(|| std::io::stdin().lines().count()).await;
-            match cartridge.try_wait() {
+            match cartridge.exited(Duration::ZERO).await {
                 Ok(None) => {
-                    let _ = cartridge.kill().await;
+                    cartridge.end().await;
                     std::process::exit(0);
                 }
                 Ok(Some(status)) => {
@@ -179,7 +178,7 @@ async fn play_host_role() -> bool {
         "killed" => {
             // The cartridge's stdin is held open by another process, so its
             // closing cannot end the cartridge: only the backstop can.
-            let stdin = cartridge.stdin.take().expect("the cartridge's stdin");
+            let stdin = cartridge.stdin();
             #[cfg(unix)]
             let held: Stdio = stdin.into_owned_fd().expect("the cartridge's stdin as a descriptor").into();
             #[cfg(windows)]

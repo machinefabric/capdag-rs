@@ -267,7 +267,7 @@ mod tests {
 
         let warned = Arc::new(Mutex::new(Vec::new()));
         let guard = tracing::subscriber::set_default(tracing_subscriber::registry().with(Warnings(warned.clone())));
-        let runs = crate::cli::run::inspection_runtime(&ctx, &registry).expect("the world's runs");
+        let runs = crate::cli::run::inspection_runtime(&ctx, &registry).await.expect("the world's runs");
         let inspection = Inspection::new(&ctx, runs, registry.clone());
         let inspectors = inspection.discover().await.expect("the world's cartridges are read");
         drop(guard);
@@ -302,18 +302,21 @@ mod tests {
         let staged = audio("1.240.0", json!({ "registry": "https://cartridges-staging.capdag.com" }));
         let bundled = audio("1.229.0", json!({}));
 
+        let at = |place: &str, version: &str| {
+            format!("/world/{place}/v{}/release/audiocartridge/{version}", capdag::CARTRIDGE_REGISTRY_VERSION)
+        };
         let none = json!([]);
         let cases = [
-            (none.clone(), json!([ours, dev]), Some("/world/dev/audiocartridge/1.230.604")),
-            (none.clone(), json!([dev, ours]), Some("/world/dev/audiocartridge/1.230.604")),
-            (json!([bundled]), json!([ours, dev]), Some("/world/dev/audiocartridge/1.230.604")),
-            (json!([bundled]), json!([ours]), Some("/world/bundled-cartridges/audiocartridge/1.229.0")),
-            (none.clone(), json!([staged, ours]), Some("/world/cartridges.capdag.com/audiocartridge/1.231.0")),
+            (none.clone(), json!([ours, dev]), Some(at("dev", "1.230.604"))),
+            (none.clone(), json!([dev, ours]), Some(at("dev", "1.230.604"))),
+            (json!([bundled]), json!([ours, dev]), Some(at("dev", "1.230.604"))),
+            (json!([bundled]), json!([ours]), Some(at("bundled-cartridges", "1.229.0"))),
+            (none.clone(), json!([staged, ours]), Some(at("cartridges.capdag.com", "1.231.0"))),
             (none, json!([staged]), None),
         ];
         for (bundled, installed, serves) in cases {
             let (dir, warned) = asked(bundled.clone(), installed.clone()).await;
-            assert_eq!(dir.as_deref(), serves, "bundled {bundled}, installed {installed}");
+            assert_eq!(dir, serves, "bundled {bundled}, installed {installed}");
             assert_eq!(warned, Vec::<String>::new(), "bundled {bundled}, installed {installed}");
         }
     }

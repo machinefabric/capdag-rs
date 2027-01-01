@@ -144,8 +144,15 @@ impl ScenarioHost {
         }]
     }
 
+    /// Where a version of a cartridge is, as an engine installs one:
+    /// `{place}/v{n}/{channel}/{id}/{version}`.
+    fn version_dir(&self, place: &str, id: &str, version: &str) -> PathBuf {
+        let versioned = format!("v{}", capdag::CARTRIDGE_REGISTRY_VERSION);
+        self.root.join(place).join(versioned).join(CartridgeChannel::Release.as_str()).join(id).join(version)
+    }
+
     fn cartridge_dir(&self, place: &str, cartridge: &WorldCartridge) -> PathBuf {
-        self.root.join(place).join(&cartridge.id).join(&cartridge.version)
+        self.version_dir(place, &cartridge.id, &cartridge.version)
     }
 
     /// The folder an installed cartridge is in, as the engine's are named: `dev`,
@@ -359,7 +366,7 @@ impl Host for ScenarioHost {
             .collect();
         for refused in &self.world.refused {
             found.push(DiscoveredCartridge::Incompatible {
-                version_dir: self.root.join("installed").join(&refused.id).join(&refused.version),
+                version_dir: self.version_dir("installed", &refused.id, &refused.version),
                 id: refused.id.clone(),
                 channel: CartridgeChannel::Release,
                 registry_url: self.world.cartridge_registry.clone(),
@@ -386,10 +393,10 @@ impl Host for ScenarioHost {
     }
 
     fn cartridge_folder(&self, version_dir: &Path) -> String {
-        // A world's cartridge is in `{folder}/{id}/{version}`.
+        // `{folder}/v{n}/{channel}/{id}/{version}`.
         version_dir
             .ancestors()
-            .nth(2)
+            .nth(4)
             .and_then(Path::file_name)
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default()
@@ -412,21 +419,6 @@ impl Host for ScenarioHost {
                 dir
             })
             .collect())
-    }
-
-    fn find_dev_cap(&self, alias: &str) -> Result<Option<(Cap, PathBuf)>, HostError> {
-        for cartridge in self.installed().into_iter().filter(|cartridge| cartridge.dev) {
-            if cartridge.caps.iter().any(|provided| provided == alias) {
-                if let Some(cap) = self.fabric.cap(alias) {
-                    return Ok(Some((cap.clone(), self.cartridge_dir("dev", cartridge))));
-                }
-            }
-            if let Some(own) = cartridge.own_caps.iter().find(|own| own.aliases.iter().any(|a| a == alias)) {
-                let cap = own.cap().map_err(HostError::Engine)?;
-                return Ok(Some((cap, self.cartridge_dir("dev", cartridge))));
-            }
-        }
-        Ok(None)
     }
 
     fn dev_project_entry(&self, project: &Path) -> Result<PathBuf, HostError> {
@@ -500,16 +492,8 @@ impl Host for ScenarioHost {
 
     fn runtime(&self, setup: RunSetup) -> Result<Arc<dyn RunHost>, HostError> {
         // A world's runs are scripts: no cartridge binary is started and no
-        // protocol is spoken, so neither can be given or traced. A dev
-        // cartridge of the world is hosted as the engine hosts one, by its
-        // folder, and its runs are scripts like any other cartridge's.
-        let dev_dirs: Vec<PathBuf> = self
-            .installed()
-            .into_iter()
-            .filter(|cartridge| cartridge.dev)
-            .map(|cartridge| self.cartridge_dir("dev", cartridge))
-            .collect();
-        if let Some(binary) = setup.dev_binaries.iter().find(|binary| !dev_dirs.contains(binary)) {
+        // protocol is spoken, so neither can be given or traced.
+        if let Some(binary) = setup.dev_binaries.first() {
             return Err(HostError::Engine(format!(
                 "the world '{}' starts no cartridge binary, {} included: --dev-bin runs on the engine only",
                 self.name,

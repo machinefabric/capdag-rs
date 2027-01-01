@@ -36,6 +36,9 @@ pub struct Ctx {
     /// What answers a Ctrl-C until the command's runs do: of `capdag run`.
     pub preparing: Option<super::run::Preparing>,
     registry: OnceCell<Arc<FabricRegistry>>,
+    /// What the command's look at the installed cartridges found: it looks once, and
+    /// again only when it has changed what is installed.
+    pub(super) installed: tokio::sync::Mutex<Option<Arc<Vec<capdag::DiscoveredCartridge>>>>,
     /// Whether the fabric is cached on this machine: known once the command
     /// passed its preflight ([`Ctx::preflight`]).
     fabric_cached: std::sync::OnceLock<bool>,
@@ -52,6 +55,7 @@ impl Ctx {
             answers: false,
             preparing: None,
             registry: OnceCell::new(),
+            installed: tokio::sync::Mutex::default(),
             fabric_cached: std::sync::OnceLock::new(),
         }
     }

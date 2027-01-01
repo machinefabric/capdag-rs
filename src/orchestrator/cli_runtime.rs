@@ -45,6 +45,7 @@ use crate::orchestrator::executor::{
     discover_bundled_cartridges, segment_activity_timeout, CartridgeDownload, CartridgeManager, DownloadState, Downloads, CartridgeRef, ExecutionContext,
     HostableCartridge, PeerSource, CAP_DISPATCH_READY_TIMEOUT,
 };
+use crate::orchestrator::installed::KnownInstalled;
 use crate::orchestrator::observe::RunKey;
 use crate::orchestrator::run_flow::{FlowRecorder, FlowScopeGuard, RunFlowRegistry};
 use crate::orchestrator::transient::TransientArtifact;
@@ -137,6 +138,7 @@ struct CartridgeSources {
     channel: CartridgeChannel,
     fabric_manifest_version: u32,
     dev_binaries: Vec<PathBuf>,
+    installed: KnownInstalled,
     bundled_cartridges_dir: Option<PathBuf>,
     fabric_registry: Arc<FabricRegistry>,
     /// What the runs download, ended when they are stopped.
@@ -174,9 +176,8 @@ struct CliHost {
     /// The dev cartridges and the bundled ones are learned and hosted exactly
     /// once, on the first segment.
     local_registered: bool,
-    /// Every cap the dev cartridges and the bundled ones declare, once they are
-    /// known.
-    local_caps: Vec<crate::urn::cap_urn::CapUrn>,
+    /// Every cap the bundled cartridges declare, once they are known.
+    bundled_caps: Vec<crate::urn::cap_urn::CapUrn>,
 }
 
 impl CliRuntime {
@@ -187,6 +188,7 @@ impl CliRuntime {
         channel: CartridgeChannel,
         fabric_manifest_version: u32,
         dev_binaries: Vec<PathBuf>,
+        installed: KnownInstalled,
         bundled_cartridges_dir: Option<PathBuf>,
         fabric_registry: Arc<FabricRegistry>,
         trace_sink: Option<Arc<ProtocolTraceSink>>,
@@ -202,6 +204,7 @@ impl CliRuntime {
                 channel,
                 fabric_manifest_version,
                 dev_binaries,
+                installed,
                 bundled_cartridges_dir,
                 fabric_registry,
                 downloads: Arc::default(),
@@ -217,7 +220,7 @@ impl CliRuntime {
                 registered_paths: HashSet::new(),
                 registry_synced: false,
                 local_registered: false,
-                local_caps: Vec::new(),
+                bundled_caps: Vec::new(),
             })),
             host_taps: std::sync::Mutex::new(Vec::new()),
             run_flows,
@@ -479,7 +482,8 @@ impl CliHost {
                 sources.fabric_registry.config().anchor.clone(),
                 crate::bifaci::trust::charter_trust(),
             )
-            .with_downloads(sources.downloads.clone());
+            .with_downloads(sources.downloads.clone())
+            .with_installed(sources.installed.clone());
             if let RegistryReach::Offline(_) = sources.registry {
                 manager = manager.offline();
             }
@@ -516,7 +520,7 @@ impl CliHost {
         }
         let manager = self.manager(sources).await.map_err(|e| registry_unreadable(cap_urn, &e))?;
         let cartridge = manager
-            .hostable(provider)
+            .hostable(provider, cap_urn)
             .await
             .map_err(|e| start_failed(source, cap_urn, &e))?;
         let ctx = self
@@ -530,11 +534,11 @@ impl CliHost {
         Ok(())
     }
 
-    /// Whether a dev cartridge or a bundled one declares `cap_urn` itself. A cap
-    /// URN that does not parse is neither's; the registry resolution names it.
-    fn provided_locally(&self, cap_urn: &str) -> bool {
+    /// Whether a bundled cartridge declares `cap_urn` itself. A cap URN that does not
+    /// parse is none's; the registry resolution names it.
+    fn bundled(&self, cap_urn: &str) -> bool {
         crate::urn::cap_urn::CapUrn::from_string(cap_urn)
-            .map(|cap| self.local_caps.iter().any(|declared| declared.is_equivalent(&cap)))
+            .map(|cap| self.bundled_caps.iter().any(|declared| declared.is_equivalent(&cap)))
             .unwrap_or(false)
     }
 
@@ -563,11 +567,7 @@ impl CliHost {
         // resolves, in the order they serve in.
         let mut resolved = Vec::new();
         if !self.local_registered {
-            let dev = if sources.dev_binaries.is_empty() {
-                Vec::new()
-            } else {
-                self.local_manager(sources).await?.hostable_dev_cartridges().await?
-            };
+            let dev = self.local_manager(sources).await?.hostable_dev_cartridges().await?;
             let bundled = match &sources.bundled_cartridges_dir {
                 Some(dir) => discover_bundled_cartridges(
                     dir,
@@ -578,11 +578,11 @@ impl CliHost {
                 .await?,
                 None => Vec::new(),
             };
-            resolved = in_serving_order(dev, bundled);
-            for cartridge in &resolved {
-                self.local_caps
+            for cartridge in &bundled {
+                self.bundled_caps
                     .extend(cartridge.cap_groups.iter().flat_map(|g| g.caps.iter().map(|c| c.urn.clone())));
             }
+            resolved = in_serving_order(dev, bundled);
             self.local_registered = true;
         }
 
@@ -592,11 +592,13 @@ impl CliHost {
         // the host rightly refuses as ambiguous. Resolution's relation, as for dev
         // and registry cartridges: the cap itself (`is_equivalent`), not anything
         // that could serve it.
-        let elsewhere: Vec<&str> = cap_urns
-            .iter()
-            .copied()
-            .filter(|cap| !self.provided_locally(cap))
-            .collect();
+        let mut elsewhere: Vec<&str> = Vec::new();
+        for cap in cap_urns.iter().copied() {
+            let bundled = self.bundled(cap);
+            if !self.local_manager(sources).await?.provided_locally(cap, bundled).await? {
+                elsewhere.push(cap);
+            }
+        }
         // The registry is synced, and must verify, only when a cap is neither a
         // dev cartridge's nor the bundle's. A segment of the caps those provide
         // asks no registry anything, so it runs where none can be reached.
@@ -984,6 +986,14 @@ fn not_provided(registry: &RegistryReach, cap_urn: &str, error: &ExecutionError)
             ),
             hint.clone(),
         ),
+        (ExecutionError::CartridgeNotUsed(refused), _) => hinted(
+            refusal(
+                crate::EngineCode::CartridgeRefused.as_str(),
+                crate::failure::AttributionClass::Environment,
+                refused.to_string(),
+            ),
+            refused.hint.clone(),
+        ),
         (ExecutionError::CartridgeNotFound { .. }, RegistryReach::NoRegistry) => refusal(
             crate::EngineCode::NoHandler.as_str(),
             crate::failure::AttributionClass::Environment,
@@ -1050,6 +1060,11 @@ fn install_failed(id: &str, cap_urn: &str, error: &ExecutionError) -> PeerRefusa
 }
 
 fn start_failed(source: &PeerSource, cap_urn: &str, error: &ExecutionError) -> PeerRefusal {
+    if let Some(refused) = error.not_used() {
+        let refused = (refused.to_string(), refused.hint.clone());
+        let said = refusal(crate::EngineCode::CartridgeRefused.as_str(), crate::failure::AttributionClass::Environment, refused.0);
+        return hinted(said, refused.1);
+    }
     refusal(
         crate::EngineCode::CartridgeUnavailable.as_str(),
         error.attribution_class(),

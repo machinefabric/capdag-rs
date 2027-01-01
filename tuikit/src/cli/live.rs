@@ -201,6 +201,8 @@ impl Shower {
             }
             DownloadNews::Cartridge(download) => download,
             DownloadNews::Model(download) => return self.model_download(download),
+            // Said by the run, which has the names of its capabilities.
+            DownloadNews::Without(_) => return,
         };
         match self {
             Shower::Quiet(_) | Shower::Silent => {}

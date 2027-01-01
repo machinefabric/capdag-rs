@@ -13,13 +13,14 @@ use super::host::CartridgeStore;
 use super::live::{Key, ProgressChoice, Shower};
 use super::names;
 use super::term::{emit_record, outln};
-use capdag::{CartridgeAttachmentError, CartridgeAttachmentErrorKind};
 use capdag::bifaci::registry_verdict::registry_host;
 use capdag::cartridge_discovery::{installed_source, serving, CartridgeSource, DiscoveredCartridge};
 use capdag::orchestrator::executor::HostableCartridge;
+use capdag::orchestrator::installed::why_said;
 use capdag::orchestrator::run_control::RunPhase;
 use capdag::CapUrn;
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 #[derive(Debug, clap::Subcommand)]
 pub enum Command {
@@ -90,16 +91,27 @@ pub async fn bundled_providers(ctx: &Ctx, cap: &CapUrn) -> CliResult<Vec<capdag:
 }
 
 /// The cartridges installed under the per-user root (registry and dev).
-pub async fn installed(ctx: &Ctx) -> CliResult<Vec<DiscoveredCartridge>> {
+pub async fn installed(ctx: &Ctx) -> CliResult<Arc<Vec<DiscoveredCartridge>>> {
     found(ctx, false).await
 }
 
 /// [`installed`]; with `try_again`, those that did not greet when they were
 /// started for it are started again.
-async fn found(ctx: &Ctx, try_again: bool) -> CliResult<Vec<DiscoveredCartridge>> {
-    ctx.starting(ctx.host.installed_cartridges(try_again))
+async fn found(ctx: &Ctx, try_again: bool) -> CliResult<Arc<Vec<DiscoveredCartridge>>> {
+    let mut known = ctx.installed.lock().await;
+    if let Some(found) = known.as_ref().filter(|_| !try_again) {
+        return Ok(found.clone());
+    }
+    let found = ctx
+        .starting(ctx.host.installed_cartridges(try_again))
         .await
-        .map_err(|e| ctx::host_failure("the installed cartridges could not be read", e, then_report("run the command again")))
+        .map_err(|e| ctx::host_failure("the installed cartridges could not be read", e, then_report("run the command again")))?;
+    Ok(known.insert(Arc::new(found)).clone())
+}
+
+/// What is installed has changed: it is looked at again when it is next needed.
+async fn installs_changed(ctx: &Ctx) {
+    *ctx.installed.lock().await = None;
 }
 
 /// A cartridge of this capdag's registry that is installed for another fabric
@@ -196,7 +208,7 @@ pub async fn copies(ctx: &Ctx) -> CliResult<Vec<Copy>> {
         copies.push(Copy { id, version, source: CartridgeSource::Bundle, from: BUNDLE.to_string(), hostable });
     }
     let ours = ctx.host.cartridge_registry();
-    for found in installed(ctx).await? {
+    for found in installed(ctx).await?.iter().cloned() {
         if let DiscoveredCartridge::Directory { entry_point, version_dir, id, version, registry_url, cap_groups, .. } = found {
             copies.push(Copy {
                 id,
@@ -270,18 +282,6 @@ fn registry_unreadable(error: super::host::HostError) -> CliError {
     ctx::host_failure("the cartridge registry could not be read", error, "check the connection, then run the command again")
 }
 
-/// Why a cartridge is not used, as a person is told it. Every kind but these is
-/// said by its message alone; what a cartridge did when it was started is said
-/// plainly first, and its host's own words are the details.
-fn refusal_said(error: &CartridgeAttachmentError) -> String {
-    let plainly = match error.kind {
-        CartridgeAttachmentErrorKind::HandshakeFailed => "It did not answer when it was started.",
-        CartridgeAttachmentErrorKind::IdentityRejected => "It did not pass the check capdag makes when it starts a cartridge.",
-        _ => return error.message.clone(),
-    };
-    format!("{plainly} `capdag cartridge list` tries it again. {}", error.message)
-}
-
 async fn list(ctx: &Ctx) -> CliResult<Exit> {
     if let Some(error) = super::ends(ctx, &ctx.decide(f::Command::CartridgeList, false)) {
         return Err(error);
@@ -301,7 +301,7 @@ async fn list(ctx: &Ctx) -> CliResult<Exit> {
             }));
         }
     }
-    for found in found(ctx, true).await? {
+    for found in found(ctx, true).await?.iter().cloned() {
         let update = as_outdated(ctx, &found).map(|old| old.update(ctx));
         let mut row = match found {
             DiscoveredCartridge::Directory { id, version, registry_url, cap_groups, version_dir, .. } => serde_json::json!({
@@ -323,7 +323,7 @@ async fn list(ctx: &Ctx) -> CliResult<Exit> {
                 "dir": version_dir.display().to_string(),
                 "warnings": match &update {
                     Some(_) => Vec::new(),
-                    None => vec![refusal_said(&error)],
+                    None => vec![why_said(&error)],
                 },
             }),
         };
@@ -607,6 +607,7 @@ pub async fn install_cartridge(ctx: &Ctx, id: &str) -> CliResult<std::path::Path
             }
         }
     };
+    installs_changed(ctx).await;
     // How the download ended was said as it was dropped, or is still to be.
     while let Ok(news) = downloads.try_recv() {
         downloaded = true;

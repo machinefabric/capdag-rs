@@ -38,6 +38,8 @@ use super::watch::Watch;
 use super::ways;
 use capdag::bifaci::live_feed::{StopInputsError, StopInputsOutcome};
 use capdag::fabric::registry::FabricRegistry;
+use capdag::orchestrator::executor::DownloadNews;
+use capdag::orchestrator::installed::NotUsed;
 use capdag::orchestrator::cli_cap::{synthesize_single_cap_notation, SINGLE_CAP_INPUT_NODE};
 use capdag::orchestrator::cli_session::{
     EmitTarget, EmittedOutput, PlannedStrand, StrandFailure, StrandNote, StrandReport,
@@ -297,7 +299,7 @@ pub async fn run(ctx: &Ctx, args: Args) -> CliResult<Exit> {
     let registry = ctx.registry().await?;
     let (read, machine_facts) = read_line(ctx, &registry, &args).await?;
     let ReadLine { tables, mut state, extras } = read;
-    let inspection = Inspection::new(ctx, inspection_runtime(ctx, &registry)?, registry.clone());
+    let inspection = Inspection::new(ctx, inspection_runtime(ctx, &registry).await?, registry.clone());
     let mut world = World::new(ctx, registry.clone(), inspection, tables, extras, args.planning.clone());
     world.unknown_inputs = state.unknown_inputs.clone();
     world.unknown_options = state.unknown_options.clone();
@@ -366,7 +368,7 @@ pub async fn run(ctx: &Ctx, args: Args) -> CliResult<Exit> {
     }
     let (output, file) = line::output_place(args.output.as_deref(), &world.output);
     let persist_dir = output.clone().unwrap_or_else(|| PathBuf::from("."));
-    let runtime = runtime(ctx, &registry, &args, world.dev_binaries().await?, persist_dir).await?;
+    let runtime = runtime(ctx, &registry, &args, world.dev_binaries(), persist_dir).await?;
     let (run, single_scalar) = planned_run(&world, &running, args.selector.as_deref()).await?;
     let settings = RunSettings { output, file, force: args.force };
     if ctx.term.json {
@@ -1013,15 +1015,16 @@ async fn runtime(
         persist_dir,
         args.map_policy.policy(),
     )
+    .await
 }
 
 /// A runtime that only inspects files: it runs nothing, so it has no dev
 /// binaries, no trace and nowhere to write.
-pub fn inspection_runtime(ctx: &Ctx, registry: &Arc<FabricRegistry>) -> CliResult<Arc<dyn RunHost>> {
-    new_runtime(ctx, registry, Vec::new(), None, PathBuf::from("."), capdag::MapFailurePolicy::Fail)
+pub async fn inspection_runtime(ctx: &Ctx, registry: &Arc<FabricRegistry>) -> CliResult<Arc<dyn RunHost>> {
+    new_runtime(ctx, registry, Vec::new(), None, PathBuf::from("."), capdag::MapFailurePolicy::Fail).await
 }
 
-fn new_runtime(
+async fn new_runtime(
     ctx: &Ctx,
     registry: &Arc<FabricRegistry>,
     dev_binaries: Vec<PathBuf>,
@@ -1029,8 +1032,9 @@ fn new_runtime(
     persist_dir: PathBuf,
     map_policy: capdag::MapFailurePolicy,
 ) -> CliResult<Arc<dyn RunHost>> {
+    let installed = super::cartridge::installed(ctx).await?.to_vec();
     ctx.host
-        .runtime(RunSetup { registry: registry.clone(), offline: ctx.offline, dev_binaries, trace, persist_dir, map_policy })
+        .runtime(RunSetup { registry: registry.clone(), offline: ctx.offline, dev_binaries, installed, trace, persist_dir, map_policy })
         .map_err(|e| ctx::host_failure("the cartridges could not be hosted", e, then_report("run the command again")))
 }
 
@@ -1095,7 +1099,7 @@ pub async fn cap_value(
         slots: vec![slots],
         machine_name: alias.to_string(),
     };
-    let runtime = new_runtime(ctx, &registry, Vec::new(), None, PathBuf::from("."), capdag::MapFailurePolicy::Fail)?;
+    let runtime = new_runtime(ctx, &registry, Vec::new(), None, PathBuf::from("."), capdag::MapFailurePolicy::Fail).await?;
     let settings = RunSettings { output: None, file: None, force: false };
     let mut value: Vec<u8> = Vec::new();
     match execute(ctx, &registry, &settings, progress, runtime, vec![run], true, Results::Into(&mut value)).await? {
@@ -1249,7 +1253,7 @@ async fn execute(
                         Err(e) => failures.push(CliError::failed("the run reported something this command cannot show").context(e.to_string()).ours()),
                     }
                 }
-                Some(news) = downloads.recv() => shower.download(&news),
+                Some(news) = downloads.recv() => hear(registry, &mut shower, &news),
                 key = shower.key() => match key {
                     Key::Interrupt => {
                         act(&control, &runtime, &mut shower, &mut watch, RunAsk::Interrupt, &mut grace_deadline, &mut stop_verdict, &mut killed, &aborts);
@@ -1272,7 +1276,7 @@ async fn execute(
                 }
                 Some((key, joined)) = joining.next() => {
                     while let Ok(news) = downloads.try_recv() {
-                        shower.download(&news);
+                        hear(registry, &mut shower, &news);
                     }
                     // Everything the strand said reaches the watch before its end.
                     while let Ok(event) = events.try_recv() {
@@ -1821,6 +1825,9 @@ pub fn explain(registry: &FabricRegistry, strand: &StrandPlan, error: &Execution
     if let Some((id, dir)) = error.refused_cartridge() {
         return refused_cartridge(id, dir, error);
     }
+    if let Some(refused) = error.not_used() {
+        return not_used(registry, refused);
+    }
     let step = error
         .step_token_id()
         .and_then(|token| {
@@ -1896,6 +1903,56 @@ pub fn refused_cartridge(id: &str, dir: &Path, error: &ExecutionError) -> CliErr
             "replace it with the registry's: {}",
             capdag::orchestrator::executor::replace_refused_cartridge(id, dir)
         ))
+}
+
+/// An installed cartridge that is not used, for want of which nothing runs: what it
+/// provides, or may, why it is not used, and what to do about it.
+pub fn not_used(registry: &FabricRegistry, refused: &NotUsed) -> CliError {
+    let unnamed = names::Unnamed::default();
+    let cap = unnamed.name(names::cap_urn(registry, &refused.cap_urn), &refused.cap_urn);
+    let NotUsed { id, version, hint, .. } = refused;
+    let why = refused.why_on_one_line();
+    let error = match refused.known {
+        true => CliError::failed(format!("the installed {id} cannot be used")).context(format!("{id} {version} provides {cap}. {why}")),
+        false => CliError::failed(format!("nothing in use here provides {cap}"))
+            .context(format!("the installed {id} {version} may, and is not used. {why}")),
+    };
+    unnamed.said_in(error.context(format!("it is in {}", refused.version_dir.display())).hint(hint.clone()))
+}
+
+/// Show what the run fetches, or goes on without, before its steps can start. `-q`
+/// says nothing of it, and a lookup's run is not shown.
+fn hear(registry: &FabricRegistry, shower: &mut Shower, news: &DownloadNews) {
+    match (news, &shower) {
+        (DownloadNews::Without(_), Shower::Quiet(_) | Shower::Silent) => {}
+        (DownloadNews::Without(refused), _) => {
+            let (line, record) = without_said(registry, refused);
+            shower.say(&line, record);
+        }
+        _ => shower.download(news),
+    }
+}
+
+/// What is said of an installed cartridge a run goes on without: a line, and a
+/// record.
+pub fn without_said(registry: &FabricRegistry, refused: &NotUsed) -> (String, serde_json::Value) {
+    let cap = names::cap_urn(registry, &refused.cap_urn).unwrap_or_else(|_| refused.cap_urn.clone());
+    let NotUsed { id, version, .. } = refused;
+    let why = refused.why_on_one_line();
+    let line = match refused.known {
+        true => format!("Running without {id} {version}, which provides {cap} too: {why}"),
+        false => format!("Running without {id} {version}, which may be the one you meant for {cap}: {why}"),
+    };
+    let record = serde_json::json!({
+        "type": "without",
+        "cartridge": id,
+        "version": version,
+        "from": refused.from(),
+        "cap": refused.cap_urn,
+        "known": refused.known,
+        "why": why,
+    });
+    (line, record)
 }
 
 /// A failure's declared identity: `[class/CODE]`, or `[class]` with no code.

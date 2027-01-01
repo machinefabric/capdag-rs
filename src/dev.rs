@@ -13,9 +13,9 @@
 //!   reserved `dev` slug so the capdag host (and any other host pointed at that
 //!   root) discovers it. Re-running overwrites the same version directory — the
 //!   update step of the edit/reinstall loop.
-//! - [`find_dev_cap_by_alias`] + [`check_no_fabric_conflict`] — the local-manifest
+//! - [`dev_cap_named`](crate::orchestrator::installed::dev_cap_named) + [`check_no_fabric_conflict`] — the local-manifest
 //!   run path: when `capdag run <alias>` names a cap the fabric does NOT define, we
-//!   fall back to a locally installed dev cartridge's OWN manifest and run that
+//!   fall back to what a locally installed dev cartridge said it can do and run that
 //!   cap through the full bifaci host — **as long as the cap does not conflict
 //!   with the fabric** (no alias of it already means a different cap upstream).
 //!   A dev cap never needs to be published to be developed and run locally.
@@ -712,79 +712,6 @@ fn copy_project_tree(src: &Path, dst: &Path) -> Result<(), DevError> {
 // Local-manifest run path — resolve a dev cap by alias, guard against conflict.
 // ---------------------------------------------------------------------------
 
-/// Scan the dev cartridges under `user_cartridge_dir/dev/…` and return
-/// the cap whose declared `aliases` contain `alias`, along with the version
-/// directory it was found in. Reads each dev cartridge's manifest by running its
-/// entry's `manifest` subcommand. Returns `Ok(None)` when no dev cartridge
-/// advertises the alias (the caller then reports the normal "unknown cap" error).
-///
-/// Alias uniqueness makes at most one match meaningful; the first match wins.
-pub fn find_dev_cap_by_alias(
-    user_cartridge_dir: &Path,
-    alias: &str,
-) -> Result<Option<(Cap, PathBuf)>, DevError> {
-    let dev_root = user_cartridge_dir
-        .join(DEV_SLUG)
-        .join(format!("v{}", crate::CARTRIDGE_REGISTRY_VERSION));
-    if !dev_root.is_dir() {
-        return Ok(None);
-    }
-    // dev/v{N}/{channel}/{name}/{version}/
-    for version_dir in walk_version_dirs(&dev_root)? {
-        let cj_path = version_dir.join("cartridge.json");
-        if !cj_path.is_file() {
-            continue;
-        }
-        let bytes = fs::read(&cj_path)
-            .map_err(|e| io_err(&format!("reading '{}'", cj_path.display()), e))?;
-        let cj: crate::CartridgeJson = match serde_json::from_slice(&bytes) {
-            Ok(cj) => cj,
-            Err(_) => continue, // a malformed dev install is surfaced elsewhere; skip here.
-        };
-        let entry = version_dir.join(&cj.entry);
-        if !entry.is_file() {
-            continue;
-        }
-        let manifest = read_entry_manifest(&entry, cj.interpreter_path().as_deref())?;
-        for group in &manifest.cap_groups {
-            for cap in &group.caps {
-                if cap.get_aliases().iter().any(|a| a == alias) {
-                    return Ok(Some((cap.clone(), version_dir)));
-                }
-            }
-        }
-    }
-    Ok(None)
-}
-
-/// Collect every `.../{channel}/{name}/{version}/` directory three levels below
-/// `dev_root` (channel → name → version).
-fn walk_version_dirs(dev_root: &Path) -> Result<Vec<PathBuf>, DevError> {
-    let mut out = Vec::new();
-    for channel in read_subdirs(dev_root)? {
-        for name in read_subdirs(&channel)? {
-            for version in read_subdirs(&name)? {
-                out.push(version);
-            }
-        }
-    }
-    Ok(out)
-}
-
-fn read_subdirs(dir: &Path) -> Result<Vec<PathBuf>, DevError> {
-    let mut out = Vec::new();
-    for entry in
-        fs::read_dir(dir).map_err(|e| io_err(&format!("reading '{}'", dir.display()), e))?
-    {
-        let entry = entry.map_err(|e| io_err("reading a directory entry", e))?;
-        if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
-            out.push(entry.path());
-        }
-    }
-    out.sort();
-    Ok(out)
-}
-
 /// Verify a dev cap names only the fabric's types: every shape of every media
 /// URN it names has a definition in the host's fabric manifest. A development
 /// cartridge's caps are its own, and the types they name are the fabric's; a
@@ -1067,7 +994,7 @@ mod tests {
         path
     }
 
-    // TEST7156: read_entry_manifest + stage_dev_cartridge + find_dev_cap_by_alias
+    // TEST7156: read_entry_manifest + stage_dev_cartridge + dev_cap_named
     // round-trip: a stub project installs under dev/v{N}/nightly/<name>/<ver>/,
     // writes a cartridge.json, and its custom cap is resolvable by alias.
     #[cfg(unix)]
@@ -1098,12 +1025,26 @@ mod tests {
             ))
             .is_file());
 
-        let found = find_dev_cap_by_alias(&user_dir, "greet").unwrap();
-        let (cap, dir) = found.expect("dev cap resolvable by alias");
+        // As a look at the installed cartridges finds it, once it has greeted.
+        let installed = [crate::DiscoveredCartridge::Directory {
+            entry_point: version_dir.join("cartridge.py"),
+            interpreter: None,
+            version_dir: version_dir.clone(),
+            id: manifest.name.clone(),
+            channel: manifest.channel,
+            registry_url: None,
+            version: manifest.version.clone(),
+            cap_groups: manifest.cap_groups.clone(),
+            sha256: String::new(),
+            bundled: false,
+            replaced: false,
+        }];
+        use crate::orchestrator::installed::dev_cap_named;
+        let (cap, dir) = dev_cap_named(&installed, "greet").expect("dev cap resolvable by alias");
         assert_eq!(dir, version_dir);
         assert!(cap.get_aliases().iter().any(|a| a == "greet"));
         // An alias no dev cartridge advertises resolves to nothing.
-        assert!(find_dev_cap_by_alias(&user_dir, "nope").unwrap().is_none());
+        assert!(dev_cap_named(&installed, "nope").is_none());
     }
 
     // TEST25264: a cartridge's manifest is read within a limit, from inside a runtime

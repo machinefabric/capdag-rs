@@ -517,6 +517,7 @@ impl Machines {
             std::iter::once(testcartridge_bin(&self.tag))
                 .chain(self.cartridges.iter().cloned())
                 .collect(),
+            capdag::orchestrator::installed::KnownInstalled::default(),
             None,
             self.registry.clone(),
             None,
