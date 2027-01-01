@@ -29,7 +29,8 @@
 //! A hosted cartridge never outlives its host ([`spawn`]): the host tells it
 //! its pid ([`HOST_PID_ENV`]), which the cartridge's runtime watches; on Linux
 //! the kernel kills it when its host ends (`PR_SET_PDEATHSIG`); on Windows it
-//! is in a job object that ends with the host's process.
+//! is in a job object that ends with the host's process. And nothing it starts
+//! outlives it ([`CartridgeProcess`]).
 
 use std::path::Path;
 
@@ -179,8 +180,22 @@ pub fn tokio_command(entry: &Path, interpreter: Option<&Path>) -> tokio::process
     command
 }
 
-/// Start a cartridge from `command` (one [`tokio_command`] made, with its
-/// pipes set) so that it does not outlive this process:
+/// A cartridge's process, with everything it starts: the processes it leaves
+/// running end when it ends, however it ended, and when this is dropped. One of
+/// them may hold its output or its stderr open, and would otherwise outlive it.
+///
+/// They are its process group ([`command`]), which nothing else is in; on Windows
+/// a job object of its own, inside its host's. On Unix a process that has left the
+/// group goes on, so nothing waits for an end of a pipe without a limit.
+#[derive(Debug)]
+pub struct CartridgeProcess {
+    child: tokio::process::Child,
+    #[cfg(windows)]
+    job: job::Job,
+}
+
+/// Start a cartridge from `command` (one [`tokio_command`] made, whose pipes this
+/// sets) so that it does not outlive this process:
 ///
 /// - it is told this process's id in [`HOST_PID_ENV`], which its runtime
 ///   watches;
@@ -193,11 +208,18 @@ pub fn tokio_command(entry: &Path, interpreter: Option<&Path>) -> tokio::process
 /// - on Windows, it is assigned to one job object this process holds, made to
 ///   end every process in it when its last handle closes: when this process
 ///   ends, however it ends, Windows closes the handle and ends the cartridges.
+///   It is made suspended, and begins only when it is in that job object and in
+///   its own: what it starts as its first act is in them too.
 ///
 /// Must be called within a tokio runtime, whose reactor the child is
 /// registered with.
-pub async fn spawn(mut command: tokio::process::Command) -> std::io::Result<tokio::process::Child> {
-    command.env(HOST_PID_ENV, std::process::id().to_string());
+pub async fn spawn(mut command: tokio::process::Command) -> std::io::Result<CartridgeProcess> {
+    command
+        .env(HOST_PID_ENV, std::process::id().to_string())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
     #[cfg(target_os = "linux")]
     {
         let host = std::process::id() as libc::pid_t;
@@ -217,6 +239,12 @@ pub async fn spawn(mut command: tokio::process::Command) -> std::io::Result<toki
             });
         }
     }
+    #[cfg(windows)]
+    let job = {
+        use windows_sys::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_SUSPENDED};
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_SUSPENDED);
+        job::Job::new()?
+    };
     let runtime = tokio::runtime::Handle::current();
     let (answer, answered) = tokio::sync::oneshot::channel();
     spawner()
@@ -230,9 +258,161 @@ pub async fn spawn(mut command: tokio::process::Command) -> std::io::Result<toki
     let child = answered
         .await
         .expect("the cartridge spawner thread answers every request")?;
+    #[cfg(not(windows))]
+    return Ok(CartridgeProcess { child });
     #[cfg(windows)]
-    assign_to_host_job(&child)?;
-    Ok(child)
+    {
+        #[cfg(test)]
+        tokio::time::sleep(tests::BEFORE_ITS_JOBS).await;
+        let mut process = CartridgeProcess { child, job };
+        if let Err(error) = process.begin() {
+            process.end().await;
+            return Err(error);
+        }
+        Ok(process)
+    }
+}
+
+impl CartridgeProcess {
+    /// Its process id, until its exit has been collected.
+    pub fn id(&self) -> Option<u32> {
+        self.child.id()
+    }
+
+    /// What it reads; taken once.
+    pub fn stdin(&mut self) -> tokio::process::ChildStdin {
+        self.child.stdin.take().expect("its stdin is a pipe, and is taken once")
+    }
+
+    /// What it writes; taken once.
+    pub fn stdout(&mut self) -> tokio::process::ChildStdout {
+        self.child.stdout.take().expect("its stdout is a pipe, and is taken once")
+    }
+
+    /// What it writes on stderr; taken once.
+    pub fn stderr(&mut self) -> tokio::process::ChildStderr {
+        self.child.stderr.take().expect("its stderr is a pipe, and is taken once")
+    }
+
+    /// Wait, by asking, for the cartridge to exit by itself: its exit status, or
+    /// `None` when it is still running after `limit`. What an exited one left
+    /// running is ended.
+    pub async fn exited(&mut self, limit: std::time::Duration) -> std::io::Result<Option<std::process::ExitStatus>> {
+        let asked_from = std::time::Instant::now();
+        loop {
+            // Before its exit is collected: until then no other group can have
+            // its id.
+            if self.has_exited()? {
+                self.end_what_it_started();
+                if let Some(status) = self.child.try_wait()? {
+                    return Ok(Some(status));
+                }
+            }
+            if asked_from.elapsed() >= limit {
+                return Ok(None);
+            }
+            tokio::time::sleep(REAP_POLL).await;
+        }
+    }
+
+    /// Whether it has exited, collected or not.
+    #[cfg(unix)]
+    fn has_exited(&mut self) -> std::io::Result<bool> {
+        let Some(pid) = self.child.id() else { return Ok(true) };
+        // SAFETY: a zeroed siginfo_t is valid, and is all that is written.
+        // WNOWAIT leaves the exit to be collected.
+        unsafe {
+            let mut exited: libc::siginfo_t = std::mem::zeroed();
+            let asked = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
+            if libc::waitid(libc::P_PID, pid as libc::id_t, &mut exited, asked) == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(exited.si_signo == libc::SIGCHLD)
+        }
+    }
+
+    #[cfg(windows)]
+    fn has_exited(&mut self) -> std::io::Result<bool> {
+        Ok(self.child.try_wait()?.is_some())
+    }
+
+    /// End what is in its process group, itself included.
+    #[cfg(unix)]
+    fn end_what_it_started(&self) {
+        // A process not collected yet keeps its id, so the group of that id is
+        // its own.
+        let Some(group) = self.child.id().and_then(|pid| libc::pid_t::try_from(pid).ok()) else { return };
+        // SAFETY: killpg touches no memory of this process.
+        if unsafe { libc::killpg(group, libc::SIGKILL) } == -1 {
+            let error = std::io::Error::last_os_error();
+            tracing::debug!(target: "host_runtime", group, %error, "a cartridge's process group could not be signalled");
+        }
+    }
+
+    /// End what is in its job object, itself included.
+    #[cfg(windows)]
+    fn end_what_it_started(&self) {
+        if let Err(error) = self.job.end() {
+            tracing::debug!(target: "host_runtime", %error, "a cartridge's job object could not be ended");
+        }
+    }
+
+    /// Put it in its host's job object and in its own, and let it begin. The
+    /// host's first: a job object is nested in the one its process is in.
+    #[cfg(windows)]
+    fn begin(&self) -> std::io::Result<()> {
+        let (process, pid) = (self.child.raw_handle(), self.child.id());
+        let (process, pid) = process.zip(pid).expect("a process that is suspended has not been collected");
+        job::of_the_host()?.take(process)?;
+        self.job.take(process)?;
+        job::resume(pid)
+    }
+
+    /// End the cartridge and everything it started, and collect its exit — by
+    /// ASKING for it.
+    ///
+    /// `Child::kill().await` sends the signal and then waits to be TOLD the process
+    /// has gone: on unix that telling is SIGCHLD. A host ends its cartridges from
+    /// inside its one event loop, so a telling that does not come parks the loop —
+    /// no frame routed, no heartbeat sent, nothing failed, for every cartridge the
+    /// host has. That is what a wedged cartridge did to the engine: the frozen
+    /// process was killed, was a zombie under the engine for as long as anyone
+    /// looked, and the request it had been serving was never failed; once, the loop
+    /// came back six minutes later, when some other child exited and its SIGCHLD
+    /// stood in for the one that had not come.
+    ///
+    /// A killed process cannot refuse to die, and whether it has is a question the
+    /// kernel answers at once (`try_wait`). So it is asked, a few times a second,
+    /// and the loop never depends on being told. A process that has still not
+    /// exited after `REAP_LIMIT` is one the kernel cannot end; that is said, and
+    /// the loop goes on — it is reaped whenever it does go.
+    pub async fn end(&mut self) {
+        let pid = self.child.id();
+        self.end_what_it_started();
+        if let Err(error) = self.child.start_kill() {
+            // Already gone and already collected is the ordinary way for this to
+            // fail; asking below says which it was.
+            tracing::debug!(target: "host_runtime", ?pid, %error, "a cartridge process could not be signalled");
+        }
+        match self.exited(REAP_LIMIT).await {
+            Ok(Some(_)) => {}
+            Ok(None) => tracing::error!(
+                target: "host_runtime",
+                ?pid,
+                "a cartridge process was killed and has not exited after {}s — going on without it",
+                REAP_LIMIT.as_secs()
+            ),
+            Err(error) => {
+                tracing::error!(target: "host_runtime", ?pid, %error, "a killed cartridge process cannot be asked whether it has exited");
+            }
+        }
+    }
+}
+
+impl Drop for CartridgeProcess {
+    fn drop(&mut self) {
+        self.end_what_it_started();
+    }
 }
 
 type SpawnJob = Box<dyn FnOnce() + Send>;
@@ -256,66 +436,119 @@ fn spawner() -> &'static std::sync::Mutex<std::sync::mpsc::Sender<SpawnJob>> {
     })
 }
 
-/// Put `child` in the job object every cartridge of this process is in,
-/// made on first use and held open until the process ends.
+/// The job objects that end cartridges, and the processes cartridges start, on
+/// Windows.
 #[cfg(windows)]
-fn assign_to_host_job(child: &tokio::process::Child) -> std::io::Result<()> {
-    use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
-    let Some(process) = child.raw_handle() else {
-        // The child has already been collected: there is nothing to end.
-        return Ok(());
+mod job {
+    use std::io::{Error, Result};
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32,
     };
-    let job = host_job()?;
-    // SAFETY: both handles are open: the job's for the process's life, the
-    // child's while `child` is.
-    if unsafe { AssignProcessToJobObject(job as _, process as _) } == 0 {
-        return Err(std::io::Error::other(format!(
-            "the cartridge could not be put in the host's job object, which ends it with the host: {}",
-            std::io::Error::last_os_error()
-        )));
-    }
-    Ok(())
-}
-
-/// The job object, as a handle's address: made with
-/// `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, and never closed by this process.
-#[cfg(windows)]
-fn host_job() -> std::io::Result<usize> {
     use windows_sys::Win32::System::JobObjects::{
-        CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
+        TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     };
-    static JOB: std::sync::OnceLock<Result<usize, String>> = std::sync::OnceLock::new();
-    let made = JOB.get_or_init(|| {
-        // SAFETY: no security attributes and no name: an anonymous job.
-        let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
-        if job.is_null() {
-            return Err(format!(
-                "the host's job object, which ends its cartridges with it, could not be made: {}",
-                std::io::Error::last_os_error()
-            ));
+    use windows_sys::Win32::System::Threading::{OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
+
+    fn refused(what: &str) -> Error {
+        Error::other(format!("{what}: {}", Error::last_os_error()))
+    }
+
+    /// A job object: every process in it, and every process those start, ends when
+    /// its last handle closes.
+    #[derive(Debug)]
+    pub(super) struct Job(OwnedHandle);
+
+    impl Job {
+        pub(super) fn new() -> Result<Self> {
+            // SAFETY: no security attributes and no name: an anonymous job.
+            let made = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+            if made.is_null() {
+                return Err(refused("a job object, which ends a cartridge with its host, could not be made"));
+            }
+            // SAFETY: the handle was just made, and is this one's alone.
+            let job = Self(unsafe { OwnedHandle::from_raw_handle(made as RawHandle) });
+            // SAFETY: a zeroed limit structure is valid; only the flag is set.
+            let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            // SAFETY: the job is open and `limits` is the structure the class names.
+            let set = unsafe {
+                SetInformationJobObject(
+                    job.0.as_raw_handle() as _,
+                    JobObjectExtendedLimitInformation,
+                    &limits as *const _ as *const core::ffi::c_void,
+                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                )
+            };
+            if set == 0 {
+                return Err(refused("a job object could not be made to end the cartridge in it"));
+            }
+            Ok(job)
         }
-        // SAFETY: a zeroed limit structure is valid; only the flag is set.
-        let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        // SAFETY: `job` is open and `limits` is the structure the class names.
-        let set = unsafe {
-            SetInformationJobObject(
-                job,
-                JobObjectExtendedLimitInformation,
-                &limits as *const _ as *const core::ffi::c_void,
-                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-            )
-        };
-        if set == 0 {
-            return Err(format!(
-                "the host's job object could not be made to end its cartridges with it: {}",
-                std::io::Error::last_os_error()
-            ));
+
+        /// Put a process, by its open handle, in it.
+        pub(super) fn take(&self, process: RawHandle) -> Result<()> {
+            // SAFETY: both handles are open.
+            if unsafe { AssignProcessToJobObject(self.0.as_raw_handle() as _, process as _) } == 0 {
+                return Err(refused("the cartridge could not be put in a job object, which ends it with its host"));
+            }
+            Ok(())
         }
-        Ok(job as usize)
-    });
-    made.clone().map_err(std::io::Error::other)
+
+        /// End every process in it.
+        pub(super) fn end(&self) -> Result<()> {
+            // SAFETY: the handle is open.
+            if unsafe { TerminateJobObject(self.0.as_raw_handle() as _, 1) } == 0 {
+                return Err(Error::last_os_error());
+            }
+            Ok(())
+        }
+    }
+
+    /// The job object every cartridge of this process is in, made on first use and
+    /// held open until the process ends.
+    pub(super) fn of_the_host() -> Result<&'static Job> {
+        static JOB: std::sync::OnceLock<std::result::Result<Job, String>> = std::sync::OnceLock::new();
+        JOB.get_or_init(|| Job::new().map_err(|e| e.to_string())).as_ref().map_err(|why| Error::other(why.clone()))
+    }
+
+    /// Have the process `pid`, which was made suspended, begin. It has one thread,
+    /// which is not given out by who made it: it is found among the system's.
+    pub(super) fn resume(pid: u32) -> Result<()> {
+        // SAFETY: asks for a list of the system's threads, and touches no memory.
+        let threads = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
+        if threads == INVALID_HANDLE_VALUE {
+            return Err(refused("the cartridge cannot begin: the threads cannot be listed"));
+        }
+        // SAFETY: the handle was just made, and is this one's alone.
+        let threads = unsafe { OwnedHandle::from_raw_handle(threads as RawHandle) };
+        // SAFETY: a zeroed entry is valid once its size is set.
+        let mut entry: THREADENTRY32 = unsafe { std::mem::zeroed() };
+        entry.dwSize = std::mem::size_of::<THREADENTRY32>() as u32;
+        // SAFETY: the list is open, and `entry` is of the size it says.
+        let mut found = unsafe { Thread32First(threads.as_raw_handle() as _, &mut entry) };
+        while found != 0 && entry.th32OwnerProcessID != pid {
+            // SAFETY: as above.
+            found = unsafe { Thread32Next(threads.as_raw_handle() as _, &mut entry) };
+        }
+        if found == 0 {
+            return Err(refused("the cartridge cannot begin: its thread is not found"));
+        }
+        // SAFETY: opens the thread by its id.
+        let thread = unsafe { OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID) };
+        if thread.is_null() {
+            return Err(refused("the cartridge cannot begin: its thread cannot be opened"));
+        }
+        // SAFETY: the handle was just made, and is this one's alone.
+        let thread = unsafe { OwnedHandle::from_raw_handle(thread as RawHandle) };
+        // SAFETY: the thread is open for it.
+        if unsafe { ResumeThread(thread.as_raw_handle() as _) } == u32::MAX {
+            return Err(refused("the cartridge cannot begin: its thread cannot be resumed"));
+        }
+        Ok(())
+    }
 }
 
 /// How much of what a probed cartridge writes on stderr is kept: the end of
@@ -324,77 +557,13 @@ pub const PROBE_STDERR_TAIL: usize = 4096;
 
 /// How often a killed cartridge's process is asked whether it has exited, and
 /// how long it is asked for.
-pub(crate) const REAP_POLL: std::time::Duration = std::time::Duration::from_millis(20);
+const REAP_POLL: std::time::Duration = std::time::Duration::from_millis(20);
 const REAP_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// How long the last lines a cartridge wrote on stderr are waited for once its
 /// process has ended. Its end ends the stream, unless a process it started
 /// still holds it; what was read by then is what there is.
 pub(crate) const STDERR_DRAIN_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
-
-/// Kill a cartridge's process and collect its exit — by ASKING for it.
-///
-/// `Child::kill().await` sends the signal and then waits to be TOLD the process
-/// has gone: on unix that telling is SIGCHLD. Every kill in this file is made
-/// from inside the host's one event loop, so a telling that does not come
-/// parks the loop — no frame routed, no heartbeat sent, nothing failed, for
-/// every cartridge the host has. That is what a wedged cartridge did to the
-/// engine: the frozen process was killed, was a zombie under the engine for as
-/// long as anyone looked, and the request it had been serving was never
-/// failed; once, the loop came back six minutes later, when some other child
-/// exited and its SIGCHLD stood in for the one that had not come.
-///
-/// A killed process cannot refuse to die, and whether it has is a question the
-/// kernel answers at once (`try_wait`). So it is asked, a few times a second,
-/// and the loop never depends on being told. A process that has still not
-/// exited after `REAP_LIMIT` is one the kernel cannot end; that is said, and
-/// the loop goes on — the `Child` is dropped by its owner and reaped whenever
-/// it does go.
-///
-/// What the cartridge itself started goes with it, on Unix: it is in the
-/// cartridge's process group, which nothing else is in ([`command`]), and a
-/// wrapper that is killed alone leaves the program it started running, with the
-/// wrapper's pipes in its hands. On Windows such a process goes on until this
-/// one ends ([`spawn`]), and nothing here waits for it.
-pub async fn kill_and_reap(child: &mut tokio::process::Child) {
-    let pid = child.id();
-    // A process not collected yet keeps its id, so the group of that id is its
-    // own, if it leads one at all.
-    #[cfg(unix)]
-    if let Some(group) = pid.and_then(|pid| libc::pid_t::try_from(pid).ok()) {
-        // SAFETY: killpg touches no memory of this process.
-        if unsafe { libc::killpg(group, libc::SIGKILL) } == -1 {
-            let error = std::io::Error::last_os_error();
-            tracing::debug!(target: "host_runtime", ?pid, %error, "a cartridge's process group could not be signalled");
-        }
-    }
-    if let Err(error) = child.start_kill() {
-        // Already gone and already collected is the ordinary way for this to
-        // fail; `try_wait` below says which it was.
-        tracing::debug!(target: "host_runtime", ?pid, %error, "a cartridge process could not be signalled");
-    }
-    let asked_from = std::time::Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => return,
-            Ok(None) => {}
-            Err(error) => {
-                tracing::error!(target: "host_runtime", ?pid, %error, "a killed cartridge process cannot be asked whether it has exited");
-                return;
-            }
-        }
-        if asked_from.elapsed() >= REAP_LIMIT {
-            tracing::error!(
-                target: "host_runtime",
-                ?pid,
-                "a cartridge process was killed and has not exited after {}s — going on without it",
-                REAP_LIMIT.as_secs()
-            );
-            return;
-        }
-        tokio::time::sleep(REAP_POLL).await;
-    }
-}
 
 /// The last [`PROBE_STDERR_TAIL`] bytes a cartridge writes on stderr, read as it
 /// writes them.
@@ -475,20 +644,14 @@ pub async fn greeted_manifest(
 
     // Through the launcher, because a dev cartridge's entry may be a script
     // and Windows cannot execute one.
-    let mut command = tokio_command(path, interpreter);
-    command
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true);
-    let mut child = spawn(command).await.map_err(NotGreeted::NotStarted)?;
-    let stderr = StderrTail::of(child.stderr.take().expect("its stderr is a pipe"));
-    let mut reader = FrameReader::new(BufReader::new(child.stdout.take().expect("its stdout is a pipe")));
-    let mut writer = FrameWriter::new(BufWriter::new(child.stdin.take().expect("its stdin is a pipe")));
+    let mut process = spawn(tokio_command(path, interpreter)).await.map_err(NotGreeted::NotStarted)?;
+    let stderr = StderrTail::of(process.stderr());
+    let mut reader = FrameReader::new(BufReader::new(process.stdout()));
+    let mut writer = FrameWriter::new(BufWriter::new(process.stdin()));
 
     let greeted = tokio::time::timeout(limit, handshake(&mut reader, &mut writer)).await;
     // It has said who it is, or will not: there is no clean exit to wait for.
-    kill_and_reap(&mut child).await;
+    process.end().await;
     match greeted {
         Ok(Ok(result)) => Ok(result.manifest),
         Ok(Err(e)) => Err(NotGreeted::Failed(stderr.quoted(format!("HELLO failed: {e}")).await)),
@@ -501,7 +664,7 @@ pub async fn greeted_manifest(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::path::PathBuf;
 
@@ -530,13 +693,20 @@ mod tests {
             assert!(began.elapsed() < limit * 2, "{:?}", began.elapsed());
             assert!(said.contains(why) && said.contains("a library is missing"), "{said}");
 
-            let left: libc::pid_t = std::fs::read_to_string(&child).unwrap().trim().parse().unwrap();
-            let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
-            // SAFETY: signal 0 only asks whether the process is there.
-            while unsafe { libc::kill(left, 0) } == 0 {
-                assert!(std::time::Instant::now() < end, "what it started still runs");
-                tokio::time::sleep(REAP_POLL).await;
-            }
+            is_gone(&child).await;
+        }
+    }
+
+    /// Wait until the process whose id `file` holds, which a cartridge left
+    /// running, has ended.
+    #[cfg(unix)]
+    pub(crate) async fn is_gone(file: &Path) {
+        let left: libc::pid_t = std::fs::read_to_string(file).unwrap().trim().parse().unwrap();
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        // SAFETY: signal 0 only asks whether the process is there.
+        while unsafe { libc::kill(left, 0) } == 0 {
+            assert!(std::time::Instant::now() < end, "what it started still runs");
+            tokio::time::sleep(REAP_POLL).await;
         }
     }
 

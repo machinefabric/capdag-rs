@@ -25,7 +25,7 @@
 //! - RelayNotify/RelayState: fatal error (cartridges must never send these)
 //! - Everything else: forwarded to relay (pass-through)
 
-use crate::bifaci::launch::{kill_and_reap, REAP_POLL, STDERR_DRAIN_GRACE};
+use crate::bifaci::launch::{CartridgeProcess, STDERR_DRAIN_GRACE};
 use crate::bifaci::frame::{
     CancelReason, FlowKey, Frame, FrameType, Limits, MessageId, SeqAssigner,
 };
@@ -105,8 +105,10 @@ async fn stderr_said(drain: Option<JoinHandle<()>>, tail: &std::sync::Mutex<Stri
 /// process's end ends the stream. A descendant still holding the pipe keeps
 /// it open; what was read by then is what is taken.
 async fn stderr_read(drain: Option<JoinHandle<()>>, tail: &std::sync::Mutex<String>) -> String {
-    if let Some(drain) = drain {
-        let _ = tokio::time::timeout(STDERR_DRAIN_GRACE, drain).await;
+    if let Some(mut drain) = drain {
+        if tokio::time::timeout(STDERR_DRAIN_GRACE, &mut drain).await.is_err() {
+            drain.abort();
+        }
     }
     std::mem::take(&mut *tail.lock().expect("a cartridge's stderr tail lock is never poisoned"))
 }
@@ -123,24 +125,6 @@ fn keep_stderr_tail(tail: &std::sync::Mutex<String>, line: &str) {
             cut += 1;
         }
         tail.drain(..cut);
-    }
-}
-
-/// Wait, by asking, for a process whose output has ended to exit: its exit
-/// status, or `None` when it is still running after `limit`.
-async fn wait_for_exit(
-    child: &mut tokio::process::Child,
-    limit: Duration,
-) -> std::io::Result<Option<std::process::ExitStatus>> {
-    let asked_from = Instant::now();
-    loop {
-        if let Some(status) = child.try_wait()? {
-            return Ok(Some(status));
-        }
-        if asked_from.elapsed() >= limit {
-            return Ok(None);
-        }
-        tokio::time::sleep(REAP_POLL).await;
     }
 }
 
@@ -760,7 +744,7 @@ struct BundledContent {
 /// identity check.
 struct StartedProcess {
     /// None for a cartridge a test plays.
-    child: Option<tokio::process::Child>,
+    child: Option<CartridgeProcess>,
     reader: FrameReader<Box<dyn AsyncRead + Unpin + Send>>,
     writer: FrameWriter<Box<dyn AsyncWrite + Unpin + Send>>,
     manifest: Vec<u8>,
@@ -797,7 +781,7 @@ struct ManagedCartridge {
     /// Its folder no longer holds its bytes ([`RegisteredDirSpec::replaced`]).
     replaced: bool,
     /// Child process handle (None for attached cartridges).
-    process: Option<tokio::process::Child>,
+    process: Option<CartridgeProcess>,
     /// Channel to write frames to this cartridge's stdin.
     writer_tx: Option<mpsc::UnboundedSender<Frame>>,
     /// Cartridge manifest from HELLO handshake.
@@ -1817,7 +1801,7 @@ impl CartridgeHostRuntime {
             cartridge.draining_since = None;
             cartridge.shutdown_reason = Some(ShutdownReason::RosterRetired);
             if let Some(child) = cartridge.process.as_mut() {
-                kill_and_reap(child).await;
+                child.end().await;
             }
             let generation = cartridge.generation;
             self.handle_cartridge_death(idx, generation, None, outbound_tx).await?;
@@ -1928,7 +1912,7 @@ impl CartridgeHostRuntime {
                     }
                     model::HostedAct::StopAndRefuseKept => {
                         if let Some(mut child) = process.child {
-                            kill_and_reap(&mut child).await;
+                            child.end().await;
                         }
                         self.refuse_kept(idx, outbound_tx)
                     }
@@ -2697,7 +2681,7 @@ impl CartridgeHostRuntime {
                         self.cartridges[cartridge_idx].shutdown_reason =
                             Some(ShutdownReason::Cancelled(reason.clone()));
                         if let Some(ref mut child) = self.cartridges[cartridge_idx].process {
-                            kill_and_reap(child).await;
+                            child.end().await;
                         }
                     } else {
                         // Cooperative cancel: forward Cancel frame to the cartridge
@@ -3044,14 +3028,14 @@ impl CartridgeHostRuntime {
                         (None, Some(StreamEnd::Closed | StreamEnd::Broken(_))) => EXIT_WAIT_LIMIT,
                         _ => Duration::ZERO,
                     };
-                    match wait_for_exit(&mut child, wait).await {
+                    match child.exited(wait).await {
                         Ok(Some(status)) => ProcessEnd::Exited(status),
                         Ok(None) => {
-                            kill_and_reap(&mut child).await;
+                            child.end().await;
                             ProcessEnd::Killed
                         }
                         Err(error) => {
-                            kill_and_reap(&mut child).await;
+                            child.end().await;
                             ProcessEnd::Unknown(error.to_string())
                         }
                     }
@@ -3350,7 +3334,7 @@ impl CartridgeHostRuntime {
                 if let Some(idx) = cartridge_idx {
                     self.cartridges[idx].shutdown_reason = Some(ShutdownReason::OomKill);
                     if let Some(ref mut child) = self.cartridges[idx].process {
-                        kill_and_reap(child).await;
+                        child.end().await;
                     }
                     // Death event will arrive via the reader task; handle_cartridge_death
                     // will do the full cleanup.
@@ -3849,7 +3833,7 @@ impl CartridgeHostRuntime {
 
             cartridge.shutdown_reason = Some(ShutdownReason::AppExit);
             if let Some(ref mut child) = cartridge.process {
-                kill_and_reap(child).await;
+                child.end().await;
             }
             cartridge.process = None;
             cartridge.hosted = model::hosted::hosted_on(cartridge.hosted.clone(), model::HostedEvent::Died).next;
@@ -4016,12 +4000,7 @@ async fn start_process(spec: StartSpec) -> Result<StartedProcess, StartFailure> 
     // a published one is a binary. See `bifaci::launch`.
     // In a process group of its own, and ended with this process however
     // it ends (`launch::spawn`).
-    let mut command = crate::bifaci::launch::tokio_command(&spec.path, spec.interpreter.as_deref());
-    command
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped()) // Capture stderr for crash diagnostics
-        .kill_on_drop(true); // Stopped when a cleanly ending host drops it
+    let command = crate::bifaci::launch::tokio_command(&spec.path, spec.interpreter.as_deref());
     let mut child = match crate::bifaci::launch::spawn(command).await {
         Ok(child) => child,
         Err(e) => {
@@ -4035,9 +4014,9 @@ async fn start_process(spec: StartSpec) -> Result<StartedProcess, StartFailure> 
         }
     };
 
-    let stdin: Box<dyn AsyncWrite + Unpin + Send> = Box::new(child.stdin.take().expect("its stdin is piped"));
-    let stdout: Box<dyn AsyncRead + Unpin + Send> = Box::new(child.stdout.take().expect("its stdout is piped"));
-    let stderr = child.stderr.take();
+    let stdin: Box<dyn AsyncWrite + Unpin + Send> = Box::new(child.stdin());
+    let stdout: Box<dyn AsyncRead + Unpin + Send> = Box::new(child.stdout());
+    let cartridge_stderr = child.stderr();
 
     // Drain the cartridge's stderr for the process's whole life, line by
     // line (docs 14.1). A cartridge logs through LOG frames and writes
@@ -4045,7 +4024,7 @@ async fn start_process(spec: StartSpec) -> Result<StartedProcess, StartFailure> 
     // a crash message: each line is logged at debug, and the end of it
     // is kept for a death or handshake report.
     let stderr_tail: Arc<std::sync::Mutex<String>> = Arc::default();
-    let stderr_drain = stderr.map(|cartridge_stderr| {
+    let stderr_drain = Some({
         let name = spec.name.clone();
         let tail = Arc::clone(&stderr_tail);
         tokio::spawn(async move {
@@ -4087,12 +4066,12 @@ async fn start_process(spec: StartSpec) -> Result<StartedProcess, StartFailure> 
             // It is refused until its host looks again. A
             // process whose output ended is asked how it ended, so a
             // cartridge that died while starting is said to have.
-            let ended = match wait_for_exit(&mut child, EXIT_WAIT_LIMIT).await {
+            let ended = match child.exited(EXIT_WAIT_LIMIT).await {
                 Ok(Some(status)) => format!("ended while starting ({})", describe_exit(&status)),
                 Ok(None) => "did not start".to_string(),
                 Err(error) => format!("did not start, and whether it exited could not be read ({error})"),
             };
-            kill_and_reap(&mut child).await;
+            child.end().await;
             let msg = format!(
                 "Cartridge '{}' {}: HELLO failed: {}{}",
                 spec.path.display(),
@@ -4105,7 +4084,7 @@ async fn start_process(spec: StartSpec) -> Result<StartedProcess, StartFailure> 
             return Err(failure);
         }
         Err(_) => {
-            kill_and_reap(&mut child).await;
+            child.end().await;
             let msg = format!(
                 "Cartridge '{}' was started but did not greet its host within {} s, so it was stopped{}",
                 spec.path.display(),
@@ -4135,7 +4114,7 @@ async fn start_process(spec: StartSpec) -> Result<StartedProcess, StartFailure> 
                 inner
             );
             let failure = StartFailure { kind: kind, message: msg };
-            kill_and_reap(&mut child).await;
+            child.end().await;
             return Err(failure);
         }
     };
@@ -4164,7 +4143,7 @@ async fn start_process(spec: StartSpec) -> Result<StartedProcess, StartFailure> 
                 "[CartridgeHostRuntime] cartridge identity verification failed"
             );
             let failure = StartFailure { kind: CartridgeAttachmentErrorKind::IdentityRejected, message: msg };
-            kill_and_reap(&mut child).await;
+            child.end().await;
             return Err(failure);
         }
         Err(_) => {
@@ -4179,7 +4158,7 @@ async fn start_process(spec: StartSpec) -> Result<StartedProcess, StartFailure> 
                 "[CartridgeHostRuntime] cartridge identity verification TIMED OUT"
             );
             let failure = StartFailure { kind: CartridgeAttachmentErrorKind::IdentityRejected, message: msg };
-            kill_and_reap(&mut child).await;
+            child.end().await;
             return Err(failure);
         }
     }
@@ -8298,17 +8277,15 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn test12667_a_killed_process_is_collected_by_asking() {
-        let mut child = crate::bifaci::launch::tokio_command(std::path::Path::new("/bin/sleep"), None)
-            .arg("300")
-            .kill_on_drop(true)
-            .spawn()
-            .expect("sleep starts");
+        let mut command = crate::bifaci::launch::tokio_command(std::path::Path::new("/bin/sleep"), None);
+        command.arg("300");
+        let mut child = crate::bifaci::launch::spawn(command).await.expect("sleep starts");
         let pid = child.id().expect("a running child has a pid") as libc::pid_t;
         // SAFETY: signals to a process this test started.
         assert_eq!(unsafe { libc::kill(pid, libc::SIGSTOP) }, 0, "the child is stopped");
 
         let began = std::time::Instant::now();
-        kill_and_reap(&mut child).await;
+        child.end().await;
         assert!(
             began.elapsed() < std::time::Duration::from_secs(5),
             "a stopped process is collected promptly: {:?}",
@@ -8322,14 +8299,14 @@ mod tests {
             "pid {pid} still names a process after it was killed and collected"
         );
         assert!(
-            matches!(child.try_wait(), Ok(Some(_))),
+            matches!(child.exited(Duration::ZERO).await, Ok(Some(_))),
             "and the handle knows its exit"
         );
 
         // A process that has already exited and been collected is not waited
         // for again, and not an error.
         let again = std::time::Instant::now();
-        kill_and_reap(&mut child).await;
+        child.end().await;
         assert!(again.elapsed() < std::time::Duration::from_secs(1));
     }
 
@@ -8725,6 +8702,38 @@ mod tests {
         runtime.handle_relay_frame(call_to(&runtime, 0, 2), &tx).await.unwrap();
         assert_eq!(refusals(&sent(&mut rx)), [(MessageId::Uint(2), why.0, why.1)]);
         assert!(runtime.cartridges[0].starting.is_none());
+    }
+
+    // TEST25263: what a cartridge left running ends with it when it ends by itself,
+    // as it starts and as it serves, and the report says how it ended.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test25263_what_a_cartridge_left_ends_when_it_ends_by_itself() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let (entry, left) = (dir.path().join("cart"), dir.path().join("left"));
+        let script = format!("#!/bin/sh\nsleep 300 >/dev/null 2>&1 &\necho $! > '{}'\nexit 3\n", left.display());
+        std::fs::write(&entry, script).unwrap();
+        std::fs::set_permissions(&entry, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let (mut runtime, _spec, _dir) = played_host();
+        let spec = StartSpec { path: entry.clone(), interpreter: None, ..runtime.cartridges[0].start_spec() };
+        let Err(StartFailure { message, .. }) = start_process(spec).await else { panic!("it does not greet") };
+        assert!(message.contains("ended while starting (exit code 3)"), "{message}");
+        crate::bifaci::launch::tests::is_gone(&left).await;
+        std::fs::remove_file(&left).unwrap();
+
+        let (mut process, _given) = played_process();
+        let child = crate::bifaci::launch::spawn(crate::bifaci::launch::tokio_command(&entry, None)).await.unwrap();
+        process.child = Some(child);
+        runtime.cartridges[0].hosted = running_with(0);
+        runtime.take_process(0, *process).unwrap();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let generation = runtime.cartridges[0].generation;
+        runtime.handle_cartridge_death(0, generation, Some(StreamEnd::Closed), &tx).await.unwrap();
+        let said = runtime.cartridges[0].last_death_message.clone().expect("it was not stopped by its host");
+        assert!(said.contains("exit code 3"), "{said}");
+        crate::bifaci::launch::tests::is_gone(&left).await;
     }
 
     // TEST25156: a cartridge that takes long to start holds up no other of its

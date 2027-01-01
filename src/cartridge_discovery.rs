@@ -618,32 +618,61 @@ async fn discover_within(
     greetings: &Greetings,
     limit: std::time::Duration,
 ) -> anyhow::Result<Vec<DiscoveredCartridge>> {
-    let look = look(cartridges_root, identity, policy, greetings).await?;
-    look.forget_gone(greetings).await?;
-    let places = std::sync::Arc::new(tokio::sync::Semaphore::new(TOGETHER));
     let deadline = tokio::time::Instant::now() + limit;
+    let mut from_the_start = true;
+    'look: loop {
+        let look = look(cartridges_root, identity, policy, greetings).await?;
+        look.forget_gone(greetings, &[]).await?;
+        let mut picture = look.picture(&[], |_| false);
+        loop {
+            let to_greet = picture.to_greet();
+            if to_greet.is_empty() || tokio::time::Instant::now() >= deadline {
+                return Ok(picture.into_cartridges());
+            }
+            let mut replaced = false;
+            for ended in greet_by(deadline, from_the_start, to_greet, greetings).await? {
+                replaced |= ended.replaced();
+                picture.greeted(&ended);
+            }
+            from_the_start = false;
+            picture.decide(policy, greetings);
+            if replaced {
+                continue 'look;
+            }
+        }
+    }
+}
+
+/// Start these, [`TOGETHER`] at a time, and wait for them until `deadline`. Gives
+/// back how each ended that has greeted or has not: one that had less than its
+/// time, since others had to end first or it is not `from_the_start`, and said
+/// nothing in it, has not failed to greet.
+async fn greet_by(
+    deadline: tokio::time::Instant,
+    from_the_start: bool,
+    to_greet: Vec<Awaited>,
+    greetings: &Greetings,
+) -> anyhow::Result<Vec<Ended>> {
+    let places = std::sync::Arc::new(tokio::sync::Semaphore::new(TOGETHER));
     let mut going = tokio::task::JoinSet::new();
-    for awaited in look.to_greet() {
+    for awaited in to_greet {
         let places = places.clone();
         going.spawn(async move {
             let (_place, at_once) = match places.clone().try_acquire_owned() {
-                Ok(place) => (Ok(place), true),
+                Ok(place) => (Ok(place), from_the_start),
                 Err(_) => (tokio::time::timeout_at(deadline, places.acquire_owned()).await.ok()?, false),
             };
             let came = awaited.greet(deadline.saturating_duration_since(tokio::time::Instant::now())).await;
-            // One that had less than its time, since others had to end first, and
-            // said nothing in it, has not failed to greet.
-            (at_once || !came.late).then_some((awaited.key, came.greeted))
+            (at_once || !came.late).then_some((awaited, came.greeted))
         });
     }
+    let mut ended = Vec::new();
     while let Some(came) = going.join_next().await {
-        if let Some((key, greeted)) = came.map_err(|e| anyhow::anyhow!("greeting a cartridge did not finish: {e}"))? {
-            greetings.keep(key, greeted);
+        if let Some((awaited, greeted)) = came.map_err(|e| anyhow::anyhow!("greeting a cartridge did not finish: {e}"))? {
+            ended.push(awaited.keep(greeted, greetings).await);
         }
     }
-    let mut picture = look.picture(&[], |_| false);
-    picture.decide(policy, greetings);
-    Ok(picture.into_cartridges())
+    Ok(ended)
 }
 
 /// What a look at the folder found: everything installed, each with where it
@@ -682,6 +711,73 @@ pub struct Awaited {
     key: GreetingKey,
     found: FoundCartridge,
     cartridge: CartridgeJson,
+    record: InstallMark,
+}
+
+/// What tells one install in a version folder from the next: its `cartridge.json`,
+/// as the file system has it. What a cartridge writes beside itself as it starts
+/// changes its folder's hash, and is no other install.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct InstallMark(Option<RecordFile>);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RecordFile {
+    /// The file's device and number there.
+    file: (u64, u64),
+    size: u64,
+    modified: std::time::SystemTime,
+}
+
+impl InstallMark {
+    fn of(version_dir: &Path) -> Self {
+        let read = || -> std::io::Result<RecordFile> {
+            let record = std::fs::File::open(version_dir.join("cartridge.json"))?;
+            let held = record.metadata()?;
+            #[cfg(unix)]
+            let file = {
+                use std::os::unix::fs::MetadataExt;
+                (held.dev(), held.ino())
+            };
+            #[cfg(windows)]
+            let file = {
+                use std::os::windows::io::AsRawHandle;
+                use windows_sys::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION};
+                // SAFETY: a zeroed structure is valid, and the handle is open.
+                let mut said: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+                if unsafe { GetFileInformationByHandle(record.as_raw_handle() as _, &mut said) } == 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                let number = u64::from(said.nFileIndexHigh) << 32 | u64::from(said.nFileIndexLow);
+                (u64::from(said.dwVolumeSerialNumber), number)
+            };
+            Ok(RecordFile { file, size: held.len(), modified: held.modified()? })
+        };
+        Self(read().ok())
+    }
+
+    /// Whether the install read then is the one that is there now.
+    fn still_in(&self, version_dir: &Path) -> bool {
+        self.0.is_some() && *self == Self::of(version_dir)
+    }
+}
+
+/// How the greeting of a cartridge ended for its folder.
+#[derive(Debug, Clone)]
+pub struct Ended {
+    version_dir: PathBuf,
+    /// The hash its folder had when it was started.
+    before: String,
+    /// The one it has now, under which what came of it is kept; `None` where
+    /// another install has landed there, of which it says nothing.
+    now: Option<String>,
+}
+
+impl Ended {
+    /// Nothing is kept: another install has landed in the folder, and its host
+    /// has to look again.
+    pub fn replaced(&self) -> bool {
+        self.now.is_none()
+    }
 }
 
 /// What came of starting one.
@@ -811,19 +907,14 @@ pub async fn look(
 }
 
 impl Look {
-    /// The cartridges that are to be started once, to say what they can do.
-    pub fn to_greet(&self) -> Vec<Awaited> {
-        // The same bytes, in two folders, are greeted once.
-        let mut keys = std::collections::HashSet::new();
-        self.stands.iter().filter_map(|stands| stands.awaited.clone()).filter(|awaited| keys.insert(awaited.key.clone())).collect()
-    }
-
     /// Have `greetings` forget the cartridges no installed version is of, one that
-    /// is passed over for a newer beside it included. Those are read only when
-    /// something is held that none of the others is.
-    pub async fn forget_gone(&self, greetings: &Greetings) -> anyhow::Result<()> {
+    /// is passed over for a newer beside it included, and none of `formers` is.
+    /// Those passed over are read only when something is held that none of the
+    /// others is.
+    pub async fn forget_gone(&self, greetings: &Greetings, formers: &[Former]) -> anyhow::Result<()> {
+        let stood = formers.iter().map(|former| &former.was);
         let mut installed: std::collections::HashSet<String> =
-            self.stands.iter().map(|stands| stands.now.sha256().to_string()).collect();
+            self.stands.iter().map(|stands| &stands.now).chain(stood).map(|cartridge| cartridge.sha256().to_string()).collect();
         if greetings.hashes().is_subset(&installed) {
             return Ok(());
         }
@@ -855,14 +946,17 @@ impl Look {
     /// process runs.
     pub fn picture(self, formers: &[Former], runs: impl Fn(&CartridgeAddress) -> bool) -> Picture {
         let stays = |stands: Stands| {
-            let Some(former) = formers.iter().find(|former| former.was.install() == stands.now.install()) else {
+            // Each that stood is asked about: a refused copy of it, in another
+            // folder, is one of them.
+            let stays = |former: &&Former| {
+                let same = former.was.address() == stands.now.address();
+                let callable = former.there || runs(&former.was.address());
+                former.was.install() == stands.now.install()
+                    && model::former_stays(Some(former.was.standing()), same, callable, stands.now.standing())
+            };
+            let Some(former) = formers.iter().find(stays) else {
                 return stands;
             };
-            let same = former.was.address() == stands.now.address();
-            let callable = former.there || runs(&former.was.address());
-            if !model::former_stays(Some(former.was.standing()), same, callable, stands.now.standing()) {
-                return stands;
-            }
             let mut now = former.was.clone();
             if let DiscoveredCartridge::Directory { replaced, .. } = &mut now {
                 *replaced = !former.there;
@@ -879,6 +973,24 @@ impl Picture {
         self.0.iter().map(|stands| stands.now.clone()).collect()
     }
 
+    /// The cartridges that are to be started once, to say what they can do.
+    pub fn to_greet(&self) -> Vec<Awaited> {
+        // The same bytes, in two folders, are greeted once.
+        let mut keys = std::collections::HashSet::new();
+        self.0.iter().filter_map(|stands| stands.awaited.clone()).filter(|awaited| keys.insert(awaited.key.clone())).collect()
+    }
+
+    /// Know the folder of a cartridge that was greeted by the hash it has now.
+    pub fn greeted(&mut self, ended: &Ended) {
+        let Some(now) = &ended.now else { return };
+        for awaited in self.0.iter_mut().filter_map(|stands| stands.awaited.as_mut()) {
+            if awaited.found.version_dir == ended.version_dir && awaited.key.sha256 == ended.before {
+                awaited.key.sha256.clone_from(now);
+                awaited.found.sha256.clone_from(now);
+            }
+        }
+    }
+
     fn into_cartridges(self) -> Vec<DiscoveredCartridge> {
         self.0.into_iter().map(|stands| stands.now).collect()
     }
@@ -892,7 +1004,7 @@ impl Picture {
             let Some(awaited) = stands.awaited.take_if(|awaited| greetings.of(&awaited.key).is_some()) else {
                 continue;
             };
-            let on_disk = Ok(OnDisk { cartridge: awaited.cartridge, recorded: None });
+            let on_disk = Ok(OnDisk { cartridge: awaited.cartridge, recorded: None, record: awaited.record });
             *stands = decide(awaited.found, on_disk, None, policy, greetings);
             decided = true;
         }
@@ -920,7 +1032,7 @@ impl Awaited {
     /// Start it, and hear what it can do, or why it does not say, within `limit`.
     async fn greet(&self, limit: std::time::Duration) -> Came {
         use crate::bifaci::launch::{greeted_manifest, NotGreeted};
-        let entry_point = self.cartridge.resolve_entry_point(&self.found.version_dir);
+        let entry_point = self.entry_point();
         let interpreter = self.cartridge.interpreter_path();
         let said = greeted_manifest(&entry_point, interpreter.as_deref(), limit).await;
         let late = matches!(said, Err(NotGreeted::Late(_)));
@@ -933,57 +1045,149 @@ impl Awaited {
         };
         Came { greeted, late }
     }
+
+    /// The program it is started as.
+    fn entry_point(&self) -> PathBuf {
+        self.cartridge.resolve_entry_point(&self.found.version_dir)
+    }
+
+    /// Keep what came of its greeting, for the bytes its folder has by now: it may
+    /// have written beside itself as it started, a cache or a log, and would
+    /// otherwise be another one to the next look, and be started again. Of an
+    /// install that has landed there meanwhile it says nothing, and nothing is kept.
+    async fn keep(&self, greeted: Greeted, greetings: &Greetings) -> Ended {
+        let (version_dir, record) = (self.found.version_dir.clone(), self.record.clone());
+        let now = tokio::task::spawn_blocking(move || {
+            let now = crate::bifaci::cartridge_json::hash_cartridge_directory(&version_dir).ok()?;
+            // The record is looked at after the bytes, so that an install that lands
+            // while they are read is seen.
+            record.still_in(&version_dir).then_some(now)
+        })
+        .await
+        .expect("hashing a cartridge does not panic");
+        if let Some(now) = &now {
+            greetings.keep(GreetingKey { sha256: now.clone(), ..self.key.clone() }, greeted);
+        }
+        Ended { version_dir: self.found.version_dir.clone(), before: self.key.sha256.clone(), now }
+    }
 }
+
+/// Who is told of each start a [`Greeter`] makes, by the program it starts: for a
+/// host that a cartridge it greets may bring down, and that has to be able to say
+/// which did. Nobody is, by default.
+pub trait GreetingWatch: Send + Sync {
+    /// Whether it is to be started while no other is.
+    fn greets_alone(&self, _entry_point: &Path) -> bool {
+        false
+    }
+    /// It is about to be started.
+    fn greets(&self, _entry_point: &Path) {}
+    /// It has greeted, or has been given up.
+    fn greeted(&self, _entry_point: &Path) {}
+}
+
+/// Nobody is told of a start.
+pub struct Unwatched;
+
+impl GreetingWatch for Unwatched {}
 
 /// Starts cartridges that have never greeted, beside everything else: up to
 /// eight at the same time, each with [`CARTRIDGE_START_TIMEOUT`] to say what it
-/// can do, and none a second time while it is being started.
-#[derive(Debug, Clone)]
+/// can do. Nothing ends one under way or waits for it, and it is not started a
+/// second time meanwhile.
+#[derive(Clone)]
 pub struct Greeter {
-    under_way: std::sync::Arc<std::sync::Mutex<std::collections::HashSet<GreetingKey>>>,
-    places: std::sync::Arc<tokio::sync::Semaphore>,
+    watch: std::sync::Arc<dyn GreetingWatch>,
+    turns: std::sync::Arc<std::sync::Mutex<Turns>>,
     limit: std::time::Duration,
+}
+
+#[derive(Default)]
+struct Turns {
+    waiting: Vec<Waiting>,
+    under_way: std::collections::HashSet<GreetingKey>,
+    /// The one under way is started while no other is.
+    one_alone: bool,
+}
+
+/// One that waits for its turn.
+struct Waiting {
+    awaited: Awaited,
+    alone: bool,
+    greetings: std::sync::Arc<Greetings>,
+    ended: std::sync::Arc<dyn Fn(Ended) + Send + Sync>,
 }
 
 impl Default for Greeter {
     fn default() -> Self {
-        Self {
-            under_way: Default::default(),
-            places: std::sync::Arc::new(tokio::sync::Semaphore::new(TOGETHER)),
-            limit: CARTRIDGE_START_TIMEOUT,
-        }
+        Self::watched_by(std::sync::Arc::new(Unwatched))
     }
 }
 
 impl Greeter {
-    /// Start those of `awaited` that are not being started, and that `greetings`
-    /// does not hold. What each comes to is kept there, and then `ended` is called.
+    /// One that tells `watch` of each start.
+    pub fn watched_by(watch: std::sync::Arc<dyn GreetingWatch>) -> Self {
+        Self { watch, turns: Default::default(), limit: CARTRIDGE_START_TIMEOUT }
+    }
+
+    /// Start those of `awaited` that `greetings` does not hold, and no others: one
+    /// that waits for its turn and is not among them, since it was disabled or
+    /// taken away, is not started. What each comes to is kept in `greetings`, and
+    /// then `ended` is called.
     pub fn greet(
         &self,
         awaited: Vec<Awaited>,
         greetings: &std::sync::Arc<Greetings>,
-        ended: impl Fn() + Clone + Send + 'static,
+        ended: impl Fn(Ended) + Send + Sync + 'static,
     ) {
-        for awaited in awaited {
-            let begins = self.under_way().insert(awaited.key.clone());
-            if !begins {
-                continue;
+        let ended: std::sync::Arc<dyn Fn(Ended) + Send + Sync> = std::sync::Arc::new(ended);
+        let waiting: Vec<Waiting> = awaited
+            .into_iter()
+            .map(|awaited| {
+                let alone = self.watch.greets_alone(&awaited.entry_point());
+                Waiting { awaited, alone, greetings: greetings.clone(), ended: ended.clone() }
+            })
+            .collect();
+        self.turns().waiting = waiting;
+        self.start_waiting();
+    }
+
+    /// Start as many as may be: those to be started alone first, each while no
+    /// other is.
+    fn start_waiting(&self) {
+        let mut turns = self.turns();
+        let Turns { waiting, under_way, .. } = &mut *turns;
+        // One under way may have ended since these were asked for.
+        waiting.retain(|one| !under_way.contains(&one.awaited.key) && one.greetings.of(&one.awaited.key).is_none());
+        while !turns.waiting.is_empty() && !turns.one_alone && turns.under_way.len() < TOGETHER {
+            let alone = turns.waiting.iter().position(|one| one.alone);
+            if alone.is_some() && !turns.under_way.is_empty() {
+                return;
             }
-            let (greeter, greetings, ended) = (self.clone(), greetings.clone(), ended.clone());
-            tokio::spawn(async move {
-                let _place = greeter.places.clone().acquire_owned().await.expect("the places are never closed");
-                if greetings.of(&awaited.key).is_none() {
-                    let came = awaited.greet(greeter.limit).await;
-                    greetings.keep(awaited.key.clone(), came.greeted);
-                }
-                greeter.under_way().remove(&awaited.key);
-                ended();
-            });
+            turns.one_alone = alone.is_some();
+            let one = turns.waiting.remove(alone.unwrap_or(0));
+            turns.under_way.insert(one.awaited.key.clone());
+            tokio::spawn(self.clone().start(one));
         }
     }
 
-    fn under_way(&self) -> std::sync::MutexGuard<'_, std::collections::HashSet<GreetingKey>> {
-        self.under_way.lock().expect("the greetings under way are never poisoned")
+    async fn start(self, one: Waiting) {
+        let entry_point = one.awaited.entry_point();
+        self.watch.greets(&entry_point);
+        let came = one.awaited.greet(self.limit).await;
+        self.watch.greeted(&entry_point);
+        let ended = one.awaited.keep(came.greeted, &one.greetings).await;
+        {
+            let mut turns = self.turns();
+            turns.under_way.remove(&one.awaited.key);
+            turns.one_alone = false;
+        }
+        (one.ended)(ended);
+        self.start_waiting();
+    }
+
+    fn turns(&self) -> std::sync::MutexGuard<'_, Turns> {
+        self.turns.lock().expect("the turns of the greetings are never poisoned")
     }
 }
 
@@ -1045,6 +1249,8 @@ struct OnDisk {
     cartridge: CartridgeJson,
     /// A bundled one's record in its build's signed bundle manifest.
     recorded: Option<crate::bifaci::bundle_manifest::BundledCartridge>,
+    /// Its install, as it was before it was read.
+    record: InstallMark,
 }
 
 /// Run `work` over `items` on tasks of their own, [`TOGETHER`] at a time, and
@@ -1130,7 +1336,7 @@ fn decide(
     let mut awaited = None;
     let error = match standing {
         model::Standing::Attached => {
-            let OnDisk { cartridge, recorded } = sound.expect("a cartridge with a fault is never attached");
+            let OnDisk { cartridge, recorded, .. } = sound.expect("a cartridge with a fault is never attached");
             let Some(Greeted::Said(cap_groups)) = greeted else { unreachable!("one that is attached has said what it can do") };
             let now = DiscoveredCartridge::Directory {
                 entry_point: entry_point.expect("one with no fault names its entry"),
@@ -1152,11 +1358,9 @@ fn decide(
             Listing::Listed | Listing::NotListed(_) => unreachable!("held back only for want of an answer"),
         },
         model::Standing::HeldBack { awaits: model::HeldFor::Greeting } => {
-            awaited = Some(Awaited {
-                key: key.expect("a cartridge with a fault is never greeted"),
-                found: asked.clone(),
-                cartridge: sound.expect("a cartridge with a fault is never greeted").cartridge,
-            });
+            let OnDisk { cartridge, record, .. } = sound.expect("a cartridge with a fault is never greeted");
+            let key = key.expect("a cartridge with a fault is never greeted");
+            awaited = Some(Awaited { key, found: asked.clone(), cartridge, record });
             because(CartridgeAttachmentErrorKind::AwaitsGreeting, AWAITS_GREETING.to_string())
         }
         model::Standing::Refused { why } => match why {
@@ -1378,6 +1582,7 @@ fn scan_channel_root(
                 continue;
             }
         };
+        let record = InstallMark::of(version_dir);
         let cj = match CartridgeJson::read_from_dir(version_dir, opened) {
             Ok(cj) => cj,
             Err(e) => {
@@ -1410,9 +1615,9 @@ fn scan_channel_root(
             // learn, and a host holds its bytes to the recorded hash when it
             // starts it, which is when they are about to run.
             Ok(Admission::Bundled(recorded)) => {
-                Ok(OnDisk { cartridge: cj.clone(), recorded: Some(recorded.clone()) })
+                Ok(OnDisk { cartridge: cj.clone(), recorded: Some(recorded.clone()), record })
             }
-            Ok(Admission::Probe) => Ok(OnDisk { cartridge: cj.clone(), recorded: None }),
+            Ok(Admission::Probe) => Ok(OnDisk { cartridge: cj.clone(), recorded: None, record }),
         };
         scanned.push(Scanned {
             version_dir: version_dir.clone(),
@@ -2483,32 +2688,32 @@ mod tests {
         let greetings = std::sync::Arc::new(Greetings::default());
         let greeter = Greeter { limit: std::time::Duration::from_secs(2), ..Greeter::default() };
         let (ended, mut ends) = tokio::sync::mpsc::unbounded_channel();
-        let ended = move || ended.send(()).unwrap();
+        let ended = move |_| ended.send(()).unwrap();
         let looks = || look(&installed, &identity, &OpenPolicy, &greetings);
 
         let first = looks().await.unwrap();
         assert!(started(root.path()).is_empty(), "a look starts nothing");
-        greeter.greet(first.to_greet(), &greetings, ended.clone());
         let mut picture = first.picture(&[], |_| false);
+        greeter.greet(picture.to_greet(), &greetings, ended.clone());
         assert_eq!((stands(&picture, "sound").1, stands(&picture, "silent").1), (Some(AwaitsGreeting), Some(AwaitsGreeting)));
         ends.recv().await.unwrap();
         assert!(picture.decide(&OpenPolicy, &greetings));
         assert_eq!((stands(&picture, "sound").1, stands(&picture, "silent").1), (None, Some(AwaitsGreeting)));
 
         // A look meanwhile neither ends the greeting nor begins another.
-        greeter.greet(looks().await.unwrap().to_greet(), &greetings, ended.clone());
+        greeter.greet(looks().await.unwrap().picture(&[], |_| false).to_greet(), &greetings, ended.clone());
         ends.recv().await.unwrap();
         assert!(picture.decide(&OpenPolicy, &greetings));
         assert_eq!(stands(&picture, "silent").1, Some(HandshakeFailed));
         let later = looks().await.unwrap();
-        assert!(later.to_greet().is_empty());
+        assert!(later.picture(&[], |_| false).to_greet().is_empty());
         assert_eq!(started(root.path()), ["silent", "sound"]);
 
         greetings.forget_failures();
         let again = looks().await.unwrap();
-        assert_eq!(again.to_greet().len(), 1);
         let formers = again.formers(&picture).await.unwrap();
         let picture = again.picture(&formers, |_| false);
+        assert_eq!(picture.to_greet().len(), 1);
         assert_eq!(stands(&picture, "silent").1, Some(HandshakeFailed), "it stays refused while it is tried again");
     }
 
@@ -2546,9 +2751,9 @@ mod tests {
                 fs::remove_dir_all(&old).unwrap();
             }
             let look = looks().await.unwrap();
-            assert_eq!(look.to_greet().len(), 1);
             let formers = look.formers(&before).await.unwrap();
             let mut picture = look.picture(&formers, |_| runs);
+            assert_eq!(picture.to_greet().len(), 1);
             assert_eq!(stands(&picture, "pdf"), (comes.0.to_string(), comes.1));
             if comes.1.is_none() {
                 assert_eq!(replaced(&picture).0, !there, "whether it can be started");
@@ -2569,6 +2774,183 @@ mod tests {
         assert_eq!(replaced(&look.picture(&formers, |_| true)), (true, sha256), "the one that runs, and is not started");
     }
 
+    // TEST25265: a cartridge that writes in its own folder as it is started, a cache
+    // or a log, is known by the bytes the folder has after its greeting, whether it
+    // greeted or not: no look starts it again. Where an update lands in the folder
+    // during the greeting, what was said is not taken for the update's: the host
+    // looks again.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test25265_a_cartridge_that_writes_in_its_folder_greets_once() {
+        let root = tempdir().unwrap();
+        let (installed, identity) = (root.path().join("installed"), nightly_dev_identity());
+        let greetings = std::sync::Arc::new(Greetings::default());
+        let hash = |dir: &Path| crate::bifaci::cartridge_json::hash_cartridge_directory(dir).unwrap();
+        let writes = |dir: &Path, name: &str, then: &str| {
+            let (root, log) = (root.path().display(), dir.join("log"));
+            let script = format!("#!/bin/sh\necho {name} >> '{root}/started'\ndate +%N >> '{}'\n{then}\n", log.display());
+            fs::write(dir.join("cart"), script).unwrap();
+        };
+        let sound = install_greeting(root.path(), "sound", "sound").await;
+        writes(&sound, "sound", &format!("cat '{}/greeting'\nexec sleep 30", root.path().display()));
+        let broken = install_greeting(root.path(), "broken", "broken").await;
+        writes(&broken, "broken", "exit 3");
+        // By a command, which waits, and by a host, which does not.
+        for host in [false, true] {
+            if host {
+                let (ended, mut ends) = tokio::sync::mpsc::unbounded_channel();
+                let mut picture = look(&installed, &identity, &OpenPolicy, &greetings).await.unwrap().picture(&[], |_| false);
+                Greeter::default().greet(picture.to_greet(), &greetings, move |one| ended.send(one).unwrap());
+                for _ in 0..2 {
+                    picture.greeted(&ends.recv().await.unwrap());
+                }
+                assert!(picture.decide(&OpenPolicy, &greetings) && picture.to_greet().is_empty());
+                for (id, dir) in [("sound", &sound), ("broken", &broken)] {
+                    let found = picture.cartridges();
+                    assert_eq!(found.iter().find(|one| one.address().id == id).unwrap().sha256(), hash(dir), "by the bytes it has now");
+                }
+            }
+            for starts in [if host { vec![] } else { vec!["broken", "sound"] }, vec![]] {
+                let found = discover_cartridges(&installed, &identity, &OpenPolicy, &greetings).await.unwrap();
+                assert!(refusal_of(&found, "sound").is_none());
+                assert_eq!(refusal_of(&found, "broken").map(|error| error.kind), Some(CartridgeAttachmentErrorKind::HandshakeFailed));
+                if !host {
+                    assert_eq!(started(root.path()), starts);
+                }
+            }
+            if host {
+                assert_eq!(started(root.path()), ["broken", "sound"]);
+            }
+            greetings.retain(&std::collections::HashSet::new());
+        }
+
+        let updated = install_greeting(root.path(), "updated", "updated").await;
+        fs::write(updated.join("cart"), format!("#!/bin/sh\necho updated >> '{}/started'\nsleep 1\n", root.path().display())).unwrap();
+        let before = hash(&updated);
+        let going = tokio::spawn({
+            let (installed, identity, greetings) = (installed.clone(), identity.clone(), greetings.clone());
+            async move { discover_cartridges(&installed, &identity, &OpenPolicy, &greetings).await.unwrap() }
+        });
+        while !fs::read_to_string(root.path().join("started")).is_ok_and(|starts| starts.contains("updated")) {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        fs::remove_dir_all(&updated).unwrap();
+        install_greeting(root.path(), "updated", "updated").await;
+        assert!(refusal_of(&going.await.unwrap(), "updated").is_none());
+        assert!(greetings.declared(&before).is_empty() && !greetings.hashes().contains(&before));
+        assert_eq!(started(root.path()).iter().filter(|name| *name == "updated").count(), 2);
+    }
+
+    // TEST25262: whoever watches a greeter is told of each start before it is made
+    // and once it has ended; one it wants started alone is, before the others; and
+    // one that waits for its turn and is no longer wanted is never started.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test25262_a_watched_greeter_tells_of_each_start() {
+        #[derive(Default)]
+        struct Notes {
+            root: PathBuf,
+            told: std::sync::Mutex<Vec<String>>,
+        }
+        impl Notes {
+            fn note(&self, what: &str, entry_point: &Path) {
+                let id = entry_point.parent().unwrap().parent().unwrap().file_name().unwrap().to_string_lossy();
+                let ran = fs::read_to_string(self.root.join("started")).unwrap_or_default().lines().any(|name| name == id);
+                self.told.lock().unwrap().push(format!("{what} {id}{}", if ran { ", started" } else { "" }));
+            }
+        }
+        impl GreetingWatch for Notes {
+            fn greets_alone(&self, entry_point: &Path) -> bool {
+                entry_point.to_string_lossy().contains("alone")
+            }
+            fn greets(&self, entry_point: &Path) {
+                self.note("greets", entry_point);
+            }
+            fn greeted(&self, entry_point: &Path) {
+                self.note("greeted", entry_point);
+            }
+        }
+        let root = tempdir().unwrap();
+        for name in ["alone-1", "alone-2", "beside"] {
+            install_greeting(root.path(), name, name).await;
+        }
+        let greetings = std::sync::Arc::new(Greetings::default());
+        let picture = look(&root.path().join("installed"), &nightly_dev_identity(), &OpenPolicy, &greetings).await.unwrap().picture(&[], |_| false);
+        let notes = std::sync::Arc::new(Notes { root: root.path().to_path_buf(), ..Notes::default() });
+        let greeter = Greeter::watched_by(notes.clone());
+        let (ended, mut ends) = tokio::sync::mpsc::unbounded_channel();
+        greeter.greet(picture.to_greet(), &greetings, move |_| ended.send(()).unwrap());
+        while ends.recv().await.is_some() {}
+        let told = std::mem::take(&mut *notes.told.lock().unwrap());
+        let each = |id: &str| [format!("greets {id}"), format!("greeted {id}, started")];
+        assert_eq!(told, [each("alone-1"), each("alone-2"), each("beside")].concat());
+
+        greetings.retain(&std::collections::HashSet::new());
+        let (ended, mut ends) = tokio::sync::mpsc::unbounded_channel();
+        let ended = move |_| ended.send(()).unwrap();
+        greeter.greet(picture.to_greet(), &greetings, ended.clone());
+        greeter.greet(Vec::new(), &greetings, ended);
+        while ends.recv().await.is_some() {}
+        let told = std::mem::take(&mut *notes.told.lock().unwrap());
+        assert_eq!(told, ["greets alone-1, started", "greeted alone-1, started"]);
+
+        // One to be started alone waits for those under way as well.
+        greetings.retain(&std::collections::HashSet::new());
+        let (ended, mut ends) = tokio::sync::mpsc::unbounded_channel();
+        let ended = move |_| ended.send(()).unwrap();
+        let only = |ids: &[&str]| picture.to_greet().into_iter().filter(|one| ids.contains(&one.found.id.as_str())).collect();
+        greeter.greet(only(&["beside"]), &greetings, ended.clone());
+        greeter.greet(only(&["alone-1", "beside"]), &greetings, ended);
+        while ends.recv().await.is_some() {}
+        let told: Vec<String> = notes.told.lock().unwrap().iter().map(|told| told.replace(", started", "")).collect();
+        assert_eq!(told, ["greets beside", "greeted beside", "greets alone-1", "greeted alone-1"]);
+    }
+
+    // TEST25261: a refused copy of a cartridge, in a folder that sorts before the
+    // cartridge's own, is not what stood before its update: the version that works
+    // is used until the update is decided. Nor is an update that does not greet
+    // said to be a copy when it is tried again.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test25261_a_refused_copy_never_takes_the_working_version_away() {
+        use CartridgeAttachmentErrorKind::{Duplicate, HandshakeFailed};
+        let root = tempdir().unwrap();
+        let (installed, identity) = (root.path().join("installed"), nightly_dev_identity());
+        let greetings = Greetings::default();
+        let in_own_folder = |picture: &Picture, version: &str| {
+            let found = picture.cartridges();
+            let is = |cartridge: &&DiscoveredCartridge| cartridge.version_dir().ends_with(format!("pdf/{version}"));
+            found.iter().find(is).map(|cartridge| refusal_of(std::slice::from_ref(cartridge), "pdf").map(|error| error.kind))
+        };
+        install_version(root.path(), "pdf", "pdf", "1.0.0").await;
+        install_version(root.path(), "a-copy", "pdf", "1.0.0").await;
+        discover_cartridges(&installed, &identity, &OpenPolicy, &greetings).await.unwrap();
+        let looks = || look(&installed, &identity, &OpenPolicy, &greetings);
+        let before = looks().await.unwrap().picture(&[], |_| false);
+        assert_eq!(before.cartridges()[0].version_dir().parent().unwrap().file_name().unwrap(), "a-copy");
+        assert_eq!(in_own_folder(&before, "1.0.0"), Some(None));
+
+        let update = install_version(root.path(), "pdf", "pdf", "1.1.0").await;
+        fs::write(update.join("data"), "what is new").unwrap();
+        let after = looks().await.unwrap();
+        let formers = after.formers(&before).await.unwrap();
+        assert_eq!(in_own_folder(&after.picture(&formers, |_| false), "1.0.0"), Some(None), "it works on");
+
+        silence(root.path(), &update, "pdf");
+        let copy = install_version(root.path(), "a-copy", "pdf", "1.1.0").await;
+        fs::write(copy.join("data"), "what is new").unwrap();
+        silence(root.path(), &copy, "pdf");
+        let limit = std::time::Duration::from_secs(1);
+        discover_within(&installed, &identity, &OpenPolicy, &greetings, limit).await.unwrap();
+        let before = looks().await.unwrap().picture(&[], |_| false);
+        assert_eq!(refusal_of(&before.cartridges()[..1], "pdf").map(|error| error.kind), Some(Duplicate));
+        assert_eq!(in_own_folder(&before, "1.1.0"), Some(Some(HandshakeFailed)));
+        greetings.forget_failures();
+        let again = looks().await.unwrap();
+        let formers = again.formers(&before).await.unwrap();
+        assert_eq!(in_own_folder(&again.picture(&formers, |_| false), "1.1.0"), Some(Some(HandshakeFailed)), "it stays refused for what it did");
+    }
+
     // TEST25259: after a restart a cartridge that greeted once is attached without
     // being started, and one that is disabled is named by what it can do. An older
     // version beside the one taken is not forgotten; one that is gone is.
@@ -2585,8 +2967,9 @@ mod tests {
         let greetings = Greetings::kept_in(&kept);
         let says = Says { disabled: "txt", ..Says::default() };
         let found = look(&installed, &identity, &says, &greetings).await.unwrap();
+        let found = found.picture(&[], |_| false);
         assert!(found.to_greet().is_empty());
-        let found = found.picture(&[], |_| false).cartridges();
+        let found = found.cartridges();
         assert!(refusal_of(&found, "pdf").is_none());
         assert!(found.iter().any(|cartridge| matches!(cartridge,
             DiscoveredCartridge::Incompatible { id, declared_caps, .. } if id == "txt" && declared_caps.len() == 1)));
@@ -2838,7 +3221,7 @@ mod tests {
                     }
                     let on_disk = match row["faulty"].as_bool().unwrap() {
                         true => Err(because(CartridgeAttachmentErrorKind::Misplaced, "faulty".to_string())),
-                        false => Ok(OnDisk { cartridge: cartridge.clone(), recorded: None }),
+                        false => Ok(OnDisk { cartridge: cartridge.clone(), recorded: None, record: InstallMark(None) }),
                     };
                     let stands = decide(found("a"), on_disk, None, &Row(row), &greetings);
                     let came = match &stands.now {

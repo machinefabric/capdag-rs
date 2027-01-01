@@ -245,7 +245,7 @@ pub use bifaci::charter::{fabric_of, find_registry_folder, CharterFetchError, Re
 // Shared cartridge discovery (engine + unifloom-daemon)
 pub use cartridge_discovery::{
     arrived, discover_cartridges, look, probe_cartridge_cap_groups, DiscoveredCartridge, DiscoveryIdentity,
-    DiscoveryPolicy, Former, FoundCartridge, Greeter, Listing, Look, OpenPolicy, Picture,
+    DiscoveryPolicy, Ended, Former, FoundCartridge, Greeter, GreetingWatch, Listing, Look, OpenPolicy, Picture, Unwatched,
 };
 pub use cartridge_greetings::{Greeted, GreetingKey, Greetings};
 
