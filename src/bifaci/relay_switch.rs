@@ -6196,6 +6196,7 @@ mod tests {
 
         let (engine_sock, slave_sock) = UnixStream::pair().unwrap();
         let (req_tx, mut req_rx) = tokio::sync::mpsc::unbounded_channel::<Frame>();
+        let (heard, was_heard) = tokio::sync::oneshot::channel::<()>();
         let master = tokio::spawn({
             let roster = serde_json::json!({
                 "discovered": true, "installed_cartridges": [
@@ -6210,6 +6211,7 @@ mod tests {
                     &Limits::default(),
                 )
                 .await;
+                was_heard.await.unwrap();
                 writer
                     .write(&Frame::relay_notify(&serde_json::to_vec(&roster).unwrap(), &Limits::default()))
                     .await
@@ -6225,7 +6227,9 @@ mod tests {
         let switch = RelaySwitch::joined_for_test(wrap_with_test_ids(vec![engine_sock]), test_fabric_registry(), test_policy())
                 .await
                 .unwrap();
-        // Consume the two-cartridge roster before the engine calls.
+        // The host has answered, so its next roster, of two other cartridges, asks it
+        // nothing: what reaches it from here on is the engine's calls.
+        heard.send(()).unwrap();
         switch.read_from_masters().await.unwrap();
 
         let (_first, _first_rx) = switch.execute_cap(SERVED, vec![], "application/cbor").await.unwrap();
@@ -9233,7 +9237,8 @@ mod tests {
         drop(host_task);
     }
 
-    // TEST0132: add_master dynamically connects new host to running switch
+    // TEST0132: a host joins a running switch. Joining waits for no answer of it:
+    // what it offers is called once it has answered, and not before.
     #[tokio::test]
     async fn test0132_add_master_dynamic() {
         use crate::bifaci::cartridge_runtime::PeerInvoker;
@@ -9371,7 +9376,12 @@ mod tests {
         assert_eq!(idx, 1);
         assert_eq!(switch.masters.read().await.len(), 2);
 
-        // Verify both caps are in aggregate capabilities
+        let caps_json: Vec<String> = serde_json::from_slice(&switch.capabilities().await).unwrap();
+        assert!(caps_json.iter().any(|c| c.contains("alpha")));
+        assert!(!caps_json.iter().any(|c| c.contains("beta")), "the host has not answered yet");
+
+        // Verify both caps are in aggregate capabilities once it has
+        switch.hear_hosts_for_test().await;
         let caps_json: Vec<String> = serde_json::from_slice(&switch.capabilities().await).unwrap();
         assert!(caps_json.iter().any(|c| c.contains("alpha")));
         assert!(caps_json.iter().any(|c| c.contains("beta")));
