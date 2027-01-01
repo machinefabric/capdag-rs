@@ -1,5 +1,5 @@
 {
-  "build_key": "7b1d56cce3cfa5a710703c2ae067ad42b30d0f2868cb5c24b00fb21f109f30cf",
+  "build_key": "c5c50c6213caf4156fc80ee552f1f5b7738be7741a438aaec29485adc67a30e0",
   "lean_version": "4.34.1",
   "lean_githash": "5045d0056413266e57c625dcd7c365b10e377c52",
   "bir_version": 3,
@@ -32,12 +32,12 @@
     "<package:tagged_urn_formal>/TaggedUrn/Split.lean": "f65ebdd673c7e895cedc48f44abf6f58dc8446c53705806ca34a79f2240486c2",
     "<package:tagged_urn_formal>/TaggedUrn/Urn.lean": "6738702f276c103c5c680f9fae3994a80b4b1b354ba6878a22e5ae06ef8b3236",
     "<package:tagged_urn_formal>/lakefile.toml": "d84612abc4598b3b2ed8436aaa4ffe8f3b5cf85caf44866489a482be4e558501",
-    "CapDAG/Bifaci/Announce.lean": "482923d251a7f01d80f9fb4a19537ff9afa5fd4af77f55d974670328b78ab0f5",
+    "CapDAG/Bifaci/Announce.lean": "99e52d1278bf4b405fe9542319c4f30e0a43e2697da37ccdd6f1630e50f9d349",
     "CapDAG/Bifaci/Credit.lean": "aca7f1c2904127a3b4c626fd5f366c4dd84dddc0348c68864d9871ac212723ad",
     "CapDAG/Bifaci/Flow.lean": "5cf33f6ed91b7ac0d0b9c7a12aa5d3f266a44b28057269548632342c61d53fd2",
     "CapDAG/Bifaci/Hold.lean": "0efe63fa45375568e77e0bca4876e6cf9f20ae581f1fe178e61cb44e42694b4f",
     "CapDAG/Bifaci/Hosted.lean": "0fee9876c3c6b9932609e78c1ef888f2ac75fcf12da5c4def60e6672e2961fbf",
-    "CapDAG/Bifaci/Laws/Announce.lean": "3e484536dcaa5eb4d5cdbba197934b4130715b801752a93253028311d6c8af2d",
+    "CapDAG/Bifaci/Laws/Announce.lean": "aa9a833abee22d70b566431c536cb9c526b19f274e6f464ba64b81c291d2c6b2",
     "CapDAG/Bifaci/Laws/Credit.lean": "e8bd24a084bdb3355242148bdfc3d79b1c1e7846689d7902f6638f080ba2dd3b",
     "CapDAG/Bifaci/Laws/Flow.lean": "c083c48326d2f15cc2f4c1776cd576294ed56477a18c3fe1342e93971d42bc7b",
     "CapDAG/Bifaci/Laws/Hold.lean": "59572b547a4de0ae9c8d8916969a0786f7ad637abf81838c8460831c7bf6da76",
@@ -80,11 +80,11 @@
   "project": ".",
   "link_directives": [],
   "output_digests": {
-    "assurance.json": "97a6ca27993fcdf0c369a655e37d9265d6ba51d1bab99aac7cc4920f788111e7",
-    "capdagFormal.rs": "b501ba15d50f76afaef7cad5f4cedc4f9f7251b720829019737e8e70521d433a",
+    "assurance.json": "a8043bc11e694e577c9d459b8c6c95fd55ea23562c93a95d9eca480ce1ab97c8",
+    "capdagFormal.rs": "4a78a6b5ed09e88cf97776a5c0985606db34254a9942d6bab3026975a7840b5d",
     "externs.json": "db51fe38bd33dcac49380c7290f870b7d3237a16f74353503042373c2bd33329",
-    "manifest.json": "5193f8e9a91c8a3db3e0a50e6dfc271f5282eae33755b865b19975d768bf85c7",
-    "modules/CapDAG-Bifaci-Announce.rs": "411df0d97d3cbc939d54842fd77ba746aa32be7ee4cbf721438dbf073065827f",
+    "manifest.json": "34908ddc70258ab38f404cd2cb4a27f07b29aaf16ae93020ea867fd9078f2fd5",
+    "modules/CapDAG-Bifaci-Announce.rs": "b5dc24f8465579a7a6b2a47e9b3d0f9e9cca0b568d73eb6ccc29bdbb34c8ae2e",
     "modules/CapDAG-Bifaci-Credit.rs": "509dd16935fe684396c3804281cc985dc1e466ed0784c3aa0a30bcdf84a59824",
     "modules/CapDAG-Bifaci-Flow.rs": "39ed3bdccf5f52f1676ecf248c4ea9bdbdbb7caf1b2f18e6e8dd440b6214423b",
     "modules/CapDAG-Bifaci-Hold.rs": "d3b871c7f1ad0f8364f8dcde065558aac6ff96c6c5902cbef8acacaac16e0e19",
@@ -154,8 +154,8 @@
     "modules/TaggedUrn-Sorted.rs": "6ca71491718179949e4758f917e3cee5ca5d14bf82aee38d75565c040fdb89fc",
     "modules/TaggedUrn-Split.rs": "2e08d4b7c53e814549b13ce98c91c19d91ce281d38ad7adb7ac0cbb351d039b3",
     "modules/TaggedUrn-Urn.rs": "529a558ce9728ad61ead679e3b473e7316699dabe1f35ac88785755938864355",
-    "names.json": "de6d41dd93e2bf1782c545181fe3caf686a602664a713e2ce14ddca176ee9eb6",
-    "sources.json": "5e529d7ec6068e8dfce14e1fd62008219d1246bc2811eff35f041888437d8978"
+    "names.json": "82f9e3697e8086cf6d4eaa632fcb490a25576431e6e015496f49d8947ae739e5",
+    "sources.json": "b12cc37b76dd974c761962759d1a4b1e298b415679cfbf7583e0be5028d75fdc"
   },
   "platform_products": [],
   "linked_program": null

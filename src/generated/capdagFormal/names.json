@@ -534,6 +534,12 @@
     "renamed": true
   },
   {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.hostTimed",
+    "kind": "function",
+    "rust_path": "bifaci::announce::host_view::host_timed",
+    "renamed": true
+  },
+  {
     "lean_name": "CapDAG.Bifaci.Announce.provesHost",
     "kind": "function",
     "rust_path": "bifaci::announce::proves_host",
