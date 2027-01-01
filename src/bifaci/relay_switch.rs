@@ -941,7 +941,10 @@ impl HostWatch {
         if self.ready() {
             self.unanswered.clear();
         }
-        if !self.connected || self.view.unreadable || self.ready() {
+        // A host with nothing attached is ready, and time still counts for what
+        // was asked of it before.
+        let nothing_asked = self.ready() && self.view.asked.is_empty();
+        if !self.connected || self.view.unreadable || nothing_asked {
             self.tick_at = None;
         } else if self.tick_at.is_none() {
             self.tick_at = Some(tokio::time::Instant::now() + HOST_TICK);
