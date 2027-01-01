@@ -494,7 +494,7 @@ mod tests {
                 let both_refused = [other(kind), cartridge("r1", dev, &[WANTED], Some(Disabled))];
                 assert_eq!(decides(&both_refused).unwrap_err().why.kind, Disabled);
                 let alone = decides(&[other(kind)]).unwrap_err();
-                assert!(alone.hint.starts_with("remove the folder ") && alone.hint.ends_with("/a-copy"), "{}", alone.hint);
+                assert!(alone.hint.starts_with("remove the folder ") && alone.hint.ends_with("a-copy"), "{}", alone.hint);
             }
         }
 

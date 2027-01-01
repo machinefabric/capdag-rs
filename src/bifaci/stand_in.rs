@@ -83,19 +83,23 @@ fn step(step: &Step) -> String {
         Step::Print(words) => format!("echo {words}"),
         Step::Say(words) => format!(">&2 echo {words}"),
         Step::Sleep(seconds) => format!("ping -n {} 127.0.0.1 >nul", seconds + 1),
-        Step::Leave(file) => leave(file, ""),
-        Step::LeaveQuietly(file) => leave(file, " >nul 2>&1"),
+        Step::Leave(file) => leave(file, false),
+        Step::LeaveQuietly(file) => leave(file, true),
         Step::Exit(code) => format!("exit {code}"),
     }
 }
 
 #[cfg(windows)]
-fn leave(file: &Path, quietly: &str) -> String {
+fn leave(file: &Path, quietly: bool) -> String {
     let (does, file) = (file.with_extension("cmd"), file.display());
     std::fs::write(&does, format!("@echo off\r\n:again\r\n>>\"{file}\" echo runs\r\nping -n 2 127.0.0.1 >nul\r\ngoto again\r\n")).unwrap();
+    // `start` hands this one's output on, whatever it is told; PowerShell does not.
+    let start = match quietly {
+        true => format!("powershell -NoProfile -Command \"Start-Process -WindowStyle Hidden '{}'\"", does.display()),
+        false => format!("start \"\" /b cmd /c \"{}\"", does.display()),
+    };
     format!(
-        "start \"\" /b cmd /c \"{}\"{quietly}&for /l %%i in (1,1,60) do @if not exist \"{file}\" ping -n 2 127.0.0.1 >nul",
-        does.display()
+        "{start}&for /l %%i in (1,1,60) do @if not exist \"{file}\" ping -n 2 127.0.0.1 >nul"
     )
 }
 

@@ -7936,17 +7936,21 @@ mod tests {
             });
             tokio::spawn(async move {
                 let mut reader = FrameReader::new(BufReader::new(read));
-                let mut call: Option<Frame> = None;
-                let mut value = Vec::new();
+                // Several may be asked at once, each call's frames between another's.
+                let mut calls: HashMap<MessageId, (Frame, Vec<u8>)> = HashMap::new();
                 while let Ok(Some(frame)) = reader.read().await {
                     match frame.frame_type {
-                        FrameType::Req => call = Some(frame),
-                        FrameType::Chunk => value.extend(frame.payload.unwrap_or_default()),
+                        FrameType::Req => {
+                            calls.insert(frame.id.clone(), (frame, Vec::new()));
+                        }
+                        FrameType::Chunk => {
+                            let (_, value) = calls.get_mut(&frame.id).expect("a call has begun before its body");
+                            value.extend(frame.payload.unwrap_or_default());
+                        }
                         FrameType::End => {
-                            let call = call.take().expect("a call ends after it began");
+                            let (call, echoed) = calls.remove(&frame.id).expect("a call ends after it began");
                             let named = &call.meta.as_ref().expect("a call is addressed")[TARGET_CARTRIDGE_META];
                             let id = CartridgeAddress::from_meta(named).unwrap().id;
-                            let echoed = std::mem::take(&mut value);
                             let plays = plays(&id);
                             let _ = asked_tx.send(id);
                             let out = out.clone();

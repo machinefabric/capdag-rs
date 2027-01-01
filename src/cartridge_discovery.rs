@@ -3144,29 +3144,29 @@ pub(crate) mod tests {
 
         // The same where it was disabled meanwhile: it is named for what it said, and
         // is not started again when it is enabled.
-        let off = install_greeting(root.path(), "off", "off").await;
-        let log = off.join("log");
+        let stopped = install_greeting(root.path(), "stopped", "stopped").await;
+        let log = stopped.join("log");
         stand_in::place(
-            &off,
-            &[Step::Note("off", &notes), Step::Log(&log), Step::Sleep(2 * PACE), Step::Log(&log), Step::Write(&greeting), Step::Sleep(30)],
+            &stopped,
+            &[Step::Note("stopped", &notes), Step::Log(&log), Step::Sleep(2 * PACE), Step::Log(&log), Step::Write(&greeting), Step::Sleep(30)],
         );
         host.looks().await;
         while !log.exists() {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
-        let disabled = Says { disabled: "off", ..Says::default() };
+        let disabled = Says { disabled: "stopped", ..Says::default() };
         let mut looked = look(&installed, &nightly_dev_identity(), &disabled, &host.greetings).await.unwrap();
         host.greetings.keep(GreetingKey { sha256: "gone".into(), entry: "cart".into(), interpreter: None }, Greeted::Said(Vec::new()));
         looked.read_passed_over(&host.greetings, &[]).await.unwrap();
-        while stands(&host.picture.lock().unwrap(), "off").1.is_some() {
+        while stands(&host.picture.lock().unwrap(), "stopped").1.is_some() {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
         let picture = looked.picture(&[], |_| false, &host.greetings);
-        let named = picture.cartridges().into_iter().find(|one| one.address().id == "off");
+        let named = picture.cartridges().into_iter().find(|one| one.address().id == "stopped");
         assert!(matches!(named, Some(DiscoveredCartridge::Incompatible { declared_caps, .. }) if declared_caps.len() == 1));
         host.looks().await;
         assert!(host.picture.lock().unwrap().to_greet().is_empty());
-        assert_eq!(started(root.path()), ["off"]);
+        assert_eq!(started(root.path()), ["stopped"]);
     }
 
     // TEST25316: a cartridge that writes beside itself once it is in use, a cache or a

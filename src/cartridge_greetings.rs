@@ -371,7 +371,7 @@ mod tests {
     fn test25255_a_file_that_cannot_be_read_is_begun_anew() {
         for holds in [
             "{",
-            r#"{"format": 2, "greetings": []}"#,
+            r#"{"format": 2, "greetings": [{"sha256": "a", "entry": "bin/cart", "interpreter": null, "greeted": {"cap_groups": []}}]}"#,
             r#"{"format": 1, "greetings": [{"sha256": "a", "entry": "e", "interpreter": null}]}"#,
         ] {
             let folder = tempfile::tempdir().unwrap();
