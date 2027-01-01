@@ -1,5 +1,23 @@
 [
   {
+    "lean_name": "CapDAG.Bifaci.Announce.HostQuestion",
+    "kind": "type",
+    "rust_path": "bifaci::announce::HostQuestion",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostStep",
+    "kind": "type",
+    "rust_path": "bifaci::announce::HostStep",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView",
+    "kind": "type",
+    "rust_path": "bifaci::announce::HostView",
+    "renamed": false
+  },
+  {
     "lean_name": "CapDAG.Bifaci.Credit.Acquire",
     "kind": "type",
     "rust_path": "bifaci::credit::Acquire",
@@ -81,6 +99,42 @@
     "lean_name": "CapDAG.Bifaci.Hold.Unrouted",
     "kind": "type",
     "rust_path": "bifaci::hold::Unrouted",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.Hosted",
+    "kind": "type",
+    "rust_path": "bifaci::hosted::Hosted",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct",
+    "kind": "type",
+    "rust_path": "bifaci::hosted::HostedAct",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent",
+    "kind": "type",
+    "rust_path": "bifaci::hosted::HostedEvent",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedPlace",
+    "kind": "type",
+    "rust_path": "bifaci::hosted::HostedPlace",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedProcess",
+    "kind": "type",
+    "rust_path": "bifaci::hosted::HostedProcess",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedTurn",
+    "kind": "type",
+    "rust_path": "bifaci::hosted::HostedTurn",
     "renamed": false
   },
   {
@@ -312,6 +366,54 @@
     "renamed": false
   },
   {
+    "lean_name": "CapDAG.Registry.Standing.CartridgeFacts",
+    "kind": "type",
+    "rust_path": "registry::standing::CartridgeFacts",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.CartridgeGreeting",
+    "kind": "type",
+    "rust_path": "registry::standing::CartridgeGreeting",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.CartridgeVoucher",
+    "kind": "type",
+    "rust_path": "registry::standing::CartridgeVoucher",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RefusedFor",
+    "kind": "type",
+    "rust_path": "registry::standing::RefusedFor",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RegistryAnswer",
+    "kind": "type",
+    "rust_path": "registry::standing::RegistryAnswer",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RegistryListing",
+    "kind": "type",
+    "rust_path": "registry::standing::RegistryListing",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.Standing",
+    "kind": "type",
+    "rust_path": "registry::standing::Standing",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.StandingDecision",
+    "kind": "type",
+    "rust_path": "registry::standing::StandingDecision",
+    "renamed": false
+  },
+  {
     "lean_name": "CapDAG.RouteKey",
     "kind": "type",
     "rust_path": "RouteKey",
@@ -382,6 +484,60 @@
     "kind": "type",
     "rust_path": "_root_::tagged_urn::Values",
     "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.hostAnnounced",
+    "kind": "function",
+    "rust_path": "bifaci::announce::host_view::host_announced",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.hostAnswered",
+    "kind": "function",
+    "rust_path": "bifaci::announce::host_view::host_answered",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.hostMalformed",
+    "kind": "function",
+    "rust_path": "bifaci::announce::host_view::host_malformed",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.hostOpened",
+    "kind": "function",
+    "rust_path": "bifaci::announce::host_view::host_opened",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.hostReady",
+    "kind": "function",
+    "rust_path": "bifaci::announce::host_view::host_ready",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.hostRoutes",
+    "kind": "function",
+    "rust_path": "bifaci::announce::host_view::host_routes",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.hostSilent",
+    "kind": "function",
+    "rust_path": "bifaci::announce::host_view::host_silent",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.hostTick",
+    "kind": "function",
+    "rust_path": "bifaci::announce::host_view::host_tick",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.provesHost",
+    "kind": "function",
+    "rust_path": "bifaci::announce::proves_host",
+    "renamed": true
   },
   {
     "lean_name": "CapDAG.Bifaci.Credit.Gate.acquire",
@@ -525,6 +681,18 @@
     "lean_name": "CapDAG.Bifaci.Hold.whenUnrouted",
     "kind": "function",
     "rust_path": "bifaci::hold::when_unrouted",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.Hosted.hostedOn",
+    "kind": "function",
+    "rust_path": "bifaci::hosted::hosted::hosted_on",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.Hosted.hostedTaken",
+    "kind": "function",
+    "rust_path": "bifaci::hosted::hosted::hosted_taken",
     "renamed": true
   },
   {
@@ -1014,6 +1182,30 @@
     "renamed": false
   },
   {
+    "lean_name": "CapDAG.Registry.Standing.listingOf",
+    "kind": "function",
+    "rust_path": "registry::standing::listing_of",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.standingOf",
+    "kind": "function",
+    "rust_path": "registry::standing::standing_of",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.twinsOf",
+    "kind": "function",
+    "rust_path": "registry::standing::twins_of",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.verdictAfter",
+    "kind": "function",
+    "rust_path": "registry::standing::verdict_after",
+    "renamed": true
+  },
+  {
     "lean_name": "CapDAG.Run.Control.admits",
     "kind": "function",
     "rust_path": "run::control::admits",
@@ -1065,6 +1257,72 @@
     "lean_name": "TaggedUrn.Exec.parts",
     "kind": "function",
     "rust_path": "_root_::tagged_urn::exec::parts",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostQuestion.mk",
+    "kind": "constructor",
+    "rust_path": "bifaci::announce::HostQuestion",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostQuestion.cartridge",
+    "kind": "field",
+    "rust_path": "bifaci::announce::HostQuestion.cartridge",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostQuestion.opened",
+    "kind": "field",
+    "rust_path": "bifaci::announce::HostQuestion.opened",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostStep.mk",
+    "kind": "constructor",
+    "rust_path": "bifaci::announce::HostStep",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostStep.view",
+    "kind": "field",
+    "rust_path": "bifaci::announce::HostStep.view",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostStep.ask",
+    "kind": "field",
+    "rust_path": "bifaci::announce::HostStep.ask",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.mk",
+    "kind": "constructor",
+    "rust_path": "bifaci::announce::HostView",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.attached",
+    "kind": "field",
+    "rust_path": "bifaci::announce::HostView.attached",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.unreadable",
+    "kind": "field",
+    "rust_path": "bifaci::announce::HostView.unreadable",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.heard",
+    "kind": "field",
+    "rust_path": "bifaci::announce::HostView.heard",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.asked",
+    "kind": "field",
+    "rust_path": "bifaci::announce::HostView.asked",
     "renamed": false
   },
   {
@@ -1450,6 +1708,210 @@
     "kind": "constructor",
     "rust_path": "bifaci::hold::Unrouted::Refuse",
     "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.Hosted.mk",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::Hosted",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.Hosted.place",
+    "kind": "field",
+    "rust_path": "bifaci::hosted::Hosted.place",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.Hosted.process",
+    "kind": "field",
+    "rust_path": "bifaci::hosted::Hosted.process",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.Hosted.serving",
+    "kind": "field",
+    "rust_path": "bifaci::hosted::Hosted.serving",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.nothing",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedAct::Nothing",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.deliver",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedAct::Deliver",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.start",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedAct::Start",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.keep",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedAct::Keep",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.refuseCall",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedAct::RefuseCall",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.deliverKept",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedAct::DeliverKept",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.refuseKept",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedAct::RefuseKept",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.stopAndRefuseKept",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedAct::StopAndRefuseKept",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.stop",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedAct::Stop",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.drain",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedAct::Drain",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.call",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedEvent::Call",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.ended",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedEvent::Ended",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.started",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedEvent::Started",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.started.kept",
+    "kind": "field",
+    "rust_path": "bifaci::hosted::HostedEvent::Started.kept",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.startFailed",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedEvent::StartFailed",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.died",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedEvent::Died",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.attach",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedEvent::Attach",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.refuse",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedEvent::Refuse",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.refuse.atOnce",
+    "kind": "field",
+    "rust_path": "bifaci::hosted::HostedEvent::Refuse.at_once",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.retire",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedEvent::Retire",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.expired",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedEvent::Expired",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedPlace.attached",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedPlace::Attached",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedPlace.refused",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedPlace::Refused",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedPlace.retired",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedPlace::Retired",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedProcess.stopped",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedProcess::Stopped",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedProcess.starting",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedProcess::Starting",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedProcess.running",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedProcess::Running",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedTurn.mk",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedTurn",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedTurn.next",
+    "kind": "field",
+    "rust_path": "bifaci::hosted::HostedTurn.next",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedTurn.act",
+    "kind": "field",
+    "rust_path": "bifaci::hosted::HostedTurn.act",
+    "renamed": false
   },
   {
     "lean_name": "CapDAG.Bifaci.Pools.Arrival.admitted",
@@ -2583,6 +3045,192 @@
     "lean_name": "CapDAG.Registry.Serve.Source.otherRegistry",
     "kind": "constructor",
     "rust_path": "registry::serve::Source::OtherRegistry",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.CartridgeFacts.mk",
+    "kind": "constructor",
+    "rust_path": "registry::standing::CartridgeFacts",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.CartridgeFacts.copy",
+    "kind": "field",
+    "rust_path": "registry::standing::CartridgeFacts.copy",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.CartridgeFacts.faulty",
+    "kind": "field",
+    "rust_path": "registry::standing::CartridgeFacts.faulty",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.CartridgeFacts.quarantined",
+    "kind": "field",
+    "rust_path": "registry::standing::CartridgeFacts.quarantined",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.CartridgeFacts.disabled",
+    "kind": "field",
+    "rust_path": "registry::standing::CartridgeFacts.disabled",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.CartridgeFacts.voucher",
+    "kind": "field",
+    "rust_path": "registry::standing::CartridgeFacts.voucher",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.CartridgeFacts.greeting",
+    "kind": "field",
+    "rust_path": "registry::standing::CartridgeFacts.greeting",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.CartridgeGreeting.notYet",
+    "kind": "constructor",
+    "rust_path": "registry::standing::CartridgeGreeting::NotYet",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.CartridgeGreeting.greeted",
+    "kind": "constructor",
+    "rust_path": "registry::standing::CartridgeGreeting::Greeted",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.CartridgeGreeting.failed",
+    "kind": "constructor",
+    "rust_path": "registry::standing::CartridgeGreeting::Failed",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.CartridgeVoucher.nobody",
+    "kind": "constructor",
+    "rust_path": "registry::standing::CartridgeVoucher::Nobody",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.CartridgeVoucher.registry",
+    "kind": "constructor",
+    "rust_path": "registry::standing::CartridgeVoucher::Registry",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.CartridgeVoucher.registry.held",
+    "kind": "field",
+    "rust_path": "registry::standing::CartridgeVoucher::Registry.held",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RefusedFor.copy",
+    "kind": "constructor",
+    "rust_path": "registry::standing::RefusedFor::Copy",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RefusedFor.faulty",
+    "kind": "constructor",
+    "rust_path": "registry::standing::RefusedFor::Faulty",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RefusedFor.quarantined",
+    "kind": "constructor",
+    "rust_path": "registry::standing::RefusedFor::Quarantined",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RefusedFor.disabled",
+    "kind": "constructor",
+    "rust_path": "registry::standing::RefusedFor::Disabled",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RefusedFor.notListed",
+    "kind": "constructor",
+    "rust_path": "registry::standing::RefusedFor::NotListed",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RefusedFor.noGreeting",
+    "kind": "constructor",
+    "rust_path": "registry::standing::RefusedFor::NoGreeting",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RegistryAnswer.listed",
+    "kind": "constructor",
+    "rust_path": "registry::standing::RegistryAnswer::Listed",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RegistryAnswer.notListed",
+    "kind": "constructor",
+    "rust_path": "registry::standing::RegistryAnswer::NotListed",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RegistryAnswer.noAnswer",
+    "kind": "constructor",
+    "rust_path": "registry::standing::RegistryAnswer::NoAnswer",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RegistryListing.listed",
+    "kind": "constructor",
+    "rust_path": "registry::standing::RegistryListing::Listed",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RegistryListing.notListed",
+    "kind": "constructor",
+    "rust_path": "registry::standing::RegistryListing::NotListed",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.Standing.attached",
+    "kind": "constructor",
+    "rust_path": "registry::standing::Standing::Attached",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.Standing.heldBack",
+    "kind": "constructor",
+    "rust_path": "registry::standing::Standing::HeldBack",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.Standing.refused",
+    "kind": "constructor",
+    "rust_path": "registry::standing::Standing::Refused",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.Standing.refused.why",
+    "kind": "field",
+    "rust_path": "registry::standing::Standing::Refused.why",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.StandingDecision.stands",
+    "kind": "constructor",
+    "rust_path": "registry::standing::StandingDecision::Stands",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.StandingDecision.stands.standing",
+    "kind": "field",
+    "rust_path": "registry::standing::StandingDecision::Stands.standing",
+    "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.StandingDecision.greet",
+    "kind": "constructor",
+    "rust_path": "registry::standing::StandingDecision::Greet",
     "renamed": true
   },
   {

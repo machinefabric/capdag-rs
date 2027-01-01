@@ -222,6 +222,330 @@
     ]
   },
   {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.askNext",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      81,
+      1
+    ],
+    "end": [
+      87,
+      17
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.askUnlessWaiting",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      89,
+      1
+    ],
+    "end": [
+      90,
+      102
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.hostAnnounced",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      92,
+      1
+    ],
+    "end": [
+      97,
+      71
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.hostAnswered",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      102,
+      1
+    ],
+    "end": [
+      109,
+      17
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.hostMalformed",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      99,
+      1
+    ],
+    "end": [
+      100,
+      99
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.hostOpened",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      54,
+      1
+    ],
+    "end": [
+      55,
+      61
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.hostReady",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      118,
+      1
+    ],
+    "end": [
+      119,
+      97
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.hostRoutes",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      121,
+      1
+    ],
+    "end": [
+      122,
+      95
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.hostSilent",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      124,
+      1
+    ],
+    "end": [
+      126,
+      93
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.hostTick",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      111,
+      1
+    ],
+    "end": [
+      116,
+      85
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.unasked",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      72,
+      1
+    ],
+    "end": [
+      73,
+      95
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.unheard",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      78,
+      1
+    ],
+    "end": [
+      79,
+      95
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.waiting",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      75,
+      1
+    ],
+    "end": [
+      76,
+      69
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.HostView.wasAsked",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      70,
+      1
+    ],
+    "end": [
+      70,
+      107
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.instDecidableEqHostQuestion",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      40,
+      18
+    ],
+    "end": [
+      40,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.instDecidableEqHostQuestion.decEq",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      40,
+      18
+    ],
+    "end": [
+      40,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.instDecidableEqHostStep",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      61,
+      18
+    ],
+    "end": [
+      61,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.instDecidableEqHostStep.decEq",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      61,
+      18
+    ],
+    "end": [
+      61,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.instDecidableEqHostView",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      52,
+      18
+    ],
+    "end": [
+      52,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.instDecidableEqHostView.decEq",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      52,
+      18
+    ],
+    "end": [
+      52,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.instReprHostQuestion",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      40,
+      12
+    ],
+    "end": [
+      40,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.instReprHostQuestion.repr",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      40,
+      12
+    ],
+    "end": [
+      40,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.instReprHostStep",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      61,
+      12
+    ],
+    "end": [
+      61,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.instReprHostStep.repr",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      61,
+      12
+    ],
+    "end": [
+      61,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.instReprHostView",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      52,
+      12
+    ],
+    "end": [
+      52,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.instReprHostView.repr",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      52,
+      12
+    ],
+    "end": [
+      52,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Announce.provesHost",
+    "file": "CapDAG/Bifaci/Announce.lean",
+    "start": [
+      63,
+      1
+    ],
+    "end": [
+      68,
+      61
+    ]
+  },
+  {
     "lean_name": "CapDAG.Bifaci.Credit.Acquire.acquired.elim",
     "file": "CapDAG/Bifaci/Credit.lean",
     "start": [
@@ -1791,6 +2115,684 @@
     "end": [
       43,
       53
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.Hosted.hostedOn",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      112,
+      1
+    ],
+    "end": [
+      148,
+      25
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.Hosted.hostedTaken",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      101,
+      1
+    ],
+    "end": [
+      102,
+      109
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.Hosted.leave",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      104,
+      1
+    ],
+    "end": [
+      110,
+      38
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.ctorElim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      72,
+      1
+    ],
+    "end": [
+      94,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.ctorIdx",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.deliver.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      75,
+      3
+    ],
+    "end": [
+      76,
+      12
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.deliverKept.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      83,
+      3
+    ],
+    "end": [
+      84,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.drain.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      91,
+      3
+    ],
+    "end": [
+      93,
+      10
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.keep.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      79,
+      3
+    ],
+    "end": [
+      80,
+      9
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.nothing.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      74,
+      3
+    ],
+    "end": [
+      74,
+      12
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.ofNat",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.refuseCall.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      81,
+      3
+    ],
+    "end": [
+      82,
+      15
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.refuseKept.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      85,
+      3
+    ],
+    "end": [
+      86,
+      15
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.start.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      77,
+      3
+    ],
+    "end": [
+      78,
+      10
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.stop.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      89,
+      3
+    ],
+    "end": [
+      90,
+      9
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.stopAndRefuseKept.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      87,
+      3
+    ],
+    "end": [
+      88,
+      22
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.attach.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      62,
+      3
+    ],
+    "end": [
+      63,
+      11
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.call.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      51,
+      3
+    ],
+    "end": [
+      52,
+      9
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.ctorElim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      50,
+      1
+    ],
+    "end": [
+      70,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.ctorIdx",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.died.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      60,
+      3
+    ],
+    "end": [
+      61,
+      9
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.ended.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      53,
+      3
+    ],
+    "end": [
+      54,
+      10
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.expired.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      68,
+      3
+    ],
+    "end": [
+      69,
+      12
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.refuse.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      64,
+      3
+    ],
+    "end": [
+      65,
+      27
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.retire.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      66,
+      3
+    ],
+    "end": [
+      67,
+      11
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.startFailed.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      58,
+      3
+    ],
+    "end": [
+      59,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.started.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      55,
+      3
+    ],
+    "end": [
+      57,
+      25
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedPlace.attached.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      30,
+      3
+    ],
+    "end": [
+      30,
+      13
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedPlace.ctorElim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      28,
+      1
+    ],
+    "end": [
+      35,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedPlace.ctorIdx",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedPlace.ofNat",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedPlace.refused.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      31,
+      3
+    ],
+    "end": [
+      32,
+      12
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedPlace.retired.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      33,
+      3
+    ],
+    "end": [
+      34,
+      12
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedProcess.ctorElim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      37,
+      1
+    ],
+    "end": [
+      41,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedProcess.ctorIdx",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedProcess.ofNat",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedProcess.running.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      40,
+      3
+    ],
+    "end": [
+      40,
+      12
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedProcess.starting.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      39,
+      3
+    ],
+    "end": [
+      39,
+      13
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedProcess.stopped.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      38,
+      3
+    ],
+    "end": [
+      38,
+      12
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.instDecidableEqHosted",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      48,
+      18
+    ],
+    "end": [
+      48,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.instDecidableEqHosted.decEq",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      48,
+      18
+    ],
+    "end": [
+      48,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.instDecidableEqHostedAct",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      94,
+      18
+    ],
+    "end": [
+      94,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.instDecidableEqHostedEvent",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      70,
+      18
+    ],
+    "end": [
+      70,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.instDecidableEqHostedEvent.decEq",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      70,
+      18
+    ],
+    "end": [
+      70,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.instDecidableEqHostedPlace",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      35,
+      18
+    ],
+    "end": [
+      35,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.instDecidableEqHostedProcess",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      41,
+      18
+    ],
+    "end": [
+      41,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.instDecidableEqHostedTurn",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      99,
+      18
+    ],
+    "end": [
+      99,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.instDecidableEqHostedTurn.decEq",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      99,
+      18
+    ],
+    "end": [
+      99,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.instReprHosted",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      48,
+      12
+    ],
+    "end": [
+      48,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.instReprHosted.repr",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      48,
+      12
+    ],
+    "end": [
+      48,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.instReprHostedAct",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      94,
+      12
+    ],
+    "end": [
+      94,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.instReprHostedAct.repr",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      94,
+      12
+    ],
+    "end": [
+      94,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.instReprHostedEvent",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      70,
+      12
+    ],
+    "end": [
+      70,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.instReprHostedEvent.repr",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      70,
+      12
+    ],
+    "end": [
+      70,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.instReprHostedPlace",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      35,
+      12
+    ],
+    "end": [
+      35,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.instReprHostedPlace.repr",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      35,
+      12
+    ],
+    "end": [
+      35,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.instReprHostedProcess",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      41,
+      12
+    ],
+    "end": [
+      41,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.instReprHostedProcess.repr",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      41,
+      12
+    ],
+    "end": [
+      41,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.instReprHostedTurn",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      99,
+      12
+    ],
+    "end": [
+      99,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.instReprHostedTurn.repr",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      99,
+      12
+    ],
+    "end": [
+      99,
+      16
     ]
   },
   {
@@ -6474,6 +7476,792 @@
     ]
   },
   {
+    "lean_name": "CapDAG.Registry.Standing.CartridgeGreeting.ctorElim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      69,
+      1
+    ],
+    "end": [
+      75,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.CartridgeGreeting.ctorIdx",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.CartridgeGreeting.failed.elim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      74,
+      3
+    ],
+    "end": [
+      74,
+      11
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.CartridgeGreeting.greeted.elim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      73,
+      3
+    ],
+    "end": [
+      73,
+      12
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.CartridgeGreeting.notYet.elim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      71,
+      3
+    ],
+    "end": [
+      72,
+      11
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.CartridgeGreeting.ofNat",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.CartridgeVoucher.ctorElim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      61,
+      1
+    ],
+    "end": [
+      67,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.CartridgeVoucher.ctorIdx",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.CartridgeVoucher.nobody.elim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      63,
+      3
+    ],
+    "end": [
+      64,
+      11
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.CartridgeVoucher.registry.elim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      65,
+      3
+    ],
+    "end": [
+      66,
+      45
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RefusedFor.copy.elim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      95,
+      3
+    ],
+    "end": [
+      96,
+      9
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RefusedFor.ctorElim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      93,
+      1
+    ],
+    "end": [
+      104,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RefusedFor.ctorIdx",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RefusedFor.disabled.elim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      100,
+      3
+    ],
+    "end": [
+      100,
+      13
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RefusedFor.faulty.elim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      97,
+      3
+    ],
+    "end": [
+      98,
+      11
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RefusedFor.noGreeting.elim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      102,
+      3
+    ],
+    "end": [
+      103,
+      15
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RefusedFor.notListed.elim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      101,
+      3
+    ],
+    "end": [
+      101,
+      14
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RefusedFor.ofNat",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RefusedFor.quarantined.elim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      99,
+      3
+    ],
+    "end": [
+      99,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RegistryAnswer.ctorElim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      40,
+      1
+    ],
+    "end": [
+      48,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RegistryAnswer.ctorIdx",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RegistryAnswer.listed.elim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      42,
+      3
+    ],
+    "end": [
+      43,
+      11
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RegistryAnswer.noAnswer.elim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      46,
+      3
+    ],
+    "end": [
+      47,
+      13
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RegistryAnswer.notListed.elim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      44,
+      3
+    ],
+    "end": [
+      45,
+      14
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RegistryAnswer.ofNat",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RegistryListing.ctorElim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      34,
+      1
+    ],
+    "end": [
+      38,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RegistryListing.ctorIdx",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RegistryListing.listed.elim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      36,
+      3
+    ],
+    "end": [
+      36,
+      11
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RegistryListing.notListed.elim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      37,
+      3
+    ],
+    "end": [
+      37,
+      14
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.RegistryListing.ofNat",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.Standing.attached.elim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      108,
+      3
+    ],
+    "end": [
+      109,
+      13
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.Standing.ctorElim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      106,
+      1
+    ],
+    "end": [
+      113,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.Standing.ctorIdx",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.Standing.heldBack.elim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      110,
+      3
+    ],
+    "end": [
+      111,
+      13
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.Standing.refused.elim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      112,
+      3
+    ],
+    "end": [
+      112,
+      31
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.StandingDecision.ctorElim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      115,
+      1
+    ],
+    "end": [
+      120,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.StandingDecision.ctorIdx",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": null,
+    "end": null
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.StandingDecision.greet.elim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      118,
+      3
+    ],
+    "end": [
+      119,
+      10
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.StandingDecision.stands.elim",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      117,
+      3
+    ],
+    "end": [
+      117,
+      33
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instDecidableEqCartridgeFacts",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      91,
+      18
+    ],
+    "end": [
+      91,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instDecidableEqCartridgeFacts.decEq",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      91,
+      18
+    ],
+    "end": [
+      91,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instDecidableEqCartridgeGreeting",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      75,
+      18
+    ],
+    "end": [
+      75,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instDecidableEqCartridgeVoucher",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      67,
+      18
+    ],
+    "end": [
+      67,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instDecidableEqCartridgeVoucher.decEq",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      67,
+      18
+    ],
+    "end": [
+      67,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instDecidableEqRefusedFor",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      104,
+      18
+    ],
+    "end": [
+      104,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instDecidableEqRegistryAnswer",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      48,
+      18
+    ],
+    "end": [
+      48,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instDecidableEqRegistryListing",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      38,
+      18
+    ],
+    "end": [
+      38,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instDecidableEqStanding",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      113,
+      18
+    ],
+    "end": [
+      113,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instDecidableEqStanding.decEq",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      113,
+      18
+    ],
+    "end": [
+      113,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instDecidableEqStandingDecision",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      120,
+      18
+    ],
+    "end": [
+      120,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instDecidableEqStandingDecision.decEq",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      120,
+      18
+    ],
+    "end": [
+      120,
+      29
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instReprCartridgeFacts",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      91,
+      12
+    ],
+    "end": [
+      91,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instReprCartridgeFacts.repr",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      91,
+      12
+    ],
+    "end": [
+      91,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instReprCartridgeGreeting",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      75,
+      12
+    ],
+    "end": [
+      75,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instReprCartridgeGreeting.repr",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      75,
+      12
+    ],
+    "end": [
+      75,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instReprCartridgeVoucher",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      67,
+      12
+    ],
+    "end": [
+      67,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instReprCartridgeVoucher.repr",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      67,
+      12
+    ],
+    "end": [
+      67,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instReprRefusedFor",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      104,
+      12
+    ],
+    "end": [
+      104,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instReprRefusedFor.repr",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      104,
+      12
+    ],
+    "end": [
+      104,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instReprRegistryAnswer",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      48,
+      12
+    ],
+    "end": [
+      48,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instReprRegistryAnswer.repr",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      48,
+      12
+    ],
+    "end": [
+      48,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instReprRegistryListing",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      38,
+      12
+    ],
+    "end": [
+      38,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instReprRegistryListing.repr",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      38,
+      12
+    ],
+    "end": [
+      38,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instReprStanding",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      113,
+      12
+    ],
+    "end": [
+      113,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instReprStanding.repr",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      113,
+      12
+    ],
+    "end": [
+      113,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instReprStandingDecision",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      120,
+      12
+    ],
+    "end": [
+      120,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.instReprStandingDecision.repr",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      120,
+      12
+    ],
+    "end": [
+      120,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.listingOf",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      50,
+      1
+    ],
+    "end": [
+      53,
+      69
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.standingOf",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      122,
+      1
+    ],
+    "end": [
+      135,
+      50
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.twinsOf",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      137,
+      1
+    ],
+    "end": [
+      141,
+      79
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.verdictAfter",
+    "file": "CapDAG/Registry/Standing.lean",
+    "start": [
+      55,
+      1
+    ],
+    "end": [
+      59,
+      22
+    ]
+  },
+  {
     "lean_name": "CapDAG.RouteKey.cmp",
     "file": "CapDAG/PlanRank.lean",
     "start": [
@@ -9420,6 +11208,18 @@
     ]
   },
   {
+    "lean_name": "List.countP.go",
+    "file": "<lean>/Init/Data/List/Basic.lean",
+    "start": [
+      1806,
+      17
+    ],
+    "end": [
+      1808,
+      63
+    ]
+  },
+  {
     "lean_name": "List.decidableBAll",
     "file": "<lean>/Init/Data/List/Basic.lean",
     "start": [
@@ -9837,6 +11637,18 @@
     "end": [
       1896,
       30
+    ]
+  },
+  {
+    "lean_name": "Nat.blt",
+    "file": "<lean>/Init/Data/Nat/Basic.lean",
+    "start": [
+      83,
+      1
+    ],
+    "end": [
+      95,
+      15
     ]
   },
   {

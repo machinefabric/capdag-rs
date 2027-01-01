@@ -688,19 +688,85 @@
     "CapDAG.Bifaci.Request",
     "CapDAG.Bifaci.Pools",
     "CapDAG.Bifaci.Hold",
+    "CapDAG.Bifaci.Announce",
+    "CapDAG.Bifaci.Hosted",
     "CapDAG.Run.Control",
     "CapDAG.Run.Step",
     "CapDAG.Detect",
     "CapDAG.Registry.Install",
     "CapDAG.Registry.Serve",
     "CapDAG.Registry.Held",
+    "CapDAG.Registry.Standing",
     "Lean.Data.Iterators.Producers.PersistentHashMap",
     "Lean.Meta.Tactic.Simp.Arith.Nat.Basic",
     "Lean.Elab.Structure",
     "Lungo.Attr.Names"
   ],
-  "declarations": 3489,
+  "declarations": 4156,
   "exports": [
+    {
+      "lean_name": "CapDAG.Bifaci.Announce.HostView.hostAnnounced",
+      "module": "CapDAG.Bifaci.Announce",
+      "rust_path": "bifaci::announce::host_view::host_announced",
+      "lean_type": "CapDAG.Bifaci.Announce.HostView → List String → CapDAG.Bifaci.Announce.HostStep",
+      "source": "CapDAG/Bifaci/Announce.lean:92:1"
+    },
+    {
+      "lean_name": "CapDAG.Bifaci.Announce.HostView.hostAnswered",
+      "module": "CapDAG.Bifaci.Announce",
+      "rust_path": "bifaci::announce::host_view::host_answered",
+      "lean_type": "CapDAG.Bifaci.Announce.HostView → String → Bool → CapDAG.Bifaci.Announce.HostStep",
+      "source": "CapDAG/Bifaci/Announce.lean:102:1"
+    },
+    {
+      "lean_name": "CapDAG.Bifaci.Announce.HostView.hostMalformed",
+      "module": "CapDAG.Bifaci.Announce",
+      "rust_path": "bifaci::announce::host_view::host_malformed",
+      "lean_type": "CapDAG.Bifaci.Announce.HostView → CapDAG.Bifaci.Announce.HostView",
+      "source": "CapDAG/Bifaci/Announce.lean:99:1"
+    },
+    {
+      "lean_name": "CapDAG.Bifaci.Announce.HostView.hostOpened",
+      "module": "CapDAG.Bifaci.Announce",
+      "rust_path": "bifaci::announce::host_view::host_opened",
+      "lean_type": "CapDAG.Bifaci.Announce.HostView",
+      "source": "CapDAG/Bifaci/Announce.lean:54:1"
+    },
+    {
+      "lean_name": "CapDAG.Bifaci.Announce.HostView.hostReady",
+      "module": "CapDAG.Bifaci.Announce",
+      "rust_path": "bifaci::announce::host_view::host_ready",
+      "lean_type": "CapDAG.Bifaci.Announce.HostView → Bool",
+      "source": "CapDAG/Bifaci/Announce.lean:118:1"
+    },
+    {
+      "lean_name": "CapDAG.Bifaci.Announce.HostView.hostRoutes",
+      "module": "CapDAG.Bifaci.Announce",
+      "rust_path": "bifaci::announce::host_view::host_routes",
+      "lean_type": "CapDAG.Bifaci.Announce.HostView → List String",
+      "source": "CapDAG/Bifaci/Announce.lean:121:1"
+    },
+    {
+      "lean_name": "CapDAG.Bifaci.Announce.HostView.hostSilent",
+      "module": "CapDAG.Bifaci.Announce",
+      "rust_path": "bifaci::announce::host_view::host_silent",
+      "lean_type": "CapDAG.Bifaci.Announce.HostView → Bool",
+      "source": "CapDAG/Bifaci/Announce.lean:124:1"
+    },
+    {
+      "lean_name": "CapDAG.Bifaci.Announce.HostView.hostTick",
+      "module": "CapDAG.Bifaci.Announce",
+      "rust_path": "bifaci::announce::host_view::host_tick",
+      "lean_type": "CapDAG.Bifaci.Announce.HostView → CapDAG.Bifaci.Announce.HostStep",
+      "source": "CapDAG/Bifaci/Announce.lean:111:1"
+    },
+    {
+      "lean_name": "CapDAG.Bifaci.Announce.provesHost",
+      "module": "CapDAG.Bifaci.Announce",
+      "rust_path": "bifaci::announce::proves_host",
+      "lean_type": "String → Bool",
+      "source": "CapDAG/Bifaci/Announce.lean:63:1"
+    },
     {
       "lean_name": "CapDAG.Bifaci.Credit.Gate.acquire",
       "module": "CapDAG.Bifaci.Credit",
@@ -868,6 +934,20 @@
       "rust_path": "bifaci::hold::when_unrouted",
       "lean_type": "Bool → Bool → CapDAG.Bifaci.Hold.Unrouted",
       "source": "CapDAG/Bifaci/Hold.lean:40:1"
+    },
+    {
+      "lean_name": "CapDAG.Bifaci.Hosted.Hosted.hostedOn",
+      "module": "CapDAG.Bifaci.Hosted",
+      "rust_path": "bifaci::hosted::hosted::hosted_on",
+      "lean_type": "CapDAG.Bifaci.Hosted.Hosted → CapDAG.Bifaci.Hosted.HostedEvent → CapDAG.Bifaci.Hosted.HostedTurn",
+      "source": "CapDAG/Bifaci/Hosted.lean:112:1"
+    },
+    {
+      "lean_name": "CapDAG.Bifaci.Hosted.Hosted.hostedTaken",
+      "module": "CapDAG.Bifaci.Hosted",
+      "rust_path": "bifaci::hosted::hosted::hosted_taken",
+      "lean_type": "Bool → CapDAG.Bifaci.Hosted.Hosted",
+      "source": "CapDAG/Bifaci/Hosted.lean:101:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Pools.State.admit",
@@ -1435,6 +1515,34 @@
       "rust_path": "registry::serve::serves",
       "lean_type": "List CapDAG.Registry.Serve.Source → Option Nat",
       "source": "CapDAG/Registry/Serve.lean:50:1"
+    },
+    {
+      "lean_name": "CapDAG.Registry.Standing.listingOf",
+      "module": "CapDAG.Registry.Standing",
+      "rust_path": "registry::standing::listing_of",
+      "lean_type": "Bool → Bool → CapDAG.Registry.Standing.RegistryAnswer",
+      "source": "CapDAG/Registry/Standing.lean:50:1"
+    },
+    {
+      "lean_name": "CapDAG.Registry.Standing.standingOf",
+      "module": "CapDAG.Registry.Standing",
+      "rust_path": "registry::standing::standing_of",
+      "lean_type": "CapDAG.Registry.Standing.CartridgeFacts → CapDAG.Registry.Standing.StandingDecision",
+      "source": "CapDAG/Registry/Standing.lean:122:1"
+    },
+    {
+      "lean_name": "CapDAG.Registry.Standing.twinsOf",
+      "module": "CapDAG.Registry.Standing",
+      "rust_path": "registry::standing::twins_of",
+      "lean_type": "List String → List Nat",
+      "source": "CapDAG/Registry/Standing.lean:137:1"
+    },
+    {
+      "lean_name": "CapDAG.Registry.Standing.verdictAfter",
+      "module": "CapDAG.Registry.Standing",
+      "rust_path": "registry::standing::verdict_after",
+      "lean_type": "Option CapDAG.Registry.Standing.RegistryListing →\n  CapDAG.Registry.Standing.RegistryAnswer → Option CapDAG.Registry.Standing.RegistryListing",
+      "source": "CapDAG/Registry/Standing.lean:55:1"
     },
     {
       "lean_name": "CapDAG.Run.Control.admits",
