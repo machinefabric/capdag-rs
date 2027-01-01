@@ -78,6 +78,11 @@ impl NotUsed {
         why_said(&self.why).split_whitespace().collect::<Vec<_>>().join(" ")
     }
 
+    /// Whether it is for what it did, or has yet to do, when it was started.
+    pub fn is_of_its_start(&self) -> bool {
+        is_of_its_start(&self.why)
+    }
+
     /// Where it was installed from, as `--from` names it: `dev`, or its registry's
     /// folder.
     pub fn from(&self) -> &str {
@@ -133,6 +138,45 @@ pub fn is_dev(found: &DiscoveredCartridge) -> bool {
     folder_of(found.version_dir()) == Some(DEV_SLUG)
 }
 
+/// The ones that are meant of `installed`, in its order: of several installs of one
+/// cartridge, by its registry, channel and id, the attached one, whatever refused copy
+/// or misplaced one lies in a folder that sorts before its own; and where none is
+/// attached, the one in the folder of its name.
+fn meant<'a>(installed: impl Iterator<Item = &'a DiscoveredCartridge>) -> Vec<&'a DiscoveredCartridge> {
+    let all: Vec<&DiscoveredCartridge> = installed.collect();
+    let of_one = |found: &DiscoveredCartridge| -> Vec<&'a DiscoveredCartridge> {
+        all.iter().copied().filter(|other| other.install() == found.install()).collect()
+    };
+    let attached = |found: &DiscoveredCartridge| matches!(found, DiscoveredCartridge::Directory { .. });
+    let in_own_folder = |found: &DiscoveredCartridge| {
+        crate::cartridge_discovery::in_its_own_folder(found.version_dir(), &found.address().id)
+    };
+    all.iter()
+        .copied()
+        .filter(|found| {
+            let several = of_one(found);
+            let one = several
+                .iter()
+                .find(|other| attached(other))
+                .or_else(|| several.iter().find(|other| in_own_folder(other)))
+                .unwrap_or(&several[0]);
+            attached(found) || std::ptr::eq(*one, *found)
+        })
+        .collect()
+}
+
+/// The dev cartridges that are meant of `installed`.
+fn dev(installed: &[DiscoveredCartridge]) -> Vec<&DiscoveredCartridge> {
+    meant(installed.iter().filter(|found| is_dev(found)))
+}
+
+/// Those of the registry at `registry_url` that are meant of `installed`.
+fn of_registry<'a>(registry_url: Option<&str>, installed: &'a [DiscoveredCartridge]) -> Vec<&'a DiscoveredCartridge> {
+    meant(installed.iter().filter(|found| {
+        !is_dev(found) && registry_url.is_some() && found.address().registry_url.as_deref() == registry_url
+    }))
+}
+
 /// Whether it may meet `need`: `None` when nobody knows.
 fn provides(found: &DiscoveredCartridge, need: Need) -> Option<bool> {
     match found {
@@ -153,12 +197,16 @@ pub(crate) fn not_used(found: &DiscoveredCartridge, cap_urn: &str, known: bool) 
         _ if is_of_its_start(error) => "capdag cartridge list, which tries it again",
         _ => "",
     };
-    let replace = match is_dev(found) {
-        true => format!("to run without it: capdag cartridge remove {id} --from={}", DEV_SLUG),
-        false => format!(
+    // A command removes a cartridge by its name, and so the folder of that name: one
+    // in another folder is named by it.
+    let own_folder = crate::cartridge_discovery::in_its_own_folder(version_dir, id);
+    let replace = match (own_folder, is_dev(found)) {
+        (true, true) => format!("to run without it: capdag cartridge remove {id} --from={}", DEV_SLUG),
+        (true, false) => format!(
             "replace it with the registry's: {}",
             super::executor::replace_refused_cartridge(id, version_dir)
         ),
+        (false, _) => format!("remove the folder {}", version_dir.parent().unwrap_or(version_dir).display()),
     };
     let hint = if again.is_empty() { replace } else { format!("{again}; or {replace}") };
     Some(NotUsed {
@@ -195,7 +243,7 @@ pub fn from_dev<'a>(
         Installed(&'a DiscoveredCartridge),
     }
     let given = given.iter().enumerate().flat_map(|(at, caps)| caps.iter().map(move |cap| (Who::Given(at), cap.clone())));
-    let installed = installed.iter().filter(|found| is_dev(found)).flat_map(|found| {
+    let installed = dev(installed).into_iter().flat_map(|found| {
         let caps: Vec<CapUrn> = match found {
             DiscoveredCartridge::Directory { cap_groups, .. } => crate::cartridge_greetings::cap_urns(cap_groups),
             DiscoveredCartridge::Incompatible { declared_caps, .. } => declared_caps.clone(),
@@ -220,9 +268,9 @@ pub fn from_dev<'a>(
 /// The dev cartridges of `installed` that nobody knows to provide what is needed, or
 /// not to: one of them may be the one that was meant.
 pub fn unknown_dev(installed: &[DiscoveredCartridge], need: Need) -> Vec<NotUsed> {
-    installed
-        .iter()
-        .filter(|found| is_dev(found) && provides(found, need).is_none())
+    dev(installed)
+        .into_iter()
+        .filter(|found| provides(found, need).is_none())
         .filter_map(|found| not_used(found, &need.urn().to_string(), false))
         .collect()
 }
@@ -248,13 +296,10 @@ pub fn from_registry(
     installed: &[DiscoveredCartridge],
     need: Need,
 ) -> Result<(FromRegistry, Vec<NotUsed>), Box<NotUsed>> {
+    let here = of_registry(registry_url, installed);
     let (mut runs, mut outdated, mut refused) = (Vec::new(), Vec::new(), Vec::new());
     for id in listed {
-        let own = |found: &&DiscoveredCartridge| {
-            let address = found.address();
-            address.id == *id && address.registry_url.as_deref() == registry_url && !is_dev(found)
-        };
-        match installed.iter().find(own) {
+        match here.iter().copied().find(|found| found.address().id == *id) {
             None => {}
             Some(found) if found.needs_update() => outdated.push(id.clone()),
             Some(found) => match not_used(found, &need.urn().to_string(), true) {
@@ -278,12 +323,10 @@ pub fn from_registry(
 /// The cartridges installed from the registry at `registry_url`, by their ids, that
 /// are known to meet `need`, whether or not they are used.
 pub fn known_of_registry(registry_url: Option<&str>, installed: &[DiscoveredCartridge], need: Need) -> Vec<String> {
-    installed
-        .iter()
-        .filter(|found| !is_dev(found) && provides(found, need) == Some(true))
-        .map(DiscoveredCartridge::address)
-        .filter(|address| registry_url.is_some() && address.registry_url.as_deref() == registry_url)
-        .map(|address| address.id)
+    of_registry(registry_url, installed)
+        .into_iter()
+        .filter(|found| provides(found, need) == Some(true))
+        .map(|found| found.address().id)
         .collect()
 }
 
@@ -304,7 +347,19 @@ pub fn dev_cap_named<'a>(installed: &'a [DiscoveredCartridge], alias: &str) -> O
 /// The dev cartridges that are not used, any of which may be the one that calls a
 /// capability `alias`: what a refused one calls its own is not known.
 pub fn refused_dev(installed: &[DiscoveredCartridge], alias: &str) -> Vec<NotUsed> {
-    installed.iter().filter(|found| is_dev(found)).filter_map(|found| not_used(found, alias, false)).collect()
+    dev(installed).into_iter().filter_map(|found| not_used(found, alias, false)).collect()
+}
+
+/// Of `listed`, the cartridges of the registry at `registry_url` that are installed and
+/// did not answer, or not as they have to, when they were started.
+pub(crate) fn silent_of_registry(listed: &[String], registry_url: Option<&str>, installed: &[DiscoveredCartridge]) -> Vec<String> {
+    use CartridgeAttachmentErrorKind::{HandshakeFailed, IdentityRejected};
+    of_registry(registry_url, installed)
+        .into_iter()
+        .filter(|found| matches!(found, DiscoveredCartridge::Incompatible { error, .. } if matches!(error.kind, HandshakeFailed | IdentityRejected)))
+        .map(|found| found.address().id)
+        .filter(|id| listed.contains(id))
+        .collect()
 }
 
 #[cfg(test)]
@@ -406,6 +461,32 @@ mod tests {
         assert_eq!(of_registry(&[quiet.clone(), old]), (r#"Outdated(["r3"])"#.to_string(), vec!["r1".to_string()]));
         assert_eq!(of_registry(&[quiet]).0, "stops for r1, true");
         assert_eq!(of_registry(&[refused("r1", true, &[]), cartridge("else", false, &[WANTED], None)]).0, "Nobody");
+
+        // A copy, or a misplaced one, in a folder that sorts first is not what is meant
+        // where the cartridge itself is installed: not when it is attached, and not as
+        // the reason when it is refused too. Only its own folder is named to be removed.
+        let in_folder = |folder: &str, mut found: DiscoveredCartridge| {
+            let (DiscoveredCartridge::Directory { version_dir, .. } | DiscoveredCartridge::Incompatible { version_dir, .. }) = &mut found;
+            *version_dir = version_dir.parent().unwrap().with_file_name(folder).join("1.0.0");
+            found
+        };
+        for dev in [true, false] {
+            let other = |kind| in_folder("a-copy", cartridge("r1", dev, &[WANTED], Some(kind)));
+            let decides = |here: &[DiscoveredCartridge]| match dev {
+                true => from_dev(&[], here, need).map(|from| matches!(from, FromDev::Installed(_))),
+                false => from_registry(&listed, Some(REGISTRY), here, need)
+                    .map(|(from, without)| from == FromRegistry::Installed(vec!["r1".to_string()]) && without.is_empty()),
+            };
+            for kind in [Duplicate, Misplaced] {
+                let with_own = [other(kind), cartridge("r1", dev, &[WANTED], None)];
+                assert!(decides(&with_own).unwrap());
+                assert!(unknown_dev(&with_own, need).is_empty() && refused_dev(&with_own, "shout").is_empty());
+                let both_refused = [other(kind), cartridge("r1", dev, &[WANTED], Some(Disabled))];
+                assert_eq!(decides(&both_refused).unwrap_err().why.kind, Disabled);
+                let alone = decides(&[other(kind)]).unwrap_err();
+                assert!(alone.hint.starts_with("remove the folder ") && alone.hint.ends_with("/a-copy"), "{}", alone.hint);
+            }
+        }
 
         let wider = [cartridge("wider", true, &[WIDER], None)];
         assert!(matches!(from_dev(&[], &wider, need), Ok(FromDev::Nobody)), "a run's own capability is that one");

@@ -456,6 +456,10 @@ impl CartridgeStore for EngineStore {
         self.manager.downloads().clone()
     }
 
+    async fn is_as_published(&self, id: &str) -> bool {
+        self.manager.is_as_published(id).await.unwrap_or(true)
+    }
+
     async fn download_of(&self, id: &str) -> Result<u64, String> {
         let Some(cartridge) = self.manager.registry_cartridge(id).await else {
             return Err(format!("the cartridge registry lists no {id}"));

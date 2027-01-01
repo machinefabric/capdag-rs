@@ -210,6 +210,11 @@ pub trait CartridgeStore: Send + Sync {
     /// when the registry has none for this machine, saying why.
     async fn download_of(&self, id: &str) -> Result<u64, String>;
 
+    /// Whether the files of the installed cartridge `id` are what the registry
+    /// published. Nothing is fetched or changed. Where that cannot be told, they are
+    /// not known to be anything else.
+    async fn is_as_published(&self, id: &str) -> bool;
+
     /// What [`Self::install`] downloads: to be told of it.
     fn downloads(&self) -> Arc<Downloads>;
 

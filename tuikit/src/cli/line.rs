@@ -1694,7 +1694,15 @@ impl<'a> World<'a> {
                     return Err(stops(Box::new(unknown)));
                 }
             }
-            let providers = match installed::from_registry(&listed, registry_url.as_deref(), &here, need).map_err(stops)?.0 {
+            let from = match (installed::from_registry(&listed, registry_url.as_deref(), &here, need), &store) {
+                // One that did not answer because its files are not what was published:
+                // the run fetches it again before it uses it.
+                (Err(refused), Some(store)) if refused.is_of_its_start() && !store.is_as_published(&refused.id).await => {
+                    FromRegistry::Installed(vec![refused.id])
+                }
+                (from, _) => from.map_err(stops)?.0,
+            };
+            let providers = match from {
                 // Installed, and its version here does not say that it provides the cap.
                 FromRegistry::Installed(ids) | FromRegistry::Outdated(ids) => ids,
                 FromRegistry::Nobody => listed,

@@ -566,6 +566,10 @@ impl CartridgeStore for ScenarioStore {
         self.cartridges.iter().any(|(cartridge, _, _)| cartridge.id == id)
     }
 
+    async fn is_as_published(&self, _id: &str) -> bool {
+        true
+    }
+
     async fn ids(&self) -> Vec<String> {
         self.cartridges.iter().map(|(cartridge, _, _)| cartridge.id.clone()).collect()
     }

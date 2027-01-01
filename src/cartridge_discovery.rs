@@ -474,9 +474,16 @@ impl DiscoveredCartridge {
         version_dir
     }
 
-    fn now_hashes(&mut self, now: String) {
-        let (Self::Directory { sha256, .. } | Self::Incompatible { sha256, .. }) = self;
-        *sha256 = now;
+    /// It has greeted, or has not, and its folder has the hash `now` since: it is known
+    /// by that, and a refused one by what it said.
+    fn was_greeted(&mut self, now: String, greetings: &Greetings) {
+        match self {
+            Self::Directory { sha256, .. } => *sha256 = now,
+            Self::Incompatible { sha256, declared_caps, .. } => {
+                *declared_caps = greetings.declared(&now);
+                *sha256 = now;
+            }
+        }
     }
 
     fn sha256(&self) -> &str {
@@ -485,7 +492,7 @@ impl DiscoveredCartridge {
     }
 
     /// The cartridge it is a version of.
-    fn install(&self) -> (Option<String>, CartridgeChannel, String) {
+    pub(crate) fn install(&self) -> (Option<String>, CartridgeChannel, String) {
         let CartridgeAddress { registry_url, channel, id, .. } = self.address();
         (registry_url, channel, id.to_lowercase())
     }
@@ -662,7 +669,7 @@ async fn discover_within(
             let mut replaced = false;
             for ended in greet_by(deadline, from_the_start, to_greet, greetings).await? {
                 replaced |= ended.replaced();
-                picture.greeted(&ended);
+                picture.greeted(&ended, greetings);
             }
             from_the_start = false;
             picture.decide(policy, greetings);
@@ -718,6 +725,9 @@ pub struct Look {
     /// The hashes of those passed over, where something that is kept of a greeting may
     /// have to be forgotten ([`Look::read_passed_over`]).
     passed: Option<std::collections::HashSet<String>>,
+    /// The hashes the folders have now of those that keep the one they were decided
+    /// under.
+    written_in: Vec<String>,
 }
 
 /// What a host holds of what is installed: the last look, with what stood before
@@ -730,6 +740,9 @@ pub struct Picture(Vec<Stands>);
 #[derive(Debug, Clone)]
 struct Stands {
     now: DiscoveredCartridge,
+    /// The install that was looked at, which `now` is unless what stood before goes on
+    /// standing; `None` for a bundled one, and for one with a fault.
+    install: Option<InstallMark>,
     /// What is decided of anew once it has greeted, while it has not.
     awaited: Option<Awaited>,
 }
@@ -737,7 +750,7 @@ struct Stands {
 /// A look that found these, none of which has to greet.
 impl From<Vec<DiscoveredCartridge>> for Look {
     fn from(found: Vec<DiscoveredCartridge>) -> Self {
-        Self { stands: found.into_iter().map(|now| Stands { now, awaited: None }).collect(), passed_over: Vec::new(), began: 0, passed: None }
+        Self { stands: found.into_iter().map(|now| Stands { now, install: None, awaited: None }).collect(), passed_over: Vec::new(), began: 0, passed: None, written_in: Vec::new() }
     }
 }
 
@@ -751,28 +764,32 @@ pub struct Awaited {
 }
 
 /// What tells one install from every other: its version folder, and the
-/// `cartridge.json` there, as the file system has it. What a cartridge writes beside
-/// itself as it starts changes its folder's hash, and is no other install.
+/// `cartridge.json` there and the program it is started as, as the file system has
+/// them. What a cartridge writes beside itself, as it starts or as it serves, changes
+/// its folder's hash, and is no other install.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct InstallMark {
     version_dir: PathBuf,
     /// `None` when there is none to read, which is no install.
-    record: Option<RecordFile>,
+    record: Option<FileMark>,
+    entry_point: PathBuf,
+    program: Option<FileMark>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct RecordFile {
+struct FileMark {
     /// The file's device and number there.
     file: (u64, u64),
     size: u64,
     modified: std::time::SystemTime,
 }
 
-impl InstallMark {
-    fn of(version_dir: &Path) -> Self {
-        let read = || -> std::io::Result<RecordFile> {
-            let record = std::fs::File::open(version_dir.join("cartridge.json"))?;
-            let held = record.metadata()?;
+impl FileMark {
+    /// `None` when it cannot be read.
+    fn of(path: &Path) -> Option<Self> {
+        let read = || -> std::io::Result<Self> {
+            let opened = std::fs::File::open(path)?;
+            let held = opened.metadata()?;
             #[cfg(unix)]
             let file = {
                 use std::os::unix::fs::MetadataExt;
@@ -784,20 +801,37 @@ impl InstallMark {
                 use windows_sys::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION};
                 // SAFETY: a zeroed structure is valid, and the handle is open.
                 let mut said: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
-                if unsafe { GetFileInformationByHandle(record.as_raw_handle() as _, &mut said) } == 0 {
+                if unsafe { GetFileInformationByHandle(opened.as_raw_handle() as _, &mut said) } == 0 {
                     return Err(std::io::Error::last_os_error());
                 }
                 let number = u64::from(said.nFileIndexHigh) << 32 | u64::from(said.nFileIndexLow);
                 (u64::from(said.dwVolumeSerialNumber), number)
             };
-            Ok(RecordFile { file, size: held.len(), modified: held.modified()? })
+            Ok(Self { file, size: held.len(), modified: held.modified()? })
         };
-        Self { version_dir: version_dir.to_path_buf(), record: read().ok() }
+        read().ok()
+    }
+}
+
+impl InstallMark {
+    fn record_in(version_dir: &Path) -> Option<FileMark> {
+        FileMark::of(&version_dir.join("cartridge.json"))
+    }
+
+    /// The install in `version_dir` whose program is `entry_point`, its record being
+    /// `record`.
+    fn new(version_dir: &Path, record: Option<FileMark>, entry_point: PathBuf) -> Self {
+        Self { version_dir: version_dir.to_path_buf(), record, program: FileMark::of(&entry_point), entry_point }
+    }
+
+    /// The one that is in `version_dir` now.
+    fn of(version_dir: &Path, entry_point: &Path) -> Self {
+        Self::new(version_dir, Self::record_in(version_dir), entry_point.to_path_buf())
     }
 
     /// Whether it is the one that is there now.
     fn still_there(&self) -> bool {
-        self.record.is_some() && *self == Self::of(&self.version_dir)
+        self.record.is_some() && self.program.is_some() && *self == Self::of(&self.version_dir, &self.entry_point)
     }
 }
 
@@ -918,7 +952,7 @@ pub async fn look(
             _ => Ok(found.version_dir.clone()),
         })
         .collect();
-    let hashes = together(dirs, "hashing a cartridge", |dir: Result<PathBuf, String>| async move {
+    let mut hashes = together(dirs, "hashing a cartridge", |dir: Result<PathBuf, String>| async move {
         match dir {
             Err(recorded) => Ok(recorded),
             Ok(dir) => tokio::task::spawn_blocking(move || {
@@ -930,8 +964,28 @@ pub async fn look(
     })
     .await?;
 
+    // An install that was decided by what it said stays what it is, whatever it has
+    // written beside itself since: it keeps its hash. What it said is known by the one
+    // its folder has now as well, for a host that starts after this one.
+    // A copy of it is one of the bytes it is known by, those or these.
+    let as_they_are = originals(&scanned, &hashes);
+    let mut written_in = Vec::new();
+    for (found, hash) in scanned.iter().zip(&mut hashes) {
+        let (Ok(OnDisk { cartridge, recorded: None, install }), Ok(now)) = (&found.on_disk, &mut *hash) else { continue };
+        let Some(decided) = greetings.decided_under(install).filter(|decided| decided != now) else { continue };
+        let key = |sha256: &str| GreetingKey {
+            sha256: sha256.to_string(),
+            entry: cartridge.entry.clone(),
+            interpreter: cartridge.interpreter.clone(),
+        };
+        if let Some(said @ Greeted::Said(_)) = greetings.of(&key(&decided)) {
+            greetings.keep(key(now), said);
+            written_in.push(std::mem::replace(now, decided));
+        }
+    }
+
     // Decided, in the scan's order.
-    let originals = originals(&scanned, &hashes);
+    let originals = originals(&scanned, &hashes).into_iter().zip(as_they_are).map(|(one, other)| one.or(other));
     let mut stands: Vec<Stands> = scanned
         .into_iter()
         .zip(hashes)
@@ -942,7 +996,7 @@ pub async fn look(
         })
         .collect();
     refuse_twins(&mut stands);
-    Ok(Look { stands, passed_over, began, passed: None })
+    Ok(Look { stands, passed_over, began, passed: None, written_in })
 }
 
 impl Look {
@@ -965,15 +1019,33 @@ impl Look {
     /// The hashes of what it took, and of `formers`.
     fn hashes(&self, formers: &[Former]) -> std::collections::HashSet<String> {
         let stood = formers.iter().map(|former| &former.was);
-        self.stands.iter().map(|stands| &stands.now).chain(stood).map(|cartridge| cartridge.sha256().to_string()).collect()
+        let taken = self.stands.iter().map(|stands| &stands.now).chain(stood).map(|cartridge| cartridge.sha256().to_string());
+        taken.chain(self.written_in.iter().cloned()).collect()
     }
 
     /// What `picture` held of the cartridges that have to greet first, of whatever
-    /// version, each with whether its folder still holds its bytes.
-    pub async fn formers(&self, picture: &Picture) -> anyhow::Result<Vec<Former>> {
+    /// version, each with whether its folder still holds it: the install it was decided
+    /// as, or its bytes.
+    pub async fn formers(&self, picture: &Picture, greetings: &Greetings) -> anyhow::Result<Vec<Former>> {
         let awaited: Vec<_> = self.stands.iter().filter(|stands| stands.awaited.is_some()).map(|stands| stands.now.install()).collect();
-        let formers = picture.0.iter().map(|stands| stands.now.clone()).filter(|was| awaited.contains(&was.install())).collect();
-        together(formers, "hashing a cartridge", |was: DiscoveredCartridge| async move {
+        let formers: Vec<DiscoveredCartridge> =
+            picture.0.iter().map(|stands| stands.now.clone()).filter(|was| awaited.contains(&was.install())).collect();
+        let with_marks = formers
+            .into_iter()
+            .map(|was: DiscoveredCartridge| {
+                let same_install = match &was {
+                    DiscoveredCartridge::Directory { entry_point, version_dir, sha256, .. } => {
+                        greetings.decided_under(&InstallMark::of(version_dir, entry_point)).as_ref() == Some(sha256)
+                    }
+                    DiscoveredCartridge::Incompatible { .. } => false,
+                };
+                (was, same_install)
+            })
+            .collect();
+        together(with_marks, "hashing a cartridge", |(was, same_install): (DiscoveredCartridge, bool)| async move {
+            if same_install {
+                return Former { was, there: true };
+            }
             let (dir, sha256) = (was.version_dir().to_path_buf(), was.sha256().to_string());
             let held = tokio::task::spawn_blocking(move || crate::bifaci::cartridge_json::hash_cartridge_directory(&dir));
             let there = held.await.is_ok_and(|held| held.is_ok_and(|held| held == sha256));
@@ -990,10 +1062,12 @@ impl Look {
     /// is forgotten in the same step, so that nothing that has just been kept is.
     pub fn picture(mut self, formers: &[Former], runs: impl Fn(&CartridgeAddress) -> bool, greetings: &Greetings) -> Picture {
         for stands in &mut self.stands {
-            let Some(awaited) = &mut stands.awaited else { continue };
-            if let Some(now) = greetings.ended_since(&awaited.install, self.began) {
-                awaited.now_hashes(&now);
-                stands.now.now_hashes(now);
+            let Some(install) = &stands.install else { continue };
+            if let Some(now) = greetings.ended_since(install, self.began) {
+                if let Some(awaited) = &mut stands.awaited {
+                    awaited.now_hashes(&now);
+                }
+                stands.now.was_greeted(now, greetings);
             }
         }
         if let Some(passed) = self.passed.take() {
@@ -1015,7 +1089,7 @@ impl Look {
             if let DiscoveredCartridge::Directory { replaced, .. } = &mut now {
                 *replaced = !former.there;
             }
-            Stands { now, awaited: stands.awaited }
+            Stands { now, install: stands.install, awaited: stands.awaited }
         };
         Picture(self.stands.into_iter().map(stays).collect())
     }
@@ -1035,14 +1109,22 @@ impl Picture {
     }
 
     /// Know the folder of a cartridge that was greeted by the hash it has now,
-    /// whichever it had when this looked at it.
-    pub fn greeted(&mut self, ended: &Ended) {
-        let Some(now) = &ended.now else { return };
-        for awaited in self.0.iter_mut().filter_map(|stands| stands.awaited.as_mut()) {
-            if awaited.install == ended.install {
-                awaited.now_hashes(now);
+    /// whichever it had when this looked at it. One that was refused or held back
+    /// meanwhile is named for what it said, by `greetings`. Returns whether there was
+    /// one such, which is not decided anew.
+    pub fn greeted(&mut self, ended: &Ended, greetings: &Greetings) -> bool {
+        let Some(now) = &ended.now else { return false };
+        let mut named = false;
+        for stands in self.0.iter_mut().filter(|stands| stands.install.as_ref() == Some(&ended.install)) {
+            match &mut stands.awaited {
+                Some(awaited) => awaited.now_hashes(now),
+                None => {
+                    stands.now.was_greeted(now.clone(), greetings);
+                    named = true;
+                }
             }
         }
+        named
     }
 
     fn into_cartridges(self) -> Vec<DiscoveredCartridge> {
@@ -1410,6 +1492,11 @@ fn decide(
         },
     });
 
+    if let (Some(OnDisk { recorded: None, install, .. }), Some(Greeted::Said(_))) = (&sound, &greeted) {
+        greetings.decided(install.clone(), &asked.sha256);
+    }
+
+    let install = sound.as_ref().filter(|sound| sound.recorded.is_none()).map(|sound| sound.install.clone());
     const SAID: &str = "the model refuses for what it was told";
     let declared_caps = match &greeted {
         Some(Greeted::Said(cap_groups)) => cap_urns(cap_groups),
@@ -1433,7 +1520,7 @@ fn decide(
                 bundled: recorded.is_some(),
                 replaced: false,
             };
-            return Stands { now, awaited: None };
+            return Stands { now, install, awaited: None };
         }
         model::Standing::HeldBack { awaits: model::HeldFor::Registry } => match listing {
             Listing::NoAnswer(message) => because(CartridgeAttachmentErrorKind::RegistryUnverified, message),
@@ -1474,7 +1561,7 @@ fn decide(
         declared_caps,
         error,
     };
-    Stands { now, awaited }
+    Stands { now, install, awaited }
 }
 
 /// An attachment error of now.
@@ -1495,7 +1582,7 @@ fn copied(copy: &FoundCartridge, original: &Path) -> String {
 
 /// Whether `version_dir` is under the folder a cartridge `id` is installed in,
 /// `{id}/{version}/`.
-fn in_its_own_folder(version_dir: &Path, id: &str) -> bool {
+pub(crate) fn in_its_own_folder(version_dir: &Path, id: &str) -> bool {
     version_dir.parent().and_then(Path::file_name).is_some_and(|folder| folder.to_string_lossy().eq_ignore_ascii_case(id))
 }
 
@@ -1664,7 +1751,8 @@ fn scan_channel_root(
                 continue;
             }
         };
-        let install = InstallMark::of(version_dir);
+        // Before it is read, so that an install that lands meanwhile is seen.
+        let record = InstallMark::record_in(version_dir);
         let cj = match CartridgeJson::read_from_dir(version_dir, opened) {
             Ok(cj) => cj,
             Err(e) => {
@@ -1682,6 +1770,7 @@ fn scan_channel_root(
             }
         };
 
+        let install = InstallMark::new(version_dir, record, cj.resolve_entry_point(version_dir));
         let on_disk = match placed(version_dir, &cj).and_then(|()| admission(&cj, &identity.attach_terms())) {
             Err(refused) => {
                 // Whoever shows the cartridges says so.
@@ -2712,8 +2801,8 @@ pub(crate) mod tests {
         }
     }
 
-    // TEST25135: a cartridge that has greeted is not started again until its files
-    // change, and one held back or disabled after it greeted keeps the names of
+    // TEST25135: a cartridge that has greeted is not started again until it is installed
+    // with other files, and one held back or disabled after it greeted keeps the names of
     // what it can do. Nor is one that did not greet, until that is forgotten.
     #[tokio::test]
     async fn test25135_a_cartridge_that_has_greeted_is_not_started_again() {
@@ -2744,10 +2833,12 @@ pub(crate) mod tests {
         assert_eq!(declared.len(), 1, "{declared:?}");
         started(root.path());
 
+        install_greeting(root.path(), "kept", "kept").await;
         fs::write(kept.join("data"), "another version of it").unwrap();
         look(Says::default()).await;
         assert_eq!(started(root.path()), ["kept"]);
 
+        install_greeting(root.path(), "kept", "kept").await;
         fs::write(root.path().join("greeting"), "nonsense").unwrap();
         fs::write(kept.join("data"), "a version that does not greet").unwrap();
         for starts in [vec!["kept"], vec![], vec!["kept"]] {
@@ -2811,7 +2902,7 @@ pub(crate) mod tests {
 
         greetings.forget_failures();
         let again = looks().await.unwrap();
-        let formers = again.formers(&picture).await.unwrap();
+        let formers = again.formers(&picture, &greetings).await.unwrap();
         let picture = again.picture(&formers, |_| false, &greetings);
         assert_eq!(picture.to_greet().len(), 1);
         assert_eq!(stands(&picture, "silent").1, Some(HandshakeFailed), "it stays refused while it is tried again");
@@ -2850,7 +2941,7 @@ pub(crate) mod tests {
                 fs::remove_dir_all(&old).unwrap();
             }
             let look = looks().await.unwrap();
-            let formers = look.formers(&before).await.unwrap();
+            let formers = look.formers(&before, &greetings).await.unwrap();
             let mut picture = look.picture(&formers, |_| runs, &greetings);
             assert_eq!(picture.to_greet().len(), 1);
             assert_eq!(stands(&picture, "pdf"), (comes.0.to_string(), comes.1));
@@ -2867,9 +2958,10 @@ pub(crate) mod tests {
         discover_cartridges(&installed, &identity, &OpenPolicy, &greetings).await.unwrap();
         let before = looks().await.unwrap().picture(&[], |_| false, &greetings);
         let (_, sha256) = replaced(&before);
+        install_version(root.path(), "pdf", "pdf", "1.1.0").await;
         fs::write(new.join("data"), "the same version, built again").unwrap();
         let look = looks().await.unwrap();
-        let formers = look.formers(&before).await.unwrap();
+        let formers = look.formers(&before, &greetings).await.unwrap();
         assert_eq!(replaced(&look.picture(&formers, |_| true, &greetings)), (true, sha256), "the one that runs, and is not started");
     }
 
@@ -2897,7 +2989,7 @@ pub(crate) mod tests {
                 let mut picture = look(&installed, &identity, &OpenPolicy, &greetings).await.unwrap().picture(&[], |_| false, &greetings);
                 Greeter::default().greet(picture.to_greet(), &greetings, move |one| ended.send(one).unwrap());
                 for _ in 0..2 {
-                    picture.greeted(&ends.recv().await.unwrap());
+                    picture.greeted(&ends.recv().await.unwrap(), &greetings);
                 }
                 assert!(picture.decide(&OpenPolicy, &greetings) && picture.to_greet().is_empty());
                 for (id, dir) in [("sound", &sound), ("broken", &broken)] {
@@ -2962,7 +3054,7 @@ pub(crate) mod tests {
             let (greetings, decides, ended) = (self.greetings.clone(), self.picture.clone(), self.ended.clone());
             self.greeter.greet(picture.to_greet(), &self.greetings, move |one| {
                 let mut picture = decides.lock().unwrap();
-                picture.greeted(&one);
+                picture.greeted(&one, &greetings);
                 picture.decide(&OpenPolicy, &greetings);
                 ended.lock().unwrap().push(!one.replaced());
             });
@@ -3049,6 +3141,98 @@ pub(crate) mod tests {
         host.looks().await;
         assert!(host.picture.lock().unwrap().to_greet().is_empty());
         assert_eq!(started(root.path()), ["slow"]);
+
+        // The same where it was disabled meanwhile: it is named for what it said, and
+        // is not started again when it is enabled.
+        let off = install_greeting(root.path(), "off", "off").await;
+        let log = off.join("log");
+        stand_in::place(
+            &off,
+            &[Step::Note("off", &notes), Step::Log(&log), Step::Sleep(2 * PACE), Step::Log(&log), Step::Write(&greeting), Step::Sleep(30)],
+        );
+        host.looks().await;
+        while !log.exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let disabled = Says { disabled: "off", ..Says::default() };
+        let mut looked = look(&installed, &nightly_dev_identity(), &disabled, &host.greetings).await.unwrap();
+        host.greetings.keep(GreetingKey { sha256: "gone".into(), entry: "cart".into(), interpreter: None }, Greeted::Said(Vec::new()));
+        looked.read_passed_over(&host.greetings, &[]).await.unwrap();
+        while stands(&host.picture.lock().unwrap(), "off").1.is_some() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let picture = looked.picture(&[], |_| false, &host.greetings);
+        let named = picture.cartridges().into_iter().find(|one| one.address().id == "off");
+        assert!(matches!(named, Some(DiscoveredCartridge::Incompatible { declared_caps, .. }) if declared_caps.len() == 1));
+        host.looks().await;
+        assert!(host.picture.lock().unwrap().to_greet().is_empty());
+        assert_eq!(started(root.path()), ["off"]);
+    }
+
+    // TEST25316: a cartridge that writes beside itself once it is in use, a cache or a
+    // log, stays what it is: it keeps its name, attached, disabled or as the one before
+    // an update, its folder counts as holding it, and it is not started for that. A
+    // host that starts later on the same data knows it too. One that did not greet is
+    // tried again, and so is another program put in its place under the same record.
+    #[tokio::test]
+    async fn test25316_a_cartridge_that_writes_beside_itself_in_use_stays_what_it_is() {
+        let root = tempdir().unwrap();
+        let (installed, identity, kept) = (root.path().join("installed"), nightly_dev_identity(), root.path().join("kept"));
+        let used = install_version(root.path(), "used", "used", "1.0.0").await;
+        let broken = install_greeting(root.path(), "broken", "broken").await;
+        stand_in::place(&broken, &[Step::Note("broken", &root.path().join("started")), Step::Exit(3)]);
+        let greetings = Greetings::kept_in(&kept);
+        discover_cartridges(&installed, &identity, &OpenPolicy, &greetings).await.unwrap();
+        assert_eq!(started(root.path()), ["broken", "used"]);
+        let looks = async |says: Says| {
+            let mut look = look(&installed, &identity, &says, &greetings).await.unwrap();
+            look.read_passed_over(&greetings, &[]).await.unwrap();
+            look
+        };
+        let before = looks(Says::default()).await.picture(&[], |_| false, &greetings);
+        let of_used = |picture: &Picture| picture.cartridges().into_iter().find(|one| one.address().id == "used").unwrap();
+        let address = of_used(&before).address();
+
+        for line in ["one", "two"] {
+            fs::write(used.join("log"), line).unwrap();
+            fs::write(broken.join("log"), line).unwrap();
+            let picture = looks(Says::default()).await.picture(&[], |_| false, &greetings);
+            assert_eq!(of_used(&picture).address(), address);
+            assert!(matches!(of_used(&picture), DiscoveredCartridge::Directory { replaced: false, .. }));
+            let to_greet: Vec<String> = picture.to_greet().into_iter().map(|one| one.found.id).collect();
+            assert_eq!(to_greet, ["broken"], "other bytes are a reason to try that one again");
+        }
+        let disabled = looks(Says { disabled: "used", ..Says::default() }).await.picture(&[], |_| false, &greetings);
+        let DiscoveredCartridge::Incompatible { declared_caps, .. } = of_used(&disabled) else { panic!("it is disabled") };
+        assert_eq!((of_used(&disabled).address(), declared_caps.len()), (address.clone(), 1));
+
+        let copy = install_version(root.path(), "used-again", "used", "1.0.0").await;
+        for file in fs::read_dir(&used).unwrap() {
+            let file = file.unwrap();
+            fs::copy(file.path(), copy.join(file.file_name())).unwrap();
+        }
+        let picture = looks(Says::default()).await.picture(&[], |_| false, &greetings);
+        let refused = picture.cartridges().into_iter().find(|one| one.version_dir() == copy).unwrap();
+        assert!(matches!(refused, DiscoveredCartridge::Incompatible { error, .. } if error.kind == CartridgeAttachmentErrorKind::Duplicate));
+        fs::remove_dir_all(copy.parent().unwrap()).unwrap();
+
+        let after = Greetings::kept_in(&kept);
+        let found = look(&installed, &identity, &OpenPolicy, &after).await.unwrap().picture(&[], |_| false, &after);
+        assert!(matches!(of_used(&found), DiscoveredCartridge::Directory { .. }), "a host that starts later knows it");
+
+        let update = install_version(root.path(), "used", "used", "1.1.0").await;
+        fs::write(update.join("data"), "what is new").unwrap();
+        let look = looks(Says::default()).await;
+        let formers = look.formers(&before, &greetings).await.unwrap();
+        let picture = look.picture(&formers, |_| false, &greetings);
+        assert_eq!(of_used(&picture).address(), address);
+        assert!(matches!(of_used(&picture), DiscoveredCartridge::Directory { replaced: false, .. }), "it can be started again");
+        fs::remove_dir_all(&update).unwrap();
+
+        stand_in::place(&used, &[Step::Write(&root.path().join("greeting")), Step::Sleep(20)]);
+        let picture = looks(Says::default()).await.picture(&[], |_| false, &greetings);
+        assert!(picture.to_greet().iter().any(|one| one.found.id == "used"), "another program is another cartridge");
+        assert!(started(root.path()).is_empty());
     }
 
     // TEST25311: an install that lands in the folder of a cartridge that is being
@@ -3174,7 +3358,7 @@ pub(crate) mod tests {
         let update = install_version(root.path(), "pdf", "pdf", "1.1.0").await;
         fs::write(update.join("data"), "what is new").unwrap();
         let after = looks().await.unwrap();
-        let formers = after.formers(&before).await.unwrap();
+        let formers = after.formers(&before, &greetings).await.unwrap();
         assert_eq!(in_own_folder(&after.picture(&formers, |_| false, &greetings), "1.0.0"), Some(None), "it works on");
 
         silence(root.path(), &update, "pdf");
@@ -3188,7 +3372,7 @@ pub(crate) mod tests {
         assert_eq!(in_own_folder(&before, "1.1.0"), Some(Some(HandshakeFailed)));
         greetings.forget_failures();
         let again = looks().await.unwrap();
-        let formers = again.formers(&before).await.unwrap();
+        let formers = again.formers(&before, &greetings).await.unwrap();
         assert_eq!(in_own_folder(&again.picture(&formers, |_| false, &greetings), "1.1.0"), Some(Some(HandshakeFailed)), "it stays refused for what it did");
     }
 
@@ -3459,7 +3643,7 @@ pub(crate) mod tests {
                     }
                     let on_disk = match row["faulty"].as_bool().unwrap() {
                         true => Err(because(CartridgeAttachmentErrorKind::Misplaced, "faulty".to_string())),
-                        false => Ok(OnDisk { cartridge: cartridge.clone(), recorded: None, install: InstallMark { version_dir: PathBuf::new(), record: None } }),
+                        false => Ok(OnDisk { cartridge: cartridge.clone(), recorded: None, install: InstallMark::of(Path::new("/installed/cart/1.0.0"), Path::new("/installed/cart/1.0.0/cart")) }),
                     };
                     let stands = decide(found("a"), on_disk, None, &Row(row), &greetings);
                     let came = match &stands.now {
@@ -3476,7 +3660,7 @@ pub(crate) mod tests {
                 }
                 "stays" => {
                     tried += 1;
-                    let stands = |name: &str, of: &str| Stands { now: standing(name, of), awaited: None };
+                    let stands = |name: &str, of: &str| Stands { now: standing(name, of), install: None, awaited: None };
                     let (now, callable) = (row["now"].as_str().unwrap(), row["callable"].as_bool().unwrap());
                     let former_of = if row["same"] == true { "b" } else { "a" };
                     let formers: Vec<Former> = row["former"]

@@ -1816,6 +1816,7 @@ impl CartridgeManager {
             .get_cartridges_serving(registry_url, self.channel, &request)
             .await;
         let listed: Vec<String> = serving.iter().map(|(id, _)| id.clone()).collect();
+        let here = self.mended(&listed, here).await?;
         let (from, without) = installed::from_registry(&listed, Some(registry_url), &here, Need::Call(&request))
             .map_err(ExecutionError::CartridgeNotUsed)?;
         // One that is refused is passed over; of the others the ranking chooses,
@@ -1935,6 +1936,7 @@ impl CartridgeManager {
         if listed.is_empty() {
             return Err(nobody(unknown, ExecutionError::CartridgeNotFound { cap_urn: cap_urn.to_string() }));
         }
+        let here = self.mended(&listed, here).await?;
         let (from, without) = installed::from_registry(&listed, self.registry_url.as_deref(), &here, need)
             .map_err(ExecutionError::CartridgeNotUsed)?;
         let not_chosen = |mut providers: Vec<String>| {
@@ -1956,6 +1958,34 @@ impl CartridgeManager {
             found.push(CartridgeRef::Installed(self.installed_cartridge(id).await?));
         }
         Ok(found)
+    }
+
+    /// Whether the files of the installed cartridge `cartridge_id` are what the registry
+    /// published, by its signed manifest. Nothing is fetched or changed.
+    pub async fn is_as_published(&self, cartridge_id: &str) -> Result<bool, ExecutionError> {
+        Ok(match self.installed(cartridge_id).await? {
+            Some(Installed::Runs(installed)) => self.verify_cartridge_integrity(cartridge_id, &installed).await.is_ok(),
+            Some(Installed::NeedsUpdate(_)) | None => false,
+        })
+    }
+
+    /// The installed cartridges, `here`, once those of `listed` that did not answer when
+    /// they were started are held to the registry's signed manifest: one whose files are
+    /// not what was published is fetched again, as it is before any use, and may then
+    /// answer. One that cannot be brought is as it was.
+    async fn mended(
+        &self,
+        listed: &[String],
+        here: Arc<Vec<DiscoveredCartridge>>,
+    ) -> Result<Arc<Vec<DiscoveredCartridge>>, ExecutionError> {
+        for id in installed::silent_of_registry(listed, self.registry_url.as_deref(), &here) {
+            match self.brought(&id).await {
+                Err(stopped) if stopped.is_not_fetched() => return Err(stopped),
+                Err(error) => tracing::info!(cartridge = %id, %error, "a cartridge that did not answer could not be verified"),
+                Ok(_) => {}
+            }
+        }
+        self.here(true).await
     }
 
     /// What this host makes of cartridge `cartridge_id` as it is installed from

@@ -421,9 +421,18 @@ pub struct RegisteredDirSpec {
 pub struct Roster {
     /// The cartridges the host attaches, started when they are called.
     pub attached: Vec<RegisteredDirSpec>,
-    /// The record of each one refused or held back, with its
-    /// `attachment_error`: never started, and announced with why.
-    pub refused: Vec<InstalledCartridgeRecord>,
+    /// Each one refused or held back: never started, and announced with why.
+    pub refused: Vec<RefusedInstall>,
+}
+
+/// An installed cartridge that is refused or held back. Two may be of one full
+/// identity, a cartridge and its copy, each with a reason of its own; the folder says
+/// which is which, to the host alone.
+#[derive(Debug, Clone)]
+pub struct RefusedInstall {
+    pub version_dir: PathBuf,
+    /// As it is announced, with its `attachment_error`.
+    pub record: InstalledCartridgeRecord,
 }
 
 impl Roster {
@@ -458,8 +467,8 @@ impl Roster {
                     bundled,
                     replaced,
                 }),
-                Incompatible { version_dir: _, id, channel, registry_url, version, sha256, declared_caps, error } => {
-                    roster.refused.push(InstalledCartridgeRecord {
+                Incompatible { version_dir, id, channel, registry_url, version, sha256, declared_caps, error } => {
+                    let record = InstalledCartridgeRecord {
                         registry_url,
                         channel,
                         id,
@@ -469,7 +478,8 @@ impl Roster {
                         attachment_error: Some(error),
                         declared_caps,
                         runtime_stats: None,
-                    })
+                    };
+                    roster.refused.push(RefusedInstall { version_dir, record })
                 }
             }
         }
@@ -1285,7 +1295,7 @@ pub struct CartridgeHostRuntime {
     due_stops: Vec<usize>,
     /// The cartridges the last roster refuses or holds back, each with why.
     /// They are in every announcement, and a call addressed to one is told why.
-    refused: Vec<InstalledCartridgeRecord>,
+    refused: Vec<RefusedInstall>,
     /// Whether what is installed has been looked at: false only for a host
     /// that joined before its first discovery ended
     /// ([`CartridgeHostRuntime::awaiting_discovery`]).
@@ -2352,9 +2362,10 @@ impl CartridgeHostRuntime {
                     .or_else(|| self.cartridges.iter().position(|cartridge| !cartridge.retired() && named(cartridge)))
                     .or_else(|| self.cartridges.iter().position(named));
                 // One the last roster refuses and that was never taken up is
-                // told its reason as well.
-                let listed = self.refused.iter().find(|record| target.names(record));
-                let listed = listed.and_then(|record| record.attachment_error.as_ref());
+                // told its reason as well; a copy's, only where there is no other.
+                let named = self.refused.iter().map(|one| &one.record).filter(|record| target.names(record));
+                let listed = named.filter_map(|record| record.attachment_error.as_ref());
+                let listed = listed.min_by_key(|error| error.kind == CartridgeAttachmentErrorKind::Duplicate);
                 let Some(idx) = addressed else {
                     return match listed.map(|error| (refusal_code(error.kind), error.message.clone())) {
                         Some((code, message)) => self.refuse_call(key, code, &message, outbound_tx),
@@ -3419,7 +3430,9 @@ impl CartridgeHostRuntime {
                 self.stands(idx, model::HostedEvent::Attach);
                 continue;
             }
-            let refusal = refused.iter().find(|record| key.0.names(record)).and_then(|record| record.attachment_error.clone());
+            // Its own folder's: a copy of it is refused for being one.
+            let own = refused.iter().find(|one| one.version_dir == key.1 && key.0.names(&one.record));
+            let refusal = own.and_then(|one| one.record.attachment_error.clone());
             match refusal {
                 Some(error) => {
                     let at_once = error.kind == CartridgeAttachmentErrorKind::Disabled;
@@ -3715,7 +3728,9 @@ impl CartridgeHostRuntime {
                 // One the last roster refuses is announced by that roster's
                 // record.
                 if !cartridge.attached()
-                    && self.refused.iter().any(|record| record.identity_cmp(&base).is_eq())
+                    && self.refused.iter().any(|one| {
+                        Some(&one.version_dir) == cartridge.cartridge_dir.as_ref() && one.record.identity_cmp(&base).is_eq()
+                    })
                 {
                     return None;
                 }
@@ -3757,7 +3772,7 @@ impl CartridgeHostRuntime {
                 })
             })
             .collect();
-        result.extend(self.refused.iter().cloned());
+        result.extend(self.refused.iter().map(|one| one.record.clone()));
         result
     }
 
@@ -7706,7 +7721,7 @@ mod tests {
 
         // The state a held cartridge is discovered in: no verdict yet, so the
         // install is rejected and rides the advertisement with its reason.
-        runtime.refused = vec![InstalledCartridgeRecord {
+        runtime.refused = vec![RefusedInstall { version_dir: PathBuf::from("/installed/refused"), record: InstalledCartridgeRecord {
             registry_url: None,
             channel: crate::bifaci::cartridge_repo::CartridgeChannel::Release,
             id: "heldcart".to_string(),
@@ -7720,7 +7735,7 @@ mod tests {
             }),
             runtime_stats: None,
             declared_caps: Vec::new(),
-        }];
+        } }];
 
         let records = runtime.build_installed_cartridge_identities();
         assert_eq!(records.len(), 1, "the held install is advertised");
@@ -7803,7 +7818,7 @@ mod tests {
 
         // Static inventory records (discovery outcomes the host doesn't
         // manage) ride every advertisement too.
-        runtime.refused = vec![InstalledCartridgeRecord {
+        runtime.refused = vec![RefusedInstall { version_dir: PathBuf::from("/installed/refused"), record: InstalledCartridgeRecord {
             registry_url: None,
             channel: crate::bifaci::cartridge_repo::CartridgeChannel::Release,
             id: "rejectedcart".to_string(),
@@ -7817,7 +7832,7 @@ mod tests {
             }),
             runtime_stats: None,
             declared_caps: Vec::new(),
-        }];
+        } }];
         let records = runtime.build_installed_cartridge_identities();
         assert_eq!(
             records.len(),
@@ -8645,8 +8660,8 @@ mod tests {
     }
 
     /// The record of `spec` refused with `kind`.
-    fn refused_as(spec: &RegisteredDirSpec, kind: CartridgeAttachmentErrorKind) -> InstalledCartridgeRecord {
-        InstalledCartridgeRecord {
+    fn refused_as(spec: &RegisteredDirSpec, kind: CartridgeAttachmentErrorKind) -> RefusedInstall {
+        let record = InstalledCartridgeRecord {
             registry_url: spec.registry_url.clone(),
             channel: spec.channel,
             id: spec.id.clone(),
@@ -8660,7 +8675,8 @@ mod tests {
             }),
             declared_caps: Vec::new(),
             runtime_stats: None,
-        }
+        };
+        RefusedInstall { version_dir: spec.version_dir.clone(), record }
     }
 
     fn sent(outbound_rx: &mut mpsc::UnboundedReceiver<Frame>) -> Vec<Frame> {
@@ -8937,6 +8953,52 @@ mod tests {
         assert!(runtime.cartridges[0].starting.is_none(), "nothing was started");
         let words = "played 1.0.0 is being replaced by an update. Try again in a moment.";
         assert_eq!(refusals(&sent(&mut rx)), [(MessageId::Uint(2), "CARTRIDGE_UNAVAILABLE".to_string(), words.to_string())]);
+    }
+
+    // TEST25324: of a cartridge that runs and its copy, which is refused and whose folder
+    // sorts before or after it, the cartridge's own refusal is its own: disabled, its
+    // process is stopped at once, it is announced as disabled and the copy as a copy,
+    // and a call is told that it is disabled.
+    #[tokio::test]
+    async fn test25324_a_copys_refusal_is_never_its_originals() {
+        use CartridgeAttachmentErrorKind::{Disabled, Duplicate};
+        for first in [true, false] {
+            let (mut runtime, spec, _dir) = played_host();
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let (process, _given) = played_process();
+            runtime.cartridges[0].hosted = running_with(0);
+            runtime.take_process(0, *process).unwrap();
+            runtime.handle_relay_frame(call_to(&runtime, 0, 1), &tx).await.unwrap();
+            let copy = RefusedInstall { version_dir: spec.version_dir.join("copy"), ..refused_as(&spec, Duplicate) };
+            let of_both = |original| if first { vec![copy.clone(), original] } else { vec![original, copy.clone()] };
+            let kinds = |runtime: &CartridgeHostRuntime| {
+                let records = runtime.aggregate_installed_cartridges();
+                let mut kinds: Vec<_> = records.iter().map(|record| record.attachment_error.as_ref().map(|error| error.kind)).collect();
+                kinds.sort();
+                kinds
+            };
+            runtime.sync_registered_roster(Roster { attached: vec![spec.clone()], refused: vec![copy.clone()] }, &tx);
+            assert_eq!(kinds(&runtime), [None, Some(Duplicate)]);
+
+            runtime.sync_registered_roster(Roster { attached: vec![], refused: of_both(refused_as(&spec, Disabled)) }, &tx);
+            runtime.stop_due(&tx).await.unwrap();
+            assert!(!runtime.cartridges[0].running(), "it is stopped at once");
+            assert_eq!(kinds(&runtime), [Some(Disabled), Some(Duplicate)]);
+            sent(&mut rx);
+            runtime.handle_relay_frame(call_to(&runtime, 0, 2), &tx).await.unwrap();
+            assert_eq!(refusals(&sent(&mut rx))[0].2, "played is Disabled");
+
+            // So is one that was never taken up; and one that fails its start here is
+            // announced with why, beside its copy.
+            let mut fresh = policed_host();
+            fresh.take_roster(Roster { attached: vec![], refused: of_both(refused_as(&spec, Disabled)) });
+            fresh.handle_relay_frame(call_to(&runtime, 0, 3), &tx).await.unwrap();
+            assert_eq!(refusals(&sent(&mut rx))[0].2, "played is Disabled");
+            let mut fails = policed_host();
+            fails.take_roster(Roster { attached: vec![spec.clone()], refused: vec![copy.clone()] });
+            refuse_at_start(&mut fails, 0);
+            assert_eq!(kinds(&fails), [Some(CartridgeAttachmentErrorKind::HandshakeFailed), Some(Duplicate)]);
+        }
     }
 
     // TEST25161: a call the host refuses has ended: the frames that still come of

@@ -231,7 +231,7 @@ pub use bifaci::host_runtime::CartridgeHostRuntime;
 // Cartridge process monitoring
 pub use bifaci::host_runtime::{
     CartridgeHostObserver, CartridgeProcessHandle, CartridgeProcessInfo, HostCommand,
-    RegisteredDirSpec, Roster,
+    RefusedInstall, RegisteredDirSpec, Roster,
 };
 
 // Cartridge install metadata

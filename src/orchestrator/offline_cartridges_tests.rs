@@ -1145,3 +1145,44 @@ async fn test25302_a_run_takes_the_registrys_cartridges_a_list_shows_attached() 
     }
     assert!(command().await.get_cartridge_path(ID).await.is_ok(), "its files are as they should be");
 }
+
+// TEST25304: a run holds the files of a registry's cartridge to the signed manifest at
+// every use, whatever is kept of its greeting: one whose program was changed is fetched
+// again before it is hosted, whether or not the changed one answers; with no network it
+// is refused, and left as it is.
+#[cfg(unix)]
+#[tokio::test]
+async fn test25304_a_run_holds_an_installed_cartridge_to_the_signed_manifest() {
+    use crate::cartridge_discovery::tests::greeting;
+    let root = tempfile::tempdir().unwrap();
+    let said = root.path().join("greeting");
+    std::fs::write(&said, greeting().await).unwrap();
+    let binary = format!("#!/bin/sh\ncat '{}'\nexec sleep 30\n", said.display()).into_bytes();
+    let published = Published::publishing(binary.clone()).await;
+    provide_shout(&published, &[]);
+    let cartridges = root.path().join("cartridges");
+    let known = || installed::KnownInstalled { greetings: Arc::new(crate::Greetings::kept_in(&root.path().join("kept"))), found: None };
+    let run = async || {
+        let mut manager = published.manager(&cartridges).with_installed(known());
+        manager.init().await.expect("the signed registry syncs");
+        manager.resolve_cartridges(&[SHOUT]).await.map(|hosted| hosted[0].entry_point.clone())
+    };
+    let program = run().await.expect("it is installed, and answers");
+    let answers = [&binary[..], b"# changed\n"].concat();
+    for changed in [answers.clone(), b"#!/bin/sh\nexit 3\n".to_vec()] {
+        std::fs::write(&program, &changed).unwrap();
+        let mut manager = published.manager(&cartridges);
+        manager.init().await.unwrap();
+        assert!(!manager.is_as_published(ID).await.unwrap());
+        assert_eq!(std::fs::read(&program).unwrap(), changed, "it is only looked at");
+        assert_eq!(run().await.expect("it is fetched again"), program);
+        assert_eq!(std::fs::read(&program).unwrap(), binary);
+    }
+
+    std::fs::write(&program, &answers).unwrap();
+    let mut manager = published.manager(&cartridges).offline().with_installed(known());
+    manager.init().await.unwrap();
+    let error = manager.resolve_cartridges(&[SHOUT]).await.err().expect("what is there is not what was published");
+    assert!(error.refused_cartridge().is_some() && error.to_string().contains("failed verification"), "{error}");
+    assert_eq!(std::fs::read(&program).unwrap(), answers);
+}

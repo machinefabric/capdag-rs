@@ -47,7 +47,13 @@ pub enum Greeted {
 pub struct Greetings {
     held: Mutex<BTreeMap<GreetingKey, Greeted>>,
     file: Option<PathBuf>,
+    /// What is held could not be written last: it is then what the next change is laid
+    /// over, and not the file.
+    unwritten: std::sync::atomic::AtomicBool,
     ends: Mutex<Ends>,
+    /// The hash each install was decided under that this process knows what it can do
+    /// of. It keeps it, whatever the cartridge writes beside itself later.
+    decided: Mutex<HashMap<InstallMark, String>>,
 }
 
 /// The greetings that have ended in this process, for a look that read the folders
@@ -66,7 +72,7 @@ impl Greetings {
     pub fn kept_in(folder: &Path) -> Self {
         let file = folder.join(GREETINGS_FILE);
         let held = read(&file).unwrap_or_default();
-        Self { held: Mutex::new(held), file: Some(file), ends: Mutex::default() }
+        Self { held: Mutex::new(held), file: Some(file), unwritten: Default::default(), ends: Mutex::default(), decided: Mutex::default() }
     }
 
     fn held(&self) -> std::sync::MutexGuard<'_, BTreeMap<GreetingKey, Greeted>> {
@@ -118,6 +124,16 @@ impl Greetings {
         self.ends.lock().expect("the ends of the greetings are never poisoned")
     }
 
+    /// The install was decided under this hash, by what it said when it greeted.
+    pub(crate) fn decided(&self, install: InstallMark, sha256: &str) {
+        self.decided.lock().expect("the decided installs are never poisoned").insert(install, sha256.to_string());
+    }
+
+    /// The hash the install was decided under, where it has been.
+    pub(crate) fn decided_under(&self, install: &InstallMark) -> Option<String> {
+        self.decided.lock().expect("the decided installs are never poisoned").get(install).cloned()
+    }
+
     /// How many greetings have ended.
     pub(crate) fn ended(&self) -> u64 {
         self.ends().count
@@ -145,17 +161,21 @@ impl Greetings {
     }
 
     /// Change what is held, here and in the file. The change is laid over the file
-    /// as it is now, which another process may have written since.
+    /// as it is now, which another process may have written since; where the file could
+    /// not be written, over what is held, and nothing of that is lost.
     fn change(&self, change: impl Fn(&mut BTreeMap<GreetingKey, Greeted>)) {
         let mut held = self.held();
         let Some(file) = &self.file else {
             return change(&mut held);
         };
         let kept = read(file);
-        let mut now = kept.clone().unwrap_or_else(|| held.clone());
+        let unwritten = self.unwritten.load(std::sync::atomic::Ordering::SeqCst);
+        let mut now = kept.clone().filter(|_| !unwritten).unwrap_or_else(|| held.clone());
         change(&mut now);
         if kept.as_ref() != Some(&now) && !(kept.is_none() && now.is_empty()) {
-            if let Err(e) = write(file, &now) {
+            let written = write(file, &now);
+            self.unwritten.store(written.is_err(), std::sync::atomic::Ordering::SeqCst);
+            if let Err(e) = written {
                 tracing::error!(file = %file.display(), error = %e, "what cartridges said when they greeted could not be kept; they are started again after a restart");
             }
         }
@@ -315,6 +335,35 @@ mod tests {
         let last = Greetings::kept_in(&folder);
         assert!(["a", "b", "c"].iter().all(|sha256| last.of(&key(sha256)).is_none()));
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1, "nothing is left beside the file");
+    }
+
+    // TEST25317: where the file cannot be written, though what it holds can be read,
+    // nothing that is held since is lost; and it is all written once it can be.
+    #[test]
+    fn test25317_what_cannot_be_written_is_held() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("kept");
+        let greetings = Greetings::kept_in(&folder);
+        let here = |greetings: &Greetings| ["a", "b", "c", "d"].map(|one| greetings.of(&key(one)).is_some());
+        greetings.keep(key("a"), said());
+        // What is written first is written beside the file, where a folder is now.
+        let beside = folder.join(format!("{GREETINGS_FILE}.{}", std::process::id()));
+        std::fs::create_dir(&beside).unwrap();
+        greetings.keep(key("b"), said());
+        greetings.keep(key("c"), failed());
+        assert_eq!(here(&greetings), [true, true, true, false]);
+        greetings.forget_failures();
+        assert_eq!(here(&greetings), [true, true, false, false]);
+        assert_eq!(here(&Greetings::kept_in(&folder)), [true, false, false, false]);
+
+        std::fs::remove_dir(&beside).unwrap();
+        greetings.keep(key("d"), said());
+        assert_eq!(here(&greetings), [true, true, false, true]);
+        assert_eq!(here(&Greetings::kept_in(&folder)), [true, true, false, true]);
+        // From then on what another process writes is taken in again.
+        Greetings::kept_in(&folder).keep(key("c"), said());
+        greetings.forget_failures();
+        assert_eq!(here(&greetings), [true; 4]);
     }
 
     // TEST25255: a file that holds something else, or another form, is begun anew.
