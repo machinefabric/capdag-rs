@@ -1186,3 +1186,22 @@ async fn test25304_a_run_holds_an_installed_cartridge_to_the_signed_manifest() {
     assert!(error.refused_cartridge().is_some() && error.to_string().contains("failed verification"), "{error}");
     assert_eq!(std::fs::read(&program).unwrap(), answers);
 }
+
+// TEST25305: with no network, a registry's cartridge that is installed and never
+// answered is named for what it provides, as the registry's kept manifest lists it; and
+// with none kept, as one that may. It is never said that nothing here provides it.
+#[cfg(unix)]
+#[tokio::test]
+async fn test25305_offline_a_cartridge_that_never_answered_is_named() {
+    let root = tempfile::tempdir().unwrap();
+    let published = Published::publishing(b"#!/bin/sh\nexit 3\n".to_vec()).await;
+    provide_shout(&published, &[]);
+    installed(&published, root.path()).await;
+    for known in [true, false] {
+        if !known {
+            std::fs::remove_file(published.folder(root.path()).join(KEPT_MANIFEST_FILE)).unwrap();
+        }
+        let error = offline(&published, root.path()).await.find_cartridges(SHOUT).await.unwrap_err();
+        assert_eq!(stopped(error), (ID.to_string(), known, crate::CartridgeAttachmentErrorKind::HandshakeFailed));
+    }
+}

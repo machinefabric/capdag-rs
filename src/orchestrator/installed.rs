@@ -275,6 +275,16 @@ pub fn unknown_dev(installed: &[DiscoveredCartridge], need: Need) -> Vec<NotUsed
         .collect()
 }
 
+/// The same of the cartridges installed from the registry at `registry_url`, where what
+/// that lists is not known either: no network, and no manifest of it kept here.
+pub fn unknown_of_registry(registry_url: Option<&str>, installed: &[DiscoveredCartridge], need: Need) -> Vec<NotUsed> {
+    of_registry(registry_url, installed)
+        .into_iter()
+        .filter(|found| provides(found, need).is_none())
+        .filter_map(|found| not_used(found, &need.urn().to_string(), false))
+        .collect()
+}
+
 /// Which of a registry's cartridges that provide a needed capability it is met by.
 #[derive(Debug, PartialEq)]
 pub enum FromRegistry {

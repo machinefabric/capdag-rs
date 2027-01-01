@@ -163,3 +163,44 @@ fn test20326_an_interrupt_before_the_run_says_so() {
         }
     }
 }
+
+// TEST25306: with --offline, a run that needs what a refused cartridge of the registry
+// provides names that cartridge, why it is not used and where it is: as the one that
+// provides it, where the registry's list is kept here, and as one that may, where none
+// is. It never says that no cartridge here provides it.
+#[test]
+fn test25306_offline_a_run_names_the_installed_cartridge_it_cannot_use() {
+    let root = tempfile::tempdir().unwrap();
+    let scenarios = root.path().join("scenarios");
+    std::fs::create_dir_all(scenarios.join("worlds")).unwrap();
+    let bundled = Scenarios::bundled().dir;
+    std::os::unix::fs::symlink(bundled.join("fabric"), scenarios.join("fabric")).unwrap();
+    for (listed, says) in [
+        (true, ["error: the installed pdfcartridge cannot be used", "pdfcartridge 0.9.1 provides disbind-pdf. it was built for another capdag"]),
+        (false, ["error: nothing in use here provides disbind-pdf", "the installed pdfcartridge 0.9.1 may, and is not used. it was built for another capdag"]),
+    ] {
+        let world = serde_json::json!({
+            "description": "One cartridge of the registry, which is refused",
+            "fabric": "capdag.json",
+            "cartridge_registry": "https://cartridges.capdag.com",
+            "refused": [{ "id": "pdfcartridge", "version": "0.9.1", "reason": "it was built for another capdag" }],
+            "store": if listed { serde_json::json!([{ "id": "pdfcartridge", "version": "1.42.0", "caps": ["disbind-pdf"] }]) } else { serde_json::json!([]) },
+            "files": { "report.pdf": "%PDF-1.7 a report of three pages\n" },
+        });
+        std::fs::write(scenarios.join("worlds/refused.json"), world.to_string()).unwrap();
+        let args = ["--offline", "run", "[in -> disbind-pdf -> out]", "report.pdf"];
+        let journey: Journey = serde_json::from_value(serde_json::json!({
+            "title": "capdag --offline run", "world": "refused", "args": args, "modes": { "plain": { "expect": { "exit": 1 } } },
+        }))
+        .expect("a journey");
+        let dir = tempfile::tempdir().unwrap();
+        let played = Player { exe: env!("CARGO_BIN_EXE_capdag-tuikit").into(), scenarios: Scenarios::at(&scenarios), speed: 20.0 }
+            .play(&journey, Mode::Plain, dir.path(), None)
+            .expect("it is played");
+        assert_eq!(played.code, Some(1), "{}", played.shown);
+        for line in says {
+            assert!(played.shown.contains(line), "{line}\n{}", played.shown);
+        }
+        assert!(!played.shown.contains("is provided by no cartridge here"), "{}", played.shown);
+    }
+}

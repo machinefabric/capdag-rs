@@ -1809,7 +1809,8 @@ impl CartridgeManager {
             return Err(nobody(unknown, not_found()));
         };
         if let Err(not_known) = self.registry_known(cap_urn) {
-            return Err(nobody(unknown, not_known));
+            let of_registry = installed::unknown_of_registry(Some(registry_url), &here, Need::Call(&request));
+            return Err(nobody(unknown.into_iter().chain(of_registry).collect(), not_known));
         }
         let mut serving = self
             .cartridge_repo
@@ -1928,7 +1929,8 @@ impl CartridgeManager {
         };
         if self.registry_url.is_some() {
             if let Err(not_known) = self.registry_known(cap_urn) {
-                return Err(nobody(unknown, not_known));
+                let of_registry = installed::unknown_of_registry(self.registry_url.as_deref(), &here, need);
+                return Err(nobody(unknown.into_iter().chain(of_registry).collect(), not_known));
             }
         }
         let suggestions = self.cartridge_repo.get_suggestions_for_cap(cap_urn).await;

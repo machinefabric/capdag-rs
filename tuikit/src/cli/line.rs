@@ -1681,7 +1681,16 @@ impl<'a> World<'a> {
         }
         let outdated = super::cartridge::outdated(self.ctx).await?;
         let asks = !self.ctx.offline && registry_url.is_some();
-        let store = if asks { Some(super::cartridge::manager(self.ctx).await?) } else { None };
+        // With no network, what the registry lists is what is kept of it here.
+        let store = match (asks, &registry_url) {
+            (true, _) => Some(super::cartridge::manager(self.ctx).await?),
+            (false, Some(_)) => self.ctx.host.cartridge_store(true).await.ok(),
+            (false, None) => None,
+        };
+        let listing = match &store {
+            Some(store) => asks || !store.ids().await.is_empty(),
+            None => false,
+        };
         let mut missing = Vec::with_capacity(missing_caps.len());
         for cap in missing_caps {
             let need = Need::Cap(&cap);
@@ -1690,14 +1699,18 @@ impl<'a> World<'a> {
                 None => Vec::new(),
             };
             if listed.is_empty() {
-                if let Some(unknown) = installed::unknown_dev(&here, need).into_iter().next() {
+                let of_registry = match listing {
+                    true => Vec::new(),
+                    false => installed::unknown_of_registry(registry_url.as_deref(), &here, need),
+                };
+                if let Some(unknown) = installed::unknown_dev(&here, need).into_iter().chain(of_registry).next() {
                     return Err(stops(Box::new(unknown)));
                 }
             }
             let from = match (installed::from_registry(&listed, registry_url.as_deref(), &here, need), &store) {
                 // One that did not answer because its files are not what was published:
                 // the run fetches it again before it uses it.
-                (Err(refused), Some(store)) if refused.is_of_its_start() && !store.is_as_published(&refused.id).await => {
+                (Err(refused), Some(store)) if asks && refused.is_of_its_start() && !store.is_as_published(&refused.id).await => {
                     FromRegistry::Installed(vec![refused.id])
                 }
                 (from, _) => from.map_err(stops)?.0,
@@ -1707,7 +1720,7 @@ impl<'a> World<'a> {
                 FromRegistry::Installed(ids) | FromRegistry::Outdated(ids) => ids,
                 FromRegistry::Nobody => listed,
             };
-            missing.push((cap, providers));
+            missing.push((cap, if asks { providers } else { Vec::new() }));
         }
         Ok(Needs { missing, outdated })
     }
@@ -1821,7 +1834,7 @@ impl<'a> World<'a> {
         // says why it cannot be had.
         let store = match self.ctx.host.cartridge_registry() {
             Some(_) if !self.ctx.offline => {
-                self.ctx.fetching("the list of cartridges", self.ctx.host.cartridge_store()).await.ok()
+                self.ctx.fetching("the list of cartridges", self.ctx.host.cartridge_store(false)).await.ok()
             }
             _ => None,
         };

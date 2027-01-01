@@ -153,7 +153,7 @@ pub trait Host: Send + Sync {
     async fn installed_cartridges(&self, try_again: bool) -> Result<Vec<DiscoveredCartridge>, HostError>;
 
     /// The cartridge registry's store, its manifest synced and verified.
-    async fn cartridge_store(&self) -> Result<Box<dyn CartridgeStore>, HostError>;
+    async fn cartridge_store(&self, offline: bool) -> Result<Box<dyn CartridgeStore>, HostError>;
 
     /// The folder of the per-user cartridge folder an installed cartridge's
     /// version directory is in: `dev`, or its registry's. What `--from` names.

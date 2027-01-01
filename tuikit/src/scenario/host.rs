@@ -387,8 +387,11 @@ impl Host for ScenarioHost {
         Ok(found)
     }
 
-    async fn cartridge_store(&self) -> Result<Box<dyn CartridgeStore>, HostError> {
-        tokio::time::sleep(Duration::from_secs_f64(self.world.registry_ms as f64 / 1000.0 / self.speed)).await;
+    async fn cartridge_store(&self, offline: bool) -> Result<Box<dyn CartridgeStore>, HostError> {
+        // What the registry lists is what is kept of it: there at once.
+        if !offline {
+            tokio::time::sleep(Duration::from_secs_f64(self.world.registry_ms as f64 / 1000.0 / self.speed)).await;
+        }
         Ok(Box::new(self.store(Arc::default())))
     }
 

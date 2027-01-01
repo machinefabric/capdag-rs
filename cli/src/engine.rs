@@ -333,7 +333,7 @@ impl Host for EngineHost {
         discover_cartridges(&root, &identity, &OpenPolicy, &greetings).await.map_err(HostError::engine)
     }
 
-    async fn cartridge_store(&self) -> Result<Box<dyn CartridgeStore>, HostError> {
+    async fn cartridge_store(&self, offline: bool) -> Result<Box<dyn CartridgeStore>, HostError> {
         let mut manager = CartridgeManager::new(
             self.user_cartridge_dir()?,
             self.cartridge_registry.clone(),
@@ -344,6 +344,9 @@ impl Host for EngineHost {
             RegistryConfig::default().anchor,
             capdag::bifaci::trust::charter_trust(),
         );
+        if offline {
+            manager = manager.offline();
+        }
         manager.init().await.map_err(HostError::Execution)?;
         Ok(Box::new(EngineStore { manager }))
     }

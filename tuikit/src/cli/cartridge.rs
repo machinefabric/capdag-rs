@@ -273,7 +273,7 @@ pub async fn manager(ctx: &Ctx) -> CliResult<Box<dyn CartridgeStore>> {
             .context("it runs bundled and dev cartridges only")
             .hint("install a release of capdag, or `capdag dev install <project>` a cartridge you build"));
     }
-    ctx.fetching("the list of cartridges", ctx.host.cartridge_store()).await.map_err(registry_unreadable)
+    ctx.fetching("the list of cartridges", ctx.host.cartridge_store(false)).await.map_err(registry_unreadable)
 }
 
 /// The cartridge registry could not be read: what it answered, or why it
