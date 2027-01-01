@@ -165,28 +165,51 @@ mod windows {
 
     /// AF_UNIX listener (Windows 10+ supports AF_UNIX). Mirrors the Unix
     /// `LocalListener`: the engine connects to this socket via `UnixStream`.
-    /// `accept` blocks, so it runs on a blocking task.
+    ///
+    /// The system's `accept` blocks, and nothing ends it but a connection. It runs on
+    /// a thread of the listener's own, which hands over what it accepts: a runtime
+    /// waits for its blocking tasks when it ends, and would wait for the next
+    /// connection; and a wait that is given up takes no connection with it.
     pub struct LocalListener {
-        listener: std::sync::Arc<Socket>,
+        accepted: tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<io::Result<Socket>>>,
+        path: PathBuf,
     }
 
     impl LocalListener {
         pub fn bind(path: impl AsRef<Path>) -> io::Result<Self> {
-            let addr = SockAddr::unix(path.as_ref())?;
+            let path = path.as_ref().to_owned();
+            let addr = SockAddr::unix(&path)?;
             let listener = Socket::new(Domain::UNIX, Type::STREAM, None)?;
             listener.bind(&addr)?;
             listener.listen(128)?;
-            Ok(Self {
-                listener: std::sync::Arc::new(listener),
-            })
+            let (hand_over, accepted) = tokio::sync::mpsc::unbounded_channel();
+            std::thread::Builder::new().name("capdag-local-listener".into()).spawn(move || loop {
+                let socket = listener.accept().map(|(socket, _addr)| socket);
+                let failed = socket.is_err();
+                // Nobody listens any more once the listener is gone.
+                if hand_over.send(socket).is_err() || failed {
+                    return;
+                }
+            })?;
+            Ok(Self { accepted: tokio::sync::Mutex::new(accepted), path })
         }
 
+        /// Await the next inbound connection.
         pub async fn accept(&self) -> io::Result<UnixStream> {
-            let listener = self.listener.clone();
-            let (socket, _addr) = tokio::task::spawn_blocking(move || listener.accept())
-                .await
-                .map_err(|e| io::Error::new(io::ErrorKind::Other, e))??;
+            let socket = self.accepted.lock().await.recv().await;
+            let socket = socket.ok_or_else(|| io::Error::other("the socket is listened at no longer, after an error"))??;
             Ok(UnixStream::from_socket(socket))
+        }
+    }
+
+    impl Drop for LocalListener {
+        /// A connection of its own wakes the thread, which finds nobody to hand it to
+        /// and closes the socket.
+        fn drop(&mut self) {
+            self.accepted.get_mut().close();
+            if let (Ok(socket), Ok(addr)) = (Socket::new(Domain::UNIX, Type::STREAM, None), SockAddr::unix(&self.path)) {
+                let _ = socket.connect(&addr);
+            }
         }
     }
 
@@ -452,8 +475,38 @@ pub use windows::{LocalListener, OwnedReadHalf, OwnedWriteHalf, UnixStream};
 
 #[cfg(test)]
 mod tests {
-    use super::UnixStream;
+    use super::{LocalListener, UnixStream};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    // TEST25307: a runtime ends though a listener of it waits for a connection; and a
+    // wait for one that is given up does not take the next connection with it.
+    #[test]
+    fn test25307_a_wait_for_a_connection_holds_nothing_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("listens.sock");
+        let (ended, ends) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+            runtime.block_on(async {
+                let listener = LocalListener::bind(&path).unwrap();
+                let given_up = tokio::time::timeout(std::time::Duration::from_millis(200), listener.accept()).await;
+                assert!(given_up.is_err(), "nobody has connected");
+                let (_read, mut write) = UnixStream::connect(&path).await.unwrap().into_split();
+                write.write_all(b"here").await.unwrap();
+                write.flush().await.unwrap();
+                let accepted = tokio::time::timeout(std::time::Duration::from_secs(5), listener.accept()).await;
+                let (mut read, _write) = accepted.expect("it is handed over").unwrap().into_split();
+                let mut said = [0u8; 4];
+                read.read_exact(&mut said).await.unwrap();
+                assert_eq!(&said, b"here");
+                tokio::spawn(async move { listener.accept().await.map(|_| ()) });
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            });
+            drop(runtime);
+            ended.send(()).unwrap();
+        });
+        ends.recv_timeout(std::time::Duration::from_secs(15)).expect("the runtime ends");
+    }
 
     // TEST6747: Local socket pair round trips in both directions
     #[tokio::test]
