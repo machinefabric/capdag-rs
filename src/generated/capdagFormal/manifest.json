@@ -702,7 +702,7 @@
     "Lean.Elab.Structure",
     "Lungo.Attr.Names"
   ],
-  "declarations": 4168,
+  "declarations": 4171,
   "exports": [
     {
       "lean_name": "CapDAG.Bifaci.Announce.HostView.hostAnnounced",
@@ -737,35 +737,35 @@
       "module": "CapDAG.Bifaci.Announce",
       "rust_path": "bifaci::announce::host_view::host_ready",
       "lean_type": "CapDAG.Bifaci.Announce.HostView → Bool",
-      "source": "CapDAG/Bifaci/Announce.lean:129:1"
+      "source": "CapDAG/Bifaci/Announce.lean:133:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Announce.HostView.hostRoutes",
       "module": "CapDAG.Bifaci.Announce",
       "rust_path": "bifaci::announce::host_view::host_routes",
       "lean_type": "CapDAG.Bifaci.Announce.HostView → List String",
-      "source": "CapDAG/Bifaci/Announce.lean:132:1"
+      "source": "CapDAG/Bifaci/Announce.lean:136:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Announce.HostView.hostSilent",
       "module": "CapDAG.Bifaci.Announce",
       "rust_path": "bifaci::announce::host_view::host_silent",
       "lean_type": "CapDAG.Bifaci.Announce.HostView → Bool",
-      "source": "CapDAG/Bifaci/Announce.lean:135:1"
+      "source": "CapDAG/Bifaci/Announce.lean:139:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Announce.HostView.hostTick",
       "module": "CapDAG.Bifaci.Announce",
       "rust_path": "bifaci::announce::host_view::host_tick",
       "lean_type": "CapDAG.Bifaci.Announce.HostView → CapDAG.Bifaci.Announce.HostStep",
-      "source": "CapDAG/Bifaci/Announce.lean:117:1"
+      "source": "CapDAG/Bifaci/Announce.lean:121:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Announce.HostView.hostTimed",
       "module": "CapDAG.Bifaci.Announce",
       "rust_path": "bifaci::announce::host_view::host_timed",
       "lean_type": "CapDAG.Bifaci.Announce.HostView → Bool",
-      "source": "CapDAG/Bifaci/Announce.lean:124:1"
+      "source": "CapDAG/Bifaci/Announce.lean:128:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Announce.provesHost",
@@ -1524,32 +1524,39 @@
       "source": "CapDAG/Registry/Serve.lean:50:1"
     },
     {
+      "lean_name": "CapDAG.Registry.Standing.formerStays",
+      "module": "CapDAG.Registry.Standing",
+      "rust_path": "registry::standing::former_stays",
+      "lean_type": "Option CapDAG.Registry.Standing.Standing → Bool → CapDAG.Registry.Standing.Standing → Bool",
+      "source": "CapDAG/Registry/Standing.lean:142:1"
+    },
+    {
       "lean_name": "CapDAG.Registry.Standing.listingOf",
       "module": "CapDAG.Registry.Standing",
       "rust_path": "registry::standing::listing_of",
       "lean_type": "Bool → Bool → CapDAG.Registry.Standing.RegistryAnswer",
-      "source": "CapDAG/Registry/Standing.lean:50:1"
+      "source": "CapDAG/Registry/Standing.lean:55:1"
     },
     {
       "lean_name": "CapDAG.Registry.Standing.standingOf",
       "module": "CapDAG.Registry.Standing",
       "rust_path": "registry::standing::standing_of",
-      "lean_type": "CapDAG.Registry.Standing.CartridgeFacts → CapDAG.Registry.Standing.StandingDecision",
-      "source": "CapDAG/Registry/Standing.lean:122:1"
+      "lean_type": "CapDAG.Registry.Standing.CartridgeFacts → CapDAG.Registry.Standing.Standing",
+      "source": "CapDAG/Registry/Standing.lean:127:1"
     },
     {
       "lean_name": "CapDAG.Registry.Standing.twinsOf",
       "module": "CapDAG.Registry.Standing",
       "rust_path": "registry::standing::twins_of",
       "lean_type": "List String → List Nat",
-      "source": "CapDAG/Registry/Standing.lean:137:1"
+      "source": "CapDAG/Registry/Standing.lean:154:1"
     },
     {
       "lean_name": "CapDAG.Registry.Standing.verdictAfter",
       "module": "CapDAG.Registry.Standing",
       "rust_path": "registry::standing::verdict_after",
       "lean_type": "Option CapDAG.Registry.Standing.RegistryListing →\n  CapDAG.Registry.Standing.RegistryAnswer → Option CapDAG.Registry.Standing.RegistryListing",
-      "source": "CapDAG/Registry/Standing.lean:55:1"
+      "source": "CapDAG/Registry/Standing.lean:60:1"
     },
     {
       "lean_name": "CapDAG.Run.Control.admits",

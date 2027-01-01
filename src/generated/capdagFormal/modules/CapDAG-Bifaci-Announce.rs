@@ -164,97 +164,100 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dBifaci_dAnnounce_dHostView_dhostAnswer
     let x_5: u8 = rt::lean_ctor_get_uint8(x_1, 2 * ::core::mem::size_of::<usize>());
     let x_6: u8 = rt::lean_ctor_get_uint8(x_1, 2 * ::core::mem::size_of::<usize>() + 1);
     let x_7: Obj = rt::lean_ctor_get(x_1, 1);
-    let x_8: u8 = l_List_dany_d__at___dCapDAG_dBifaci_dAnnounce_dHostView_dhostAnswered_dspec__0(x_2, x_7);
-    match x_8 {
-        0 => {
-            let x_9: Obj = rt::lean_box(0);
-            let x_10: Obj = rt::lean_alloc_ctor(0, 2, 0);
-            rt::lean_ctor_set(x_10, 0, x_1);
-            rt::lean_ctor_set(x_10, 1, x_9);
-            return x_10;
-        }
-        _ => {
-            rt::lean_inc(x_7);
-            rt::lean_inc(x_4);
-            let mut x_12: Obj;
-            let mut x_13: u8;
-            'b11: {
-                let x_26: u8 = (!rt::lean_is_exclusive(x_1)) as u8;
-                match x_26 {
+    let mut x_9: Obj;
+    'b8: {
+        let x_12: u8 = l_List_dany_d__at___dCapDAG_dBifaci_dAnnounce_dHostView_dhostAnswered_dspec__0(x_2, x_7);
+        match x_12 {
+            0 => {
+                let x_13: Obj = rt::lean_box(0);
+                let x_14: Obj = rt::lean_alloc_ctor(0, 2, 0);
+                rt::lean_ctor_set(x_14, 0, x_1);
+                rt::lean_ctor_set(x_14, 1, x_13);
+                return x_14;
+            }
+            _ => {
+                rt::lean_inc(x_7);
+                rt::lean_inc(x_4);
+                let mut x_16: Obj;
+                let mut x_17: u8;
+                'b15: {
+                    let x_29: u8 = (!rt::lean_is_exclusive(x_1)) as u8;
+                    match x_29 {
+                        0 => {
+                            let x_30: Obj = rt::lean_ctor_get(x_1, 1);
+                            rt::lean_dec(x_30);
+                            let x_31: Obj = rt::lean_ctor_get(x_1, 0);
+                            rt::lean_dec(x_31);
+                            x_16 = x_1;
+                            x_17 = x_29;
+                            break 'b15;
+                        }
+                        _ => {
+                            rt::lean_dec(x_1);
+                            x_16 = rt::lean_box(0);
+                            x_17 = x_29;
+                            break 'b15;
+                        }
+                    }
+                }
+                match x_3 {
                     0 => {
-                        let x_27: Obj = rt::lean_ctor_get(x_1, 1);
-                        rt::lean_dec(x_27);
-                        let x_28: Obj = rt::lean_ctor_get(x_1, 0);
-                        rt::lean_dec(x_28);
-                        x_12 = x_1;
-                        x_13 = x_26;
-                        break 'b11;
+                        rt::lean_del_object(x_16);
+                        let x_18: u8 = l_List_delem_d__at___dCapDAG_dBifaci_dAnnounce_dHostView_dwaiting_dspec__0(x_2, x_4);
+                        match x_18 {
+                            0 => {
+                                let x_19: Obj = rt::lean_box(0);
+                                let x_20: Obj = l_List_dfilterTR_dloop_d__at___dCapDAG_dBifaci_dAnnounce_dHostView_dhostAnswered_dspec__1(x_2, x_12, x_3, x_7, x_19);
+                                x_9 = x_20;
+                                break 'b8;
+                            }
+                            _ => {
+                                let x_21: Obj = rt::lean_box(0);
+                                let x_22: Obj = l_List_dmapTR_dloop_d__at___dCapDAG_dBifaci_dAnnounce_dHostView_dhostAnswered_dspec__2(x_2, x_3, x_7, x_21);
+                                x_9 = x_22;
+                                break 'b8;
+                            }
+                        }
                     }
                     _ => {
-                        rt::lean_dec(x_1);
-                        x_12 = rt::lean_box(0);
-                        x_13 = x_26;
-                        break 'b11;
-                    }
-                }
-            }
-            match x_3 {
-                0 => {
-                    let x_14: Obj = rt::lean_box(0);
-                    let x_15: Obj = l_List_dmapTR_dloop_d__at___dCapDAG_dBifaci_dAnnounce_dHostView_dhostAnswered_dspec__1(x_2, x_3, x_7, x_14);
-                    let mut x_17: Obj;
-                    'b16: {
-                        match x_13 {
-                            0 => {
-                                rt::lean_ctor_set(x_12, 1, x_15);
-                                x_17 = x_12;
-                                break 'b16;
-                            }
-                            _ => {
-                                let x_19: Obj = rt::lean_alloc_ctor(0, 2, 2);
-                                rt::lean_ctor_set(x_19, 0, x_4);
-                                rt::lean_ctor_set(x_19, 1, x_15);
-                                rt::lean_ctor_set_uint8(x_19, 2 * ::core::mem::size_of::<usize>(), x_5);
-                                rt::lean_ctor_set_uint8(x_19, 2 * ::core::mem::size_of::<usize>() + 1, x_6);
-                                x_17 = x_19;
-                                break 'b16;
+                        rt::lean_dec(x_7);
+                        let x_23: Obj = rt::lean_box(0);
+                        let mut x_25: Obj;
+                        'b24: {
+                            match x_17 {
+                                0 => {
+                                    rt::lean_ctor_set(x_16, 1, x_23);
+                                    x_25 = x_16;
+                                    break 'b24;
+                                }
+                                _ => {
+                                    let x_28: Obj = rt::lean_alloc_ctor(0, 2, 2);
+                                    rt::lean_ctor_set(x_28, 0, x_4);
+                                    rt::lean_ctor_set(x_28, 1, x_23);
+                                    rt::lean_ctor_set_uint8(x_28, 2 * ::core::mem::size_of::<usize>(), x_5);
+                                    x_25 = x_28;
+                                    break 'b24;
+                                }
                             }
                         }
+                        rt::lean_ctor_set_uint8(x_25, 2 * ::core::mem::size_of::<usize>() + 1, x_3);
+                        let x_26: Obj = rt::lean_box(0);
+                        let x_27: Obj = rt::lean_alloc_ctor(0, 2, 0);
+                        rt::lean_ctor_set(x_27, 0, x_25);
+                        rt::lean_ctor_set(x_27, 1, x_26);
+                        return x_27;
                     }
-                    let x_18: Obj = l_CapDAG_dBifaci_dAnnounce_dHostView_daskUnlessWaiting(x_17);
-                    return x_18;
-                }
-                _ => {
-                    rt::lean_dec(x_7);
-                    let x_20: Obj = rt::lean_box(0);
-                    let mut x_22: Obj;
-                    'b21: {
-                        match x_13 {
-                            0 => {
-                                rt::lean_ctor_set(x_12, 1, x_20);
-                                x_22 = x_12;
-                                break 'b21;
-                            }
-                            _ => {
-                                let x_25: Obj = rt::lean_alloc_ctor(0, 2, 2);
-                                rt::lean_ctor_set(x_25, 0, x_4);
-                                rt::lean_ctor_set(x_25, 1, x_20);
-                                rt::lean_ctor_set_uint8(x_25, 2 * ::core::mem::size_of::<usize>(), x_5);
-                                x_22 = x_25;
-                                break 'b21;
-                            }
-                        }
-                    }
-                    rt::lean_ctor_set_uint8(x_22, 2 * ::core::mem::size_of::<usize>() + 1, x_3);
-                    let x_23: Obj = rt::lean_box(0);
-                    let x_24: Obj = rt::lean_alloc_ctor(0, 2, 0);
-                    rt::lean_ctor_set(x_24, 0, x_22);
-                    rt::lean_ctor_set(x_24, 1, x_23);
-                    return x_24;
                 }
             }
         }
     }
+    let x_10: Obj = rt::lean_alloc_ctor(0, 2, 2);
+    rt::lean_ctor_set(x_10, 0, x_4);
+    rt::lean_ctor_set(x_10, 1, x_9);
+    rt::lean_ctor_set_uint8(x_10, 2 * ::core::mem::size_of::<usize>(), x_5);
+    rt::lean_ctor_set_uint8(x_10, 2 * ::core::mem::size_of::<usize>() + 1, x_6);
+    let x_11: Obj = l_CapDAG_dBifaci_dAnnounce_dHostView_daskUnlessWaiting(x_10);
+    return x_11;
 }
 
 // Lean: CapDAG.Bifaci.Announce.HostView.hostAnswered._boxed
@@ -349,7 +352,7 @@ pub(crate) unsafe fn l_CapDAG_dBifaci_dAnnounce_dHostView_dhostOpened_d__closed_
 }
 
 // Lean: CapDAG.Bifaci.Announce.HostView.hostReady
-// Source: CapDAG/Bifaci/Announce.lean:129:1
+// Source: CapDAG/Bifaci/Announce.lean:133:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dBifaci_dAnnounce_dHostView_dhostReady(x_1: Obj) -> u8 {
     let x_2: u8 = rt::lean_ctor_get_uint8(x_1, 2 * ::core::mem::size_of::<usize>());
     match x_2 {
@@ -375,7 +378,7 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dBifaci_dAnnounce_dHostView_dhostReady(
 
 // Lean: CapDAG.Bifaci.Announce.HostView.hostReady._boxed
 // Compiled from: CapDAG.Bifaci.Announce.HostView.hostReady
-// Source: CapDAG/Bifaci/Announce.lean:129:1
+// Source: CapDAG/Bifaci/Announce.lean:133:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dBifaci_dAnnounce_dHostView_dhostReady_d__boxed(x_1: Obj) -> Obj {
     let x_2: u8 = l_CapDAG_dBifaci_dAnnounce_dHostView_dhostReady(x_1);
     rt::lean_dec_ref(x_1);
@@ -384,7 +387,7 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dBifaci_dAnnounce_dHostView_dhostReady_
 }
 
 // Lean: CapDAG.Bifaci.Announce.HostView.hostRoutes
-// Source: CapDAG/Bifaci/Announce.lean:132:1
+// Source: CapDAG/Bifaci/Announce.lean:136:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dBifaci_dAnnounce_dHostView_dhostRoutes(x_1: Obj) -> Obj {
     let x_2: u8 = l_CapDAG_dBifaci_dAnnounce_dHostView_dhostReady(x_1);
     match x_2 {
@@ -402,7 +405,7 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dBifaci_dAnnounce_dHostView_dhostRoutes
 
 // Lean: CapDAG.Bifaci.Announce.HostView.hostRoutes._boxed
 // Compiled from: CapDAG.Bifaci.Announce.HostView.hostRoutes
-// Source: CapDAG/Bifaci/Announce.lean:132:1
+// Source: CapDAG/Bifaci/Announce.lean:136:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dBifaci_dAnnounce_dHostView_dhostRoutes_d__boxed(x_1: Obj) -> Obj {
     let x_2: Obj = l_CapDAG_dBifaci_dAnnounce_dHostView_dhostRoutes(x_1);
     rt::lean_dec_ref(x_1);
@@ -410,7 +413,7 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dBifaci_dAnnounce_dHostView_dhostRoutes
 }
 
 // Lean: CapDAG.Bifaci.Announce.HostView.hostSilent
-// Source: CapDAG/Bifaci/Announce.lean:135:1
+// Source: CapDAG/Bifaci/Announce.lean:139:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dBifaci_dAnnounce_dHostView_dhostSilent(x_1: Obj) -> u8 {
     let mut x_3: u8;
     'b2: {
@@ -457,7 +460,7 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dBifaci_dAnnounce_dHostView_dhostSilent
 
 // Lean: CapDAG.Bifaci.Announce.HostView.hostSilent._boxed
 // Compiled from: CapDAG.Bifaci.Announce.HostView.hostSilent
-// Source: CapDAG/Bifaci/Announce.lean:135:1
+// Source: CapDAG/Bifaci/Announce.lean:139:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dBifaci_dAnnounce_dHostView_dhostSilent_d__boxed(x_1: Obj) -> Obj {
     let x_2: u8 = l_CapDAG_dBifaci_dAnnounce_dHostView_dhostSilent(x_1);
     rt::lean_dec_ref(x_1);
@@ -466,7 +469,7 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dBifaci_dAnnounce_dHostView_dhostSilent
 }
 
 // Lean: CapDAG.Bifaci.Announce.HostView.hostTick
-// Source: CapDAG/Bifaci/Announce.lean:117:1
+// Source: CapDAG/Bifaci/Announce.lean:121:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dBifaci_dAnnounce_dHostView_dhostTick(x_1: Obj) -> Obj {
     let x_2: Obj = l_CapDAG_dBifaci_dAnnounce_dHostView_dunasked(x_1);
     match rt::lean_obj_tag(x_2) {
@@ -538,7 +541,7 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dBifaci_dAnnounce_dHostView_dhostTick(x
 }
 
 // Lean: CapDAG.Bifaci.Announce.HostView.hostTimed
-// Source: CapDAG/Bifaci/Announce.lean:124:1
+// Source: CapDAG/Bifaci/Announce.lean:128:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dBifaci_dAnnounce_dHostView_dhostTimed(x_1: Obj) -> u8 {
     let x_2: u8 = l_CapDAG_dBifaci_dAnnounce_dHostView_dunheard(x_1);
     match x_2 {
@@ -563,7 +566,7 @@ pub(crate) unsafe extern "C" fn l_CapDAG_dBifaci_dAnnounce_dHostView_dhostTimed(
 
 // Lean: CapDAG.Bifaci.Announce.HostView.hostTimed._boxed
 // Compiled from: CapDAG.Bifaci.Announce.HostView.hostTimed
-// Source: CapDAG/Bifaci/Announce.lean:124:1
+// Source: CapDAG/Bifaci/Announce.lean:128:1
 pub(crate) unsafe extern "C" fn l_CapDAG_dBifaci_dAnnounce_dHostView_dhostTimed_d__boxed(x_1: Obj) -> Obj {
     let x_2: u8 = l_CapDAG_dBifaci_dAnnounce_dHostView_dhostTimed(x_1);
     rt::lean_dec_ref(x_1);
@@ -2326,6 +2329,117 @@ pub(crate) unsafe extern "C" fn l_List_dfilterTR_dloop_d__at___dCapDAG_dBifaci_d
     return x_4;
 }
 
+// Lean: List.filterTR.loop._at_.CapDAG.Bifaci.Announce.HostView.hostAnswered.spec_1
+// Compiled from: List.filterTR.loop
+// Source: <lean>/Init/Data/List/Basic.lean:2472:17
+pub(crate) unsafe extern "C" fn l_List_dfilterTR_dloop_d__at___dCapDAG_dBifaci_dAnnounce_dHostView_dhostAnswered_dspec__1(mut x_1: Obj, mut x_2: u8, mut x_3: u8, mut x_4: Obj, mut x_5: Obj) -> Obj {
+    'tail: loop {
+        match rt::lean_obj_tag(x_4) {
+            0 => {
+                let x_6: Obj = l_List_dreverse_d__redArg(x_5);
+                return x_6;
+            }
+            _ => {
+                let x_7: Obj = rt::lean_ctor_get(x_4, 0);
+                let x_8: Obj = rt::lean_ctor_get(x_4, 1);
+                let mut x_10: Obj;
+                let mut x_11: u8;
+                'b9: {
+                    let x_21: u8 = (!rt::lean_is_exclusive(x_4)) as u8;
+                    match x_21 {
+                        0 => {
+                            x_10 = x_4;
+                            x_11 = x_21;
+                            break 'b9;
+                        }
+                        _ => {
+                            rt::lean_inc(x_8);
+                            rt::lean_inc(x_7);
+                            rt::lean_dec(x_4);
+                            x_10 = rt::lean_box(0);
+                            x_11 = x_21;
+                            break 'b9;
+                        }
+                    }
+                }
+                let mut x_13: u8;
+                'b12: {
+                    let x_19: Obj = rt::lean_ctor_get(x_7, 0);
+                    let x_20: u8 = l_String_ddecEq(x_19, x_1);
+                    match x_20 {
+                        0 => {
+                            x_13 = x_2;
+                            break 'b12;
+                        }
+                        _ => {
+                            x_13 = x_3;
+                            break 'b12;
+                        }
+                    }
+                }
+                match x_13 {
+                    0 => {
+                        rt::lean_del_object(x_10);
+                        rt::lean_dec(x_7);
+                        let t_0: Obj = x_1;
+                        let t_1: u8 = x_2;
+                        let t_2: u8 = x_3;
+                        let t_3: Obj = x_8;
+                        let t_4: Obj = x_5;
+                        x_1 = t_0;
+                        x_2 = t_1;
+                        x_3 = t_2;
+                        x_4 = t_3;
+                        x_5 = t_4;
+                        continue 'tail;
+                    }
+                    _ => {
+                        let mut x_16: Obj;
+                        'b15: {
+                            match x_11 {
+                                0 => {
+                                    rt::lean_ctor_set(x_10, 1, x_5);
+                                    x_16 = x_10;
+                                    break 'b15;
+                                }
+                                _ => {
+                                    let x_18: Obj = rt::lean_alloc_ctor(1, 2, 0);
+                                    rt::lean_ctor_set(x_18, 0, x_7);
+                                    rt::lean_ctor_set(x_18, 1, x_5);
+                                    x_16 = x_18;
+                                    break 'b15;
+                                }
+                            }
+                        }
+                        let t_0: Obj = x_1;
+                        let t_1: u8 = x_2;
+                        let t_2: u8 = x_3;
+                        let t_3: Obj = x_8;
+                        let t_4: Obj = x_16;
+                        x_1 = t_0;
+                        x_2 = t_1;
+                        x_3 = t_2;
+                        x_4 = t_3;
+                        x_5 = t_4;
+                        continue 'tail;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Lean: List.filterTR.loop._at_.CapDAG.Bifaci.Announce.HostView.hostAnswered.spec_1._boxed
+// Compiled from: List.filterTR.loop
+// Source: <lean>/Init/Data/List/Basic.lean:2472:17
+pub(crate) unsafe extern "C" fn l_List_dfilterTR_dloop_d__at___dCapDAG_dBifaci_dAnnounce_dHostView_dhostAnswered_dspec__1_d__boxed(x_1: Obj, x_2: Obj, x_3: Obj, x_4: Obj, x_5: Obj) -> Obj {
+    let x_6: u8 = rt::lean_unbox(x_2) as u8;
+    let x_7: u8 = rt::lean_unbox(x_3) as u8;
+    let x_8: Obj = l_List_dfilterTR_dloop_d__at___dCapDAG_dBifaci_dAnnounce_dHostView_dhostAnswered_dspec__1(x_1, x_6, x_7, x_4, x_5);
+    rt::lean_dec_ref(x_1);
+    return x_8;
+}
+
 // Lean: List.find?._at_.CapDAG.Bifaci.Announce.HostView.unasked.spec_0
 // Compiled from: List.find?
 // Source: <lean>/Init/Data/List/Basic.lean:1606:1
@@ -2501,10 +2615,10 @@ pub(crate) unsafe extern "C" fn l_List_dfoldl_d__at___dStd_dFormat_djoinSep_d__a
     }
 }
 
-// Lean: List.mapTR.loop._at_.CapDAG.Bifaci.Announce.HostView.hostAnswered.spec_1
+// Lean: List.mapTR.loop._at_.CapDAG.Bifaci.Announce.HostView.hostAnswered.spec_2
 // Compiled from: List.mapTR.loop
 // Source: <lean>/Init/Data/List/Basic.lean:2440:17
-pub(crate) unsafe extern "C" fn l_List_dmapTR_dloop_d__at___dCapDAG_dBifaci_dAnnounce_dHostView_dhostAnswered_dspec__1(mut x_1: Obj, mut x_2: u8, mut x_3: Obj, mut x_4: Obj) -> Obj {
+pub(crate) unsafe extern "C" fn l_List_dmapTR_dloop_d__at___dCapDAG_dBifaci_dAnnounce_dHostView_dhostAnswered_dspec__2(mut x_1: Obj, mut x_2: u8, mut x_3: Obj, mut x_4: Obj) -> Obj {
     'tail: loop {
         match rt::lean_obj_tag(x_3) {
             0 => {
@@ -2618,12 +2732,12 @@ pub(crate) unsafe extern "C" fn l_List_dmapTR_dloop_d__at___dCapDAG_dBifaci_dAnn
     }
 }
 
-// Lean: List.mapTR.loop._at_.CapDAG.Bifaci.Announce.HostView.hostAnswered.spec_1._boxed
+// Lean: List.mapTR.loop._at_.CapDAG.Bifaci.Announce.HostView.hostAnswered.spec_2._boxed
 // Compiled from: List.mapTR.loop
 // Source: <lean>/Init/Data/List/Basic.lean:2440:17
-pub(crate) unsafe extern "C" fn l_List_dmapTR_dloop_d__at___dCapDAG_dBifaci_dAnnounce_dHostView_dhostAnswered_dspec__1_d__boxed(x_1: Obj, x_2: Obj, x_3: Obj, x_4: Obj) -> Obj {
+pub(crate) unsafe extern "C" fn l_List_dmapTR_dloop_d__at___dCapDAG_dBifaci_dAnnounce_dHostView_dhostAnswered_dspec__2_d__boxed(x_1: Obj, x_2: Obj, x_3: Obj, x_4: Obj) -> Obj {
     let x_5: u8 = rt::lean_unbox(x_2) as u8;
-    let x_6: Obj = l_List_dmapTR_dloop_d__at___dCapDAG_dBifaci_dAnnounce_dHostView_dhostAnswered_dspec__1(x_1, x_5, x_3, x_4);
+    let x_6: Obj = l_List_dmapTR_dloop_d__at___dCapDAG_dBifaci_dAnnounce_dHostView_dhostAnswered_dspec__2(x_1, x_5, x_3, x_4);
     rt::lean_dec_ref(x_1);
     return x_6;
 }

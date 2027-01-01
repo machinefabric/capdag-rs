@@ -384,6 +384,12 @@
     "renamed": false
   },
   {
+    "lean_name": "CapDAG.Registry.Standing.HeldFor",
+    "kind": "type",
+    "rust_path": "registry::standing::HeldFor",
+    "renamed": false
+  },
+  {
     "lean_name": "CapDAG.Registry.Standing.RefusedFor",
     "kind": "type",
     "rust_path": "registry::standing::RefusedFor",
@@ -405,12 +411,6 @@
     "lean_name": "CapDAG.Registry.Standing.Standing",
     "kind": "type",
     "rust_path": "registry::standing::Standing",
-    "renamed": false
-  },
-  {
-    "lean_name": "CapDAG.Registry.Standing.StandingDecision",
-    "kind": "type",
-    "rust_path": "registry::standing::StandingDecision",
     "renamed": false
   },
   {
@@ -1186,6 +1186,12 @@
     "kind": "function",
     "rust_path": "registry::serve::serves",
     "renamed": false
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.formerStays",
+    "kind": "function",
+    "rust_path": "registry::standing::former_stays",
+    "renamed": true
   },
   {
     "lean_name": "CapDAG.Registry.Standing.listingOf",
@@ -3144,6 +3150,18 @@
     "renamed": false
   },
   {
+    "lean_name": "CapDAG.Registry.Standing.HeldFor.registry",
+    "kind": "constructor",
+    "rust_path": "registry::standing::HeldFor::Registry",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Registry.Standing.HeldFor.greeting",
+    "kind": "constructor",
+    "rust_path": "registry::standing::HeldFor::Greeting",
+    "renamed": true
+  },
+  {
     "lean_name": "CapDAG.Registry.Standing.RefusedFor.copy",
     "kind": "constructor",
     "rust_path": "registry::standing::RefusedFor::Copy",
@@ -3222,6 +3240,12 @@
     "renamed": true
   },
   {
+    "lean_name": "CapDAG.Registry.Standing.Standing.heldBack.awaits",
+    "kind": "field",
+    "rust_path": "registry::standing::Standing::HeldBack.awaits",
+    "renamed": false
+  },
+  {
     "lean_name": "CapDAG.Registry.Standing.Standing.refused",
     "kind": "constructor",
     "rust_path": "registry::standing::Standing::Refused",
@@ -3232,24 +3256,6 @@
     "kind": "field",
     "rust_path": "registry::standing::Standing::Refused.why",
     "renamed": false
-  },
-  {
-    "lean_name": "CapDAG.Registry.Standing.StandingDecision.stands",
-    "kind": "constructor",
-    "rust_path": "registry::standing::StandingDecision::Stands",
-    "renamed": true
-  },
-  {
-    "lean_name": "CapDAG.Registry.Standing.StandingDecision.stands.standing",
-    "kind": "field",
-    "rust_path": "registry::standing::StandingDecision::Stands.standing",
-    "renamed": false
-  },
-  {
-    "lean_name": "CapDAG.Registry.Standing.StandingDecision.greet",
-    "kind": "constructor",
-    "rust_path": "registry::standing::StandingDecision::Greet",
-    "renamed": true
   },
   {
     "lean_name": "CapDAG.RouteKey.mk",
