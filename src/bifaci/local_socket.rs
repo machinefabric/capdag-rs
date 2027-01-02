@@ -128,11 +128,14 @@ mod windows {
             (self.read, self.write)
         }
 
+        /// The two threads share the one socket, which is closed when both have ended.
+        /// A second handle of it would be inherited by every process that is started
+        /// while it is open: Windows makes a duplicate of a socket inheritable also
+        /// where it is asked not to. Such a process would hold the connection open
+        /// after this one has ended, and the peer would never read the end.
         fn from_socket(socket: Socket) -> Self {
-            let read_socket = socket
-                .try_clone()
-                .expect("AF_UNIX stream clone failed during split");
-            let write_socket = socket;
+            let read_socket = Arc::new(socket);
+            let write_socket = read_socket.clone();
             let (read_tx, read_rx) = tokio::sync::mpsc::unbounded_channel();
             std::thread::spawn(move || read_loop(read_socket, read_tx));
 
@@ -227,7 +230,8 @@ mod windows {
         Ok(path)
     }
 
-    fn read_loop(mut socket: Socket, tx: tokio::sync::mpsc::UnboundedSender<io::Result<Vec<u8>>>) {
+    fn read_loop(socket: Arc<Socket>, tx: tokio::sync::mpsc::UnboundedSender<io::Result<Vec<u8>>>) {
+        let mut socket = &*socket;
         let mut buf = vec![0u8; 64 * 1024];
         loop {
             match socket.read(&mut buf) {
@@ -253,7 +257,7 @@ mod windows {
     /// The peer sees end-of-file when the write direction is SHUT DOWN, as on
     /// Unix, where tokio's `OwnedWriteHalf` does it on drop and on
     /// `poll_shutdown`. Here the read direction runs on a thread of its own
-    /// holding a clone of the socket, blocked in `read`, so dropping the write
+    /// that shares the socket, blocked in `read`, so dropping the write
     /// half closed nothing: the socket stayed open, the peer never read EOF,
     /// and anything waiting for the other side to go away waited for ever. On
     /// Windows a cartridge that exited was never noticed —
@@ -263,7 +267,8 @@ mod windows {
     /// So the thread shuts the direction down when asked and when its channel
     /// closes — that is, when the half is dropped — after every write queued
     /// before it has gone out.
-    fn write_loop(mut socket: Socket, rx: mpsc::Receiver<WriteCommand>, queue: Arc<Mutex<Queue>>) {
+    fn write_loop(socket: Arc<Socket>, rx: mpsc::Receiver<WriteCommand>, queue: Arc<Mutex<Queue>>) {
+        let mut socket = &*socket;
         let failure = |queue: &Arc<Mutex<Queue>>| queue.lock().expect("the write queue is not poisoned").failure();
         for command in rx {
             match command {

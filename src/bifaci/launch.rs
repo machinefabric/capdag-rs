@@ -263,7 +263,7 @@ pub async fn spawn(mut command: tokio::process::Command) -> std::io::Result<Cart
     #[cfg(windows)]
     {
         #[cfg(test)]
-        tests::before_it_has_hold().await;
+        tests::before_it_has_hold(child.id()).await;
         let mut process = CartridgeProcess { child, job };
         if let Err(error) = process.begin() {
             process.end().await;
@@ -714,8 +714,14 @@ mod tests {
     #[cfg(windows)]
     static TAKES_HOLD_IN_MILLIS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+    /// The cartridge this host has made and has not put in its job objects yet, by its
+    /// process id.
     #[cfg(windows)]
-    pub(super) async fn before_it_has_hold() {
+    static MADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+    #[cfg(windows)]
+    pub(super) async fn before_it_has_hold(made: Option<u32>) {
+        MADE.store(made.expect("it has just been made"), std::sync::atomic::Ordering::SeqCst);
         let takes = TAKES_HOLD_IN_MILLIS.load(std::sync::atomic::Ordering::SeqCst);
         tokio::time::sleep(std::time::Duration::from_millis(takes)).await;
     }
@@ -760,6 +766,76 @@ mod tests {
         }
         process.end().await;
         is_gone(&left).await;
+    }
+
+    // TEST25335: the connection of a host ends with the host's process, also where that
+    // is killed in the moment in which it has made a cartridge and has not put it in a
+    // job object yet: that cartridge is left, and holds nothing of the connection.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn test25335_a_hosts_connection_ends_with_it_whatever_it_was_starting() {
+        use crate::bifaci::local_socket::{LocalListener, UnixStream};
+        use std::sync::atomic::Ordering::SeqCst;
+        use std::time::Duration;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        const HOST_IN: &str = "TEST25335_HOST_IN";
+        const LIMIT: Duration = Duration::from_secs(60);
+
+        // This test's own program, run a second time, is the host.
+        if let Some(dir) = std::env::var_os(HOST_IN).map(PathBuf::from) {
+            TAKES_HOLD_IN_MILLIS.store(LIMIT.as_millis() as u64 * 2, SeqCst);
+            let listener = LocalListener::bind(dir.join("host.sock")).expect("it listens");
+            let (_read, mut write) = listener.accept().await.expect("its peer connects").into_split();
+            let entry = place(&dir.join("cart"), &[Step::Sleep(300)]);
+            let _starting = tokio::spawn(async move { spawn(tokio_command(&entry, None)).await.map(|_| ()) });
+            while MADE.load(SeqCst) == 0 {
+                tokio::time::sleep(REAP_POLL).await;
+            }
+            write.write_all(&MADE.load(SeqCst).to_le_bytes()).await.expect("its peer is told");
+            write.flush().await.expect("its peer is told");
+            tokio::time::sleep(LIMIT).await;
+            panic!("nobody has ended this host");
+        }
+
+        /// The host, and the cartridge it leaves, which nothing else ends.
+        struct Left(std::process::Child, Option<u32>);
+        impl Drop for Left {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+                if let Some(pid) = self.1 {
+                    let _ = std::process::Command::new("taskkill").args(["/F", "/PID", &pid.to_string()]).output();
+                }
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let host = std::process::Command::new(std::env::current_exe().expect("this test's own program"))
+            .args(["--exact", "--nocapture"])
+            .arg("bifaci::launch::tests::test25335_a_hosts_connection_ends_with_it_whatever_it_was_starting")
+            .env(HOST_IN, dir.path())
+            .stdin(std::process::Stdio::null())
+            .spawn()
+            .expect("the host starts");
+        let mut left = Left(host, None);
+        let connected = async {
+            loop {
+                if let Ok(connection) = UnixStream::connect(dir.path().join("host.sock")).await {
+                    return connection;
+                }
+                tokio::time::sleep(REAP_POLL).await;
+            }
+        };
+        let (mut read, _write) = tokio::time::timeout(LIMIT, connected).await.expect("the host listens").into_split();
+        let mut made = [0u8; 4];
+        tokio::time::timeout(LIMIT, read.read_exact(&mut made)).await.expect("it makes a cartridge").expect("it says so");
+        left.1 = Some(u32::from_le_bytes(made));
+
+        left.0.kill().expect("the host runs");
+        left.0.wait().expect("the host has ended");
+        let said = tokio::time::timeout(Duration::from_secs(10), read.read(&mut made)).await;
+        // A process that is killed may reset the connection rather than close it.
+        let ends = said.expect("the connection is held open by what the host left").unwrap_or(0);
+        assert_eq!(ends, 0, "nothing more is said");
     }
 
     /// TEST7162: a script cartridge is started through its interpreter.
