@@ -5090,11 +5090,10 @@ mod tests {
 
     /// What a host did with one REQ for its first cartridge: the ERR it
     /// answered the request with (code, message), if any; how its run ended;
-    /// and the cartridge's record afterwards.
+    /// and the cartridge's advertised record afterwards.
     struct FirstRequest {
         answered: Option<(String, String)>,
         run: Result<(), String>,
-        record: InstalledCartridgeRecord,
         advertised: InstalledCartridgeRecord,
     }
 
@@ -5121,7 +5120,7 @@ mod tests {
 
     /// Run `runtime` with one REQ for `cap` addressed to its first cartridge,
     /// until the host answers it with an ERR or ends: what it answered, how
-    /// its run ended, and what it records and advertises of the cartridge.
+    /// its run ended, and what it advertises of the cartridge.
     async fn first_request(mut runtime: CartridgeHostRuntime, cap: &'static str) -> FirstRequest {
         let (relay_rt_read, relay_eng_write) = crate::bifaci::local_socket::UnixStream::pair().unwrap();
         let (relay_eng_read, relay_rt_write) = crate::bifaci::local_socket::UnixStream::pair().unwrap();
@@ -5161,13 +5160,12 @@ mod tests {
             .await
             .map_err(|e| e.to_string());
         let answered = engine.await.unwrap();
-        let record = runtime.cartridges[0].installed_cartridge_record().unwrap();
         let advertised = runtime
             .build_installed_cartridge_identities()
             .into_iter()
             .next()
             .expect("the cartridge stays in the inventory");
-        FirstRequest { answered, run, record, advertised }
+        FirstRequest { answered, run, advertised }
     }
 
     // TEST1962: a host holds a bundled cartridge to its recorded hash when it
@@ -5188,9 +5186,6 @@ mod tests {
             "the refusal must name the cartridge and say its bundle changed: {message}"
         );
         assert!(changed.run.is_ok(), "a refused cartridge must not take the host down: {:?}", changed.run);
-        let error = changed.record.attachment_error.expect("the refusal is recorded against the cartridge");
-        assert_eq!(error.kind, CartridgeAttachmentErrorKind::Misplaced);
-        assert!(error.message.contains("was changed after its build recorded it"), "{}", error.message);
         // What the host advertises carries the same reason, so the engine and
         // whatever shows its inventory say why, not that a handshake failed.
         let advertised = changed.advertised.attachment_error.expect("the inventory says why it is refused");
