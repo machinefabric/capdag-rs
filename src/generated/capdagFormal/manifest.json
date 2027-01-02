@@ -702,7 +702,7 @@
     "Lean.Elab.Structure",
     "Lungo.Attr.Names"
   ],
-  "declarations": 4171,
+  "declarations": 4180,
   "exports": [
     {
       "lean_name": "CapDAG.Bifaci.Announce.HostView.hostAnnounced",
@@ -947,14 +947,21 @@
       "module": "CapDAG.Bifaci.Hosted",
       "rust_path": "bifaci::hosted::hosted::hosted_on",
       "lean_type": "CapDAG.Bifaci.Hosted.Hosted → CapDAG.Bifaci.Hosted.HostedEvent → CapDAG.Bifaci.Hosted.HostedTurn",
-      "source": "CapDAG/Bifaci/Hosted.lean:118:1"
+      "source": "CapDAG/Bifaci/Hosted.lean:131:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Hosted.Hosted.hostedTaken",
       "module": "CapDAG.Bifaci.Hosted",
       "rust_path": "bifaci::hosted::hosted::hosted_taken",
       "lean_type": "Bool → CapDAG.Bifaci.Hosted.Hosted",
-      "source": "CapDAG/Bifaci/Hosted.lean:107:1"
+      "source": "CapDAG/Bifaci/Hosted.lean:117:1"
+    },
+    {
+      "lean_name": "CapDAG.Bifaci.Hosted.Hosted.inUse",
+      "module": "CapDAG.Bifaci.Hosted",
+      "rust_path": "bifaci::hosted::hosted::in_use",
+      "lean_type": "CapDAG.Bifaci.Hosted.Hosted → Bool",
+      "source": "CapDAG/Bifaci/Hosted.lean:120:1"
     },
     {
       "lean_name": "CapDAG.Bifaci.Pools.State.admit",

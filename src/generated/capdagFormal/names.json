@@ -702,6 +702,12 @@
     "renamed": true
   },
   {
+    "lean_name": "CapDAG.Bifaci.Hosted.Hosted.inUse",
+    "kind": "function",
+    "rust_path": "bifaci::hosted::hosted::in_use",
+    "renamed": true
+  },
+  {
     "lean_name": "CapDAG.Bifaci.Pools.State.admit",
     "kind": "function",
     "rust_path": "bifaci::pools::state::admit",
@@ -1734,6 +1740,12 @@
     "renamed": false
   },
   {
+    "lean_name": "CapDAG.Bifaci.Hosted.Hosted.failed",
+    "kind": "field",
+    "rust_path": "bifaci::hosted::Hosted.failed",
+    "renamed": false
+  },
+  {
     "lean_name": "CapDAG.Bifaci.Hosted.Hosted.process",
     "kind": "field",
     "rust_path": "bifaci::hosted::Hosted.process",
@@ -1857,6 +1869,12 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.attach",
     "kind": "constructor",
     "rust_path": "bifaci::hosted::HostedEvent::Attach",
+    "renamed": true
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.again",
+    "kind": "constructor",
+    "rust_path": "bifaci::hosted::HostedEvent::Again",
     "renamed": true
   },
   {

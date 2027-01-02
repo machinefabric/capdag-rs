@@ -2133,11 +2133,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.Hosted.hostedOn",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      118,
+      131,
       1
     ],
     "end": [
-      158,
+      173,
       25
     ]
   },
@@ -2145,23 +2145,35 @@
     "lean_name": "CapDAG.Bifaci.Hosted.Hosted.hostedTaken",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      107,
+      117,
       1
     ],
     "end": [
-      108,
-      109
+      118,
+      116
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.Hosted.inUse",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      120,
+      1
+    ],
+    "end": [
+      121,
+      74
     ]
   },
   {
     "lean_name": "CapDAG.Bifaci.Hosted.Hosted.leave",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      110,
+      123,
       1
     ],
     "end": [
-      116,
+      129,
       38
     ]
   },
@@ -2169,11 +2181,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.ctorElim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      76,
+      86,
       1
     ],
     "end": [
-      100,
+      110,
       29
     ]
   },
@@ -2187,42 +2199,6 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.deliver.elim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      79,
-      3
-    ],
-    "end": [
-      80,
-      12
-    ]
-  },
-  {
-    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.deliverKept.elim",
-    "file": "CapDAG/Bifaci/Hosted.lean",
-    "start": [
-      87,
-      3
-    ],
-    "end": [
-      88,
-      16
-    ]
-  },
-  {
-    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.drain.elim",
-    "file": "CapDAG/Bifaci/Hosted.lean",
-    "start": [
-      97,
-      3
-    ],
-    "end": [
-      99,
-      10
-    ]
-  },
-  {
-    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.endKept.elim",
-    "file": "CapDAG/Bifaci/Hosted.lean",
-    "start": [
       89,
       3
     ],
@@ -2232,14 +2208,50 @@
     ]
   },
   {
-    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.keep.elim",
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.deliverKept.elim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      83,
+      97,
       3
     ],
     "end": [
-      84,
+      98,
+      16
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.drain.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      107,
+      3
+    ],
+    "end": [
+      109,
+      10
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.endKept.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      99,
+      3
+    ],
+    "end": [
+      100,
+      12
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.keep.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      93,
+      3
+    ],
+    "end": [
+      94,
       9
     ]
   },
@@ -2247,11 +2259,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.nothing.elim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      78,
+      88,
       3
     ],
     "end": [
-      78,
+      88,
       12
     ]
   },
@@ -2265,11 +2277,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.refuseCall.elim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      85,
+      95,
       3
     ],
     "end": [
-      86,
+      96,
       15
     ]
   },
@@ -2277,11 +2289,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.refuseKept.elim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      91,
+      101,
       3
     ],
     "end": [
-      92,
+      102,
       15
     ]
   },
@@ -2289,11 +2301,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.start.elim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      81,
+      91,
       3
     ],
     "end": [
-      82,
+      92,
       10
     ]
   },
@@ -2301,11 +2313,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.stop.elim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      95,
+      105,
       3
     ],
     "end": [
-      96,
+      106,
       9
     ]
   },
@@ -2313,23 +2325,35 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedAct.stopAndRefuseKept.elim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      93,
+      103,
       3
     ],
     "end": [
-      94,
+      104,
       22
+    ]
+  },
+  {
+    "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.again.elim",
+    "file": "CapDAG/Bifaci/Hosted.lean",
+    "start": [
+      76,
+      3
+    ],
+    "end": [
+      77,
+      10
     ]
   },
   {
     "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.attach.elim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      66,
+      74,
       3
     ],
     "end": [
-      67,
+      75,
       11
     ]
   },
@@ -2337,11 +2361,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.call.elim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      53,
+      61,
       3
     ],
     "end": [
-      54,
+      62,
       9
     ]
   },
@@ -2349,11 +2373,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.ctorElim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      52,
+      60,
       1
     ],
     "end": [
-      74,
+      84,
       29
     ]
   },
@@ -2367,11 +2391,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.died.elim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      64,
+      72,
       3
     ],
     "end": [
-      65,
+      73,
       9
     ]
   },
@@ -2379,11 +2403,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.ended.elim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      55,
+      63,
       3
     ],
     "end": [
-      56,
+      64,
       10
     ]
   },
@@ -2391,11 +2415,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.expired.elim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      72,
+      82,
       3
     ],
     "end": [
-      73,
+      83,
       12
     ]
   },
@@ -2403,11 +2427,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.keptCancelled.elim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      57,
+      65,
       3
     ],
     "end": [
-      58,
+      66,
       18
     ]
   },
@@ -2415,11 +2439,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.refuse.elim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      68,
+      78,
       3
     ],
     "end": [
-      69,
+      79,
       27
     ]
   },
@@ -2427,11 +2451,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.retire.elim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      70,
+      80,
       3
     ],
     "end": [
-      71,
+      81,
       11
     ]
   },
@@ -2439,11 +2463,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.startFailed.elim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      62,
+      70,
       3
     ],
     "end": [
-      63,
+      71,
       16
     ]
   },
@@ -2451,11 +2475,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedEvent.started.elim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      59,
+      67,
       3
     ],
     "end": [
-      61,
+      69,
       25
     ]
   },
@@ -2463,11 +2487,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedPlace.attached.elim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      32,
+      38,
       3
     ],
     "end": [
-      32,
+      38,
       13
     ]
   },
@@ -2475,11 +2499,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedPlace.ctorElim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      30,
+      36,
       1
     ],
     "end": [
-      37,
+      43,
       29
     ]
   },
@@ -2499,11 +2523,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedPlace.refused.elim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      33,
+      39,
       3
     ],
     "end": [
-      34,
+      40,
       12
     ]
   },
@@ -2511,11 +2535,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedPlace.retired.elim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      35,
+      41,
       3
     ],
     "end": [
-      36,
+      42,
       12
     ]
   },
@@ -2523,11 +2547,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedProcess.ctorElim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      39,
+      45,
       1
     ],
     "end": [
-      43,
+      49,
       29
     ]
   },
@@ -2547,11 +2571,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedProcess.running.elim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      42,
+      48,
       3
     ],
     "end": [
-      42,
+      48,
       12
     ]
   },
@@ -2559,11 +2583,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedProcess.starting.elim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      41,
+      47,
       3
     ],
     "end": [
-      41,
+      47,
       13
     ]
   },
@@ -2571,11 +2595,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.HostedProcess.stopped.elim",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      40,
+      46,
       3
     ],
     "end": [
-      40,
+      46,
       12
     ]
   },
@@ -2583,11 +2607,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.instDecidableEqHosted",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      50,
+      58,
       18
     ],
     "end": [
-      50,
+      58,
       29
     ]
   },
@@ -2595,11 +2619,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.instDecidableEqHosted.decEq",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      50,
+      58,
       18
     ],
     "end": [
-      50,
+      58,
       29
     ]
   },
@@ -2607,11 +2631,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.instDecidableEqHostedAct",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      100,
+      110,
       18
     ],
     "end": [
-      100,
+      110,
       29
     ]
   },
@@ -2619,11 +2643,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.instDecidableEqHostedEvent",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      74,
+      84,
       18
     ],
     "end": [
-      74,
+      84,
       29
     ]
   },
@@ -2631,11 +2655,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.instDecidableEqHostedEvent.decEq",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      74,
+      84,
       18
     ],
     "end": [
-      74,
+      84,
       29
     ]
   },
@@ -2643,11 +2667,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.instDecidableEqHostedPlace",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      37,
+      43,
       18
     ],
     "end": [
-      37,
+      43,
       29
     ]
   },
@@ -2655,11 +2679,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.instDecidableEqHostedProcess",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      43,
+      49,
       18
     ],
     "end": [
-      43,
+      49,
       29
     ]
   },
@@ -2667,11 +2691,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.instDecidableEqHostedTurn",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      105,
+      115,
       18
     ],
     "end": [
-      105,
+      115,
       29
     ]
   },
@@ -2679,11 +2703,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.instDecidableEqHostedTurn.decEq",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      105,
+      115,
       18
     ],
     "end": [
-      105,
+      115,
       29
     ]
   },
@@ -2691,11 +2715,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.instReprHosted",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      50,
+      58,
       12
     ],
     "end": [
-      50,
+      58,
       16
     ]
   },
@@ -2703,11 +2727,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.instReprHosted.repr",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      50,
+      58,
       12
     ],
     "end": [
-      50,
+      58,
       16
     ]
   },
@@ -2715,11 +2739,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.instReprHostedAct",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      100,
+      110,
       12
     ],
     "end": [
-      100,
+      110,
       16
     ]
   },
@@ -2727,11 +2751,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.instReprHostedAct.repr",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      100,
+      110,
       12
     ],
     "end": [
-      100,
+      110,
       16
     ]
   },
@@ -2739,11 +2763,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.instReprHostedEvent",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      74,
+      84,
       12
     ],
     "end": [
-      74,
+      84,
       16
     ]
   },
@@ -2751,11 +2775,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.instReprHostedEvent.repr",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      74,
+      84,
       12
     ],
     "end": [
-      74,
+      84,
       16
     ]
   },
@@ -2763,11 +2787,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.instReprHostedPlace",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      37,
+      43,
       12
     ],
     "end": [
-      37,
+      43,
       16
     ]
   },
@@ -2775,11 +2799,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.instReprHostedPlace.repr",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      37,
+      43,
       12
     ],
     "end": [
-      37,
+      43,
       16
     ]
   },
@@ -2787,11 +2811,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.instReprHostedProcess",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      43,
+      49,
       12
     ],
     "end": [
-      43,
+      49,
       16
     ]
   },
@@ -2799,11 +2823,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.instReprHostedProcess.repr",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      43,
+      49,
       12
     ],
     "end": [
-      43,
+      49,
       16
     ]
   },
@@ -2811,11 +2835,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.instReprHostedTurn",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      105,
+      115,
       12
     ],
     "end": [
-      105,
+      115,
       16
     ]
   },
@@ -2823,11 +2847,11 @@
     "lean_name": "CapDAG.Bifaci.Hosted.instReprHostedTurn.repr",
     "file": "CapDAG/Bifaci/Hosted.lean",
     "start": [
-      105,
+      115,
       12
     ],
     "end": [
-      105,
+      115,
       16
     ]
   },
