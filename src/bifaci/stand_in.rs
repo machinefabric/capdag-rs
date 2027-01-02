@@ -98,8 +98,10 @@ fn leave(file: &Path, quietly: bool) -> String {
         true => format!("powershell -NoProfile -Command \"Start-Process -WindowStyle Hidden '{}'\"", does.display()),
         false => format!("start \"\" /b cmd /c \"{}\"", does.display()),
     };
+    // In brackets: a step after it would else be the loop's, and not taken at all
+    // where the file is there already.
     format!(
-        "{start}&for /l %%i in (1,1,60) do @if not exist \"{file}\" ping -n 2 127.0.0.1 >nul"
+        "{start}&(for /l %%i in (1,1,60) do @if not exist \"{file}\" ping -n 2 127.0.0.1 >nul)"
     )
 }
 
