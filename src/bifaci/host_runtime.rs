@@ -498,6 +498,11 @@ pub enum HostCommand {
     /// reconnecting. Running cartridges no longer attached finish their calls
     /// and are stopped; those still attached keep their process.
     SyncRoster(Roster),
+    /// A person asks: start each cartridge again whose last start failed, or the
+    /// one `only` names. Nothing else does: no roster, and no call. Sent after the
+    /// roster that answers what the person asked. Until such a start succeeds the
+    /// cartridge is announced as before, not in use and why.
+    TryAgain { only: Option<crate::bifaci::relay_switch::CartridgeAddress> },
     /// Deliver operator `configured` values for one cartridge's pools (the
     /// heartbeat is the config channel — see `bifaci::pools` and
     /// [`CartridgeHostRuntime::apply_desired_capacities`]). The reply
@@ -531,6 +536,14 @@ impl CartridgeProcessHandle {
     /// Returns `Err(())` if the host's run loop has exited.
     pub fn sync_roster(&self, roster: Roster) -> Result<(), ()> {
         self.command_tx.send(HostCommand::SyncRoster(roster)).map_err(|_| ())
+    }
+
+    /// Have the cartridges started again whose last start failed: every one, or
+    /// the one `only` names ([`HostCommand::TryAgain`]).
+    ///
+    /// Returns `Err(())` if the host's run loop has exited.
+    pub fn try_again(&self, only: Option<crate::bifaci::relay_switch::CartridgeAddress>) -> Result<(), ()> {
+        self.command_tx.send(HostCommand::TryAgain { only }).map_err(|_| ())
     }
 
     /// Request that the host kill a specific cartridge process by PID.
@@ -811,6 +824,9 @@ struct ManagedCartridge {
     /// serves: the proved model's state (`CapDAG.Bifaci.Hosted`), which changes
     /// by its events alone ([`CartridgeHostRuntime::step`]).
     hosted: model::Hosted,
+    /// Why its last start failed, until one succeeds. Kept apart from why the host
+    /// refuses it, which its identity's record holds, so that neither ends the other.
+    start_failure: Option<CartridgeAttachmentError>,
     /// Since when it has been let finish its calls, being no longer attached.
     draining_since: Option<Instant>,
     /// The frames of the calls kept until its start ends, in the order they
@@ -919,6 +935,7 @@ impl ManagedCartridge {
             cap_groups,
             installed_identity,
             hosted: model::hosted::hosted_taken(true),
+            start_failure: None,
             draining_since: None,
             kept: Vec::new(),
             starting: None,
@@ -996,9 +1013,15 @@ impl ManagedCartridge {
         }
     }
 
-    /// Whether the host attaches it: it may be called.
+    /// Whether the host attaches it. It may be called unless its last start failed
+    /// ([`Self::in_use`]).
     fn attached(&self) -> bool {
         self.hosted.place == model::HostedPlace::Attached
+    }
+
+    /// Whether it is in use: attached, and its last start did not fail.
+    fn in_use(&self) -> bool {
+        model::hosted::in_use(self.hosted.clone())
     }
 
     /// Whether it is no longer among what the host holds. Its slot stays, since
@@ -1011,8 +1034,11 @@ impl ManagedCartridge {
         self.hosted.process == model::HostedProcess::Running
     }
 
+    /// Why it is not in use: why the host refuses it, for as long as it does, and
+    /// else why its last start failed.
     fn attachment_error(&self) -> Option<&CartridgeAttachmentError> {
-        self.installed_identity.as_ref()?.attachment_error.as_ref()
+        let refused = self.installed_identity.as_ref().and_then(|identity| identity.attachment_error.as_ref());
+        refused.or(self.start_failure.as_ref())
     }
 
     /// What starting it needs.
@@ -1061,47 +1087,22 @@ impl ManagedCartridge {
         (refusal_code(error.kind), error.message.clone())
     }
 
-    /// Record why this cartridge is refused: what the host announces of it, and
+    /// Record why the host refuses this cartridge: what it announces of it, and
     /// tells the calls addressed to it. That it is refused is the model's event.
-    ///
-    /// If the cartridge had no resolvable identity (bad directory hash,
-    /// unparseable binary name), we synthesize a minimum identity so the
-    /// failure is still reportable to the UI.
-    fn record_attachment_error(&mut self, kind: CartridgeAttachmentErrorKind, message: String) {
-        let detected_at = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
-        let error = CartridgeAttachmentError {
-            kind,
-            message,
-            detected_at_unix_seconds: detected_at,
-        };
-        match self.installed_identity.as_mut() {
-            Some(existing) => {
-                existing.attachment_error = Some(error);
-            }
-            None => {
-                // Reaching this branch means a HELLO failed against a
-                // cartridge whose registration path didn't supply an
-                // `InstalledCartridgeRecord`. In production both
-                // `new_registered_binary` and `new_registered_dir`
-                // synthesize an identity at construction time, so the
-                // only legitimate path here is an ad-hoc test attach
-                // via `new_attached` — which never reaches the engine's
-                // RelayNotify aggregate. Panic loudly: silently
-                // synthesizing an identity without channel info would
-                // collapse the release/nightly distinction at the
-                // wire boundary.
-                panic!(
-                    "BUG: record_attachment_error fired on a cartridge without an \
-                     InstalledCartridgeRecord (path '{}'). Channels are part of \
-                     identity; we never synthesize one without channel info.",
-                    self.path.display()
-                );
-            }
-        }
+    fn record_refusal(&mut self, kind: CartridgeAttachmentErrorKind, message: String) {
+        // Only an installed cartridge is refused; channel and registry are part of
+        // its identity, and none is made up here.
+        let identity = self.installed_identity.as_mut().expect("a refused cartridge has its identity");
+        identity.attachment_error = Some(attachment_error_now(kind, message));
     }
+}
+
+fn attachment_error_now(kind: CartridgeAttachmentErrorKind, message: String) -> CartridgeAttachmentError {
+    let detected_at_unix_seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    CartridgeAttachmentError { kind, message, detected_at_unix_seconds }
 }
 
 /// The code a call to a cartridge refused for `kind` is told.
@@ -1737,7 +1738,7 @@ impl CartridgeHostRuntime {
             let recorded = cartridge.is_duplicate()
                 && cartridge.attachment_error().is_some_and(|error| &error.message == message);
             if !recorded {
-                cartridge.record_attachment_error(CartridgeAttachmentErrorKind::Duplicate, message.clone());
+                cartridge.record_refusal(CartridgeAttachmentErrorKind::Duplicate, message.clone());
             }
             self.stands(idx, model::HostedEvent::Refuse { at_once: false });
         }
@@ -1890,6 +1891,25 @@ impl CartridgeHostRuntime {
         self.cartridges[idx].starting = Some((number, task));
     }
 
+    /// Start those again whose last start failed, or the one `only` names
+    /// ([`HostCommand::TryAgain`]).
+    fn try_again(&mut self, only: Option<&crate::bifaci::relay_switch::CartridgeAddress>) {
+        for idx in 0..self.cartridges.len() {
+            let cartridge = &self.cartridges[idx];
+            let meant = only.is_none_or(|only| cartridge.installed_identity.as_ref().is_some_and(|its| only.names(its)));
+            // What is in the folder of one that an update is taking the place of is
+            // another cartridge.
+            if !meant || cartridge.replaced {
+                continue;
+            }
+            match self.step(idx, model::HostedEvent::Again) {
+                model::HostedAct::Start => self.start(idx),
+                model::HostedAct::Nothing => {}
+                other => unreachable!("trying again asks for no {other:?}"),
+            }
+        }
+    }
+
     /// A start has ended: the calls kept for it are delivered, or told why not.
     async fn handle_start_ended(
         &mut self,
@@ -1907,6 +1927,7 @@ impl CartridgeHostRuntime {
                 let kept = self.kept_calls.values().filter(|kept_for| **kept_for == idx).count();
                 match self.step(idx, model::HostedEvent::Started { kept: (kept as u64).into() }) {
                     model::HostedAct::DeliverKept => {
+                        self.cartridges[idx].start_failure = None;
                         self.take_process(idx, *process)?;
                         self.rebuild_capabilities(Some(outbound_tx));
                         self.kept_calls.retain(|_, kept_for| *kept_for != idx);
@@ -1930,11 +1951,9 @@ impl CartridgeHostRuntime {
                 }
             }
             Err(StartFailure { kind, message }) => {
-                // One refused or retired meanwhile stays so, for the reason it
-                // has.
-                if self.cartridges[idx].attached() {
-                    self.cartridges[idx].record_attachment_error(kind, message);
-                }
+                // One refused or retired meanwhile stays so, and that is what is
+                // said of it; this, once it is attached again.
+                self.cartridges[idx].start_failure = Some(attachment_error_now(kind, message));
                 match self.step(idx, model::HostedEvent::StartFailed) {
                     model::HostedAct::RefuseKept => {
                         // Announced before the calls are told, so that who hears
@@ -2349,8 +2368,9 @@ impl CartridgeHostRuntime {
                 };
 
                 // Of the artifacts that name can be (one may be refused beside a
-                // sound one), the attached is the one that is called. A name
-                // matches one attached cartridge at most: twins are refused.
+                // sound one), the attached is the one that is called, also while it
+                // is tried again. A name matches one attached cartridge at most:
+                // twins are refused.
                 let key = (Some(xid), frame.id.clone());
                 let named = |cartridge: &ManagedCartridge| {
                     cartridge.installed_identity.as_ref().is_some_and(|identity| target.names(identity))
@@ -3358,6 +3378,7 @@ impl CartridgeHostRuntime {
                 }
             }
             HostCommand::SyncRoster(roster) => self.sync_registered_roster(roster, outbound_tx),
+            HostCommand::TryAgain { only } => self.try_again(only.as_ref()),
             HostCommand::ApplyDesiredCapacities {
                 cartridge_id,
                 desired,
@@ -3380,7 +3401,8 @@ impl CartridgeHostRuntime {
     /// with it, and its version directory: the same version with other bytes is
     /// another cartridge, and two directories may hold one identity, each its
     /// own install. One that is attached again keeps the process it has, and one
-    /// that was refused may be started again. One no longer attached takes no
+    /// whose last start failed stays not in use, with why
+    /// ([`HostCommand::TryAgain`] starts it again). One no longer attached takes no
     /// new call; its process ends with its last one, or at once when its
     /// operator disabled it.
     fn sync_registered_roster(
@@ -3749,12 +3771,13 @@ impl CartridgeHostRuntime {
                     protocol_stragglers_total: cartridge.protocol_stragglers_total,
                     protocol_overruns_total: cartridge.protocol_overruns_total,
                 };
-                // One the host refuses stays IN the inventory with why, never
+                // One not in use stays IN the inventory with why, never
                 // silently absent. It carries no cap_groups, so it is never
                 // routable.
-                if !cartridge.attached() {
-                    assert!(base.attachment_error.is_some(), "a refused cartridge has its host's reason");
+                if !cartridge.in_use() {
+                    let why = cartridge.attachment_error().expect("a cartridge not in use has its host's reason");
                     return Some(InstalledCartridgeRecord {
+                        attachment_error: Some(why.clone()),
                         runtime_stats: Some(stats),
                         cap_groups: Vec::new(),
                         declared_caps: cartridge
@@ -3993,7 +4016,7 @@ async fn start_process(spec: StartSpec) -> Result<StartedProcess, StartFailure> 
     // A bundled cartridge is held to the hash its build recorded each time
     // it is started: discovery took its caps from the signed manifest and
     // read none of its bytes, so this is where a changed bundle is caught,
-    // just before the bytes run. A refusal lasts until the host looks again.
+    // just before the bytes run. The start has failed then, as any other may.
     if let Some(BundledContent { name, version, version_dir, sha256: recorded }) = spec.bundled {
         let verdict = tokio::task::spawn_blocking(move || {
             crate::bifaci::bundle_manifest::verify_content(&name, &version, &version_dir, &recorded)
@@ -4078,9 +4101,7 @@ async fn start_process(spec: StartSpec) -> Result<StartedProcess, StartFailure> 
     let handshake_result = match hs_outcome {
         Ok(Ok(result)) => result,
         Ok(Err(e)) => {
-            // It is refused until its host looks again. A
-            // process whose output ended is asked how it ended, so a
-            // cartridge that died while starting is said to have.
+            // A process whose output ended is asked how it ended, so a cartridge that died while starting is said to have.
             let ended = match child.exited(EXIT_WAIT_LIMIT).await {
                 Ok(Some(status)) => format!("ended while starting ({})", describe_exit(&status)),
                 Ok(None) => "did not start".to_string(),
@@ -4293,7 +4314,8 @@ mod tests {
     /// The cartridge at `idx` was started for a call, and its handshake failed.
     fn refuse_at_start(runtime: &mut CartridgeHostRuntime, idx: usize) {
         assert_eq!(runtime.step(idx, model::HostedEvent::Call), model::HostedAct::Start);
-        runtime.cartridges[idx].record_attachment_error(CartridgeAttachmentErrorKind::HandshakeFailed, "it said nothing".to_string());
+        let why = attachment_error_now(CartridgeAttachmentErrorKind::HandshakeFailed, "it said nothing".to_string());
+        runtime.cartridges[idx].start_failure = Some(why);
         assert_eq!(runtime.step(idx, model::HostedEvent::StartFailed), model::HostedAct::RefuseKept);
     }
 
@@ -7773,7 +7795,7 @@ mod tests {
         );
     }
 
-    // TEST7089: A cartridge whose HELLO failed is refused until its host looks again, and stays in the inventory advertisement carrying a handshake_failed attachment error and no cap groups — failure is named, never silently absent; a roster-retired cartridge disappears entirely.
+    // TEST7089: A cartridge whose HELLO failed is not in use until a start of it succeeds, and stays in the inventory advertisement carrying a handshake_failed attachment error and no cap groups — failure is named, never silently absent; a roster-retired cartridge disappears entirely.
     #[tokio::test]
     async fn test7089_hello_failed_stays_in_inventory_with_error() {
         let dir = tempfile::tempdir().unwrap();
@@ -7954,6 +7976,7 @@ mod tests {
     fn running_with(calls: u64) -> model::Hosted {
         model::Hosted {
             place: model::HostedPlace::Attached,
+            failed: false,
             process: model::HostedProcess::Running,
             serving: calls.into(),
         }
@@ -9016,31 +9039,131 @@ mod tests {
         assert_eq!(stats.stragglers.total, 1, "{:?}", stats.stragglers);
     }
 
-    // TEST25159: a cartridge that could not be started is refused until its host
-    // looks again: a call is told why and starts nothing, and after the next
-    // roster, the same as before, a call starts it again.
+    // TEST25159: a cartridge whose start failed is started again when its host is asked
+    // to try it, and by nothing else; not one that an update is taking the place of.
+    // Until that start has ended it is announced as before, and a call that comes
+    // meanwhile waits for it. It fails anew: the call is told the new reason, which is
+    // announced. It succeeds: the cartridge is in use, and is given the call.
     #[tokio::test]
-    async fn test25159_looking_again_starts_a_refused_cartridge_again() {
+    async fn test25159_a_failed_start_is_tried_again_when_asked() {
         let (mut runtime, spec, _dir) = played_host();
         let (tx, mut rx) = mpsc::unbounded_channel();
-        runtime.handle_relay_frame(call_to(&runtime, 0, 1), &tx).await.unwrap();
-        let number = play_start(&mut runtime, 0);
-        let failed = StartFailure { kind: CartridgeAttachmentErrorKind::HandshakeFailed, message: "it said nothing".to_string() };
-        runtime.handle_start_ended(0, number, Err(failed), &tx).await.unwrap();
+        let failed = |why: &str| (spec.sha256.clone(), Some((CartridgeAttachmentErrorKind::HandshakeFailed, why.to_string())));
+        let told = |number, why: &str| (MessageId::Uint(number), "CARTRIDGE_UNAVAILABLE".to_string(), why.to_string());
+        fail_a_start(&mut runtime, 0, 1, "it said nothing", &tx).await;
         let frames = sent(&mut rx);
-        let told = |number| (MessageId::Uint(number), "CARTRIDGE_UNAVAILABLE".to_string(), "it said nothing".to_string());
-        assert_eq!(refusals(&frames), [told(1)]);
+        assert_eq!(refusals(&frames), [told(1, "it said nothing")]);
         assert_eq!(frames[0].frame_type, FrameType::RelayNotify, "it is announced before the call is told");
         runtime.handle_relay_frame(call_to(&runtime, 0, 2), &tx).await.unwrap();
-        assert_eq!(refusals(&sent(&mut rx)), [told(2)]);
-        assert!(runtime.cartridges[0].starting.is_none(), "nothing was started for it");
+        assert_eq!(refusals(&sent(&mut rx)), [told(2, "it said nothing")]);
 
-        runtime.sync_registered_roster(Roster { attached: vec![spec], refused: vec![] }, &tx);
-        assert!(runtime.aggregate_installed_cartridges()[0].attachment_error.is_none());
+        let its = runtime.cartridge_address(0);
+        let another = crate::bifaci::relay_switch::CartridgeAddress { version: "2.0.0".to_string(), ..its.clone() };
+        runtime.handle_command(HostCommand::TryAgain { only: Some(another) }, &tx).await.unwrap();
+        assert!(runtime.cartridges[0].starting.is_none(), "another was meant");
+        let replaced = RegisteredDirSpec { replaced: true, ..spec.clone() };
+        runtime.sync_registered_roster(Roster { attached: vec![replaced], refused: vec![] }, &tx);
+        runtime.handle_command(HostCommand::TryAgain { only: None }, &tx).await.unwrap();
+        assert!(runtime.cartridges[0].starting.is_none(), "an update is taking its place, and its folder holds that");
+        assert_eq!(announced(&sent(&mut rx)), [failed("it said nothing")]);
+        runtime.sync_registered_roster(Roster { attached: vec![spec.clone()], refused: vec![] }, &tx);
+        sent(&mut rx);
+
+        runtime.handle_command(HostCommand::TryAgain { only: Some(its) }, &tx).await.unwrap();
+        let number = play_start(&mut runtime, 0);
+        runtime.sync_registered_roster(Roster { attached: vec![spec.clone()], refused: vec![] }, &tx);
+        assert_eq!(announced(&sent(&mut rx)), [failed("it said nothing")], "it has not started yet");
         runtime.handle_relay_frame(call_to(&runtime, 0, 3), &tx).await.unwrap();
-        let again = play_start(&mut runtime, 0);
-        assert!(again > number);
-        assert!(refusals(&sent(&mut rx)).is_empty());
+        assert!(sent(&mut rx).is_empty(), "the call waits");
+        let anew = StartFailure { kind: CartridgeAttachmentErrorKind::HandshakeFailed, message: "it broke".to_string() };
+        runtime.handle_start_ended(0, number, Err(anew), &tx).await.unwrap();
+        let frames = sent(&mut rx);
+        assert_eq!((announced(&frames), refusals(&frames)), (vec![failed("it broke")], vec![told(3, "it broke")]));
+
+        runtime.handle_command(HostCommand::TryAgain { only: None }, &tx).await.unwrap();
+        let number = play_start(&mut runtime, 0);
+        runtime.handle_relay_frame(call_to(&runtime, 0, 4), &tx).await.unwrap();
+        runtime.handle_command(HostCommand::TryAgain { only: None }, &tx).await.unwrap();
+        assert_eq!(play_start(&mut runtime, 0), number, "it is being started already");
+        let (process, mut given) = played_process();
+        runtime.handle_start_ended(0, number, Ok(process), &tx).await.unwrap();
+        let frames = sent(&mut rx);
+        assert_eq!((announced(&frames), refusals(&frames)), (vec![(spec.sha256.clone(), None)], vec![]));
+        let call = async {
+            loop {
+                let frame = given.recv().await.expect("its process is there");
+                if frame.frame_type == FrameType::Req {
+                    return frame.id;
+                }
+            }
+        };
+        assert_eq!(tokio::time::timeout(Duration::from_secs(5), call).await.expect("it is given the call"), MessageId::Uint(4));
+    }
+
+    /// Call the cartridge at `idx`, and let the start that makes of it fail with `why`.
+    async fn fail_a_start(runtime: &mut CartridgeHostRuntime, idx: usize, call: u64, why: &str, tx: &mpsc::UnboundedSender<Frame>) {
+        runtime.handle_relay_frame(call_to(runtime, idx, call), tx).await.unwrap();
+        let number = play_start(runtime, idx);
+        let failed = StartFailure { kind: CartridgeAttachmentErrorKind::HandshakeFailed, message: why.to_string() };
+        runtime.handle_start_ended(idx, number, Err(failed), tx).await.unwrap();
+    }
+
+    /// What the last announcement in `frames` says of each cartridge: its hash, and
+    /// why it is not in use.
+    fn announced(frames: &[Frame]) -> Vec<(String, Option<(CartridgeAttachmentErrorKind, String)>)> {
+        let last = frames.iter().rev().find(|frame| frame.frame_type == FrameType::RelayNotify).expect("it is announced");
+        let said: crate::RelayNotifyCapabilitiesPayload = serde_json::from_slice(last.relay_notify_manifest().unwrap()).unwrap();
+        let why = |record: InstalledCartridgeRecord| {
+            assert_eq!(record.cap_groups.is_empty(), record.attachment_error.is_some(), "only one in use offers its caps: {record:?}");
+            (record.sha256, record.attachment_error.map(|error| (error.kind, error.message)))
+        };
+        said.installed_cartridges.into_iter().map(why).collect()
+    }
+
+    // TEST25331: a cartridge whose start failed is announced as not in use, with why,
+    // for as long as nobody has it tried again: through every roster that brings the
+    // same install, whatever else that brings, and through a refusal of another kind
+    // (a twin, its operator) once that has ended. While it lasts, the other refusal is
+    // what is said. Other bytes are another cartridge, and inherit nothing.
+    #[tokio::test]
+    async fn test25331_a_failed_start_is_said_through_every_roster() {
+        use CartridgeAttachmentErrorKind::{Disabled, Duplicate, HandshakeFailed};
+        let (mut runtime, spec, _dir) = played_host();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        fail_a_start(&mut runtime, 0, 1, "it said nothing", &tx).await;
+        let failed = (spec.sha256.clone(), Some((HandshakeFailed, "it said nothing".to_string())));
+        assert_eq!(announced(&sent(&mut rx)), [failed.clone()]);
+
+        let roster = |attached: &[&RegisteredDirSpec]| Roster { attached: attached.iter().map(|one| (*one).clone()).collect(), refused: vec![] };
+        let folder = tempfile::tempdir().unwrap();
+        let beside = RegisteredDirSpec { id: "beside".to_string(), sha256: "b".repeat(64), version_dir: folder.path().to_path_buf(), ..spec.clone() };
+        let sound = (beside.sha256.clone(), None);
+        runtime.sync_registered_roster(roster(&[&spec]), &tx);
+        assert_eq!(announced(&sent(&mut rx)), [failed.clone()], "the same again");
+        runtime.sync_registered_roster(roster(&[&spec, &beside]), &tx);
+        assert_eq!(announced(&sent(&mut rx)), [failed.clone(), sound.clone()], "another is installed");
+
+        let twin = RegisteredDirSpec { version_dir: folder.path().join("copy"), ..spec.clone() };
+        runtime.sync_registered_roster(roster(&[&spec, &twin]), &tx);
+        for (_, why) in announced(&sent(&mut rx)) {
+            assert_eq!(why.expect("a twin is refused").0, Duplicate);
+        }
+        runtime.sync_registered_roster(roster(&[&spec]), &tx);
+        assert_eq!(announced(&sent(&mut rx)), [failed.clone()], "its twin is gone");
+
+        runtime.sync_registered_roster(Roster { attached: vec![], refused: vec![refused_as(&spec, Disabled)] }, &tx);
+        assert_eq!(announced(&sent(&mut rx))[0].1.as_ref().expect("it is disabled").0, Disabled);
+        runtime.sync_registered_roster(roster(&[&spec]), &tx);
+        assert_eq!(announced(&sent(&mut rx)), [failed], "it is enabled");
+
+        runtime.handle_relay_frame(call_to(&runtime, 0, 2), &tx).await.unwrap();
+        let told = (MessageId::Uint(2), "CARTRIDGE_UNAVAILABLE".to_string(), "it said nothing".to_string());
+        assert_eq!(refusals(&sent(&mut rx)), [told]);
+        assert!(runtime.cartridges[0].starting.is_none(), "no call starts it");
+
+        let other_bytes = RegisteredDirSpec { sha256: "c".repeat(64), ..spec.clone() };
+        runtime.sync_registered_roster(roster(&[&other_bytes]), &tx);
+        assert_eq!(announced(&sent(&mut rx)), [(other_bytes.sha256.clone(), None)]);
     }
 
     // TEST25154: the host makes of every event of a cartridge what the proved
@@ -9127,6 +9250,12 @@ mod tests {
                     "attach" => {
                         runtime.sync_registered_roster(Roster { attached: vec![spec.clone()], refused: vec![] }, &tx);
                     }
+                    "again" => {
+                        runtime.handle_command(HostCommand::TryAgain { only: None }, &tx).await.unwrap();
+                        if runtime.cartridges[0].starting.is_some() && start == 0 {
+                            start = play_start(&mut runtime, 0);
+                        }
+                    }
                     "refuse" => {
                         let kind = match op["at_once"].as_bool().unwrap() {
                             true => CartridgeAttachmentErrorKind::Disabled,
@@ -9148,6 +9277,10 @@ mod tests {
                 let cartridge = &runtime.cartridges[0];
                 let came = serde_json::json!({
                     "place": format!("{:?}", cartridge.hosted.place).to_lowercase(),
+                    "in_use": match cartridge.retired() {
+                        true => false,
+                        false => runtime.aggregate_installed_cartridges()[0].attachment_error.is_none(),
+                    },
                     "process": format!("{:?}", cartridge.hosted.process).to_lowercase(),
                     "serving": cartridge.hosted.serving.to_u64().unwrap(),
                     "kept": runtime.kept_calls.len(),
@@ -9183,7 +9316,7 @@ mod tests {
                 };
                 // A process that died tells the calls it served.
                 let did = if op["op"] == "died" && ends { (did.0, 0, did.2) } else { did };
-                let agrees = ["place", "process", "serving", "kept"].iter().all(|field| match *field {
+                let agrees = ["place", "in_use", "process", "serving", "kept"].iter().all(|field| match *field {
                     "serving" | "kept" => uint(&came[field]) == uint(&step[field]),
                     _ => came[field] == step[field],
                 });
