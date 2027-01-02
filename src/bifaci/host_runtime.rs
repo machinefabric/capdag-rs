@@ -2398,7 +2398,7 @@ impl CartridgeHostRuntime {
                 // One that an update is taking the place of has no files to start
                 // from: what is in its folder now is another cartridge.
                 let cartridge = &self.cartridges[idx];
-                if cartridge.replaced && cartridge.attached() && !cartridge.running() && cartridge.starting.is_none() {
+                if cartridge.replaced && cartridge.in_use() && !cartridge.running() && cartridge.starting.is_none() {
                     let (id, version) = (&target.id, &target.version);
                     let message = format!("{id} {version} is being replaced by an update. Try again in a moment.");
                     return self.refuse_call(key, crate::EngineCode::CartridgeUnavailable.as_str(), &message, outbound_tx);
@@ -9066,6 +9066,8 @@ mod tests {
         runtime.handle_command(HostCommand::TryAgain { only: None }, &tx).await.unwrap();
         assert!(runtime.cartridges[0].starting.is_none(), "an update is taking its place, and its folder holds that");
         assert_eq!(announced(&sent(&mut rx)), [failed("it said nothing")]);
+        runtime.handle_relay_frame(call_to(&runtime, 0, 5), &tx).await.unwrap();
+        assert_eq!(refusals(&sent(&mut rx)), [told(5, "it said nothing")], "a call is told what is announced");
         runtime.sync_registered_roster(Roster { attached: vec![spec.clone()], refused: vec![] }, &tx);
         sent(&mut rx);
 
